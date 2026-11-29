@@ -37,7 +37,8 @@ import { TraceSliceTracker } from './trace-slices.js'
 import {
   captureActionSnapshot,
   isServiceProbe,
-  settleAfterLastAction
+  settleAfterLastAction,
+  takeGuardedScreenshot
 } from './action-snapshot.js'
 import {
   assertDevToolsMode,
@@ -949,26 +950,32 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     this.#userCommandsSinceFinal = 0
   }
 
-  /** No command has changed the page since the previous test's end frame, so re-probing it is redundant. */
+  /** Reuses the previous test's end frame only when a fresh screenshot matches it. */
   async #preActionSnapshot(
     browser: WebdriverIO.Browser,
     command: string,
     previousEnd: number
   ): Promise<ActionSnapshot | null> {
     const startsTest = previousEnd < this.#currentTestStartWallTime
+    const endFrame = this.#lastFinalSnapshot
+    let shot: string | null | undefined
     if (
       startsTest &&
-      this.#lastFinalSnapshot?.screenshot &&
+      endFrame?.screenshot &&
       this.#userCommandsSinceFinal === 0
     ) {
-      return { ...this.#lastFinalSnapshot, command, timestamp: Date.now() }
+      shot = await takeGuardedScreenshot(browser)
+      if (shot === endFrame.screenshot) {
+        return { ...endFrame, command, timestamp: Date.now() }
+      }
     }
     return captureActionSnapshot(
       browser,
       command,
       startsTest ? Date.now() : previousEnd,
       this.#sessionCapturer.currentContext,
-      this.#assertionTracker.matcherPolling ? 'matcher-poll' : 'action'
+      this.#assertionTracker.matcherPolling ? 'matcher-poll' : 'action',
+      shot || undefined
     )
   }
 

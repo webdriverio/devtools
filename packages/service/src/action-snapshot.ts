@@ -11,7 +11,9 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import {
   captureActionSnapshot as coreCapture,
-  upsertRichestSnapshot
+  SNAPSHOT_DRIVER_PROBE_TIMEOUT_MS,
+  upsertRichestSnapshot,
+  withTimeout
 } from '@wdio/devtools-core'
 import {
   sessionHasDocument,
@@ -129,12 +131,33 @@ export async function pushActionSnapshotAt(
   }
 }
 
+export function takeProbeScreenshot(
+  browser: WebdriverIO.Browser
+): Promise<string | null | undefined> {
+  const direct = directProbes(browser)
+  return direct
+    ? direct.takeScreenshot()
+    : browser.takeScreenshot().catch(() => undefined)
+}
+
+/** Ceilinged like core's probes, because it runs in the hook of the user's command. */
+export function takeGuardedScreenshot(
+  browser: WebdriverIO.Browser
+): Promise<string | null | undefined> {
+  return withTimeout(
+    takeProbeScreenshot(browser).catch(() => undefined),
+    SNAPSHOT_DRIVER_PROBE_TIMEOUT_MS,
+    undefined
+  )
+}
+
 export function captureActionSnapshot(
   browser: WebdriverIO.Browser,
   command: string,
   timestamp?: number,
   context?: string,
-  trigger?: CaptureTrigger
+  trigger?: CaptureTrigger,
+  screenshot?: string
 ): Promise<ActionSnapshot | null> {
   // A mobile BROWSER session takes the web path below: it has a document, and
   // the native path would read its HTML through the page-source XML parser. So
@@ -157,8 +180,9 @@ export function captureActionSnapshot(
           (src: string) => direct.runScript(`return (${src})`)
         : (src: string) => browser.execute(reviveScript(src)),
     takeScreenshot:
-      direct?.takeScreenshot ??
-      (() => browser.takeScreenshot().catch(() => undefined)),
+      screenshot !== undefined
+        ? async () => screenshot
+        : () => takeProbeScreenshot(browser),
     // url/title are browser-only concepts — they fail with "Method has not
     // yet been implemented" on native mobile, costing a round-trip each.
     getUrl: native
