@@ -23,10 +23,10 @@ pnpm install
 
 ### Option 1: Automatic (Recommended)
 
-Run the example tests with DevTools UI:
+Run the example tests with DevTools UI, from the repo root:
 
 ```bash
-pnpm example
+pnpm demo:nightwatch
 ```
 
 ### Option 2: Manual Setup

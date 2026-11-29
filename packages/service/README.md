@@ -72,6 +72,8 @@ Set `mode: 'trace'` to skip the live UI window and write a portable `trace.zip`
 `test-results/` directory at session end — meant for CI, offline replay, and
 agentic diffing. See the [full trace mode docs](https://webdriver.io/docs/devtools/wdio/trace-mode).
 
+`DEVTOOLS_CAPTURE_TIMING=1` on a trace-mode run times every per-action capture. When the trace is written, the run prints a per-probe table to stderr and appends the raw records to `capture-timing-<pid>.ndjson` beside the trace. It only measures; see [Measuring capture cost](../../README.md#measuring-capture-cost).
+
 Set `mode: 'telemetry'` to record nothing but the run's outcome: no backend, UI window, screencast, per-action capture or zip. It still runs the test lifecycle and writes a `devtools-artifacts-<sessionId>.json` manifest at session end, with each test's state and the trace id of every attempt, so reporters and CI can link a run to its traces without paying for them.
 
 Open a trace in the first-party player:

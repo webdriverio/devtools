@@ -141,6 +141,14 @@ Attach to that backend, do not open a second dashboard window, and when `DEVTOOL
 
 **Trace mode.** If your adapter offers trace archives, drain the page collector with the `collectorDrainResources` page script (fall back to `collectorDrain` when an older backend serves none) and forward the drain's `pageResources` and `resourceReReads` under those scopes, so the archive stores the page's stylesheets and fonts and leaves the collector's reads of them out of the network rows; while a drain reports `pendingResources` above zero, drain again before the session ends, bounded (Python: `page_resources.py`). Send any `screencastFrames` and `actionSnapshots` first (in batches), then `traceExport` with `{requestId, outputDir, sessionId, tracePolicy?, traceGranularity?}`, and wait for `traceExported` on the reader side. Never let a failed export fail the run. Python: `trace_export.py` (`send_frames`, `send_action_snapshots`, `export`, `on_result`) driven by `__init__.py` `export_trace`.
 
+### 2e. Telemetry mode and the artifacts manifest
+
+`mode` is `'live' | 'trace' | 'telemetry'` (`DevToolsMode`, `packages/shared/src/types.ts`). `startsBackend(mode)` (`packages/shared/src/mode-traits.ts`) says whether a backend and window start. Telemetry starts neither and writes no zips, so the manifest is its only output.
+
+An adapter does not write the manifest itself. It builds a `TraceExportContext` and awaits core's `finalizeTraceExport(ctx)` at the end of the run; the service's `#traceContext` and Selenium's `buildTraceExportContext` are the two examples. The call writes `devtools-artifacts-<sessionId>.json` (`artifactsManifestFilename`, `buildArtifactsManifest` and `writeArtifactsManifest` in `packages/core/src/artifacts-manifest.ts`) in every mode where the manifest is enabled, always in telemetry, and does not throw.
+
+Readers check `manifestVersion` against `ARTIFACTS_MANIFEST_VERSION` (2, from `shared`) and reject any other value, as `wdio-otel` does. Field-level reference: `examples/o11y/README.md`.
+
 ## 3. The wire contract
 
 ### Frames you send

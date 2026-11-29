@@ -36,7 +36,8 @@ Nightwatch adapter (`packages/nightwatch-devtools/src`): plugin hooks, the queue
 Caps are eslint `warn`, not a CI gate.
 
 - `packages/nightwatch-devtools/src/index.ts` is over the cap. The remainder is the declarative `PluginInternals` accessor bag plus delegators and the factory; accepted as is.
-- `packages/nightwatch-devtools/src/session.ts` is over the cap (~547 logic lines). `captureNetworkFromPerformanceLogs` and `drainCollector` are coupled to Nightwatch browser state; extracting them means rewriting that coupling.
+- `packages/nightwatch-devtools/src/session.ts` is over the cap (778 lines). `captureNetworkFromPerformanceLogs` and `drainCollector` are coupled to Nightwatch browser state; extracting them means rewriting that coupling.
+- `packages/nightwatch-devtools/src/helpers/browserProxy.ts` is 688 lines.
 
 ## Test coverage gaps
 

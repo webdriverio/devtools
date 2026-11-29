@@ -38,9 +38,7 @@ one is comparable with a trace from another.
 | `pnpm demo:selenium:mobile`  | Selenium against Appium                                          |
 | `pnpm demo:python:mobile`    | Python against Appium                                            |
 
-`pnpm --filter @wdio/selenium-devtools example:<runner>` runs one Selenium
-runner directly — `example:mocha`, `example:jest`, `example:cucumber`, or
-`example:mocha:allure` for the Allure variant.
+`pnpm --filter @wdio/selenium-devtools example:mocha`, `example:mocha:allure` (the Allure variant), `example:jest` or `example:cucumber` runs one Selenium runner directly.
 
 `DEVTOOLS_MODE=trace` flips a demo to trace mode; the default is live.
 The Python adapter does not read it, so the pytest example's `conftest.py`

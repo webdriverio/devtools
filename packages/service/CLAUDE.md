@@ -32,7 +32,7 @@ Accepted residual: a navigation that has not committed when the anchor is read s
 Caps are eslint `warn`, not a CI gate.
 
 - `packages/service/src/index.ts` is over the cap. The command-hook family (`beforeCommand`/`afterCommand`/`#commandStack`/`#drainAfterLiveCommand`) is the next extraction; `before()` is also over the function cap.
-- `packages/service/src/session.ts` is over the cap (~603 logic lines).
+- `packages/service/src/session.ts` is over the cap (821 lines).
 
 ## Test coverage gaps
 
