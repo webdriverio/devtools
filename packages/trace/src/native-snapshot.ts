@@ -47,7 +47,7 @@ function serializeTree(
 function locateElements(
   pageSource: string,
   platform: NativePlatform,
-  jsonTree: JSONElement | null
+  jsonTree: JSONElement
 ): ElementWithLocators[] {
   try {
     return generateAllElementLocators(pageSource, {
@@ -55,7 +55,7 @@ function locateElements(
       viewportSize: UNBOUNDED_VIEWPORT,
       filters: getDefaultFilters(platform, false),
       inViewportOnly: false,
-      tree: jsonTree ?? undefined
+      tree: jsonTree
     })
   } catch (err) {
     // The text is the primary deliverable; a locator failure costs the element list alone.
@@ -83,7 +83,9 @@ export function nativeSnapshotFromPageSource(
     )
     return undefined
   }
-  const elements = locateElements(pageSource, platform, jsonTree)
+  const elements = jsonTree
+    ? locateElements(pageSource, platform, jsonTree)
+    : []
   try {
     return {
       snapshotText: serializeTree(jsonTree, pageSource, platform),

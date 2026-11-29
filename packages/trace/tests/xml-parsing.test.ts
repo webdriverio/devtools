@@ -1,6 +1,9 @@
 import { describe, it, expect } from 'vitest'
 import {
+  checkXPathUniqueness,
   countAttributeOccurrences,
+  evaluateXPath,
+  xmlToDOM,
   xmlToJSON
 } from '../src/locators/xml-parsing.js'
 
@@ -123,5 +126,21 @@ describe('countAttributeOccurrences', () => {
   it('matches a bare ampersand a WebView source leaves unescaped', () => {
     const xml = '<A href="?a=1&b=2"/>'
     expect(countAttributeOccurrences(xml, 'href', '?a=1&b=2')).toBe(1)
+  })
+})
+
+describe('checkXPathUniqueness', () => {
+  it('indexes the target itself when an earlier match shares its bounds', () => {
+    const row =
+      '<android.widget.LinearLayout resource-id="app:id/row" bounds="[0,200][1080,320]"/>'
+    const doc = xmlToDOM(`<hierarchy>${row}${row}</hierarchy>`)!
+    const xpath = '//android.widget.LinearLayout[@resource-id="app:id/row"]'
+    const second = evaluateXPath(doc, xpath)[1]
+
+    expect(checkXPathUniqueness(doc, xpath, second)).toEqual({
+      isUnique: false,
+      index: 2,
+      totalMatches: 2
+    })
   })
 })

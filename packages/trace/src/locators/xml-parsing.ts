@@ -259,14 +259,13 @@ export function checkXPathUniqueness(
 
     // Not unique - find index of target node if provided
     if (targetNode) {
-      for (let i = 0; i < nodes.length; i++) {
-        if (nodes[i] === targetNode || isSameElement(nodes[i], targetNode)) {
-          return {
-            isUnique: false,
-            index: i + 1, // 1-based index for XPath
-            totalMatches
-          }
-        }
+      // Identity first: two same-tag nodes with equal bounds would otherwise share the first one's index.
+      let i = nodes.indexOf(targetNode)
+      if (i === -1) {
+        i = nodes.findIndex((node) => isSameElement(node, targetNode))
+      }
+      if (i !== -1) {
+        return { isUnique: false, index: i + 1, totalMatches }
       }
     }
 
