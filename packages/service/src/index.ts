@@ -186,6 +186,8 @@ export default class DevToolsHookService implements Services.ServiceInstance {
   /** Wall-clock ms at the current test's start, set in beforeTest/beforeScenario;
    *  the lower bound of that test's video frame window (per-test slicing). */
   #currentTestStartWallTime = 0
+  /** The session the current test or scenario started on; a hook that ends or reloads it leaves no page of the test to capture. */
+  #testSessionId?: string
   #awaitingInitialCapture = true
   #initialCaptureAttempts = 0
 
@@ -430,6 +432,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
   }) {
     this.resetStack()
     this.#currentTestStartWallTime = Date.now()
+    this.#testSessionId = this.#browser?.sessionId
     this.#awaitingInitialCapture = true
     this.#initialCaptureAttempts = 0
     this.#currentStepIndex = 0
@@ -466,6 +469,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
   beforeTest(test?: { file?: string; title?: string; fullTitle?: string }) {
     this.resetStack()
     this.#currentTestStartWallTime = Date.now()
+    this.#testSessionId = this.#browser?.sessionId
     this.#awaitingInitialCapture = true
     this.#initialCaptureAttempts = 0
 
@@ -512,13 +516,22 @@ export default class DevToolsHookService implements Services.ServiceInstance {
   // afterStep fires right after each step, so the failing assertion lands next
   // to the step's actions rather than after reloadSession at scenario end.
   async afterStep(
-    _step?: unknown,
-    _scenario?: unknown,
-    result?: { error?: unknown }
+    step?: { id?: string },
+    scenario?: { steps?: readonly { id?: string }[] },
+    result?: { error?: unknown; passed?: boolean }
   ) {
     await this.#closeOpenWaits(result?.error, Date.now())
     this.#currentStepUid = undefined
     this.#assertionTracker.handleOutcome(result?.error)
+    // Cucumber runs AfterStep hooks before the user's After hooks, which can end
+    // or reload the session, so the page the scenario ended on is captured here:
+    // at its last step, or at a failed one, after which the rest are skipped.
+    const steps = scenario?.steps
+    const lastStep =
+      step?.id !== undefined && steps?.[steps.length - 1]?.id === step.id
+    if (lastStep || result?.error !== undefined || result?.passed === false) {
+      await this.#finalizePerScenario()
+    }
   }
 
   /** Stamp final state + the tracker's 0-based attempt onto the test's metadata
@@ -562,7 +575,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
         endTime
       )
     }
-    await this.#finalizePerScenario()
+    await this.#finalizeOnTestSession()
     await this.#emitTestArtifacts(uid, isFailedResult(result))
   }
 
@@ -579,8 +592,20 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     if (uid) {
       this.#stampOutcome(uid, result, endTime)
     }
-    await this.#finalizePerScenario()
+    await this.#finalizeOnTestSession()
     await this.#emitTestArtifacts(uid, isFailedResult(result))
+  }
+
+  /** The end-of-test capture, unless a hook replaced the session the test ran on: the new session's blank page is not the test's last state. */
+  async #finalizeOnTestSession() {
+    const sessionId = this.#browser?.sessionId
+    if (this.#testSessionId && sessionId !== this.#testSessionId) {
+      log.info(
+        'The session was replaced after the test ran, so its last page is not captured again'
+      )
+      return
+    }
+    await this.#finalizePerScenario()
   }
 
   /** At test end, while the per-test hook is still open: eager-flush this test's
