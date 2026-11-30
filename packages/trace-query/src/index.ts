@@ -25,6 +25,12 @@ export { openTrace, openTraceSource } from './open-trace.js'
 export { traceSummary } from './summary.js'
 export { traceScreenshot } from './trace-screenshot.js'
 export { traceSnapshot } from './trace-snapshot.js'
+export {
+  asTraceData,
+  TRACE_DATA_ENVELOPE_CHARS,
+  TRACE_DATA_NOTE,
+  TRACE_DATA_TAG
+} from './trace-data.js'
 export { traceTranscript } from './transcript.js'
 export { TRACE_OUTCOME, type TraceOutcome } from '@wdio/devtools-shared'
 export type {

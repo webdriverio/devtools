@@ -7,6 +7,7 @@ import {
   type TracePlayerData
 } from '@wdio/devtools-shared'
 import { collectErrors } from '../src/errors.js'
+import type { TraceState } from '../src/open-trace.js'
 import {
   failedBranches,
   stepsFailedOnTheirOwn,
@@ -117,7 +118,7 @@ describe('stepsFailedOnTheirOwn', () => {
     expect(stepsFailedOnTheirOwn(data, new Set()).map((s) => s.callId)).toEqual(
       ['hook']
     )
-    expect(collectErrors(data)).toEqual([
+    expect(collectErrors({ data } as TraceState)).toEqual([
       expect.objectContaining({ kind: 'step', callId: 'hook' })
     ])
   })

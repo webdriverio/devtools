@@ -15,6 +15,7 @@ import { describeUrl, downloadTrace, httpsGet } from './download.js'
 import { checkedFile, fileZipSource } from './file-source.js'
 import { guardedRealPath } from './local-paths.js'
 import { traceInFolder } from './output-folder.js'
+import { traceRedactor, type TraceRedactor } from './redaction.js'
 import type {
   HttpGet,
   OpenedTrace,
@@ -24,12 +25,15 @@ import type {
   TraceTarget
 } from './types.js'
 
-/** What a query reads behind a handle: the parsed payload, the archive for entries read on demand, and the test it was opened for. */
+/** What a query reads behind a handle: the parsed payload, the archive for entries read on demand, the test it was opened for, and the redactor unless redaction is off. */
 export interface TraceState {
   data: TracePlayerData
   archive: TraceArchive
   test?: TraceSelection
+  redactor?: TraceRedactor
 }
+
+type ReadOptions = Pick<OpenTraceOptions, 'maxInflatedBytes' | 'redact'>
 
 // The payload's shape follows shared, so it stays behind the handle rather than on the published API.
 const states = new WeakMap<TraceHandle, TraceState>()
@@ -38,25 +42,35 @@ const URL_SCHEME = /^[a-z][a-z\d+.-]*:\/\//i
 
 async function handleFor(
   source: ZipSource,
-  maxInflatedBytes: number,
+  options: ReadOptions,
   test?: TraceSelection
 ): Promise<TraceHandle> {
   const archive = await openTraceArchive(source)
-  const data = await readTracePayload(archive, maxInflatedBytes)
+  const data = await readTracePayload(
+    archive,
+    options.maxInflatedBytes ?? DEFAULT_MAX_INFLATED_BYTES
+  )
   const handle = Object.freeze({}) as TraceHandle
-  states.set(handle, { data, archive, ...(test ? { test } : {}) })
+  const redactor =
+    options.redact === false ? undefined : traceRedactor(data.trace)
+  // The manifest the title came from was written by the run, so it is redacted like the trace.
+  const shownTest =
+    test && redactor ? { ...test, title: redactor.text(test.title) } : test
+  states.set(handle, {
+    data,
+    archive,
+    ...(shownTest ? { test: shownTest } : {}),
+    ...(redactor ? { redactor } : {})
+  })
   return handle
 }
 
 /** Opens a trace zip from any byte source, reading only the entries the payload is built from. */
 export function openTraceSource(
   source: ZipSource,
-  options: Pick<OpenTraceOptions, 'maxInflatedBytes'> = {}
+  options: ReadOptions = {}
 ): Promise<TraceHandle> {
-  return handleFor(
-    source,
-    options.maxInflatedBytes ?? DEFAULT_MAX_INFLATED_BYTES
-  )
+  return handleFor(source, options)
 }
 
 export function traceStateOf(handle: TraceHandle): TraceState {
@@ -84,15 +98,12 @@ async function openLocal(
       `Cannot open ${file.path}: it is larger than the ${maxZipBytes}-byte limit`
     )
   }
-  const handle = await handleFor(
-    fileZipSource(file),
-    options.maxInflatedBytes ?? DEFAULT_MAX_INFLATED_BYTES,
-    found.test
-  )
+  const handle = await handleFor(fileZipSource(file), options, found.test)
+  const { test } = traceStateOf(handle)
   return {
     handle,
     source: file.path,
-    ...(found.test ? { test: found.test } : {})
+    ...(test ? { test } : {})
   }
 }
 
@@ -110,10 +121,7 @@ async function openRemote(
     },
     get
   )
-  const handle = await handleFor(
-    bytesZipSource(bytes),
-    options.maxInflatedBytes ?? DEFAULT_MAX_INFLATED_BYTES
-  )
+  const handle = await handleFor(bytesZipSource(bytes), options)
   return { handle, source: describeUrl(location) }
 }
 

@@ -8,8 +8,9 @@ import {
   type TraceActionGroupNode,
   type TracePlayerData
 } from '@wdio/devtools-shared'
-import { clipText } from './budget.js'
 import { MAX_TITLE_CHARS } from './constants.js'
+import type { TraceState } from './open-trace.js'
+import { returnedText } from './returned-text.js'
 import type { FailedStep, TestNode } from './types.js'
 
 function stepsIn(
@@ -26,14 +27,19 @@ function allSteps(
 
 /** The suites, tests and steps of the action tree, each with its outcome. */
 export function testTree(
-  data: TracePlayerData,
+  state: TraceState,
   retried: ReadonlySet<CommandLog>
 ): TestNode[] {
+  const { data } = state
   const build = (step: TraceActionGroupNode): TestNode => {
     const children = stepsIn(step.children).map(build)
     return {
       callId: step.callId,
-      title: clipText(step.title, MAX_TITLE_CHARS),
+      title: returnedText(step.title, {
+        state,
+        kind: 'title',
+        maxChars: MAX_TITLE_CHARS
+      }),
       outcome: stepOutcome(step, data.trace.commands, retried),
       ...(children.length ? { children } : {})
     }

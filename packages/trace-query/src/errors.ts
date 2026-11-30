@@ -2,12 +2,11 @@ import {
   isFailedRequest,
   retriedRows,
   type ConsoleLog,
-  type NetworkRequest,
-  type TracePlayerData
+  type NetworkRequest
 } from '@wdio/devtools-shared'
 import { actionTree } from './action-list.js'
 import { ownFailure, sinceStart } from './actions.js'
-import { clipText, pageOf, queryBudgetOf } from './budget.js'
+import { pageOf, queryBudgetOf } from './budget.js'
 import { consoleText } from './console-text.js'
 import {
   ACTION_STATUS,
@@ -16,7 +15,8 @@ import {
   PAGE_SCOPE,
   TRACE_ERROR_KIND
 } from './constants.js'
-import { traceStateOf } from './open-trace.js'
+import { traceStateOf, type TraceState } from './open-trace.js'
+import { returnedText } from './returned-text.js'
 import { stepsFailedOnTheirOwn } from './steps.js'
 import type {
   ActionNode,
@@ -36,24 +36,40 @@ function requestMessage(request: NetworkRequest): string {
   return `HTTP ${request.status} ${request.statusText ?? ''}`.trim()
 }
 
-function actionError(action: OrderedAction): TraceError {
+function titleOf(state: TraceState, title: string): string {
+  return returnedText(title, {
+    state,
+    kind: 'title',
+    maxChars: MAX_TITLE_CHARS
+  })
+}
+
+function messageOf(
+  state: TraceState,
+  message: string,
+  kind: 'error' | 'console' = 'error'
+): string {
+  return returnedText(message, { state, kind, maxChars: MAX_LIST_TEXT_CHARS })
+}
+
+function actionError(state: TraceState, action: OrderedAction): TraceError {
   const { command } = action
   return {
     kind: TRACE_ERROR_KIND.ACTION,
     timeMs: action.startMs,
     callId: action.callId,
-    title: clipText(command.title ?? command.command, MAX_TITLE_CHARS),
-    message: clipText(ownFailure(command) ?? '', MAX_LIST_TEXT_CHARS)
+    title: titleOf(state, command.title ?? command.command),
+    message: messageOf(state, ownFailure(command) ?? '')
   }
 }
 
-function stepError(data: TracePlayerData, step: FailedStep): TraceError {
+function stepError(state: TraceState, step: FailedStep): TraceError {
   return {
     kind: TRACE_ERROR_KIND.STEP,
-    timeMs: sinceStart(data, step.startTime),
+    timeMs: sinceStart(state.data, step.startTime),
     callId: step.callId,
-    title: clipText(step.title, MAX_TITLE_CHARS),
-    message: clipText(step.error, MAX_LIST_TEXT_CHARS)
+    title: titleOf(state, step.title),
+    message: messageOf(state, step.error)
   }
 }
 
@@ -74,56 +90,58 @@ function lastStartedBefore(tree: readonly ActionNode[]): LastStarted {
 }
 
 function consoleError(
-  data: TracePlayerData,
+  state: TraceState,
   log: ConsoleLog,
   near: LastStarted
 ): TraceError {
-  const timeMs = sinceStart(data, log.timestamp)
+  const timeMs = sinceStart(state.data, log.timestamp)
   return {
     kind: TRACE_ERROR_KIND.CONSOLE,
     timeMs,
     ...near(timeMs),
-    message: clipText(consoleText(log), MAX_LIST_TEXT_CHARS)
+    message: messageOf(state, consoleText(log), 'console')
   }
 }
 
 function requestError(
-  data: TracePlayerData,
+  state: TraceState,
   request: NetworkRequest,
   near: LastStarted
 ): TraceError {
-  const timeMs = sinceStart(data, request.startTime)
+  const timeMs = sinceStart(state.data, request.startTime)
+  const listed = { state, maxChars: MAX_LIST_TEXT_CHARS }
   return {
     kind: TRACE_ERROR_KIND.REQUEST,
     timeMs,
     ...near(timeMs),
-    message: clipText(requestMessage(request), MAX_LIST_TEXT_CHARS),
+    message: messageOf(state, requestMessage(request)),
     ...(request.method
-      ? { method: clipText(request.method, MAX_LIST_TEXT_CHARS) }
+      ? { method: returnedText(request.method, { ...listed, kind: 'method' }) }
       : {}),
-    url: clipText(request.url, MAX_LIST_TEXT_CHARS),
+    url: returnedText(request.url, { ...listed, kind: 'url' }),
     ...(request.status !== undefined ? { status: request.status } : {})
   }
 }
 
 /** Failed top-level actions, steps that failed on their own, console errors and failed requests, by time. */
-export function collectErrors(data: TracePlayerData): TraceError[] {
+export function collectErrors(state: TraceState): TraceError[] {
+  const { data } = state
   const { consoleLogs, networkRequests, commands } = data.trace
   const tree = actionTree(data)
   const near = lastStartedBefore(tree)
   return [
     ...tree
       .filter((node) => node.status === ACTION_STATUS.FAILED)
-      .map((node) => actionError(node.action)),
+      .map((node) => actionError(state, node.action)),
     ...stepsFailedOnTheirOwn(data, retriedRows(commands)).map((step) =>
-      stepError(data, step)
+      stepError(state, step)
     ),
     ...consoleLogs
       .filter((log) => log.type === 'error')
-      .map((log) => consoleError(data, log, near)),
+      .map((log) => consoleError(state, log, near)),
     ...networkRequests
       .filter(isFailedRequest)
-      .map((request) => requestError(data, request, near))
+      .map((request) => requestError(state, request, near))
   ].sort((a, b) => a.timeMs - b.timeMs)
 }
 
@@ -133,7 +151,7 @@ export function traceErrors(
   request: PageRequest = {}
 ): Page<TraceError> {
   queryBudgetOf(request.maxChars)
-  return pageOf(collectErrors(traceStateOf(handle).data), request, {
+  return pageOf(collectErrors(traceStateOf(handle)), request, {
     scope: PAGE_SCOPE.ERRORS
   })
 }

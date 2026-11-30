@@ -1,15 +1,18 @@
-import { clipText, itemBudget, pageOf, queryBudgetOf } from './budget.js'
+import { itemBudget, pageOf, queryBudgetOf } from './budget.js'
 import { PAGE_SCOPE } from './constants.js'
-import { traceStateOf } from './open-trace.js'
+import { traceStateOf, type TraceState } from './open-trace.js'
+import { returnedText } from './returned-text.js'
 import type { Page, PageRequest, TraceHandle } from './types.js'
 
 // A page always holds one line, so a line is cut until its JSON form, quotes and escapes included, fits the page.
-function lineWithin(line: string, budget: number): string {
+function lineWithin(state: TraceState, line: string, budget: number): string {
+  const cutTo = (maxChars: number) =>
+    returnedText(line, { state, kind: 'transcript', maxChars })
   let max = budget
-  let cut = line
+  let cut = cutTo(max)
   while (JSON.stringify(cut).length > budget && max > 1) {
     max = Math.max(1, max - (JSON.stringify(cut).length - budget))
-    cut = clipText(line, max)
+    cut = cutTo(max)
   }
   return cut
 }
@@ -20,7 +23,8 @@ export function traceTranscript(
   request: PageRequest = {}
 ): Page<string> | undefined {
   queryBudgetOf(request.maxChars)
-  const { transcript } = traceStateOf(handle).data
+  const state = traceStateOf(handle)
+  const { transcript } = state.data
   if (transcript === undefined) {
     return undefined
   }
@@ -30,7 +34,7 @@ export function traceTranscript(
     itemBudget(lines.length, request.maxChars, PAGE_SCOPE.TRANSCRIPT)
   )
   return pageOf(
-    lines.map((line) => lineWithin(line, budget)),
+    lines.map((line) => lineWithin(state, line, budget)),
     request,
     { scope: PAGE_SCOPE.TRANSCRIPT }
   )

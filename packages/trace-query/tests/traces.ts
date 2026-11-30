@@ -7,13 +7,16 @@ import {
   type CommandLog,
   type ConsoleLog,
   type NetworkRequest,
-  type TestMetadataMap
+  type TestMetadataMap,
+  type TraceMutation
 } from '@wdio/devtools-shared'
 import { exportTraceZip } from '@wdio/devtools-trace/trace-exporter'
 import { bytesZipSource } from '@wdio/devtools-trace/trace-reader'
 import type { TraceFormatManifest } from '../../trace/tests/fixtures/trace-formats/fixture-manifest.js'
 import { openTraceSource } from '../src/open-trace.js'
-import type { TraceHandle } from '../src/types.js'
+import type { OpenTraceOptions, TraceHandle } from '../src/types.js'
+
+type ReadOptions = Pick<OpenTraceOptions, 'redact'>
 
 const FIXTURE_DIR = new URL(
   '../../trace/tests/fixtures/trace-formats/',
@@ -36,12 +39,17 @@ export function fixtureBytes(zipName: string): Uint8Array {
   return new Uint8Array(readFileSync(new URL(zipName, FIXTURE_DIR)))
 }
 
-export function openFixture(zipName: string): Promise<TraceHandle> {
-  return openTraceSource(bytesZipSource(fixtureBytes(zipName)))
+export function openFixture(
+  zipName: string,
+  options: ReadOptions = {}
+): Promise<TraceHandle> {
+  return openTraceSource(bytesZipSource(fixtureBytes(zipName)), options)
 }
 
 export interface WrittenRun {
   commands: CommandLog[]
+  /** The recorded DOM, as the collector serializes it. */
+  mutations?: TraceMutation[]
   consoleLogs?: ConsoleLog[]
   networkRequests?: NetworkRequest[]
   sources?: Record<string, string>
@@ -54,10 +62,13 @@ export interface WrittenRun {
 }
 
 /** A run written to a zip by this checkout's writer, then opened as a caller would. */
-export async function openWritten(run: WrittenRun): Promise<TraceHandle> {
+export async function openWritten(
+  run: WrittenRun,
+  options: ReadOptions = {}
+): Promise<TraceHandle> {
   const zip = await exportTraceZip(
     {
-      mutations: [],
+      mutations: run.mutations ?? [],
       logs: [],
       consoleLogs: run.consoleLogs ?? [],
       networkRequests: run.networkRequests ?? [],
@@ -77,7 +88,7 @@ export async function openWritten(run: WrittenRun): Promise<TraceHandle> {
       testMetadata: run.testMetadata
     }
   )
-  return openTraceSource(bytesZipSource(new Uint8Array(zip)))
+  return openTraceSource(bytesZipSource(new Uint8Array(zip)), options)
 }
 
 /** Every page of a listing, from the first to the one without a cursor. */

@@ -53,6 +53,8 @@ export interface OpenTraceOptions {
   maxZipBytes?: number
   /** Most the entries a trace's payload is built from may declare inflating to, in bytes. */
   maxInflatedBytes?: number
+  /** Mask credential headers and values typed into password fields in every result; on unless false. */
+  redact?: boolean
 }
 
 /** Which test to open, as a span or a manifest names it; uid and spec file together, since tests with the same title share a uid. */

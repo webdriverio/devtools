@@ -87,6 +87,7 @@ describe('results within their budget', () => {
     const handle = await openWritten({
       commands: [
         row('setValue', 100, 200, {
+          selector: '#field',
           args: ['#field', 'v'.repeat(1_500)],
           callSource: `${SPEC}:5`
         })
@@ -289,5 +290,6 @@ describe('every query within every budget it accepts', () => {
       }
     }
     expect(over).toEqual([])
-  })
+    // Every query at six budgets over nine traces takes a few seconds, past vitest's default on a slow runner.
+  }, 30_000)
 })

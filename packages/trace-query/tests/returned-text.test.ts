@@ -1,25 +1,36 @@
 import { describe, expect, it, vi } from 'vitest'
+import { traceActionDetail } from '../src/action-detail.js'
+import { traceActions } from '../src/action-list.js'
+import { orderedActions } from '../src/actions.js'
 import { traceConsole } from '../src/console.js'
+import { traceErrors } from '../src/errors.js'
 import { traceNetwork } from '../src/network.js'
 import { traceNetworkRequest } from '../src/network-request.js'
 import type { TextContext } from '../src/returned-text.js'
 import { traceScreenshot } from '../src/trace-screenshot.js'
 import { traceSnapshot } from '../src/trace-snapshot.js'
 import { traceStateOf } from '../src/open-trace.js'
+import { traceSummary } from '../src/summary.js'
+import { traceTranscript } from '../src/transcript.js'
 import type { ScreenshotImage } from '../src/types.js'
 import {
   openChromeTrace,
   openResourceTimingTrace
 } from './console-network-traces.js'
 import { openNativeTrace } from './page-state-traces.js'
-import { openFixture } from './traces.js'
+import { allPages, fixtures, openFixture } from './traces.js'
 
 // Redaction and untrusted-data marking hook in at returnedText, so every text a query returns must carry its mark.
 vi.mock('../src/returned-text.js', async () => {
   const { clipText } = await import('../src/budget.js')
+  const returnedText = (text: string, context: TextContext) =>
+    `<<${clipText(text, context.maxChars)}>>`
   return {
-    returnedText: (text: string, context: TextContext) =>
-      `<<${clipText(text, context.maxChars)}>>`
+    returnedText,
+    returnedValue: (value: unknown, context: TextContext) => {
+      const json = JSON.stringify(value) as string | undefined
+      return json === undefined ? undefined : returnedText(json, context)
+    }
   }
 })
 
@@ -38,16 +49,18 @@ const OWN_FIELDS = [
 
 const OWN = new Set(OWN_FIELDS)
 
-/** Every string a result holds, with its path, header names included, minus the fields this package writes itself. */
+/** Every string a result holds, with its path, header names included, minus the fields this package writes itself; a list's items are named by the list's field. */
 function returnedStrings(
   value: unknown,
   own: ReadonlySet<string>,
   path: string[] = []
 ): string[][] {
-  const last = path[path.length - 1] ?? ''
+  const field =
+    [...path].reverse().find((segment) => !/^\d+$/.test(segment)) ?? ''
   if (typeof value === 'string') {
-    return own.has(last) ? [] : [[path.join('.'), value]]
+    return own.has(field) ? [] : [[path.join('.'), value]]
   }
+  const last = path[path.length - 1] ?? ''
   if (Array.isArray(value)) {
     return value.flatMap((item, at) =>
       returnedStrings(item, own, [...path, `${at}`])
@@ -98,8 +111,8 @@ describe('returnedText', () => {
     }
   )
 
-  // The capture's callId and title name the action, as the action queries return them, not page text.
-  const PAGE_STATE_OWN = new Set([...OWN_FIELDS, 'callId', 'title', 'mimeType'])
+  // A capture's callId names the action; its title is the action's, returned through the same exit as the action queries' titles.
+  const PAGE_STATE_OWN = new Set([...OWN_FIELDS, 'callId', 'mimeType'])
 
   it.each([
     ['a web page', 'selenium-mocha-2026-11-10-ee505b9c.zip', 'call@15'],
@@ -116,11 +129,13 @@ describe('returnedText', () => {
     }
   )
 
-  it('returns no page text with a screenshot, only the image and its own fields', async () => {
+  it("marks the capture's title, the only text beside a screenshot's image", async () => {
     const shot = await traceScreenshot(await openNativeTrace(), 'call@2')
     const { bytes, ...fields } = shot as ScreenshotImage
     expect(bytes.byteLength).toBeGreaterThan(0)
-    expect(returnedStrings(fields, PAGE_STATE_OWN)).toEqual([])
+    expect(returnedStrings(fields, PAGE_STATE_OWN)).toEqual([
+      ['capture.title', expect.stringMatching(MARK)]
+    ])
   })
 
   it('marks why a screenshot did not come back', async () => {
@@ -130,5 +145,41 @@ describe('returnedText', () => {
     const shot = await traceScreenshot(trace, 'call@1')
     expect(shot).toHaveProperty('unavailable')
     expect(unmarked(shot, PAGE_STATE_OWN)).toEqual([])
+  })
+
+  // Ids, statuses and outcomes are this package's; `children` and `parent` of a detail name actions by callId.
+  const ACTION_OWN = new Set([
+    'callId',
+    'status',
+    'outcome',
+    'kind',
+    'nextCursor',
+    'parent',
+    'children'
+  ])
+
+  describe.each(fixtures)('over $zipName', ({ zipName }) => {
+    it('marks every text of the summary, errors, actions and transcript', async () => {
+      const handle = await openFixture(zipName)
+      const results = [
+        traceSummary(handle),
+        ...allPages((cursor) => traceErrors(handle, { cursor })),
+        ...allPages((cursor) => traceActions(handle, { cursor })),
+        ...(traceTranscript(handle)
+          ? allPages((cursor) => traceTranscript(handle, { cursor })!)
+          : [])
+      ]
+      expect(returnedStrings(results, ACTION_OWN).length).toBeGreaterThan(0)
+      expect(unmarked(results, ACTION_OWN)).toEqual([])
+    })
+
+    it("marks every text of each action's detail, its source lines included", async () => {
+      const handle = await openFixture(zipName)
+      const details = orderedActions(traceStateOf(handle).data).map(
+        ({ callId }) => traceActionDetail(handle, callId)
+      )
+      expect(details.some((detail) => detail.source)).toBe(true)
+      expect(unmarked(details, ACTION_OWN)).toEqual([])
+    })
   })
 })

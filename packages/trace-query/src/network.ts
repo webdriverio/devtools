@@ -10,7 +10,7 @@ import {
   ownRequestType,
   ownStatusKind
 } from './own-unions.js'
-import { returnedText } from './returned-text.js'
+import { matchedText, returnedText } from './returned-text.js'
 import { mainOrigin, withoutOrigin } from './short-url.js'
 import type {
   NetworkPage,
@@ -87,7 +87,11 @@ function matchingRequests(
   return [...state.data.trace.networkRequests]
     .sort((a, b) => a.startTime - b.startTime)
     .filter((request) => overlaps(request, range))
-    .filter((request) => !needle || request.url.toLowerCase().includes(needle))
+    .filter(
+      (request) =>
+        !needle ||
+        matchedText(state, request.url).toLowerCase().includes(needle)
+    )
 }
 
 /** Requests in time order, filtered by status kind, URL and the time around an action; no headers or bodies. */

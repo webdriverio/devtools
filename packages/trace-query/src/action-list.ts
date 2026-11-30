@@ -14,7 +14,8 @@ import {
   MIN_TEXT_CHARS,
   PAGE_SCOPE
 } from './constants.js'
-import { traceStateOf } from './open-trace.js'
+import { traceStateOf, type TraceState } from './open-trace.js'
+import { returnedText } from './returned-text.js'
 import { commandsOfStep } from './steps.js'
 import type {
   ActionNode,
@@ -38,29 +39,46 @@ export function actionTree(data: TracePlayerData): ActionNode[] {
   return nestCommands(ordered.map(({ command }) => command)).map(toNode)
 }
 
-function toRow({ action, status, children }: ActionNode): ActionRow {
+function toRow(
+  state: TraceState,
+  { action, status, children }: ActionNode
+): ActionRow {
   const error = ownFailure(action.command)
   return {
     callId: action.callId,
-    title: clipText(
-      action.command.title ?? action.command.command,
-      MAX_TITLE_CHARS
-    ),
+    title: returnedText(action.command.title ?? action.command.command, {
+      state,
+      kind: 'title',
+      maxChars: MAX_TITLE_CHARS
+    }),
     startMs: action.startMs,
     durationMs: action.endMs - action.startMs,
     ...(status === ACTION_STATUS.PASSED ? {} : { status }),
-    ...(error ? { error: clipText(error, MAX_LIST_TEXT_CHARS) } : {}),
-    ...listedChildren(children)
+    ...(error
+      ? {
+          error: returnedText(error, {
+            state,
+            kind: 'error',
+            maxChars: MAX_LIST_TEXT_CHARS
+          })
+        }
+      : {}),
+    ...listedChildren(state, children)
   }
 }
 
 function listedChildren(
+  state: TraceState,
   children: readonly ActionNode[]
 ): Pick<ActionRow, 'children' | 'omittedChildren'> {
   const omitted = children.length - MAX_LISTED_CHILDREN
   return {
     ...(children.length
-      ? { children: children.slice(0, MAX_LISTED_CHILDREN).map(toRow) }
+      ? {
+          children: children
+            .slice(0, MAX_LISTED_CHILDREN)
+            .map((child) => toRow(state, child))
+        }
       : {}),
     ...(omitted > 0 ? { omittedChildren: omitted } : {})
   }
@@ -137,7 +155,8 @@ export function traceActions(
   query: ActionQuery = {}
 ): Page<ActionRow> {
   queryBudgetOf(query.maxChars)
-  const { data } = traceStateOf(handle)
+  const state = traceStateOf(handle)
+  const { data } = state
   const { status, group, fromMs, toMs } = query
   const scope = JSON.stringify([
     PAGE_SCOPE.ACTIONS,
@@ -146,7 +165,9 @@ export function traceActions(
     fromMs,
     toMs
   ])
-  const rows = actionTree(data).filter(matcher(data, query)).map(toRow)
+  const rows = actionTree(data)
+    .filter(matcher(data, query))
+    .map((node) => toRow(state, node))
   const budget = itemBudget(rows.length, query.maxChars, scope)
   return pageOf(
     rows.map((row) => rowWithin(row, budget)),

@@ -239,6 +239,20 @@ export function isKeyboardCommand(command: string): boolean {
   return KEYBOARD_COMMANDS.has(command)
 }
 
+/** Where a command that types text types it, as its trace method says: into the element it names (`fill`), or wherever focus is (`press`); undefined for one that types nothing. A trace's rows carry these names, since the reader names each action by the first command mapped to it. */
+export function typingTargetOf(
+  command: string
+): 'element' | 'focus' | undefined {
+  const method = Object.prototype.hasOwnProperty.call(ACTION_MAP, command)
+    ? ACTION_MAP[command]!.method
+    : undefined
+  return method === 'fill'
+    ? 'element'
+    : method === 'press'
+      ? 'focus'
+      : undefined
+}
+
 /** Input commands the trace vocabulary deliberately doesn't name: Nightwatch's
  *  low-level mouse and value API, and the WebDriver protocol commands WDIO runs
  *  its own hooks for inside `click`/`setValue`, so a nested one must stay input.

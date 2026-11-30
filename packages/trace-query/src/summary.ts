@@ -15,7 +15,8 @@ import {
   TRACE_ERROR_KIND
 } from './constants.js'
 import { collectErrors } from './errors.js'
-import { traceStateOf } from './open-trace.js'
+import { traceStateOf, type TraceState } from './open-trace.js'
+import { returnedText } from './returned-text.js'
 import { failedBranches, testTree, treeWithin } from './steps.js'
 import type {
   PageRequest,
@@ -25,7 +26,15 @@ import type {
   TraceSummary
 } from './types.js'
 
-function browserOf(metadata: Metadata): string | undefined {
+function runInfo(state: TraceState, text: string): string {
+  return returnedText(text, {
+    state,
+    kind: 'run-info',
+    maxChars: MAX_TITLE_CHARS
+  })
+}
+
+function browserOf(state: TraceState, metadata: Metadata): string | undefined {
   const capabilities = metadata.capabilities as
     { browserName?: unknown; browserVersion?: unknown } | undefined
   const name = capabilities?.browserName
@@ -35,7 +44,7 @@ function browserOf(metadata: Metadata): string | undefined {
   const version = capabilities?.browserVersion
   const label =
     typeof version === 'string' && version ? `${name} ${version}` : name
-  return clipText(label, MAX_TITLE_CHARS)
+  return runInfo(state, label)
 }
 
 // A failed trace is explained by an action or a step that failed; a console line or request there is a symptom, not the cause.
@@ -113,20 +122,21 @@ export function traceSummary(
   request: Pick<PageRequest, 'maxChars'> = {}
 ): TraceSummary {
   const budget = queryBudgetOf(request.maxChars)
-  const { data } = traceStateOf(handle)
+  const state = traceStateOf(handle)
+  const { data } = state
   const { metadata, commands } = data.trace
-  const errors = collectErrors(data)
+  const errors = collectErrors(state)
   const count = (kind: TraceError['kind']) =>
     errors.filter((error) => error.kind === kind).length
   const outcome = traceOutcome(data)
-  const browser = browserOf(metadata)
+  const browser = browserOf(state, metadata)
   const error = firstError(errors, outcome)
   return summaryWithin(
     {
-      ...(metadata.runner ? { runner: metadata.runner } : {}),
+      ...(metadata.runner ? { runner: runInfo(state, metadata.runner) } : {}),
       ...(browser ? { browser } : {}),
       ...(metadata.device
-        ? { device: clipText(deviceLabel(metadata.device), MAX_TITLE_CHARS) }
+        ? { device: runInfo(state, deviceLabel(metadata.device)) }
         : {}),
       durationMs: Math.round(data.duration),
       outcome,
@@ -138,7 +148,7 @@ export function traceSummary(
         failedRequests: count(TRACE_ERROR_KIND.REQUEST)
       },
       ...(error ? { firstError: error } : {}),
-      ...boundedTests(testTree(data, retriedRows(commands)), budget)
+      ...boundedTests(testTree(state, retriedRows(commands)), budget)
     },
     budget
   )
