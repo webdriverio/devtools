@@ -14,6 +14,7 @@ import {
   MIN_TEXT_CHARS,
   TRACE_ERROR_KIND
 } from './constants.js'
+import { isPageLine } from './console-text.js'
 import { collectErrors } from './errors.js'
 import { traceStateOf, type TraceState } from './open-trace.js'
 import { returnedText } from './returned-text.js'
@@ -145,6 +146,9 @@ export function traceSummary(
         failedActions: count(TRACE_ERROR_KIND.ACTION),
         failedSteps: count(TRACE_ERROR_KIND.STEP),
         consoleErrors: count(TRACE_ERROR_KIND.CONSOLE),
+        testOutputErrors: data.trace.consoleLogs.filter(
+          (log) => log.type === 'error' && !isPageLine(log)
+        ).length,
         failedRequests: count(TRACE_ERROR_KIND.REQUEST)
       },
       ...(error ? { firstError: error } : {}),
