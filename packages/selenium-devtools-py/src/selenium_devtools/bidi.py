@@ -59,6 +59,7 @@ from .constants import (
     PYTHON_MINIMUM_VERSION,
     SELENIUM_MINIMUM_VERSION,
 )
+from .frames import network_row_id
 from .utils import now_ms, selenium_version
 
 _log = logging.getLogger(f"{LOGGER_NAME}.bidi")
@@ -192,6 +193,11 @@ def event_request_id(params: Dict[str, Any]) -> str:
     return str(request.get("request") or params.get("id") or "")
 
 
+def event_row_id(params: Dict[str, Any]) -> str:
+    """The network row an event belongs to: its request, and which redirect hop of it."""
+    return network_row_id(event_request_id(params), params.get("redirectCount"))
+
+
 def request_sent_kwargs(params: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """kwargs for the initial (pending) network frame, or None if unidentifiable.
 
@@ -206,7 +212,7 @@ def request_sent_kwargs(params: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     start_time = int(event_time or now_ms())
     return {
         **({"wall_time": int(event_time)} if event_time else {}),
-        "request_id": request_id,
+        "request_id": event_row_id(params),
         "url": request.get("url") or "",
         "method": request.get("method") or "GET",
         "status": None,
@@ -226,8 +232,7 @@ def response_completed_kwargs(
     inventing a half-populated entry; the caller holds the event until it is.
     """
     request = params.get("request") or {}
-    request_id = event_request_id(params)
-    prev = pending.get(request_id)
+    prev = pending.get(event_row_id(params))
     if prev is None:
         return None
     response = params.get("response") or {}
@@ -262,8 +267,7 @@ def fetch_error_kwargs(
     Returns None when the matching request wasn't seen yet.
     """
     request = params.get("request") or {}
-    request_id = event_request_id(params)
-    prev = pending.get(request_id)
+    prev = pending.get(event_row_id(params))
     if prev is None:
         return None
     start_time = int(prev.get("start_time") or now_ms())
@@ -639,7 +643,7 @@ def _attach_network(
 
     # selenium runs every event callback on a thread of its own, so a request's events race each other.
     order = threading.Lock()
-    early: Dict[Tuple[str, Any], Tuple[Dict[str, Any], CloseBuilder, str]] = {}
+    early: Dict[str, Tuple[Dict[str, Any], CloseBuilder, str]] = {}
     stats["early"] = early
     stats["early_dropped"] = 0
 
@@ -647,9 +651,8 @@ def _attach_network(
         kwargs = build(params, pending)
         if kwargs is None:
             # Its request's thread has not run yet; sent once that frame is, never before it.
-            request_id = event_request_id(params)
-            if request_id:
-                early[(request_id, params.get("redirectCount"))] = (params, build, label)
+            if event_request_id(params):
+                early[event_row_id(params)] = (params, build, label)
                 if len(early) > BIDI_EARLY_EVENT_LIMIT:
                     early.pop(next(iter(early)))
                     stats["early_dropped"] += 1
@@ -678,7 +681,7 @@ def _attach_network(
         if kwargs is None:
             return
         with order:
-            held = early.pop((kwargs["request_id"], params.get("redirectCount")), None)
+            held = early.pop(kwargs["request_id"], None)
             stats["observed"] = True
             pending[kwargs["request_id"]] = kwargs
             guarded(BIDI_NET_BEFORE_REQUEST, lambda: capturer.capture_network(**kwargs))

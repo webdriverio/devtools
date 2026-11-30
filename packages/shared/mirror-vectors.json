@@ -1726,6 +1726,21 @@
         {"name": "an appium: capability alone marks an Appium session", "capabilities": {"browserName": "chrome", "browserVersion": "156.0.1", "appium:options": {}}, "expect": {"major": 156, "affected": true, "ceilings": false}},
         {"name": "an unreadable version", "capabilities": {"browserName": "chrome", "browserVersion": "stable"}, "expect": {"major": null, "affected": false, "ceilings": false}}
       ]
+    },
+    "networkRowId": {
+      "mirrors": {"ts": "core/network-row-id.ts networkRowId", "py": "frames.py network_row_id"},
+      "notes": "The id of the network row a BiDi event belongs to: the request id for a request's first hop, and the request id with the hop's redirectCount for each redirect after it, so a redirect chain lists every hop. redirectCount null means the event carried none.",
+      "cases": [
+        {"name": "the request itself, with no redirectCount", "requestId": "R1", "redirectCount": null, "expect": "R1"},
+        {"name": "the request itself, redirectCount 0", "requestId": "R1", "redirectCount": 0, "expect": "R1"},
+        {"name": "the first redirect", "requestId": "R1", "redirectCount": 1, "expect": "R1#1"},
+        {"name": "a later redirect", "requestId": "R1", "redirectCount": 3, "expect": "R1#3"},
+        {"name": "a whole number JSON gives Python as a float", "requestId": "R1", "redirectCount": 1.0, "expect": "R1#1"},
+        {"name": "a fraction reads as the first hop", "requestId": "R1", "redirectCount": 1.5, "expect": "R1"},
+        {"name": "a negative count reads as the first hop", "requestId": "R1", "redirectCount": -1, "expect": "R1"},
+        {"name": "a count sent as text reads as the first hop", "requestId": "R1", "redirectCount": "2", "expect": "R1"},
+        {"name": "a boolean reads as the first hop", "requestId": "R1", "redirectCount": true, "expect": "R1"}
+      ]
     }
   }
 }
