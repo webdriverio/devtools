@@ -130,7 +130,7 @@ function namesPasswordField(
   )
 }
 
-/** Every value long enough to redact that the trace shows was typed into a password field, in the order typed, at most MAX_TYPED_PASSWORDS. Typing into an element counts when its selector names a password field, or when it has no selector, as a field an adapter could not check counts; typing at the focus counts when the last field the run named was a password field. */
+/** Every value long enough to redact that the trace shows was typed into a password field, in the order typed; refuses a trace with more than MAX_TYPED_PASSWORDS, since redacting only some of them would return the rest. Typing into an element counts when its selector names a password field, or when it has no selector, as a field an adapter could not check counts; typing at the focus counts when the last field the run named was a password field. */
 export function typedPasswords(
   trace: Pick<TraceLog, 'commands' | 'mutations'>
 ): TypedPassword[] {
@@ -163,10 +163,12 @@ export function typedPasswords(
       isRedactableValue(typed.text) &&
       !found.has(typed.text)
     ) {
-      found.set(typed.text, typed)
       if (found.size === MAX_TYPED_PASSWORDS) {
-        break
+        throw new Error(
+          `The trace typed more than ${MAX_TYPED_PASSWORDS} different passwords, too many to redact; open it with redact: false to read it unredacted`
+        )
       }
+      found.set(typed.text, typed)
     }
     if (!target && selector) {
       lastField = selector

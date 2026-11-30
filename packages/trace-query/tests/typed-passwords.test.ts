@@ -135,11 +135,17 @@ describe('typedPasswords', () => {
     ).toEqual(['hunter22'])
   })
 
-  it(`learns at most ${MAX_TYPED_PASSWORDS} values`, () => {
-    const commands = Array.from({ length: MAX_TYPED_PASSWORDS + 50 }, (_, at) =>
-      fill('#password', `secret-${at}`)
+  it(`refuses a trace typing more than ${MAX_TYPED_PASSWORDS} passwords rather than redact only some`, () => {
+    const commands = (count: number) =>
+      Array.from({ length: count }, (_, at) =>
+        fill('#password', `secret-${at}`)
+      )
+    expect(typed(commands(MAX_TYPED_PASSWORDS))).toHaveLength(
+      MAX_TYPED_PASSWORDS
     )
-    expect(typed(commands)).toHaveLength(MAX_TYPED_PASSWORDS)
+    expect(() => typed(commands(MAX_TYPED_PASSWORDS + 1))).toThrow(
+      /redact: false/
+    )
   })
 
   it('walks a deeply nested page without overflowing the stack', () => {
