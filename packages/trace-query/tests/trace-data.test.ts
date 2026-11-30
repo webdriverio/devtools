@@ -1,3 +1,4 @@
+import { REDACTED_SECRET } from '@wdio/devtools-shared'
 import { describe, expect, it } from 'vitest'
 import {
   asTraceData,
@@ -37,6 +38,13 @@ describe('asTraceData', () => {
 
   it('tells the agent only the tag with the same id closes it', () => {
     expect(TRACE_DATA_NOTE).toContain('same ID')
+  })
+
+  // An agent that took the mask for the recording's own could tell a user the zip is safe to share.
+  it('tells the agent the tools masked a value, not the recording', () => {
+    expect(TRACE_DATA_NOTE).toContain(
+      `${REDACTED_SECRET} marks a value these tools masked as they read the trace; the trace file itself may still hold it.`
+    )
   })
 
   it.each([
