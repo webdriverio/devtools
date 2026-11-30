@@ -24,7 +24,7 @@
   "repository": {
     "type": "git",
     "url": "git+https://github.com/webdriverio/devtools.git",
-    "directory": "packages/devtools-service"
+    "directory": "packages/service"
   },
   "type": "module",
   "bin": {
