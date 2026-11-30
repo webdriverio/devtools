@@ -563,6 +563,42 @@ describe('captureNativeAssertions with no results bag (cucumber runner)', () => 
     expect(sent[0].timestamp).toBe(enqueued + 500)
   })
 
+  it('places consecutive queued failures one after another, each with its own wait', async () => {
+    const { capturer, sent } = makeFakeCapturer()
+    const calls = [
+      call('assert', 'textContains', ['#flash', 'secure area']),
+      call('assert', 'textContains', ['#title', 'Welcome'])
+    ]
+    emitPending(capturer, calls, 'uid')
+    // Queued together, as Nightwatch's synchronous assertions are.
+    calls[1].timestamp = calls[0].timestamp
+    const enqueued = calls[0].timestamp
+
+    await captureNativeAssertions(
+      capturer,
+      browser,
+      currentTestWith([
+        failing(
+          "Testing if element <#flash> contains text 'secure area' in 5000ms (5000ms)"
+        ),
+        failing(
+          "Testing if element <#title> contains text 'Welcome' in 5000ms (4000ms)"
+        )
+      ]),
+      'uid',
+      calls
+    )
+
+    expect([sent[0].startTime, sent[0].timestamp]).toEqual([
+      enqueued,
+      enqueued + 5000
+    ])
+    expect([sent[1].startTime, sent[1].timestamp]).toEqual([
+      enqueued + 5000,
+      enqueued + 9000
+    ])
+  })
+
   it('ends an unobserved failed row after the wait its message names', async () => {
     const { capturer, sent } = makeFakeCapturer()
     const calls = [call('assert', 'textContains', ['#flash', 'secure area'])]

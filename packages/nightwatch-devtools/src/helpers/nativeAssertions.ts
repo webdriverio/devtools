@@ -145,18 +145,18 @@ function observedTiming(
 /** Nightwatch ends a failed assertion's message with how long it waited, "(5276ms)". */
 const ELAPSED_SUFFIX = /\((\d+)ms\)\s*$/
 
-/** The window a failure message names, from enqueue: the end when the assertion's settlement was not observed. */
+/** The window a failure message names, when the assertion's settlement was not observed. Nightwatch runs queued assertions one after another, so the wait starts once the one before it has ended (`after`), not when it was queued. */
 function elapsedTiming(
   call: NativeAssertCall,
-  outcome: Outcome
+  outcome: Outcome,
+  after: number
 ): { startTime: number; endTime: number } | null {
   const elapsed = outcome.passed ? null : ELAPSED_SUFFIX.exec(outcome.message)
-  return elapsed
-    ? {
-        startTime: call.timestamp,
-        endTime: call.timestamp + Number(elapsed[1])
-      }
-    : null
+  if (!elapsed) {
+    return null
+  }
+  const startTime = Math.max(call.timestamp, after)
+  return { startTime, endTime: startTime + Number(elapsed[1]) }
 }
 
 /**
@@ -430,6 +430,8 @@ export async function captureNativeAssertions(
   )
   // One shared screenshot for all rows — same DOM, ran consecutively.
   const screenshot = await resolveAssertionScreenshot(capturer, browser)
+  // Where the assertion queue has got to, for a row placed from its message.
+  let queueEnd = Number.NEGATIVE_INFINITY
 
   calls.forEach((call, index) => {
     if (!call.entry) {
@@ -445,16 +447,12 @@ export async function captureNativeAssertions(
     const correlated = outcomes[index]
     const outcome = correlated ?? call.observed
     if (outcome) {
-      finalizeAssertionRow(
-        capturer,
-        call,
-        outcome,
+      const timing =
         (correlated ? timings[index] : null) ??
-          observedTiming(call) ??
-          elapsedTiming(call, outcome),
-        screenshot,
-        testUid
-      )
+        observedTiming(call) ??
+        elapsedTiming(call, outcome, queueEnd)
+      queueEnd = Math.max(queueEnd, timing?.endTime ?? call.timestamp)
+      finalizeAssertionRow(capturer, call, outcome, timing, screenshot, testUid)
       return
     }
     // No execution outcome correlated to this call (defensive): emit the
