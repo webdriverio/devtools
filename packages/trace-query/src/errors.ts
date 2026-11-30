@@ -7,7 +7,7 @@ import {
 import { actionTree } from './action-list.js'
 import { ownFailure, sinceStart } from './actions.js'
 import { pageOf, queryBudgetOf } from './budget.js'
-import { consoleText } from './console-text.js'
+import { consoleText, isPageError } from './console-text.js'
 import {
   ACTION_STATUS,
   MAX_LIST_TEXT_CHARS,
@@ -136,8 +136,9 @@ export function collectErrors(state: TraceState): TraceError[] {
     ...stepsFailedOnTheirOwn(data, retriedRows(commands)).map((step) =>
       stepError(state, step)
     ),
+    // The runner's own failure output repeats the failed action or step listed above, so only the page's errors are listed.
     ...consoleLogs
-      .filter((log) => log.type === 'error')
+      .filter(isPageError)
       .map((log) => consoleError(state, log, near)),
     ...networkRequests
       .filter(isFailedRequest)
