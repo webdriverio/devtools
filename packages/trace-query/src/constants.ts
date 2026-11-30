@@ -111,3 +111,9 @@ export const IMAGE_PIXELS_PER_TOKEN = 750
 
 /** Longest side Claude's API scales an image down to before billing it, so a fit larger than this costs what this size does. */
 export const API_IMAGE_MAX_EDGE = 1568
+
+/** Typed passwords learned from one trace, at most: each adds about ten patterns to the redactor, and a real run types a handful, so a trace typing more than this is built to slow every query down. */
+export const MAX_TYPED_PASSWORDS = 200
+
+/** Characters of text whose redacted form one opened trace remembers, so paging a listing does not redact the whole trace again. */
+export const REDACTION_CACHE_CHARS = 32 * 1024 * 1024

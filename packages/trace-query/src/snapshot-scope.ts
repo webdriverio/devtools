@@ -12,13 +12,21 @@ interface ScopedSnapshot {
   matches?: number
 }
 
-function matcherOf(scope: SnapshotScope): (node: SnapshotLine) => boolean {
+/** Text as a result shows it, which is what a scope is matched against. */
+type Shown = (text: string) => string
+
+function matcherOf(
+  scope: SnapshotScope,
+  shown: Shown
+): (node: SnapshotLine) => boolean {
   const text = scope.text?.toLowerCase()
   return (node) =>
-    (scope.locator === undefined || node.selector === scope.locator) &&
+    (scope.locator === undefined ||
+      (node.selector !== undefined &&
+        shown(node.selector) === scope.locator)) &&
     (text === undefined ||
       [node.role, node.name, node.purpose ?? ''].some((field) =>
-        field.toLowerCase().includes(text)
+        shown(field).toLowerCase().includes(text)
       ))
 }
 
@@ -57,7 +65,8 @@ function dedent(lines: readonly string[]): string[] {
 /** The node lines of a snapshot's text, the header and blank lines left out, narrowed to the scope when it names one. */
 export function scopeSnapshot(
   text: string,
-  scope: SnapshotScope
+  scope: SnapshotScope,
+  shown: Shown = (value) => value
 ): ScopedSnapshot {
   const nodes = text.split('\n').flatMap((line) => {
     const node = parseSnapshotLine(line)
@@ -66,6 +75,6 @@ export function scopeSnapshot(
   if (scope.locator === undefined && scope.text === undefined) {
     return { lines: dedent(nodes.map(({ line }) => line)) }
   }
-  const { kept, matches } = subtrees(nodes, matcherOf(scope))
+  const { kept, matches } = subtrees(nodes, matcherOf(scope, shown))
   return { lines: dedent(kept.map(({ line }) => line)), matches }
 }

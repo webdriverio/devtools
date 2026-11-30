@@ -12,7 +12,7 @@ import {
   PAGE_SCOPE
 } from './constants.js'
 import { traceStateOf, type TraceState } from './open-trace.js'
-import { returnedText } from './returned-text.js'
+import { matchedText, returnedText } from './returned-text.js'
 import { scopeSnapshot } from './snapshot-scope.js'
 import type {
   TraceHandle,
@@ -38,7 +38,7 @@ function besideLines(beside: BesideLines, maxChars: number) {
   return {
     callId,
     capture: captureSource(
-      state.data,
+      state,
       callId,
       source.timestamp,
       source.ownerCallId,
@@ -71,7 +71,9 @@ export function traceSnapshot(
     return undefined
   }
   const [first = ''] = command.snapshotText.split('\n', 1)
-  const scoped = scopeSnapshot(command.snapshotText, request)
+  const scoped = scopeSnapshot(command.snapshotText, request, (text) =>
+    matchedText(state, text)
+  )
   const beside = {
     state,
     callId,

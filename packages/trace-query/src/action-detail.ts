@@ -11,7 +11,7 @@ import {
   actionStatus,
   ownFailure
 } from './actions.js'
-import { clipText, clipValue, queryBudgetOf } from './budget.js'
+import { queryBudgetOf } from './budget.js'
 import {
   ACTION_STATUS,
   DEFAULT_SOURCE_CONTEXT_LINES,
@@ -22,7 +22,8 @@ import {
   MAX_SOURCE_LINE_CHARS,
   MAX_TITLE_CHARS
 } from './constants.js'
-import { traceStateOf } from './open-trace.js'
+import { traceStateOf, type TraceState } from './open-trace.js'
+import { returnedText, returnedValue, type TextKind } from './returned-text.js'
 import { sourceAround } from './source-lines.js'
 import { stepPathOf } from './steps.js'
 import type {
@@ -42,16 +43,36 @@ function failedAssertion(
   return collapsed?.passed === false ? collapsed : undefined
 }
 
-function errorOf(command: CommandLog, text: number): ActionError | undefined {
+type DetailTextKind = Extract<
+  TextKind['kind'],
+  'title' | 'command' | 'selector' | 'error' | 'call-site' | 'source'
+>
+
+/** Text and values cut to `maxChars` through the one exit, so each is redacted first. */
+function clipsFor(state: TraceState) {
+  const text = (value: string, kind: DetailTextKind, maxChars: number) =>
+    returnedText(value, { state, kind, maxChars })
+  const value = (captured: unknown, maxChars: number) =>
+    returnedValue(captured, { state, kind: 'value', maxChars })
+  return { text, value }
+}
+
+type Clips = ReturnType<typeof clipsFor>
+
+function errorOf(
+  clip: Clips,
+  command: CommandLog,
+  text: number
+): ActionError | undefined {
   const message = ownFailure(command)
   if (message === undefined) {
     return undefined
   }
   const values = failedAssertion(command)
-  const expected = clipValue(values?.expected, text)
-  const actual = clipValue(values?.actual, text)
+  const expected = clip.value(values?.expected, text)
+  const actual = clip.value(values?.actual, text)
   return {
-    message: clipText(message, text),
+    message: clip.text(message, 'error', text),
     ...(expected === undefined ? {} : { expected }),
     ...(actual === undefined ? {} : { actual })
   }
@@ -81,7 +102,8 @@ function relatives(
 }
 
 function sourceOf(
-  data: TracePlayerData,
+  state: TraceState,
+  clip: Clips,
   command: CommandLog,
   cut: DetailCut
 ): Pick<ActionDetail, 'callSite' | 'source'> {
@@ -91,14 +113,16 @@ function sourceOf(
   const source =
     cut.contextLines !== 'none' &&
     sourceAround(
-      data.trace.sources,
+      state.data.trace.sources,
       command.callSource,
       cut.contextLines,
-      Math.min(cut.text, MAX_SOURCE_LINE_CHARS)
+      Math.min(cut.text, MAX_SOURCE_LINE_CHARS),
+      (line, maxChars) => clip.text(line, 'source', maxChars)
     )
   return {
-    callSite: clipText(
+    callSite: clip.text(
       command.callSource,
+      'call-site',
       Math.min(cut.text, MAX_LIST_TEXT_CHARS)
     ),
     ...(source ? { source } : {})
@@ -120,38 +144,39 @@ function contextLinesOf(options: ActionDetailOptions): number {
 }
 
 function detailOf(
-  data: TracePlayerData,
+  state: TraceState,
   { action, status, test, relatives }: DetailBasis,
   cut: DetailCut
 ): ActionDetail {
   const { command } = action
+  const clip = clipsFor(state)
   const testPath = test.map((title) =>
-    clipText(title, Math.min(cut.text, MAX_TITLE_CHARS))
+    clip.text(title, 'title', Math.min(cut.text, MAX_TITLE_CHARS))
   )
   const args = command.args.length
-    ? clipValue(command.args, cut.text)
+    ? clip.value(command.args, cut.text)
     : undefined
   const result = failedAssertion(command)
     ? undefined
-    : clipValue(command.result, cut.text)
-  const error = errorOf(command, cut.text)
+    : clip.value(command.result, cut.text)
+  const error = errorOf(clip, command, cut.text)
   const listChars = Math.min(cut.text, MAX_LIST_TEXT_CHARS)
   return {
     callId: action.callId,
-    title: clipText(command.title ?? command.command, cut.text),
-    command: clipText(command.command, cut.text),
+    title: clip.text(command.title ?? command.command, 'title', cut.text),
+    command: clip.text(command.command, 'command', cut.text),
     startMs: action.startMs,
     durationMs: action.endMs - action.startMs,
     ...(status === ACTION_STATUS.PASSED ? {} : { status }),
     ...(testPath.length ? { test: testPath } : {}),
     ...relatives,
     ...(command.selector
-      ? { selector: clipText(command.selector, listChars) }
+      ? { selector: clip.text(command.selector, 'selector', listChars) }
       : {}),
     ...(args === undefined ? {} : { args }),
     ...(result === undefined ? {} : { result }),
     ...(error ? { error } : {}),
-    ...sourceOf(data, command, cut)
+    ...sourceOf(state, clip, command, cut)
   }
 }
 
@@ -174,7 +199,8 @@ export function traceActionDetail(
 ): ActionDetail {
   const budget = queryBudgetOf(options.maxChars)
   const contextLines = contextLinesOf(options)
-  const { data } = traceStateOf(handle)
+  const state = traceStateOf(handle)
+  const { data } = state
   const action = actionByCallId(data, callId)
   const basis: DetailBasis = {
     action,
@@ -184,7 +210,7 @@ export function traceActionDetail(
   }
   let detail: ActionDetail | undefined
   for (const cut of cutsFor(contextLines)) {
-    detail = detailOf(data, basis, cut)
+    detail = detailOf(state, basis, cut)
     if (JSON.stringify(detail).length <= budget) {
       break
     }

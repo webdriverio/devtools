@@ -193,12 +193,3 @@ export function clipText(text: string, maxChars: number): string {
   const note = `… (cut, ${text.length} chars)`
   return `${truncateText(text, Math.max(1, maxChars - note.length)).text}${note}`
 }
-
-/** A value as JSON, so a string reads apart from a number, cut by `clipText`; undefined when it has no JSON form. */
-export function clipValue(
-  value: unknown,
-  maxChars: number
-): string | undefined {
-  const json = JSON.stringify(value) as string | undefined
-  return json === undefined ? undefined : clipText(json, maxChars)
-}

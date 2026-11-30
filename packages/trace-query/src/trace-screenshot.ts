@@ -2,8 +2,7 @@ import {
   imageBytesDimensions,
   imageBytesMime,
   nearestFrame,
-  type ImageSize,
-  type TracePlayerData
+  type ImageSize
 } from '@wdio/devtools-shared'
 import { actionByCallId } from './actions.js'
 import { positiveInteger } from './budget.js'
@@ -34,14 +33,15 @@ function fitWithin(size: ImageSize, maxEdge: number): ImageSize {
 
 /** The image of the capture the action shows, the same one `traceSnapshot` names; with no claim, the latest screencast frame at or before the action, as the player picks it but never falling forward to a later one. */
 function imageFor(
-  data: TracePlayerData,
+  state: TraceState,
   callId: string,
   timestamp: number
 ): { entry: string; capture: CaptureSource } | undefined {
+  const { data } = state
   const claimed = snapshotSourceOf(data, callId)
   if (claimed?.entry) {
     const capture = captureSource(
-      data,
+      state,
       callId,
       claimed.timestamp,
       claimed.ownerCallId
@@ -62,7 +62,7 @@ function imageFor(
   return (
     frame && {
       entry: frame.entry,
-      capture: captureSource(data, callId, frame.timestamp)
+      capture: captureSource(state, callId, frame.timestamp)
     }
   )
 }
@@ -101,7 +101,7 @@ export async function traceScreenshot(
   )
   const state = traceStateOf(handle)
   const { command } = actionByCallId(state.data, callId)
-  const found = imageFor(state.data, callId, command.timestamp)
+  const found = imageFor(state, callId, command.timestamp)
   if (!found) {
     return undefined
   }

@@ -3,8 +3,9 @@ import type {
   TraceSnapshotSource
 } from '@wdio/devtools-shared'
 import { actionId, sinceStart } from './actions.js'
-import { clipText } from './budget.js'
 import { MAX_TITLE_CHARS } from './constants.js'
+import type { TraceState } from './open-trace.js'
+import { returnedText } from './returned-text.js'
 import type { CaptureSource } from './types.js'
 
 /** The per-action capture an action shows, as the reader recorded it from the writer's claims. */
@@ -21,12 +22,13 @@ export function snapshotSourceOf(
 
 /** A capture stamped at `timestamp`, credited to `ownerCallId` when it was taken for an action the trace holds a row for. */
 export function captureSource(
-  data: TracePlayerData,
+  state: TraceState,
   askedCallId: string,
   timestamp: number,
   ownerCallId?: string,
   maxTitleChars = MAX_TITLE_CHARS
 ): CaptureSource {
+  const { data } = state
   // A foreign or edited zip can claim for a callId no row carries, so the owner is looked up without refusing.
   const owner =
     ownerCallId === undefined
@@ -39,7 +41,11 @@ export function captureSource(
     ...(owner
       ? {
           callId: ownerCallId,
-          title: clipText(owner.title ?? owner.command, maxTitleChars)
+          title: returnedText(owner.title ?? owner.command, {
+            state,
+            kind: 'title',
+            maxChars: maxTitleChars
+          })
         }
       : {}),
     own: ownerCallId === askedCallId

@@ -5,6 +5,7 @@ import {
 } from '@wdio/devtools-shared'
 import { describe, expect, it } from 'vitest'
 import { captureSource, snapshotSourceOf } from '../src/capture-source.js'
+import type { TraceState } from '../src/open-trace.js'
 
 const NAVIGATE: CommandLog = {
   command: 'url',
@@ -40,23 +41,25 @@ const DATA: TracePlayerData = {
   }
 }
 
+const STATE = { data: DATA } as TraceState
+
 describe('captureSource', () => {
   it('names the owner, its title cut, and says the capture is its own', () => {
-    const source = captureSource(DATA, 'call@1', 1200, 'call@1')
+    const source = captureSource(STATE, 'call@1', 1200, 'call@1')
     expect(source).toMatchObject({ timeMs: 200, callId: 'call@1', own: true })
     expect(source.title).toMatch(/^Page\.navigate\("\/x+… \(cut, 318 chars\)$/)
     expect(source.title!.length).toBeLessThanOrEqual(100)
   })
 
   it("says an action showing an earlier action's capture is not its owner", () => {
-    expect(captureSource(DATA, 'call@2', 1200, 'call@1')).toMatchObject({
+    expect(captureSource(STATE, 'call@2', 1200, 'call@1')).toMatchObject({
       callId: 'call@1',
       own: false
     })
   })
 
   it('credits a screencast frame to no action', () => {
-    expect(captureSource(DATA, 'call@2', 1250)).toEqual({
+    expect(captureSource(STATE, 'call@2', 1250)).toEqual({
       timeMs: 250,
       own: false
     })

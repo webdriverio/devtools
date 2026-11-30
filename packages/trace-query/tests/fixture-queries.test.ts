@@ -97,7 +97,7 @@ describe.each(fixtures)('queries over $zipName', ({ zipName, manifest }) => {
   })
 
   it('returns the transcript the zip carries', async () => {
-    const handle = await openFixture(zipName)
+    const handle = await openFixture(zipName, { redact: false })
     const transcript = traceTranscript(handle)
     expect(transcript?.items.join('\n')).toBe(
       traceStateOf(handle).data.transcript

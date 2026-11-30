@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
   clipText,
-  clipValue,
   fitted,
   itemBudget,
   itemBudgetBeside,
@@ -187,23 +186,6 @@ describe('clipText', () => {
 
   it('keeps one character and the note when the budget is shorter than the note', () => {
     expect(clipText('hello world', 5)).toBe('h… (cut, 11 chars)')
-  })
-})
-
-describe('clipValue', () => {
-  it('writes a value as JSON, so a string reads apart from a number', () => {
-    expect(clipValue('5', 10)).toBe('"5"')
-    expect(clipValue(5, 10)).toBe('5')
-  })
-
-  it('cuts a long value', () => {
-    expect(clipValue(['a'.repeat(40)], 30)).toBe(
-      '["aaaaaaaaaaa… (cut, 44 chars)'
-    )
-  })
-
-  it('has nothing for a value with no JSON form', () => {
-    expect(clipValue(undefined, 10)).toBeUndefined()
   })
 })
 

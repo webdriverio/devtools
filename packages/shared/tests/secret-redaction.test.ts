@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { MIN_SECRET_LENGTH } from '../src/redaction-walk.js'
+import { isCredentialHeader, MIN_SECRET_LENGTH } from '../src/redaction-walk.js'
 import {
   createSecretRedactor,
   REDACTED_SECRET,
@@ -164,5 +164,20 @@ describe('createSecretRedactor', () => {
     value.self = value
     const out = redactor.redact(value)
     expect(out.text).toBe(MASKED_VALUE)
+  })
+})
+
+describe('isCredentialHeader', () => {
+  it('names the credential headers in any case and nothing else', () => {
+    for (const name of [
+      'Authorization',
+      'proxy-authorization',
+      'COOKIE',
+      'Set-Cookie'
+    ]) {
+      expect(isCredentialHeader(name)).toBe(true)
+    }
+    expect(isCredentialHeader('accept')).toBe(false)
+    expect(isCredentialHeader('x-cookie-hint')).toBe(false)
   })
 })
