@@ -289,5 +289,6 @@ describe('every query within every budget it accepts', () => {
       }
     }
     expect(over).toEqual([])
-  })
+    // Every query at six budgets over nine traces takes a few seconds, past vitest's default on a slow runner.
+  }, 30_000)
 })
