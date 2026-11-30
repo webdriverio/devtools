@@ -563,7 +563,7 @@ describe('captureNativeAssertions with no results bag (cucumber runner)', () => 
     expect(sent[0].timestamp).toBe(enqueued + 500)
   })
 
-  it('places consecutive queued failures one after another, each with its own wait', async () => {
+  it('ends consecutive queued failures one after another, keeping each start at enqueue', async () => {
     const { capturer, sent } = makeFakeCapturer()
     const calls = [
       call('assert', 'textContains', ['#flash', 'secure area']),
@@ -593,8 +593,9 @@ describe('captureNativeAssertions with no results bag (cucumber runner)', () => 
       enqueued,
       enqueued + 5000
     ])
+    // Its start stays the ordering key; it ends its own 4 s after the first, which the exporter shows as a 4 s row.
     expect([sent[1].startTime, sent[1].timestamp]).toEqual([
-      enqueued + 5000,
+      enqueued,
       enqueued + 9000
     ])
   })

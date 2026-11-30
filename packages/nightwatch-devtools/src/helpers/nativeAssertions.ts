@@ -145,7 +145,7 @@ function observedTiming(
 /** Nightwatch ends a failed assertion's message with how long it waited, "(5276ms)". */
 const ELAPSED_SUFFIX = /\((\d+)ms\)\s*$/
 
-/** The window a failure message names, when the assertion's settlement was not observed. Nightwatch runs queued assertions one after another, so the wait starts once the one before it has ended (`after`), not when it was queued. */
+/** The window a failure message names, when the assertion's settlement was not observed. Nightwatch runs queued assertions one after another, so the wait ends that long after the one before it has ended (`after`). The start stays at enqueue, the ordering key beside `sequence`; the exporter raises it to the previous row's end, so the row shows its own wait. */
 function elapsedTiming(
   call: NativeAssertCall,
   outcome: Outcome,
@@ -155,8 +155,11 @@ function elapsedTiming(
   if (!elapsed) {
     return null
   }
-  const startTime = Math.max(call.timestamp, after)
-  return { startTime, endTime: startTime + Number(elapsed[1]) }
+  const waitedFrom = Math.max(call.timestamp, after)
+  return {
+    startTime: call.timestamp,
+    endTime: waitedFrom + Number(elapsed[1])
+  }
 }
 
 /**
