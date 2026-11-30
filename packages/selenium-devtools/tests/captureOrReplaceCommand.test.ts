@@ -79,8 +79,8 @@ describe('captureOrReplaceCommand', () => {
       expect(retried._id).toBe(first._id)
       expect(capturer.commandsLog).toHaveLength(1)
       expect(retried.selector).toBe('#username')
-      // The row keeps its first attempt's start, so the retrying stays on it.
-      expect(retried.startTime).toBe(first.startTime)
+      // The row keeps its first attempt's start (950), so the retrying stays on it.
+      expect(retried.startTime).toBe(950)
       expect(retried.timestamp).toBe(2_000)
     } finally {
       capturer.cleanup()
