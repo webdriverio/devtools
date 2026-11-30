@@ -186,8 +186,8 @@ export default class DevToolsHookService implements Services.ServiceInstance {
   /** Wall-clock ms at the current test's start, set in beforeTest/beforeScenario;
    *  the lower bound of that test's video frame window (per-test slicing). */
   #currentTestStartWallTime = 0
-  /** The session the current test or scenario started on; a hook that ends or reloads it leaves no page of the test to capture. */
-  #testSessionId?: string
+  /** The session the last action ran on: a session that replaced it since (a hook's `reloadSession`) holds no page of that action to capture. */
+  #lastActionSessionId?: string
   #awaitingInitialCapture = true
   #initialCaptureAttempts = 0
 
@@ -432,7 +432,6 @@ export default class DevToolsHookService implements Services.ServiceInstance {
   }) {
     this.resetStack()
     this.#currentTestStartWallTime = Date.now()
-    this.#testSessionId = this.#browser?.sessionId
     this.#awaitingInitialCapture = true
     this.#initialCaptureAttempts = 0
     this.#currentStepIndex = 0
@@ -469,7 +468,6 @@ export default class DevToolsHookService implements Services.ServiceInstance {
   beforeTest(test?: { file?: string; title?: string; fullTitle?: string }) {
     this.resetStack()
     this.#currentTestStartWallTime = Date.now()
-    this.#testSessionId = this.#browser?.sessionId
     this.#awaitingInitialCapture = true
     this.#initialCaptureAttempts = 0
 
@@ -575,7 +573,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
         endTime
       )
     }
-    await this.#finalizeOnTestSession()
+    await this.#finalizePerScenario()
     await this.#emitTestArtifacts(uid, isFailedResult(result))
   }
 
@@ -592,20 +590,8 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     if (uid) {
       this.#stampOutcome(uid, result, endTime)
     }
-    await this.#finalizeOnTestSession()
-    await this.#emitTestArtifacts(uid, isFailedResult(result))
-  }
-
-  /** The end-of-test capture, unless a hook replaced the session the test ran on: the new session's blank page is not the test's last state. */
-  async #finalizeOnTestSession() {
-    const sessionId = this.#browser?.sessionId
-    if (this.#testSessionId && sessionId !== this.#testSessionId) {
-      log.info(
-        'The session was replaced after the test ran, so its last page is not captured again'
-      )
-      return
-    }
     await this.#finalizePerScenario()
+    await this.#emitTestArtifacts(uid, isFailedResult(result))
   }
 
   /** At test end, while the per-test hook is still open: eager-flush this test's
@@ -679,6 +665,17 @@ export default class DevToolsHookService implements Services.ServiceInstance {
 
   async #finalizePerScenario() {
     if (!capturesTrace(this.#options.mode) || !this.#browser) {
+      return
+    }
+    // A hook that reloaded or ended the session after the last action (an
+    // After or afterEach hook's reloadSession) leaves a blank page in its place.
+    if (
+      this.#lastActionSessionId !== undefined &&
+      this.#browser.sessionId !== this.#lastActionSessionId
+    ) {
+      log.info(
+        'The session was replaced after the last action, so its page is not captured again'
+      )
       return
     }
     // Drain the collector one final time while the session is still alive, so the
@@ -1021,6 +1018,9 @@ export default class DevToolsHookService implements Services.ServiceInstance {
           this.#currentStepUid,
           nesting
         )
+        if (this.#isActionCommand(command)) {
+          this.#lastActionSessionId = this.#browser.sessionId
+        }
         // Trace mode captures nothing here: the state this action produced is
         // taken by the NEXT action's pre-capture, when the app has settled.
         if (startsBackend(this.#options.mode)) {

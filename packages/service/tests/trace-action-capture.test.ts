@@ -580,6 +580,43 @@ describe('trace mode: one capture per action, taken before it', () => {
     expect(vi.mocked(captureActionSnapshot)).not.toHaveBeenCalled()
   })
 
+  it('captures the last action of a test that reloaded its session and carried on', async () => {
+    const browser = nativeBrowser()
+    const service = new DevToolsHookService({ mode: 'trace' })
+    await service.before({} as never, [], browser)
+    const test = { file: '/spec/a.ts', title: 'reload then submit' }
+    service.beforeTest(test as never)
+    await service.beforeCommand('click' as never, [])
+    await service.afterCommand('click' as never, [], undefined)
+
+    ;(browser as { sessionId: string }).sessionId = 'reloaded-session'
+    clock = Date.now() + 1000
+    await service.beforeCommand('click' as never, [])
+    await service.afterCommand('click' as never, [], undefined)
+    vi.mocked(captureActionSnapshot).mockClear()
+    await service.afterTest(test as never, {} as never, {} as never)
+
+    expect(vi.mocked(captureActionSnapshot)).toHaveBeenCalledTimes(1)
+    expect(stampedAt(0)).toBe(commandsLog.at(-1)!.timestamp)
+  })
+
+  it('takes no capture at worker end from a session the last test reloaded', async () => {
+    const browser = nativeBrowser()
+    const service = new DevToolsHookService({ mode: 'trace' })
+    await service.before({} as never, [], browser)
+    const test = { file: '/spec/a.ts', title: 'submit' }
+    service.beforeTest(test as never)
+    await service.beforeCommand('click' as never, [])
+    await service.afterCommand('click' as never, [], undefined)
+
+    ;(browser as { sessionId: string }).sessionId = 'reloaded-session'
+    await service.afterTest(test as never, {} as never, {} as never)
+    vi.mocked(captureActionSnapshot).mockClear()
+    await service.after()
+
+    expect(vi.mocked(captureActionSnapshot)).not.toHaveBeenCalled()
+  })
+
   it('stamps the final capture at the test last page change, past later reads', async () => {
     const browser = nativeBrowser()
     const service = new DevToolsHookService({ mode: 'trace' })
