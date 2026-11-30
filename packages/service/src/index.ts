@@ -186,8 +186,9 @@ export default class DevToolsHookService implements Services.ServiceInstance {
   /** Wall-clock ms at the current test's start, set in beforeTest/beforeScenario;
    *  the lower bound of that test's video frame window (per-test slicing). */
   #currentTestStartWallTime = 0
-  /** The session the last action ran on: a session that replaced it since (a hook's `reloadSession`) holds no page of that action to capture. */
+  /** The sessions the last action and the last page-changing action ran on, for the final capture to check against whichever of the two it captures: a session that replaced it since (a hook's `reloadSession`) holds no page of that action. */
   #lastActionSessionId?: string
+  #lastChangeSessionId?: string
   #awaitingInitialCapture = true
   #initialCaptureAttempts = 0
 
@@ -667,12 +668,10 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     if (!capturesTrace(this.#options.mode) || !this.#browser) {
       return
     }
-    // A hook that reloaded or ended the session after the last action (an
-    // After or afterEach hook's reloadSession) leaves a blank page in its place.
-    if (
-      this.#lastActionSessionId !== undefined &&
-      this.#browser.sessionId !== this.#lastActionSessionId
-    ) {
+    const { lastAction, sessionId } = this.#finalCaptureTarget()
+    // A hook that reloaded or ended the session after that action (an After or
+    // afterEach hook's reloadSession) leaves a blank page in its place.
+    if (sessionId !== undefined && this.#browser.sessionId !== sessionId) {
       log.info(
         'The session was replaced after the last action, so its page is not captured again'
       )
@@ -691,13 +690,6 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     // action's has no successor and this is the only capture of it. A session
     // that ran no action names it FINAL_SNAPSHOT_COMMAND, which the per-test
     // screenshot reads as "post-teardown frame, do not use".
-    const lastChange = this.#lastCommandWhere(
-      (command) => !skipsCapture(command)
-    )
-    const lastAction =
-      lastChange && lastChange.timestamp >= this.#currentTestStartWallTime
-        ? lastChange
-        : this.#lastAction()
     // A session with no action has no timestamp of its own to key on, so its
     // frame is recognised by the marker instead — otherwise `Date.now()` differs
     // between the per-test finalize and `after()` and both capture.
@@ -736,6 +728,23 @@ export default class DevToolsHookService implements Services.ServiceInstance {
         upsertRichestSnapshot(this.#actionSnapshots, snap)
         this.#finalizedSlot = { command, timestamp }
       }
+    }
+  }
+
+  /** The action the final capture is of, and the session it ran on: the test's last page-changing action, or its last action of any kind when it changed no page. */
+  #finalCaptureTarget(): {
+    lastAction?: { command: string; timestamp: number }
+    sessionId?: string
+  } {
+    const lastChange = this.#lastCommandWhere(
+      (command) => !skipsCapture(command)
+    )
+    if (lastChange && lastChange.timestamp >= this.#currentTestStartWallTime) {
+      return { lastAction: lastChange, sessionId: this.#lastChangeSessionId }
+    }
+    return {
+      lastAction: this.#lastAction(),
+      sessionId: this.#lastActionSessionId
     }
   }
 
@@ -1020,6 +1029,9 @@ export default class DevToolsHookService implements Services.ServiceInstance {
         )
         if (this.#isActionCommand(command)) {
           this.#lastActionSessionId = this.#browser.sessionId
+          if (!skipsCapture(command)) {
+            this.#lastChangeSessionId = this.#browser.sessionId
+          }
         }
         // Trace mode captures nothing here: the state this action produced is
         // taken by the NEXT action's pre-capture, when the app has settled.
