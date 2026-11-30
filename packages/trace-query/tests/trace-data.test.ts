@@ -57,4 +57,16 @@ describe('asTraceData', () => {
     expect(json).toContain('‹')
     expect(json).toHaveLength(JSON.stringify(result).length)
   })
+
+  it.each([
+    ['byte order marks', '\uFEFF'],
+    ['spaces', ' '],
+    ['zero-width spaces', '\u200B'],
+    ['escaped control characters', '\u0001']
+  ])('scans a long run of %s after a bracket in linear time', (_what, gap) => {
+    const result = { note: `<${gap.repeat(50_000)}x` }
+    const started = performance.now()
+    asTraceData(result)
+    expect(performance.now() - started).toBeLessThan(500)
+  })
 })

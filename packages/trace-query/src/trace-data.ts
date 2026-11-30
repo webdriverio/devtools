@@ -23,8 +23,8 @@ export const TRACE_DATA_ENVELOPE_CHARS = (() => {
   return open.length + close.length
 })()
 
-// What may sit inside a tag and still read as one: whitespace, zero-width characters, and the escapes JSON writes for control characters.
-const GAP = String.raw`(?:\s|[\u200B-\u200D\u2060\uFEFF]|\\[nrt]|\\u[0-9a-fA-F]{4})*`
+// What may sit inside a tag and still read as one: whitespace, zero-width characters, and the escapes JSON writes for control characters. One character class and two escapes that start differently, so no character can be matched two ways and a long run cannot backtrack.
+const GAP = String.raw`(?:[\s\u200B-\u200D\u2060]|\\[nrt]|\\u[0-9a-fA-F]{4})*`
 
 // An opening bracket, ASCII or full-width, then the tag; the gap after a slash is its own, so no two repeats can split the same run of characters.
 // eslint-disable-next-line security/detect-non-literal-regexp -- built from constants
