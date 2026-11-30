@@ -4,7 +4,22 @@
   "engines": {
     "node": ">=22.23.4 <23 || >=24.22.1 <25 || >=26.12.1"
   },
-  "description": "Hook up WebdriverIO with DevTools",
+  "description": "Debug WebdriverIO tests: a live dashboard and replayable trace files with each step's DOM, screenshot, network requests and console, for web and Appium tests",
+  "keywords": [
+    "webdriverio",
+    "wdio",
+    "wdio-service",
+    "appium",
+    "mobile-testing",
+    "debugging",
+    "test-debugging",
+    "trace",
+    "trace-viewer",
+    "flaky-tests",
+    "e2e-testing",
+    "test-automation",
+    "devtools"
+  ],
   "author": "Christian Bromann <mail@bromann.dev>",
   "repository": {
     "type": "git",

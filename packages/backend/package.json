@@ -4,7 +4,15 @@
   "engines": {
     "node": ">=22.23.4 <23 || >=24.22.1 <25 || >=26.12.1"
   },
-  "description": "Backend service to spin up WebdriverIO Devtools",
+  "description": "Server behind WebdriverIO DevTools: streams test runs to the debugging dashboard and opens trace files in the trace viewer (show-trace)",
+  "keywords": [
+    "webdriverio",
+    "selenium",
+    "nightwatch",
+    "debugging",
+    "trace-viewer",
+    "devtools"
+  ],
   "author": "Christian Bromann <mail@bromann.dev>",
   "license": "MIT",
   "repository": {
