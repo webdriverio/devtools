@@ -142,6 +142,23 @@ function observedTiming(
     : null
 }
 
+/** Nightwatch ends a failed assertion's message with how long it waited, "(5276ms)". */
+const ELAPSED_SUFFIX = /\((\d+)ms\)\s*$/
+
+/** The window a failure message names, from enqueue: the end when the assertion's settlement was not observed. */
+function elapsedTiming(
+  call: NativeAssertCall,
+  outcome: Outcome
+): { startTime: number; endTime: number } | null {
+  const elapsed = outcome.passed ? null : ELAPSED_SUFFIX.exec(outcome.message)
+  return elapsed
+    ? {
+        startTime: call.timestamp,
+        endTime: call.timestamp + Number(elapsed[1])
+      }
+    : null
+}
+
 /**
  * All assertion entries for the suite, in declaration order. Nightwatch's
  * plugin `afterEach` fires once per describe-suite (not per `it`), so the flat
@@ -421,9 +438,10 @@ export async function captureNativeAssertions(
     // Results-bag correlation first (it also carries the verbose per-assertion
     // message, which a settlement can't supply for a pass); the observed
     // settlement is the fallback that makes cucumber rows coloured at all. The
-    // timing comes from whichever source supplied the outcome — a correlated row
-    // keeps its enqueue timestamp when the bag reports no window (the BDD
-    // interface always does), which is what `sequence` ordering relies on.
+    // bag's execution window places the row when it has one; the BDD interface
+    // reports none, so the row ends when the assertion settled, or after the
+    // wait its failure message names. Its start stays at enqueue, which with
+    // `sequence` keeps the row in issue order.
     const correlated = outcomes[index]
     const outcome = correlated ?? call.observed
     if (outcome) {
@@ -431,7 +449,9 @@ export async function captureNativeAssertions(
         capturer,
         call,
         outcome,
-        correlated ? timings[index] : observedTiming(call),
+        (correlated ? timings[index] : null) ??
+          observedTiming(call) ??
+          elapsedTiming(call, outcome),
         screenshot,
         testUid
       )

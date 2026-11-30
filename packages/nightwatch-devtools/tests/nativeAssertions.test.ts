@@ -534,10 +534,10 @@ describe('captureNativeAssertions with no results bag (cucumber runner)', () => 
     expect(sent[0].error).toBeUndefined()
   })
 
-  it('keeps the results-bag outcome and its enqueue timestamp when both sources exist', async () => {
-    // The BDD interface reports no per-assertion command window, so a correlated
-    // row must keep its enqueue timestamp — `sequence` ordering depends on the
-    // resulting tie. The settlement must not quietly reposition it.
+  it('keeps the results-bag outcome and ends the row when the assertion settled', async () => {
+    // The BDD interface reports no per-assertion command window: the row keeps
+    // its enqueue start, which with `sequence` keeps issue order, and ends when
+    // the assertion settled, so its wait shows.
     const { capturer, sent } = makeFakeCapturer()
     const calls = [call('assert', 'titleContains', ['Example'])]
     emitPending(capturer, calls, 'uid')
@@ -559,6 +559,29 @@ describe('captureNativeAssertions with no results bag (cucumber runner)', () => 
     )
 
     expect((sent[0].result as { passed: boolean }).passed).toBe(true)
-    expect(sent[0].timestamp).toBe(enqueued)
+    expect(sent[0].startTime).toBe(enqueued)
+    expect(sent[0].timestamp).toBe(enqueued + 500)
+  })
+
+  it('ends an unobserved failed row after the wait its message names', async () => {
+    const { capturer, sent } = makeFakeCapturer()
+    const calls = [call('assert', 'textContains', ['#flash', 'secure area'])]
+    emitPending(capturer, calls, 'uid')
+    const enqueued = calls[0].timestamp
+
+    await captureNativeAssertions(
+      capturer,
+      browser,
+      currentTestWith([
+        failing(
+          "Testing if element <#flash> contains text 'secure area' in 5000ms - expected \"contains text 'secure area'\" but got: \"does not contain 'secure area'\" (5276ms)"
+        )
+      ]),
+      'uid',
+      calls
+    )
+
+    expect(sent[0].startTime).toBe(enqueued)
+    expect(sent[0].timestamp).toBe(enqueued + 5276)
   })
 })
