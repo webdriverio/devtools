@@ -37,29 +37,67 @@ const SELECTOR_WORD = /[\w-]+/g
 const KEY_NAME =
   /^(?:enter|return|tab|back ?space|escape|esc|space|delete|insert|home|end|page ?(?:up|down)|arrow ?(?:up|down|left|right)|(?:up|down|left|right) ?arrow|shift|control|ctrl|alt|meta|command|cancel|clear|help|pause|f\d{1,2}|numpad ?\d)$/i
 
-/** The ids and names of every password input the recorded DOM held; a scan with its own stack, since a page's size and nesting are untrusted. */
-function passwordFieldNames(mutations: TraceLog['mutations']): Set<string> {
-  const names = new Set<string>()
-  const stack: unknown[] = []
-  for (const mutation of mutations) {
-    for (const node of mutation.addedNodes) {
-      stack.push(node)
+const REF_ATTR = 'data-wdio-ref'
+const FIELD_ATTRIBUTES: ReadonlySet<string> = new Set(['type', 'id', 'name'])
+
+/** An input's attributes as the recording last set them. */
+type Field = Partial<Record<'type' | 'id' | 'name', unknown>>
+
+/** Adds a field's id and name when it is a password field. */
+function noteIfPassword(field: Field, names: Set<string>): void {
+  if (!isPasswordFieldType(field.type)) {
+    return
+  }
+  for (const value of [field.id, field.name]) {
+    if (typeof value === 'string' && value) {
+      names.add(value)
     }
   }
+}
+
+/** Each input among the nodes, by its ref; a scan with its own stack, since a page's size and nesting are untrusted. */
+function inputsIn(nodes: readonly unknown[]): [string | undefined, Field][] {
+  const inputs: [string | undefined, Field][] = []
+  const stack = [...nodes]
   while (stack.length) {
     const node = asVNode(stack.pop())
     if (!node?.props) {
       continue
     }
-    if (node.type === 'input' && isPasswordFieldType(node.props.type)) {
-      for (const value of [node.props.id, node.props.name]) {
-        if (typeof value === 'string' && value) {
-          names.add(value)
-        }
-      }
+    if (node.type === 'input') {
+      const { type, id, name } = node.props
+      const ref = node.props[REF_ATTR]
+      inputs.push([
+        typeof ref === 'string' ? ref : undefined,
+        { type, id, name }
+      ])
     }
     for (const child of childrenOf(node)) {
       stack.push(child)
+    }
+  }
+  return inputs
+}
+
+/** The ids and names of every input the recorded DOM held as a password field at any point, followed through the changes to its type, id and name in the order they were recorded. */
+function passwordFieldNames(mutations: TraceLog['mutations']): Set<string> {
+  const names = new Set<string>()
+  const fields = new Map<string, Field>()
+  for (const mutation of mutations) {
+    for (const [ref, field] of inputsIn(mutation.addedNodes)) {
+      if (ref !== undefined) {
+        fields.set(ref, field)
+      }
+      noteIfPassword(field, names)
+    }
+    const { attributeName, target } = mutation
+    const field =
+      mutation.type === 'attributes' && target !== undefined
+        ? fields.get(target)
+        : undefined
+    if (field && attributeName && FIELD_ATTRIBUTES.has(attributeName)) {
+      field[attributeName as keyof Field] = mutation.attributeValue
+      noteIfPassword(field, names)
     }
   }
   return names
@@ -119,18 +157,36 @@ function typedBy(
   }
 }
 
+const PLAIN_NAME = /^[\w-]+$/
+
+/** Whether a selector refers to a field by this id or name: as one of its words, or, for a name holding other characters, whole as a CSS-escaped `#id`, a quoted value or an unquoted `=value`. */
+function refersTo(selector: string, words: readonly string[], name: string) {
+  if (PLAIN_NAME.test(name)) {
+    return words.includes(name)
+  }
+  const escaped = name.replace(/[^\w-]/g, '\\$&')
+  return (
+    selector.includes(`#${escaped}`) ||
+    selector.includes(`"${name}"`) ||
+    selector.includes(`'${name}'`) ||
+    selector.includes(`=${name}]`) ||
+    selector.endsWith(`=${name}`)
+  )
+}
+
 /** Whether a selector names a password field, by the recorded DOM or by its own words. */
 function namesPasswordField(
   selector: string,
   fieldNames: ReadonlySet<string>
 ): boolean {
-  return (
-    PASSWORD_SELECTOR.test(selector) ||
-    (selector.match(SELECTOR_WORD) ?? []).some((word) => fieldNames.has(word))
-  )
+  if (PASSWORD_SELECTOR.test(selector)) {
+    return true
+  }
+  const words = selector.match(SELECTOR_WORD) ?? []
+  return [...fieldNames].some((name) => refersTo(selector, words, name))
 }
 
-/** Every value long enough to redact that the trace shows was typed into a password field, in the order typed; refuses a trace with more than MAX_TYPED_PASSWORDS, since redacting only some of them would return the rest. Typing into an element counts when its selector names a password field, or when it has no selector, as a field an adapter could not check counts; typing at the focus counts when the last field the run named was a password field. */
+/** Every value long enough to redact that the trace shows was typed into a password field, once per way it was sent, in the order typed; refuses a trace with more than MAX_TYPED_PASSWORDS, since redacting only some of them would return the rest. Typing into an element counts when its selector names a password field, or when it has no selector, as a field an adapter could not check counts; typing at the focus counts when the last field the run named was a password field. */
 export function typedPasswords(
   trace: Pick<TraceLog, 'commands' | 'mutations'>
 ): TypedPassword[] {
@@ -156,19 +212,22 @@ export function typedPasswords(
       target === 'focus'
         ? field !== undefined && namesPasswordField(field, fieldNames)
         : field === undefined || namesPasswordField(field, fieldNames)
+    // A password typed whole and again in parts is kept once per way it was sent, since each leaves its own forms in the trace.
+    const key = typed && JSON.stringify([typed.text, typed.parts])
     if (
       typed &&
+      key &&
       intoPassword &&
       typed.text !== MASKED_VALUE &&
       isRedactableValue(typed.text) &&
-      !found.has(typed.text)
+      !found.has(key)
     ) {
       if (found.size === MAX_TYPED_PASSWORDS) {
         throw new Error(
-          `The trace typed more than ${MAX_TYPED_PASSWORDS} different passwords, too many to redact; open it with redact: false to read it unredacted`
+          `The trace typed passwords in more than ${MAX_TYPED_PASSWORDS} different ways, too many to redact; open it with redact: false to read it unredacted`
         )
       }
-      found.set(typed.text, typed)
+      found.set(key, typed)
     }
     if (!target && selector) {
       lastField = selector

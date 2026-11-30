@@ -135,7 +135,88 @@ describe('typedPasswords', () => {
     ).toEqual(['hunter22'])
   })
 
-  it(`refuses a trace typing more than ${MAX_TYPED_PASSWORDS} passwords rather than redact only some`, () => {
+  it('finds a field whose type was set to password after it was added', () => {
+    const added: TraceMutation = {
+      type: 'childList',
+      addedNodes: [
+        {
+          type: 'input',
+          props: { type: 'text', id: 'login-key', 'data-wdio-ref': '7' }
+        }
+      ],
+      removedNodes: [],
+      timestamp: 0
+    }
+    const changed: TraceMutation = {
+      type: 'attributes',
+      attributeName: 'type',
+      attributeValue: 'password',
+      target: '7',
+      addedNodes: [],
+      removedNodes: [],
+      timestamp: 1
+    }
+    const commands = [fill('#login-key', 'hunter22')]
+    expect(typed(commands, [added])).toEqual([])
+    expect(typed(commands, [added, changed])).toEqual(['hunter22'])
+  })
+
+  it('finds a field renamed after it was added', () => {
+    const added: TraceMutation = {
+      type: 'childList',
+      addedNodes: [
+        { type: 'input', props: { type: 'password', 'data-wdio-ref': '7' } }
+      ],
+      removedNodes: [],
+      timestamp: 0
+    }
+    const renamed: TraceMutation = {
+      type: 'attributes',
+      attributeName: 'name',
+      attributeValue: 'credential',
+      target: '7',
+      addedNodes: [],
+      removedNodes: [],
+      timestamp: 1
+    }
+    expect(
+      typed([fill('[name=credential]', 'hunter22')], [added, renamed])
+    ).toEqual(['hunter22'])
+  })
+
+  it.each([
+    ['an escaped id', '#login\\.key'],
+    ['a quoted attribute', '[id="login.key"]'],
+    ['a single-quoted attribute', "input[name='login.key']"],
+    ['an unquoted attribute', '[id=login.key]'],
+    ['an XPath attribute', '//input[@id="login.key"]']
+  ])(
+    'finds a field whose id holds punctuation through %s',
+    (_how, selector) => {
+      expect(
+        typed(
+          [fill(selector, 'hunter22')],
+          [page({ type: 'password', id: 'login.key', name: 'login.key' })]
+        )
+      ).toEqual(['hunter22'])
+    }
+  )
+
+  it('keeps each way a password was sent, so its parts are learned after it was typed whole', () => {
+    const found = typedPasswords({
+      commands: [
+        fill('#password', 'SuperSecret9'),
+        fill('#password', ['Super', 'Secret9'])
+      ],
+      mutations: []
+    })
+    expect(found).toEqual([
+      { text: 'SuperSecret9' },
+      { text: 'SuperSecret9', parts: ['Super', 'Secret9'] }
+    ])
+  })
+
+  it(`refuses a trace typing passwords in more than ${MAX_TYPED_PASSWORDS} ways rather than redact only some`, () => {
     const commands = (count: number) =>
       Array.from({ length: count }, (_, at) =>
         fill('#password', `secret-${at}`)

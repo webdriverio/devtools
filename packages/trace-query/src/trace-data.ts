@@ -23,9 +23,22 @@ export const TRACE_DATA_ENVELOPE_CHARS = (() => {
   return open.length + close.length
 })()
 
-/** A query's result as a tool returns it: its JSON, unchanged, between tags carrying an id the JSON does not contain. */
+// What may sit inside a tag and still read as one: whitespace, zero-width characters, and the escapes JSON writes for control characters.
+const GAP = String.raw`(?:\s|[\u200B-\u200D\u2060\uFEFF]|\\[nrt]|\\u[0-9a-fA-F]{4})*`
+
+// An opening bracket, ASCII or full-width, then the tag; the gap after a slash is its own, so no two repeats can split the same run of characters.
+// eslint-disable-next-line security/detect-non-literal-regexp -- built from constants
+const TAG = new RegExp(
+  `[<\uFF1C\uFE64]${GAP}(?:[/\uFF0F]${GAP})?${TRACE_DATA_TAG}`,
+  'gi'
+)
+
+/** A query's result as a tool returns it: its JSON between tags carrying an id the JSON does not contain, which is what closes the envelope. Any opening bracket of the tag inside the JSON, however cased or spaced, is also turned to `‹`, so recorded text cannot even look like an envelope tag; the length is unchanged. */
 export function asTraceData(result: unknown): string {
-  const json = JSON.stringify(result) ?? 'null'
+  const json = (JSON.stringify(result) ?? 'null').replace(
+    TAG,
+    (tag) => `‹${tag.slice(1)}`
+  )
   let id: string
   do {
     id = randomBytes(ID_BYTES).toString('hex')

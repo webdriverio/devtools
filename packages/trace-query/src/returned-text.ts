@@ -55,18 +55,22 @@ export function matchedText(state: TraceState, text: string): string {
   return state.redactor ? state.redactor.text(text) : text
 }
 
-/** A value walked for credentials and typed passwords; one nested too deep to walk is redacted as its JSON text, which still masks typed passwords. */
+/** What a value nested too deeply to walk reads as: its credentials are masked only by the walk, so none of it is returned. */
+export const VALUE_TOO_DEEP = '(nested too deeply to redact, so left out)'
+
+/** A value walked for credentials and typed passwords. */
 function redactedJson(value: unknown, state: TraceState): string | undefined {
   const { redactor } = state
   if (!redactor) {
     return JSON.stringify(value) as string | undefined
   }
+  let walked: unknown
   try {
-    return JSON.stringify(redactor.value(value)) as string | undefined
+    walked = redactor.value(value)
   } catch {
-    const json = JSON.stringify(value) as string | undefined
-    return json === undefined ? undefined : redactor.text(json)
+    return JSON.stringify(VALUE_TOO_DEEP)
   }
+  return JSON.stringify(walked) as string | undefined
 }
 
 /** A captured value as JSON, credential headers and cookies masked by key and typed passwords by value, then cut as text; undefined when it has no JSON form. */

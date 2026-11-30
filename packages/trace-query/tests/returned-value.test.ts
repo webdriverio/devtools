@@ -5,7 +5,8 @@ import { traceRedactor } from '../src/redaction.js'
 import {
   matchedText,
   returnedText,
-  returnedValue
+  returnedValue,
+  VALUE_TOO_DEEP
 } from '../src/returned-text.js'
 
 const PASSWORD = 'hunter22-x'
@@ -62,18 +63,29 @@ describe('returnedValue', () => {
     ).toBe(`{"headers":{"Authorization":"${REDACTED_SECRET}"},"accept":"json"}`)
   })
 
-  it('still masks a typed password in a value nested too deep to walk', () => {
-    let deep: unknown = PASSWORD
-    for (let depth = 0; depth < 3_000; depth++) {
-      deep = [deep]
+  it.each([1_000, 4_000, 5_000])(
+    'returns no credential or password from a value nested %i deep',
+    (depth) => {
+      let deep: unknown = PASSWORD
+      for (let level = 0; level < depth; level++) {
+        deep = [deep]
+      }
+      const json = returnedValue(
+        { headers: { Authorization: 'Bearer abc123' }, deep },
+        { state: REDACTING, kind: 'value', maxChars: 1_000_000 }
+      )
+      expect(json).not.toContain('abc123')
+      expect(json).not.toContain(PASSWORD)
     }
-    const json = returnedValue(deep, {
-      state: REDACTING,
-      kind: 'value',
-      maxChars: 100_000
-    })
-    expect(json).toContain(REDACTED_SECRET)
-    expect(json).not.toContain(PASSWORD)
+  )
+
+  it('leaves out a value too deep to walk, saying so', () => {
+    let deep: unknown = 'x'
+    for (let level = 0; level < 20_000; level++) {
+      deep = { a: deep }
+    }
+    expect(() => REDACTING.redactor!.value(deep)).toThrow()
+    expect(value(deep, REDACTING)).toBe(JSON.stringify(VALUE_TOO_DEEP))
   })
 })
 
