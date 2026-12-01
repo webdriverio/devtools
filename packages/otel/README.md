@@ -28,7 +28,53 @@ wdio-otel: export failed: <n> span(s) reached the collector, <m> emitted span(s)
 
 The `and tests ... were not sent` clause appears only when some tests had not been emitted yet. Batches sent before the failure stay on the collector, so the push can be partial. Rerunning after fixing the collector pushes the whole set again. For a manifest that carries attempt records the ids are the same on every push, so a backend that dedupes by span id keeps one copy; without attempt records the root ids are random and each push adds new roots.
 
+## Programmatic API
+
+Import `loadManifests` and `pushManifests` to push from code instead of the CLI. Their signatures, from `src/load-manifests.ts` and `src/push.ts`:
+
+```ts
+export function loadManifests(files: string[]): {
+  loaded: ManifestInput[]
+  problems: string[]
+}
+
+export async function pushManifests(options: PushManifestsOptions): Promise<PushResult>
+
+interface PushManifestsOptions {
+  manifests: ManifestInput[]
+  artifactBaseUrl?: string
+  traceZips?: boolean
+  consoleMessages?: boolean
+  ignoreParentSampling?: boolean
+  runId?: string
+  dryRun?: boolean
+  env: NodeJS.ProcessEnv
+  warn: (message: string) => void
+}
+
+interface PushResult {
+  exitCode: 0 | 1
+  summary: string
+  unreadable: string[]
+}
+```
+
+`ManifestInput` is `{ file, manifest, mtimeMs }`, as `loadManifests` returns it. `loadManifests` reports unreadable or invalid files in `problems` instead of throwing. `pushManifests` takes the options the CLI flags map to, reads the exporter settings from `env`, sends each warning to `warn`, and returns `exitCode: 1` when a `--trace-zips` zip could not be read.
+
+```ts
+const { loaded, problems } = loadManifests(['test-results/devtools-artifacts-run.json'])
+const result = await pushManifests({
+  manifests: loaded,
+  artifactBaseUrl: 'https://bucket.example/run-1',
+  traceZips: true,
+  env: process.env,
+  warn: console.warn
+})
+```
+
 ## Recording side
+
+WebdriverIO can push without the CLI: the service's `otel` option (`{ artifactBaseUrl, traceZips }`) pushes the run's manifests when the run ends, with this package's `OTEL_EXPORTER_OTLP_*` configuration. It applies in trace and telemetry modes; live mode ignores it with a warning.
 
 Record with `mode: 'telemetry'` when you want only the telemetry. It runs no backend, opens no window and captures no per-action state. It writes the artifacts manifest and no zips, which is all `wdio-otel` needs without `--trace-zips`.
 
