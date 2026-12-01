@@ -36,6 +36,7 @@ Import `loadManifests` and `pushManifests` to push from code instead of the CLI.
 export function loadManifests(files: string[]): {
   loaded: ManifestInput[]
   problems: string[]
+  skipped: string[]
 }
 
 export async function pushManifests(options: PushManifestsOptions): Promise<PushResult>
@@ -57,10 +58,12 @@ interface PushResult {
 }
 ```
 
-`ManifestInput` is `{ file, manifest, mtimeMs }`, as `loadManifests` returns it; `manifest` is opaque, so take it from `loadManifests` rather than building it. `loadManifests` reports unreadable or invalid files in `problems` instead of throwing. `pushManifests` takes the options the CLI flags map to, reads the CI metadata, the service name and resource attributes, and the OpenTelemetry exporter settings from `process.env`, as the CLI does, so the push goes where that env says. It sends each warning to `warn`, and returns the `unreadable` paths of `--trace-zips` zips that could not be read; the CLI exits 1 when there are any.
+`ManifestInput` is `{ file, manifest, mtimeMs }`, as `loadManifests` returns it; `manifest` is opaque, so take it from `loadManifests` rather than building it. `loadManifests` reports unreadable or invalid files in `problems` and manifests newer than this reader in `skipped`, instead of throwing. `pushManifests` takes the options the CLI flags map to, reads the CI metadata, the service name and resource attributes, and the OpenTelemetry exporter settings from `process.env`, as the CLI does, so the push goes where that env says. It sends each warning to `warn`, and returns the `unreadable` paths of `--trace-zips` zips that could not be read; the CLI exits 1 when there are any.
 
 ```ts
-const { loaded, problems } = loadManifests(['test-results/devtools-artifacts-run.json'])
+const { loaded, problems, skipped } = loadManifests(['test-results/devtools-artifacts-run.json'])
+skipped.forEach((message) => console.warn(message))
+if (problems.length || !loaded.length) throw new Error(problems.join('\n') || 'no manifest loaded')
 const result = await pushManifests({
   manifests: loaded,
   artifactBaseUrl: 'https://bucket.example/run-1',
