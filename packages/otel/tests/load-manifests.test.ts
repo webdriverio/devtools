@@ -1,0 +1,45 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { loadManifests } from '../src/load-manifests.js'
+
+const manifest = (manifestVersion: number) => ({
+  manifestVersion,
+  sessionId: 's1',
+  artifacts: [],
+  tests: []
+})
+
+describe('loadManifests', () => {
+  let dir: string
+  let current: string
+  let newer: string
+  let old: string
+
+  beforeAll(async () => {
+    dir = await mkdtemp(path.join(tmpdir(), 'otel-load-'))
+    current = path.join(dir, 'current.json')
+    newer = path.join(dir, 'newer.json')
+    old = path.join(dir, 'old.json')
+    await writeFile(current, JSON.stringify(manifest(2)))
+    await writeFile(newer, JSON.stringify(manifest(3)))
+    await writeFile(old, JSON.stringify(manifest(0)))
+  })
+
+  afterAll(async () => {
+    await rm(dir, { recursive: true, force: true })
+  })
+
+  it('loads the current version, skips a newer one and reports an older one as a problem', () => {
+    const { loaded, problems, skipped } = loadManifests([current, newer, old])
+
+    expect(loaded.map((input) => input.file)).toEqual([current])
+    expect(skipped).toEqual([
+      `${newer}: manifest version 3 is newer than this @wdio/opentelemetry reads (max 2); upgrade @wdio/opentelemetry`
+    ])
+    expect(problems).toEqual([
+      `${old} is not an artifacts manifest: manifest version 0, this @wdio/opentelemetry reads version 2; record the run with a current devtools adapter`
+    ])
+  })
+})

@@ -18,7 +18,7 @@ wdio-otel push out/devtools-artifacts-*.json \
 | `--ignore-parent-sampling` | Push manifests recorded under an unsampled `TRACEPARENT` anyway. By default such a manifest is skipped with a warning. |
 | `--dry-run` | Print spans to stdout instead of exporting. Needs no collector. |
 
-The package is `@wdio/opentelemetry` and installs the `wdio-otel` bin. Each manifest keeps its own run: its `runId`, or its `sessionId` with a warning when it has none. `--run-id` names every manifest's run instead. Manifests that share a run id form one run: every span of that run carries the same `devtools.run.id`. An input problem that stops the whole push (a manifest that cannot be read, is not JSON, is not an artifacts manifest, or not manifest version 2) fails before anything is exported: every problem is listed and the exit is non-zero.
+The package is `@wdio/opentelemetry` and installs the `wdio-otel` bin. Each manifest keeps its own run: its `runId`, or its `sessionId` with a warning when it has none. `--run-id` names every manifest's run instead. Manifests that share a run id form one run: every span of that run carries the same `devtools.run.id`. An input problem that stops the whole push (a manifest that cannot be read, is not JSON, is not an artifacts manifest, or not a manifest version the reader accepts) fails before anything is exported: every problem is listed and the exit is non-zero.
 
 Spans are exported in sequential batches of 512, and the queue is flushed each time 4096 emitted spans are waiting, then once more at the end. A failed batch stops the push and exits 1 with a message of this form:
 
@@ -36,6 +36,7 @@ Import `loadManifests` and `pushManifests` to push from code instead of the CLI.
 export function loadManifests(files: string[]): {
   loaded: ManifestInput[]
   problems: string[]
+  skipped: string[]
 }
 
 export async function pushManifests(options: PushManifestsOptions): Promise<PushResult>
@@ -59,10 +60,12 @@ interface PushResult {
 }
 ```
 
-`ManifestInput` is `{ file, manifest, mtimeMs }`, as `loadManifests` returns it. `loadManifests` reports unreadable or invalid files in `problems` instead of throwing. `pushManifests` takes the options the CLI flags map to, reads the CI metadata from `env`, leaves the exporter settings (`OTEL_EXPORTER_OTLP_*`, `OTEL_SERVICE_NAME`, `OTEL_RESOURCE_ATTRIBUTES`) to the OpenTelemetry SDK, which reads `process.env`, sends each warning to `warn`, and returns `exitCode: 1` when a `--trace-zips` zip could not be read.
+`ManifestInput` is `{ file, manifest, mtimeMs }`, as `loadManifests` returns it. `loadManifests` reports unreadable or invalid files in `problems` and manifests newer than this reader in `skipped`, instead of throwing. `pushManifests` takes the options the CLI flags map to, reads the CI metadata from `env`, leaves the exporter settings (`OTEL_EXPORTER_OTLP_*`, `OTEL_SERVICE_NAME`, `OTEL_RESOURCE_ATTRIBUTES`) to the OpenTelemetry SDK, which reads `process.env`, sends each warning to `warn`, and returns `exitCode: 1` when a `--trace-zips` zip could not be read.
 
 ```ts
-const { loaded, problems } = loadManifests(['test-results/devtools-artifacts-run.json'])
+const { loaded, problems, skipped } = loadManifests(['test-results/devtools-artifacts-run.json'])
+skipped.forEach((message) => console.warn(message))
+if (problems.length || !loaded.length) throw new Error(problems.join('\n') || 'no manifest loaded')
 const result = await pushManifests({
   manifests: loaded,
   artifactBaseUrl: 'https://bucket.example/run-1',
@@ -71,6 +74,8 @@ const result = await pushManifests({
   warn: console.warn
 })
 ```
+
+Manifest versions: the reader accepts every version from the oldest it still reads through the current one. Adding an optional field needs no new version; only removing or redefining a field bumps it, and older versions stay readable. A manifest older than that range is an error. A manifest from a newer devtools is skipped with a warning, and the other manifests are still pushed; upgrade `@wdio/opentelemetry` to read it.
 
 ## Recording side
 

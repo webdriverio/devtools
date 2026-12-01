@@ -1,7 +1,7 @@
 import { readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { describe } from './artifact-sources.js'
-import { parseManifest } from './manifest.js'
+import { ManifestTooNewError, parseManifest } from './manifest.js'
 import type { ManifestInput } from './to-telemetry.js'
 
 function loadManifest(file: string): ManifestInput {
@@ -28,15 +28,21 @@ function loadManifest(file: string): ManifestInput {
 export function loadManifests(files: string[]): {
   loaded: ManifestInput[]
   problems: string[]
+  skipped: string[]
 } {
   const loaded: ManifestInput[] = []
   const problems: string[] = []
+  const skipped: string[] = []
   for (const file of files) {
     try {
       loaded.push(loadManifest(file))
     } catch (error) {
-      problems.push(describe(error))
+      if (error instanceof ManifestTooNewError) {
+        skipped.push(error.message)
+      } else {
+        problems.push(describe(error))
+      }
     }
   }
-  return { loaded, problems }
+  return { loaded, problems, skipped }
 }
