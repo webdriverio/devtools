@@ -147,7 +147,9 @@ Attach to that backend, do not open a second dashboard window, and when `DEVTOOL
 
 An adapter does not write the manifest itself. It builds a `TraceExportContext` and awaits core's `finalizeTraceExport(ctx)` at the end of the run; the service's `#traceContext` and Selenium's `buildTraceExportContext` are the two examples. The call writes `devtools-artifacts-<sessionId>.json` (`artifactsManifestFilename`, `buildArtifactsManifest` and `writeArtifactsManifest` in `packages/core/src/artifacts-manifest.ts`) in every mode where the manifest is enabled, always in telemetry, and does not throw.
 
-Readers check `manifestVersion` against `ARTIFACTS_MANIFEST_VERSION` (2, from `shared`) and reject any other value, as `wdio-otel` does. Field-level reference: `examples/o11y/README.md`.
+Only the JS adapters produce telemetry mode and the manifest today. `selenium-devtools-py` has no `TraceExportContext`, no manifest writer and no telemetry mode. A non-JS adapter would write the file itself to the schema in `packages/shared/src/artifacts-manifest.ts`: `ArtifactsManifest` requires `manifestVersion`, `sessionId`, `format`, `artifacts` and `tests`, and takes `runId`, `parent`, `browserName`, `browserVersion` and `platformName` optionally. The filename `devtools-artifacts-<sessionId>.json` comes from `artifactsManifestFilename` in `packages/core/src/artifacts-manifest.ts`, not from shared.
+
+Readers check `manifestVersion` against `ARTIFACTS_MANIFEST_VERSION` (2, from `shared`) and reject any other value, as `wdio-otel` does. Field-level reference: `packages/shared/src/artifacts-manifest.ts`.
 
 ## 3. The wire contract
 

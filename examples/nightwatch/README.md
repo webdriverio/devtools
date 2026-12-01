@@ -8,15 +8,14 @@ Make sure you have Chrome/Chromium installed on your system. The example uses Ni
 
 ## Setup
 
-1. Build the plugin:
-```bash
-cd packages/nightwatch-devtools
-pnpm build
-```
-
-2. Install dependencies:
+1. Install dependencies:
 ```bash
 pnpm install
+```
+
+2. Build the plugin from the repo root:
+```bash
+pnpm --filter @wdio/nightwatch-devtools build
 ```
 
 ## Running the Example
