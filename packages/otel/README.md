@@ -105,7 +105,7 @@ These become filterable resource attributes on every span. Give each project its
 
 ## Stable attributes
 
-These names, carriers and value shapes are the 1.0 contract. A root span is named after the test's title, a group span after the group's title, and an action span after the command's title (its command name when it has none). The service name defaults to `devtools-tests`; `OTEL_SERVICE_NAME` overrides it. The two span events are `console` and `http.request.failed`.
+These names, carriers and value shapes are the 1.0 contract. A root span is named after the test's title, a group span after the group's title, and an action span after the command's title (its command name when it has none). The service name defaults to `devtools-tests`; `OTEL_SERVICE_NAME` overrides it. The span events are `console` and `http.request.failed`, plus `exception` (with `exception.message`) on a failed action span.
 
 | Key | Carrier | Type | When present |
 |---|---|---|---|
