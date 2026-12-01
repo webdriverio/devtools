@@ -2,8 +2,8 @@
 
 This example pushes WebdriverIO devtools traces to an OTLP backend with `wdio-otel` (package `@wdio/opentelemetry`):
 
-```
-wdio-otel push <manifest...> [--artifact-base-url <url>] [--run-id <id>] [--trace-zips] [--dry-run]
+```sh
+npx --package=@wdio/opentelemetry wdio-otel push <manifest...> [--artifact-base-url <url>] [--run-id <id>] [--trace-zips] [--dry-run]
 ```
 
 For every attempt of every test it emits:
@@ -46,7 +46,7 @@ services: [['devtools', {
 3. Upload the output directory to the bucket (see the recipes below). Skip this when you only want the telemetry; the replay link and `--trace-zips` need the zips.
 4. Push the telemetry after the run:
    ```sh
-   npx wdio-otel push test-results/devtools-artifacts-*.json \
+   npx --package=@wdio/opentelemetry wdio-otel push test-results/devtools-artifacts-*.json \
      --artifact-base-url http://127.0.0.1:9000/traces/<run-id> --run-id <run-id> --trace-zips
    ```
    `--trace-zips` adds the action spans from the zips you uploaded. Drop it when you did not upload them.
@@ -119,7 +119,7 @@ jobs:
         run: aws s3 cp --recursive test-results/ s3://bucket/${{ github.run_id }}/
       - name: Push telemetry
         if: always()
-        run: npx wdio-otel push test-results/devtools-artifacts-*.json --run-id ${{ github.run_id }} --artifact-base-url https://traces.internal.example/${{ github.run_id }}/ --trace-zips
+        run: npx --package=@wdio/opentelemetry wdio-otel push test-results/devtools-artifacts-*.json --run-id ${{ github.run_id }} --artifact-base-url https://traces.internal.example/${{ github.run_id }}/ --trace-zips
 ```
 
 On GitHub Actions the CLI reads the branch, commit and run from the runner's own variables, so the job sets no `OTEL_RESOURCE_ATTRIBUTES`; a key set there replaces the detected one. `--run-id ${{ github.run_id }}` groups every manifest of the job under one run, and a re-run of the job reuses that id.
