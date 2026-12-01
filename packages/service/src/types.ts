@@ -53,6 +53,8 @@ export interface ServiceOptions extends BaseDevToolsOptions {
    *  attached inline to Allure. `off` (default) or a retention policy. Trace
    *  mode + `traceGranularity: 'test'` only. WDIO-service-specific for now. */
   video?: TraceVideoPolicy
+  /** Pushes this run's artifacts manifests to the OTLP endpoint named by `OTEL_EXPORTER_OTLP_*` env at the end of the run (trace and telemetry modes; requires `@wdio/opentelemetry`). */
+  otel?: { artifactBaseUrl?: string; traceZips?: boolean }
   /**
    * capabilities used to launch the devtools application
    * @default

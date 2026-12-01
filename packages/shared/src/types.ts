@@ -483,8 +483,9 @@ export interface BaseDevToolsOptions {
    *  Off by default; auto-enabled when an Allure reporter is detected (WDIO:
    *  `@wdio/allure-reporter` in config; Selenium: an active `allure-js-commons`
    *  runtime). Nightwatch has no live Allure signal, so it stays opt-in there.
-   *  Telemetry mode always writes the manifest; otherwise this only applies in
-   *  trace mode. */
+   *  Telemetry mode always writes the manifest, and the service's `otel` option
+   *  forces it in trace mode even when this is `false`; otherwise this only
+   *  applies in trace mode. */
   emitArtifactsManifest?: boolean
   /** Mask password fields in the replayed page and redact typed passwords, credential headers and cookies from what is sent and written. Default true. */
   maskInputs?: boolean
