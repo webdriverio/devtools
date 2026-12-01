@@ -26,7 +26,7 @@ pnpm install
 Run the example tests with DevTools UI, from the repo root:
 
 ```bash
-pnpm demo:nightwatch
+DEVTOOLS_MODE=live pnpm demo:nightwatch
 ```
 
 ### Option 2: Manual Setup
