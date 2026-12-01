@@ -36,6 +36,7 @@ Import `loadManifests` and `pushManifests` to push from code instead of the CLI.
 export function loadManifests(files: string[]): {
   loaded: ManifestInput[]
   problems: string[]
+  skipped: string[]
 }
 
 export async function pushManifests(options: PushManifestsOptions): Promise<PushResult>
@@ -59,10 +60,12 @@ interface PushResult {
 }
 ```
 
-`ManifestInput` is `{ file, manifest, mtimeMs }`, as `loadManifests` returns it. `loadManifests` reports unreadable or invalid files in `problems` instead of throwing. `pushManifests` takes the options the CLI flags map to, reads the exporter settings from `env`, sends each warning to `warn`, and returns `exitCode: 1` when a `--trace-zips` zip could not be read.
+`ManifestInput` is `{ file, manifest, mtimeMs }`, as `loadManifests` returns it. `loadManifests` reports unreadable or invalid files in `problems` and manifests newer than this reader in `skipped`, instead of throwing. `pushManifests` takes the options the CLI flags map to, reads the exporter settings from `env`, sends each warning to `warn`, and returns `exitCode: 1` when a `--trace-zips` zip could not be read.
 
 ```ts
-const { loaded, problems } = loadManifests(['test-results/devtools-artifacts-run.json'])
+const { loaded, problems, skipped } = loadManifests(['test-results/devtools-artifacts-run.json'])
+skipped.forEach((message) => console.warn(message))
+if (problems.length || !loaded.length) throw new Error(problems.join('\n') || 'no manifest loaded')
 const result = await pushManifests({
   manifests: loaded,
   artifactBaseUrl: 'https://bucket.example/run-1',
