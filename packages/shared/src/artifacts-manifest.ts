@@ -50,7 +50,10 @@ export interface ArtifactManifestTest extends Pick<
   attempts?: TestAttemptRecord[]
 }
 
+// Adding an optional field needs no bump; only removing or redefining a field bumps this, and readers keep accepting MIN..current.
+// MIN rises only when support for an old version is dropped.
 export const ARTIFACTS_MANIFEST_VERSION = 2
+export const MIN_ARTIFACTS_MANIFEST_VERSION = 2
 
 export interface ArtifactsManifest {
   manifestVersion: typeof ARTIFACTS_MANIFEST_VERSION

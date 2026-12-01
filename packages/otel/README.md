@@ -18,7 +18,7 @@ wdio-otel push out/devtools-artifacts-*.json \
 | `--ignore-parent-sampling` | Push manifests recorded under an unsampled `TRACEPARENT` anyway. By default such a manifest is skipped with a warning. |
 | `--dry-run` | Print spans to stdout instead of exporting. Needs no collector. |
 
-The package is `@wdio/opentelemetry` and installs the `wdio-otel` bin. Each manifest keeps its own run: its `runId`, or its `sessionId` with a warning when it has none. `--run-id` names every manifest's run instead. Manifests that share a run id form one run: every span of that run carries the same `devtools.run.id`. An input problem that stops the whole push (a manifest that cannot be read, is not JSON, is not an artifacts manifest, or not manifest version 2) fails before anything is exported: every problem is listed and the exit is non-zero.
+The package is `@wdio/opentelemetry` and installs the `wdio-otel` bin. Each manifest keeps its own run: its `runId`, or its `sessionId` with a warning when it has none. `--run-id` names every manifest's run instead. Manifests that share a run id form one run: every span of that run carries the same `devtools.run.id`. An input problem that stops the whole push (a manifest that cannot be read, is not JSON, is not an artifacts manifest, or not a manifest version the reader accepts) fails before anything is exported: every problem is listed and the exit is non-zero.
 
 Spans are exported in sequential batches of 512, and the queue is flushed each time 4096 emitted spans are waiting, then once more at the end. A failed batch stops the push and exits 1 with a message of this form:
 
@@ -71,6 +71,8 @@ const result = await pushManifests({
   warn: console.warn
 })
 ```
+
+Manifest versions: the reader accepts every version from the oldest it still reads through the current one. Adding an optional field needs no new version; only removing or redefining a field bumps it, and older versions stay readable. A manifest older than that range is an error. A manifest from a newer devtools is skipped with a warning, and the other manifests are still pushed; upgrade `@wdio/opentelemetry` to read it.
 
 ## Recording side
 

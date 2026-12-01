@@ -1,6 +1,10 @@
 import { ARTIFACTS_MANIFEST_VERSION } from '@wdio/devtools-shared'
 import { describe, expect, it } from 'vitest'
-import { parseManifest, type Manifest } from '../src/manifest.js'
+import {
+  ManifestTooNewError,
+  parseManifest,
+  type Manifest
+} from '../src/manifest.js'
 
 const TRACE_ID = '4bf92f3577b34da6a3ce929d0e0e4736'
 const SPAN_ID = '00f067aa0ba902b7'
@@ -392,16 +396,34 @@ describe('parseManifest run environment', () => {
 describe('parseManifest version', () => {
   it.each([
     ['none', { manifestVersion: undefined }],
+    ['0', { manifestVersion: 0 }],
     ['1', { manifestVersion: 1 }]
   ])(
     'rejects a manifest of version %s, naming the version it reads',
     (found, version) => {
       const { manifestVersion: _omitted, ...rest } = valid
       expect(() => parseManifest({ ...rest, ...version }, 'm.json')).toThrow(
-        `m.json is not an artifacts manifest: manifest version ${found}, this wdio-otel reads version 2; record the run with a current devtools adapter`
+        `m.json is not an artifacts manifest: manifest version ${found}, this @wdio/opentelemetry reads version 2; record the run with a current devtools adapter`
       )
     }
   )
+
+  it('reads the current version', () => {
+    expect(parseManifest(valid, 'm.json').manifestVersion).toBe(
+      ARTIFACTS_MANIFEST_VERSION
+    )
+  })
+
+  it('skips a manifest newer than the current version with a warning', () => {
+    const message =
+      'm.json: manifest version 3 is newer than this @wdio/opentelemetry reads (max 2); upgrade @wdio/opentelemetry'
+    expect(() =>
+      parseManifest({ ...valid, manifestVersion: 3 }, 'm.json')
+    ).toThrow(ManifestTooNewError)
+    expect(() =>
+      parseManifest({ ...valid, manifestVersion: 3 }, 'm.json')
+    ).toThrow(message)
+  })
 
   it('reports the version before a versionless manifest whose attempts lack a final record', () => {
     const { manifestVersion: _omitted, ...rest } = valid
@@ -420,7 +442,7 @@ describe('parseManifest version', () => {
         'm.json'
       )
     ).toThrow(
-      'm.json is not an artifacts manifest: manifest version none, this wdio-otel reads version 2; record the run with a current devtools adapter'
+      'm.json is not an artifacts manifest: manifest version none, this @wdio/opentelemetry reads version 2; record the run with a current devtools adapter'
     )
   })
 
@@ -434,7 +456,7 @@ describe('parseManifest version', () => {
         },
         'm.json'
       )
-    ).toThrow('manifest version 1, this wdio-otel reads version 2')
+    ).toThrow('manifest version 1, this @wdio/opentelemetry reads version 2')
   })
 })
 

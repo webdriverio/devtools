@@ -1,5 +1,6 @@
 import {
   ARTIFACTS_MANIFEST_VERSION,
+  MIN_ARTIFACTS_MANIFEST_VERSION,
   isSpanId,
   isTraceId,
   type ArtifactManifestTest,
@@ -171,11 +172,25 @@ function hasManifestShape(value: unknown): value is ManifestFile {
   )
 }
 
-function isManifestFile(value: unknown): value is ManifestFile {
+function isSupportedVersion(value: unknown): boolean {
   return (
-    hasManifestShape(value) &&
-    value.manifestVersion === ARTIFACTS_MANIFEST_VERSION
+    typeof value === 'number' &&
+    Number.isInteger(value) &&
+    value >= MIN_ARTIFACTS_MANIFEST_VERSION &&
+    value <= ARTIFACTS_MANIFEST_VERSION
   )
+}
+
+function isNewerVersion(value: unknown): value is number {
+  return (
+    typeof value === 'number' &&
+    Number.isInteger(value) &&
+    value > ARTIFACTS_MANIFEST_VERSION
+  )
+}
+
+function isManifestFile(value: unknown): value is ManifestFile {
+  return hasManifestShape(value) && isSupportedVersion(value.manifestVersion)
 }
 
 function describeValue(value: unknown): string {
@@ -282,7 +297,11 @@ function specificProblem(json: Record<string, unknown>): string | undefined {
 
 function versionProblem(found: unknown): string {
   const shown = found === undefined ? 'none' : String(found)
-  return `manifest version ${shown}, this wdio-otel reads version ${ARTIFACTS_MANIFEST_VERSION}; record the run with a current devtools adapter`
+  const reads =
+    MIN_ARTIFACTS_MANIFEST_VERSION === ARTIFACTS_MANIFEST_VERSION
+      ? `version ${ARTIFACTS_MANIFEST_VERSION}`
+      : `versions ${MIN_ARTIFACTS_MANIFEST_VERSION}-${ARTIFACTS_MANIFEST_VERSION}`
+  return `manifest version ${shown}, this @wdio/opentelemetry reads ${reads}; record the run with a current devtools adapter`
 }
 
 function describeMalformedTest(tests: unknown[]): string | undefined {
@@ -296,7 +315,7 @@ function describeMalformedTest(tests: unknown[]): string | undefined {
 }
 
 function manifestProblem(json: unknown): string {
-  if (isRecord(json) && json.manifestVersion !== ARTIFACTS_MANIFEST_VERSION) {
+  if (isRecord(json) && !isSupportedVersion(json.manifestVersion)) {
     return versionProblem(json.manifestVersion)
   }
   if (isRecord(json)) {
@@ -316,8 +335,15 @@ function manifestProblem(json: unknown): string {
   return `expected ${MANIFEST_KEYS.join(', ')} (artifacts and tests with their fields); found ${found}${malformedTest ? `; ${malformedTest}` : ''}`
 }
 
+export class ManifestTooNewError extends Error {}
+
 /** Validates at the file boundary; throws naming the first problem it can name. */
 export function parseManifest(json: unknown, source: string): Manifest {
+  if (isRecord(json) && isNewerVersion(json.manifestVersion)) {
+    throw new ManifestTooNewError(
+      `${source}: manifest version ${json.manifestVersion} is newer than this @wdio/opentelemetry reads (max ${ARTIFACTS_MANIFEST_VERSION}); upgrade @wdio/opentelemetry`
+    )
+  }
   if (!isManifestFile(json)) {
     throw new Error(
       `${source} is not an artifacts manifest: ${manifestProblem(json)}`

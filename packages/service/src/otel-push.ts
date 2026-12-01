@@ -32,6 +32,8 @@ interface OtelModule {
   loadManifests(files: string[]): {
     loaded: ManifestEntry[]
     problems: string[]
+    // An older @wdio/opentelemetry returns no skipped.
+    skipped?: string[]
   }
   pushManifests(request: PushRequest): Promise<PushResult>
 }
@@ -39,6 +41,16 @@ interface OtelModule {
 interface RunLog {
   info(message: string): void
   warn(message: string): void
+}
+
+function logNothingToPush(log: RunLog, loaded: number, newer: number): void {
+  if (loaded === 0 && newer > 0) {
+    log.warn(
+      `nothing pushed; ${newer} manifest(s) are newer than this @wdio/opentelemetry`
+    )
+    return
+  }
+  log.info('OpenTelemetry: no manifests belong to this run, nothing to push')
 }
 
 export interface PushRunManifestsInput {
@@ -73,11 +85,10 @@ export async function pushRunManifests({
     }
     const read = otel.loadManifests(files)
     read.problems.forEach((problem) => log.warn(problem))
+    read.skipped?.forEach((message) => log.warn(message))
     const manifests = selectRunManifests(read.loaded, runId, startedAtMs)
     if (manifests.length === 0) {
-      log.info(
-        'OpenTelemetry: no manifests belong to this run, nothing to push'
-      )
+      logNothingToPush(log, read.loaded.length, read.skipped?.length ?? 0)
       return
     }
 
