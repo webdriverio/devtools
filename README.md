@@ -209,7 +209,7 @@ The dashboard runs in one of **three modes**, set per adapter via the shared `mo
 - **`trace`** — a headless capture path that writes a portable trace archive, opened later in the **trace player**.
 - **`telemetry`** — no backend, dashboard or per-action capture, and no trace zips: it writes only the `devtools-artifacts-<sessionId>.json` manifest, which carries each test's lifecycle, the run id and each attempt's trace and span ids. Feed it to the `wdio-otel push` CLI (`packages/otel`) to export to OpenTelemetry. Zips stay opt-in through trace mode.
 
-To export telemetry, install [`@wdio/opentelemetry`](packages/otel/README.md) and push the manifests after the run, with `OTEL_EXPORTER_OTLP_ENDPOINT` set: `npx wdio-otel push test-results/devtools-artifacts-*.json`. Each test attempt becomes a span. Its attributes let you slice the spans by commit and branch, CI pipeline (detected on GitHub Actions and GitLab CI, or set in `OTEL_RESOURCE_ATTRIBUTES`), browser, spec and session.
+To export telemetry, install [`@wdio/opentelemetry`](packages/otel/README.md) and set `OTEL_EXPORTER_OTLP_ENDPOINT`. WebdriverIO pushes the run's manifests itself through the service's `otel` option (`services: [['devtools', { mode: 'telemetry', otel: {} }]]`; `artifactBaseUrl` and `traceZips` are optional). Nightwatch, Selenium and custom pipelines push after the run with `npx wdio-otel push test-results/devtools-artifacts-*.json`. Each test attempt becomes a span. Its attributes let you slice the spans by commit and branch, CI pipeline (detected on GitHub Actions and GitLab CI, or set in `OTEL_RESOURCE_ATTRIBUTES`), browser, spec and session.
 
 All three JavaScript adapters (`@wdio/devtools-service`, `@wdio/selenium-devtools`, `@wdio/nightwatch-devtools`) emit the **same normalized trace** through the shared `@wdio/devtools-core` capture library, so one archive format and one player serve every framework.
 
@@ -239,8 +239,9 @@ The Python adapter (`selenium-devtools-py`) writes the same archive through the 
 | Typed passwords and credential headers masked and redacted (`maskInputs`, `maskSelectors`, `secrets`) | ✓ | ✓ | ✓ | ✓ |
 | Unpacked trace output (`traceFormat: 'ndjson-directory'`) | ✓ | ✓ | ✓ | ✕ ²¹ |
 | Artifacts manifest for CI and reporters (`emitArtifactsManifest`) | ✓ | ✓ | ◐ ²² | ✕ ²³ |
-| Prints where each kept trace was written | ✓ ²⁴ | ◐ ²⁵ | ◐ ²⁵ | ◐ ²⁶ |
-| Network without BiDi (Safari, Appium mobile browsers) | ◐ ²⁷ | ◐ ²⁷ | ◐ ²⁷ | ◐ ²⁷ |
+| Push artifacts manifests to OpenTelemetry at end of run (`otel`) | ✓ | ✕ ²⁴ | ✕ ²⁴ | ✕ ²⁴ |
+| Prints where each kept trace was written | ✓ ²⁵ | ◐ ²⁶ | ◐ ²⁶ | ◐ ²⁷ |
+| Network without BiDi (Safari, Appium mobile browsers) | ◐ ²⁸ | ◐ ²⁸ | ◐ ²⁸ | ◐ ²⁸ |
 
 ✓ supported. ◐ partial. ✕ not supported. A number points to its note below the table. Each supported cell is backed by the cross-adapter conformance suite, a named test or a manual check, listed in [the feature list](https://github.com/webdriverio/devtools/blob/main/packages/conformance/src/features.ts).
 
@@ -290,13 +291,15 @@ The Python adapter (`selenium-devtools-py`) writes the same archive through the 
 
 ²³ The Python adapter writes no artifacts manifest.
 
-²⁴ Printed to stdout whatever the `logLevel`.
+²⁴ Not wired into this adapter; push with the wdio-otel CLI after the run.
 
-²⁵ Logs the path at info level through the adapter's logger rather than printing it, so a run that hides info messages does not show it.
+²⁵ Printed to stdout whatever the `logLevel`.
 
-²⁶ Logs the path (the folder, for per-test traces) at info level through Python's `logging`, which hides info messages unless the run enables them (`--log-cli-level=INFO` under pytest).
+²⁶ Logs the path at info level through the adapter's logger rather than printing it, so a run that hides info messages does not show it.
 
-²⁷ Fetch and XHR calls carry headers and bodies; every other load comes from the page's Resource Timing buffer, with timing and size but no headers or body, and no status on Safari.
+²⁷ Logs the path (the folder, for per-test traces) at info level through Python's `logging`, which hides info messages unless the run enables them (`--log-cli-level=INFO` under pytest).
+
+²⁸ Fetch and XHR calls carry headers and bodies; every other load comes from the page's Resource Timing buffer, with timing and size but no headers or body, and no status on Safari.
 
 <!-- capability-matrix:readme-trace:end -->
 

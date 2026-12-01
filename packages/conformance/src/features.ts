@@ -420,6 +420,17 @@ export const FEATURES = [
     }
   },
   {
+    id: 'otel-push',
+    name: 'Push artifacts manifests to OpenTelemetry at end of run (`otel`)',
+    tables: ['readme-trace', 'cross-framework'],
+    cells: {
+      'devtools-service': covered(`${WDIO}otel-push.test.ts`),
+      'selenium-devtools': unsupported(REASONS.OTEL_PUSH_CLI_ONLY),
+      'nightwatch-devtools': unsupported(REASONS.OTEL_PUSH_CLI_ONLY),
+      'selenium-devtools-py': unsupported(REASONS.OTEL_PUSH_CLI_ONLY)
+    }
+  },
+  {
     id: 'trace-path-printed',
     name: 'Prints where each kept trace was written',
     tables: ['readme-trace', 'cross-framework'],
