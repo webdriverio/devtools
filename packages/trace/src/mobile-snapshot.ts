@@ -348,8 +348,7 @@ function collectMobileNodes(
     }
   }
 
-  // Prefer the selector generateAllElementLocators stamped on the node. Otherwise
-  // run the full locator pipeline when source XML is available, else the simplified heuristics.
+  // The stamped selector comes from the same pipeline as the element list.
   let locator = ''
   if (interactive) {
     if (attrs._selector) {

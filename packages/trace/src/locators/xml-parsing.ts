@@ -365,10 +365,12 @@ export function flattenElementTree(root: JSONElement): JSONElement[] {
 // Appium escapes & < " (&amp; &lt; &quot;), but WebView sources carry bare & and a literal > or ' may appear, so both forms match.
 const XML_ATTRIBUTE_CHAR_PATTERNS: Record<string, string> = {
   '&': '(?:&amp;|&)',
-  '<': '&lt;',
+  '<': '(?:<|&lt;)',
   '>': '(?:>|&gt;)',
   '"': '(?:"|&quot;)',
-  "'": "(?:'|&apos;)"
+  "'": "(?:'|&apos;)",
+  '\n': '(?:\n|&#10;|&#xA;|&#xa;)',
+  '\t': '(?:\t|&#9;|&#x9;)'
 }
 
 function attributeValuePattern(value: string): string {

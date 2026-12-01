@@ -45,6 +45,7 @@ import {
   capturesTrace,
   ignoredOptionsWarning,
   isWaitCommand,
+  sessionHasDocument,
   skipsCapture,
   startsBackend,
   type ActionSnapshot,
@@ -191,6 +192,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
   #initialCaptureAttempts = 0
   #lastFinalSnapshot?: ActionSnapshot
   #userCommandsSinceFinal = 0
+  #endFrameCheckDisabled = false
 
   /** Map of testUid → metadata for trace group events and per-spec partitioning. */
   #testMetadata: TestMetadataMap = new Map()
@@ -950,7 +952,8 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     this.#userCommandsSinceFinal = 0
   }
 
-  /** Reuses the previous test's end frame only when a fresh screenshot matches it. */
+  /** Reuses the previous test's end frame only when a fresh screenshot matches it.
+   *  A failed or missing check turns the check off for the rest of the session. */
   async #preActionSnapshot(
     browser: WebdriverIO.Browser,
     command: string,
@@ -958,15 +961,22 @@ export default class DevToolsHookService implements Services.ServiceInstance {
   ): Promise<ActionSnapshot | null> {
     const startsTest = previousEnd < this.#currentTestStartWallTime
     const endFrame = this.#lastFinalSnapshot
-    let shot: string | null | undefined
     if (
       startsTest &&
       endFrame?.screenshot &&
-      this.#userCommandsSinceFinal === 0
+      this.#userCommandsSinceFinal === 0 &&
+      !this.#endFrameCheckDisabled &&
+      !sessionHasDocument(
+        browser.capabilities,
+        this.#sessionCapturer.currentContext
+      )
     ) {
-      shot = await takeGuardedScreenshot(browser)
+      const shot = await takeGuardedScreenshot(browser, command)
       if (shot === endFrame.screenshot) {
         return { ...endFrame, command, timestamp: Date.now() }
+      }
+      if (!shot) {
+        this.#endFrameCheckDisabled = true
       }
     }
     return captureActionSnapshot(
@@ -974,8 +984,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
       command,
       startsTest ? Date.now() : previousEnd,
       this.#sessionCapturer.currentContext,
-      this.#assertionTracker.matcherPolling ? 'matcher-poll' : 'action',
-      shot || undefined
+      this.#assertionTracker.matcherPolling ? 'matcher-poll' : 'action'
     )
   }
 

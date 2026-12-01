@@ -640,10 +640,10 @@ describe('trace mode: one capture per action, taken before it', () => {
 
     expect(vi.mocked(captureActionSnapshot)).toHaveBeenCalledTimes(1)
     expect(browser.getPageSource).toHaveBeenCalledTimes(1)
-    expect(browser.takeScreenshot).toHaveBeenCalledTimes(1)
+    expect(browser.takeScreenshot).toHaveBeenCalledTimes(2)
     expect(
       vi.mocked(upsertRichestSnapshot).mock.calls.at(-1)![1].screenshot
-    ).toBe('CHANGED')
+    ).toBe('SHOT')
   })
 
   it('probes the first action of a test when the verification screenshot fails', async () => {
@@ -693,6 +693,94 @@ describe('trace mode: one capture per action, taken before it', () => {
 
     expect(vi.mocked(captureActionSnapshot)).toHaveBeenCalledTimes(1)
     expect(browser.getPageSource).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not reuse the end frame on a web session', async () => {
+    const browser = webBrowser()
+    const service = new DevToolsHookService({ mode: 'trace' })
+    await service.before({} as never, [], browser)
+    const first = { file: '/spec/a.ts', title: 'first' }
+    service.beforeTest(first as never)
+    await service.beforeCommand('click' as never, [])
+    await service.afterCommand('click' as never, [], undefined)
+    await service.afterTest(first as never, {} as never, {} as never)
+
+    vi.mocked(captureActionSnapshot).mockClear()
+    vi.mocked(browser.takeScreenshot).mockClear()
+    service.beforeTest({ file: '/spec/a.ts', title: 'second' } as never)
+    await service.beforeCommand('click' as never, [])
+
+    expect(vi.mocked(captureActionSnapshot)).toHaveBeenCalledTimes(1)
+    expect(browser.takeScreenshot).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    [
+      'rejects',
+      (b: WebdriverIO.Browser) =>
+        vi
+          .mocked(b.takeScreenshot)
+          .mockRejectedValueOnce(new Error('no screen'))
+    ],
+    [
+      'returns nothing',
+      (b: WebdriverIO.Browser) =>
+        vi.mocked(b.takeScreenshot).mockResolvedValueOnce(null as never)
+    ]
+  ])(
+    'stops checking the end frame for the session after a check %s',
+    async (_, failCheck) => {
+      const browser = nativeBrowser()
+      const service = new DevToolsHookService({ mode: 'trace' })
+      await service.before({} as never, [], browser)
+      const endOf = async (title: string) => {
+        service.beforeTest({ file: '/spec/a.ts', title } as never)
+        await service.beforeCommand('click' as never, [])
+        await service.afterCommand('click' as never, [], undefined)
+        await service.afterTest({ title } as never, {} as never, {} as never)
+      }
+      await endOf('first')
+      failCheck(browser)
+      service.beforeTest({ file: '/spec/a.ts', title: 'second' } as never)
+      await service.beforeCommand('click' as never, [])
+      await service.afterCommand('click' as never, [], undefined)
+      await service.afterTest(
+        { title: 'second' } as never,
+        {} as never,
+        {} as never
+      )
+
+      vi.mocked(captureActionSnapshot).mockClear()
+      vi.mocked(browser.takeScreenshot).mockClear()
+      service.beforeTest({ file: '/spec/a.ts', title: 'third' } as never)
+      await service.beforeCommand('click' as never, [])
+
+      expect(vi.mocked(captureActionSnapshot)).toHaveBeenCalledTimes(1)
+      expect(browser.takeScreenshot).toHaveBeenCalledTimes(1)
+    }
+  )
+
+  it('keeps checking the end frame after a check that differs', async () => {
+    const browser = nativeBrowser()
+    const service = new DevToolsHookService({ mode: 'trace' })
+    await service.before({} as never, [], browser)
+    for (const title of ['first', 'second']) {
+      if (title === 'second') {
+        vi.mocked(browser.takeScreenshot).mockResolvedValueOnce('CHANGED')
+      }
+      service.beforeTest({ file: '/spec/a.ts', title } as never)
+      await service.beforeCommand('click' as never, [])
+      await service.afterCommand('click' as never, [], undefined)
+      await service.afterTest({ title } as never, {} as never, {} as never)
+    }
+
+    vi.mocked(captureActionSnapshot).mockClear()
+    vi.mocked(browser.takeScreenshot).mockClear()
+    service.beforeTest({ file: '/spec/a.ts', title: 'third' } as never)
+    await service.beforeCommand('click' as never, [])
+
+    expect(browser.takeScreenshot).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(captureActionSnapshot)).not.toHaveBeenCalled()
   })
 
   it('probes the first action of a test when a wait ran between the tests', async () => {

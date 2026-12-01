@@ -9,8 +9,10 @@
 // a false positive given the closed input set.
 
 import { AsyncLocalStorage } from 'node:async_hooks'
+import logger from '@wdio/logger'
 import {
   captureActionSnapshot as coreCapture,
+  errorMessage,
   SNAPSHOT_DRIVER_PROBE_TIMEOUT_MS,
   upsertRichestSnapshot,
   withTimeout
@@ -24,6 +26,8 @@ import { mobilePlatform } from './mobile.js'
 import { directProbes } from './direct-probes.js'
 import { captureCallsFor, pollWithin } from './capture-calls.js'
 import { wdioRunnerId } from './wdio-runner-id.js'
+
+const log = logger('@wdio/devtools-service:action-snapshot')
 
 function reviveScript(src: string): () => unknown {
   // `src` from core/element-scripts is already a self-invoking IIFE
@@ -131,7 +135,7 @@ export async function pushActionSnapshotAt(
   }
 }
 
-export function takeProbeScreenshot(
+function takeProbeScreenshot(
   browser: WebdriverIO.Browser
 ): Promise<string | null | undefined> {
   const direct = directProbes(browser)
@@ -142,10 +146,16 @@ export function takeProbeScreenshot(
 
 /** Ceilinged like core's probes, because it runs in the hook of the user's command. */
 export function takeGuardedScreenshot(
-  browser: WebdriverIO.Browser
+  browser: WebdriverIO.Browser,
+  command: string
 ): Promise<string | null | undefined> {
   return withTimeout(
-    takeProbeScreenshot(browser).catch(() => undefined),
+    (directProbes(browser) ?? browser).takeScreenshot().catch((err) => {
+      log.warn(
+        `end-frame check screenshot for ${command} failed, taking a full capture: ${errorMessage(err)}`
+      )
+      return undefined
+    }),
     SNAPSHOT_DRIVER_PROBE_TIMEOUT_MS,
     undefined
   )
@@ -156,8 +166,7 @@ export function captureActionSnapshot(
   command: string,
   timestamp?: number,
   context?: string,
-  trigger?: CaptureTrigger,
-  screenshot?: string
+  trigger?: CaptureTrigger
 ): Promise<ActionSnapshot | null> {
   // A mobile BROWSER session takes the web path below: it has a document, and
   // the native path would read its HTML through the page-source XML parser. So
@@ -179,10 +188,7 @@ export function captureActionSnapshot(
           // takes a function body — the string form of `reviveScript`.
           (src: string) => direct.runScript(`return (${src})`)
         : (src: string) => browser.execute(reviveScript(src)),
-    takeScreenshot:
-      screenshot !== undefined
-        ? async () => screenshot
-        : () => takeProbeScreenshot(browser),
+    takeScreenshot: () => takeProbeScreenshot(browser),
     // url/title are browser-only concepts — they fail with "Method has not
     // yet been implemented" on native mobile, costing a round-trip each.
     getUrl: native

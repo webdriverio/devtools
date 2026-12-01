@@ -127,6 +127,25 @@ describe('countAttributeOccurrences', () => {
     const xml = '<A href="?a=1&b=2"/>'
     expect(countAttributeOccurrences(xml, 'href', '?a=1&b=2')).toBe(1)
   })
+
+  it('matches a name with a < whether the source leaves it raw or escapes it', () => {
+    expect(countAttributeOccurrences('<A name="a<b"/>', 'name', 'a<b')).toBe(1)
+    expect(countAttributeOccurrences('<A name="a&lt;b"/>', 'name', 'a<b')).toBe(
+      1
+    )
+  })
+
+  it('matches a newline or tab the source writes as a character reference', () => {
+    expect(
+      countAttributeOccurrences('<A name="Sign&#10;in"/>', 'name', 'Sign\nin')
+    ).toBe(1)
+    expect(
+      countAttributeOccurrences('<A name="Sign&#xA;in"/>', 'name', 'Sign\nin')
+    ).toBe(1)
+    expect(
+      countAttributeOccurrences('<A name="a&#9;b"/>', 'name', 'a\tb')
+    ).toBe(1)
+  })
 })
 
 describe('checkXPathUniqueness', () => {
