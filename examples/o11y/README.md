@@ -117,7 +117,7 @@ jobs:
 
 On GitHub Actions the push reads the branch, commit and run from the runner's own variables, so the job sets no `OTEL_RESOURCE_ATTRIBUTES`; a key set there replaces the detected one. `DEVTOOLS_RUN_ID` is both the upload folder and the spans' `devtools.run.id`, so a re-run of the job reuses it.
 
-`--artifact-base-url` must be the https address that serves that bucket to your browser (with anonymous read and CORS for `https://trace.webdriver.io`, see One-click replay); an `s3://` URL is recorded but cannot be replayed. The upload step needs AWS credentials. Configure them in whatever way your organisation uses, for example `aws-actions/configure-aws-credentials`.
+In CI, set the service's `otel.artifactBaseUrl` to that bucket's address instead of the local RustFS one above, for example `` `https://traces.example.com/${process.env.DEVTOOLS_RUN_ID}` ``. It (or `--artifact-base-url` when you push with the CLI) must be the https address that serves that bucket to your browser (with anonymous read and CORS for `https://trace.webdriver.io`, see One-click replay); an `s3://` URL is recorded but cannot be replayed. The upload step needs AWS credentials. Configure them in whatever way your organisation uses, for example `aws-actions/configure-aws-credentials`.
 
 ## Grafana Cloud
 

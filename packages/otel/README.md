@@ -59,7 +59,7 @@ interface PushResult {
 }
 ```
 
-`ManifestInput` is `{ file, manifest, mtimeMs }`, as `loadManifests` returns it. `loadManifests` reports unreadable or invalid files in `problems` instead of throwing. `pushManifests` takes the options the CLI flags map to, reads the exporter settings from `env`, sends each warning to `warn`, and returns `exitCode: 1` when a `--trace-zips` zip could not be read.
+`ManifestInput` is `{ file, manifest, mtimeMs }`, as `loadManifests` returns it. `loadManifests` reports unreadable or invalid files in `problems` instead of throwing. `pushManifests` takes the options the CLI flags map to, reads the CI metadata from `env`, leaves the exporter settings (`OTEL_EXPORTER_OTLP_*`, `OTEL_SERVICE_NAME`, `OTEL_RESOURCE_ATTRIBUTES`) to the OpenTelemetry SDK, which reads `process.env`, sends each warning to `warn`, and returns `exitCode: 1` when a `--trace-zips` zip could not be read.
 
 ```ts
 const { loaded, problems } = loadManifests(['test-results/devtools-artifacts-run.json'])
