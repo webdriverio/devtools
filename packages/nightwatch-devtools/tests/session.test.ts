@@ -124,6 +124,30 @@ describe('SessionCapturer.captureCommand', () => {
     }
   })
 
+  it('keeps a retried row on its first attempt start, so the retrying stays on it', async () => {
+    const cap = makeCapturer(makeMockBrowser({ sessionId: 'sess-retry' }))
+    try {
+      await cap.captureCommand('getText', ['#flash'], 'first', undefined, {
+        startTime: 1_000,
+        timestamp: 1_100
+      })
+      const firstId = (cap.commandsLog[0] as { _id?: number })._id ?? -1
+      const { entry } = cap.replaceCommand(
+        firstId,
+        'getText',
+        ['#flash'],
+        'last',
+        undefined,
+        { startTime: 9_000, timestamp: 9_100 }
+      )
+      expect(entry.startTime).toBe(1_000)
+      expect(entry.timestamp).toBe(9_100)
+      expect(entry.result).toBe('last')
+    } finally {
+      cap.cleanup()
+    }
+  })
+
   it('sends no timings for a navigation row a retry has replaced', async () => {
     const http = await import('node:http')
     let reads = 0

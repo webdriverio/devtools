@@ -25,6 +25,7 @@ import {
   collectorDrainExpression,
   drainCollectorWithRecovery,
   errorMessage,
+  foldedStartTime,
   getRequestType,
   isSessionGoneError,
   loadCollectorSource,
@@ -298,6 +299,7 @@ export class SessionCapturer extends SessionCapturerBase {
       const oldTimestamp = prev?.timestamp ?? entry.timestamp
       if (prev) {
         entry._id = prev._id
+        entry.startTime = foldedStartTime(prev.startTime, entry.startTime)
         Object.assign(prev, entry)
       } else {
         this.commandsLog.push(entry)
@@ -415,7 +417,7 @@ export class SessionCapturer extends SessionCapturerBase {
       ...entry,
       _id: last._id,
       timestamp: last.timestamp,
-      startTime: last.startTime,
+      startTime: foldedStartTime(last.startTime, entry.startTime),
       callSource: entry.callSource ?? last.callSource,
       screenshot: entry.screenshot ?? last.screenshot,
       error: entry.error ?? last.error,

@@ -1023,8 +1023,52 @@ describe('SessionCapturer', () => {
     })
   })
 
+  describe('a retried read folded into one row', () => {
+    it('keeps the first poll start, so the retrying stays on the row', async () => {
+      const capturer = new SessionCapturer()
+      for (const start of [1_000, 5_000, 9_000]) {
+        await capturer.afterCommand(
+          mockBrowser,
+          'getText' as any,
+          [],
+          'Your username is invalid!',
+          undefined,
+          '/spec.ts:13:5',
+          start
+        )
+      }
+      expect(capturer.commandsLog).toHaveLength(1)
+      expect(capturer.commandsLog[0].startTime).toBe(1_000)
+    })
+  })
+
   describe('coalesceAssertionIntoLastRead', () => {
     const isRead = (c: string) => c === 'getText'
+
+    it('starts the folded row at the matcher start when it began before the read', () => {
+      const capturer = new SessionCapturer()
+      capturer.commandsLog.push({
+        command: 'getText',
+        args: [],
+        timestamp: 10_000,
+        startTime: 1_200,
+        _id: 7
+      } as never)
+
+      capturer.coalesceAssertionIntoLastRead(
+        {
+          command: 'expect.toHaveText',
+          args: ['x'],
+          timestamp: 10_005,
+          startTime: 1_000,
+          result: 'passed'
+        } as never,
+        isRead
+      )
+
+      expect(capturer.commandsLog[0].startTime).toBe(1_000)
+      expect(capturer.commandsLog[0].timestamp).toBe(10_000)
+    })
 
     it('folds the assertion into the trailing matcher read, in place', () => {
       const capturer = new SessionCapturer()
