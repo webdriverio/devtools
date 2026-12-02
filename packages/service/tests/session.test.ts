@@ -744,19 +744,76 @@ describe('SessionCapturer', () => {
         size: 1024
       })
 
-      // Test 2: Request without content-type should be filtered
-      const req2 = createRequestEvent('2', 'https://api.example.com/no-type')
+      // Test 2: a response with no content-type is still listed, typed by its URL
+      const req2 = createRequestEvent('2', 'https://api.example.com/beacon')
       capturer.handleNetworkRequestStarted(req2 as any)
 
-      const res2 = createResponseEvent(
-        '2',
-        'https://api.example.com/no-type',
-        {}
-      )
+      const res2 = createResponseEvent('2', 'https://api.example.com/beacon', {
+        status: 204,
+        statusText: 'No Content'
+      })
       capturer.handleNetworkResponseCompleted(res2 as any)
 
-      // Should still have only 1 request (the first one)
-      expect(capturer.networkRequests).toHaveLength(1)
+      expect(capturer.networkRequests).toHaveLength(2)
+      expect(capturer.networkRequests[1]).toMatchObject({
+        url: 'https://api.example.com/beacon',
+        status: 204,
+        type: 'xhr'
+      })
+    })
+
+    // A login form: the POST is answered 303 with no body, then the browser loads the page it names under the same request id.
+    it('lists a form POST and its redirect beside the page it led to', () => {
+      capturer.handleNetworkRequestStarted(
+        createRequestEvent('7', 'https://site.test/authenticate', 'POST') as any
+      )
+      capturer.handleNetworkResponseCompleted(
+        createResponseEvent('7', 'https://site.test/authenticate', {
+          status: 303,
+          statusText: 'See Other'
+        }) as any
+      )
+      capturer.handleNetworkRequestStarted(
+        createRequestEvent('7', 'https://site.test/secure') as any
+      )
+      capturer.handleNetworkResponseCompleted({
+        ...createResponseEvent('7', 'https://site.test/secure', {
+          contentType: 'text/html'
+        }),
+        redirectCount: 1
+      } as any)
+
+      expect(
+        capturer.networkRequests.map((r) => [r.method, r.url, r.status, r.type])
+      ).toEqual([
+        ['POST', 'https://site.test/authenticate', 303, 'xhr'],
+        ['GET', 'https://site.test/secure', 200, 'document']
+      ])
+      expect(new Set(capturer.networkRequests.map((r) => r.id)).size).toBe(2)
+    })
+
+    it('names a failed redirect hop apart from the hop before it', () => {
+      vi.spyOn(Date, 'now').mockReturnValue(5_000)
+      capturer.handleNetworkRequestStarted(
+        createRequestEvent('8', 'https://site.test/start') as any
+      )
+      capturer.handleNetworkFetchError({
+        request: { request: '8' },
+        errorText: 'net::ERR_ABORTED'
+      })
+      capturer.handleNetworkRequestStarted(
+        createRequestEvent('8', 'https://site.test/next') as any
+      )
+      capturer.handleNetworkFetchError({
+        request: { request: '8' },
+        redirectCount: 1,
+        errorText: 'net::ERR_BLOCKED_BY_CLIENT'
+      })
+      expect(capturer.networkRequests.map((r) => r.id)).toEqual([
+        '5000-8',
+        '5000-8#1'
+      ])
+      vi.restoreAllMocks()
     })
 
     it('should handle multiple concurrent requests', () => {
