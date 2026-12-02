@@ -19,6 +19,12 @@ export interface NetworkComparison {
   differences: NetworkDifference[]
 }
 
+/** A request and its cross-run key; a page row that had a driver twin takes the twin's absolute key. */
+export interface KeyedRequest {
+  request: NetworkRequest
+  key: string
+}
+
 export interface CompareRun {
   commands: readonly CommandLog[]
   requests: readonly NetworkRequest[]

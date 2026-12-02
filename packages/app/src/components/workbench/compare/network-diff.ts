@@ -7,6 +7,7 @@ import {
 import { DUPLICATE_REQUEST_TOLERANCE_MS, ORIGINLESS_BASE } from './constants.js'
 import type {
   CompareRun,
+  KeyedRequest,
   NetworkComparison,
   NetworkDifference,
   SideRequest
@@ -32,32 +33,55 @@ const isPageCall = (row: NetworkRequest) =>
   row.source === undefined &&
   (row.type === 'fetch' || row.type === 'xhr')
 
+function absoluteHref(url: string): string | undefined {
+  try {
+    return new URL(url).href
+  } catch {
+    return undefined
+  }
+}
+
+// Within one run the full URL must agree; the page collector keeps a relative fetch URL as written.
+function sameUrl(pageUrl: string, driverUrl: string): boolean {
+  const page = absoluteHref(pageUrl)
+  const driver = absoluteHref(driverUrl) ?? driverUrl
+  return page ? page === driver : driver.endsWith(pageUrl.replace(/^\.\//, ''))
+}
+
 /** Drops the driver twin of a fetch/XHR the page also recorded (service, Nightwatch); the page row has the body. */
 export function collapseDuplicateRows(
   rows: readonly NetworkRequest[]
-): NetworkRequest[] {
-  const keyed = rows.map((row) => ({
-    row,
-    key: requestKey(row),
-    start: networkRequestWindow(row).start
+): KeyedRequest[] {
+  const entries = rows.map((request) => ({
+    request,
+    key: requestKey(request),
+    start: networkRequestWindow(request).start
   }))
-  const drivers = keyed.filter((entry) => isDriverRow(entry.row))
+  const drivers = entries.filter((entry) => isDriverRow(entry.request))
   const dropped = new Set<NetworkRequest>()
-  for (const call of keyed.filter((entry) => isPageCall(entry.row))) {
-    let match: NetworkRequest | undefined
+  for (const call of entries.filter((entry) => isPageCall(entry.request))) {
+    let match: (typeof entries)[number] | undefined
     let nearest = DUPLICATE_REQUEST_TOLERANCE_MS
-    for (const { row, key, start } of drivers) {
-      const delta = Math.abs(start - call.start)
-      if (key === call.key && !dropped.has(row) && delta <= nearest) {
-        match = row
+    for (const driver of drivers) {
+      const delta = Math.abs(driver.start - call.start)
+      if (
+        delta <= nearest &&
+        !dropped.has(driver.request) &&
+        driver.request.method === call.request.method &&
+        sameUrl(call.request.url, driver.request.url)
+      ) {
+        match = driver
         nearest = delta
       }
     }
     if (match) {
-      dropped.add(match)
+      dropped.add(match.request)
+      call.key = match.key
     }
   }
-  return rows.filter((row) => !dropped.has(row))
+  return entries
+    .filter((entry) => !dropped.has(entry.request))
+    .map(({ request, key }) => ({ request, key }))
 }
 
 export function finishedBefore(
@@ -84,11 +108,10 @@ export function finishedBefore(
 function byOccurrence(run: CompareRun): Map<string, SideRequest[]> {
   const startOf = (row: NetworkRequest) => networkRequestWindow(row).start
   const rows = collapseDuplicateRows(run.requests).sort(
-    (a, b) => startOf(a) - startOf(b)
+    (a, b) => startOf(a.request) - startOf(b.request)
   )
   const out = new Map<string, SideRequest[]>()
-  for (const request of rows) {
-    const key = requestKey(request)
+  for (const { request, key } of rows) {
     const entry = {
       request,
       finishedBefore: finishedBefore(request, run.commands)

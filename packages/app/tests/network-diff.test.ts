@@ -78,17 +78,20 @@ describe('requestKey', () => {
 })
 
 describe('collapseDuplicateRows', () => {
+  const kept = (rows: NetworkRequest[]) =>
+    collapseDuplicateRows(rows).map((entry) => entry.request)
+
   it('drops the driver row of a fetch the page also recorded, keeping the body', () => {
     const page = pageCall('/api/user', 100, 50, { responseBody: '{}' })
     const bidi = driverRow('http://localhost/api/user', 102, 40)
-    expect(collapseDuplicateRows([bidi, page])).toEqual([page])
+    expect(kept([bidi, page])).toEqual([page])
   })
 
   it('keeps a driver row with no page twin, and twins too far apart', () => {
     const bidi = driverRow('http://localhost/app.css', 100, 10)
     const far = driverRow('http://localhost/api/user', 5000, 10)
     const page = pageCall('/api/user', 100, 50)
-    expect(collapseDuplicateRows([bidi, far, page])).toEqual([bidi, far, page])
+    expect(kept([bidi, far, page])).toEqual([bidi, far, page])
   })
 
   it('pairs each page call with its own driver row when a URL repeats', () => {
@@ -100,7 +103,25 @@ describe('collapseDuplicateRows', () => {
       first,
       second
     ]
-    expect(collapseDuplicateRows(rows)).toEqual([first, second])
+    expect(kept(rows)).toEqual([first, second])
+  })
+
+  it('pairs a document-relative page URL with its absolute twin and takes the twin key', () => {
+    const page = pageCall('api/user', 100, 50)
+    const bidi = driverRow('http://localhost/account/api/user', 101, 40)
+    expect(collapseDuplicateRows([bidi, page])).toEqual([
+      { request: page, key: 'GET /account/api/user' }
+    ])
+  })
+
+  it('keeps a failed driver row whose query differs from the nearby page call', () => {
+    const failed = driverRow('http://localhost/api/poll?id=1', 100, 5, {
+      status: 0,
+      error: 'net::ERR_FAILED'
+    })
+    const twin = driverRow('http://localhost/api/poll?id=2', 102, 20)
+    const page = pageCall('/api/poll?id=2', 101, 20)
+    expect(kept([failed, twin, page])).toEqual([failed, page])
   })
 })
 
