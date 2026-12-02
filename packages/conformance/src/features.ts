@@ -237,6 +237,12 @@ export const FEATURES = [
     cells: allCovered('packages/trace/tests/trace-transcript.test.ts')
   },
   {
+    id: 'agent-trace-queries',
+    name: 'Trace queries for coding agents (`@wdio/mcp` trace tools, `@wdio/devtools-trace-query`)',
+    tables: ['readme-trace', 'cross-framework'],
+    cells: allCovered('packages/trace-query/tests/fixture-queries.test.ts')
+  },
+  {
     id: 'input-masking',
     name: 'Typed passwords and credential headers masked and redacted (`maskInputs`, `maskSelectors`, `secrets`)',
     tables: ['readme-trace', 'cross-framework'],

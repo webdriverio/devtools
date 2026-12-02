@@ -13,6 +13,7 @@ export const ADAPTER_TESTS: Record<AdapterId, string> = {
 export const SHARED_TESTS = [
   'packages/core/tests/',
   'packages/trace/tests/',
+  'packages/trace-query/tests/',
   'packages/backend/tests/'
 ]
 
