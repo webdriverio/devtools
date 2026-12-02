@@ -150,7 +150,6 @@ const TRACE_LINK_KEYS = [
 
 // Both are only ever compared against the trace's own ids and tab labels, never rendered or fetched.
 const TRACE_LINK_VALUE: Record<keyof TraceLink, RegExp> = {
-  // eslint-disable-next-line no-control-regex -- a callId is any writer's string; only control characters are refused
   action: /^[^\u0000-\u001f\u007f]{1,200}$/,
   tab: /^[a-z0-9-]{1,32}$/
 }

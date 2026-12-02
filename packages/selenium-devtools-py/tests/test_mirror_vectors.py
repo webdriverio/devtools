@@ -25,6 +25,7 @@ from selenium_devtools import (
     device,
     input_masking,
     instrumentation,
+    network_twins,
     output_dir,
     page_resources,
     performance,
@@ -65,6 +66,8 @@ RUNNERS = {
     "secretRedaction",
     "typedSecret",
     "popupBidiHang",
+    "networkTwin",
+    "networkTwinPairing",
 }
 
 UUID4 = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
@@ -227,6 +230,15 @@ class _Transport:
 
     def close(self) -> None:
         pass
+
+
+class _RecordingSink(_Transport):
+    def __init__(self) -> None:
+        self.sent: List[Any] = []
+
+    def send_json(self, scope: str, data: Any) -> bool:
+        self.sent.append((scope, data))
+        return True
 
 
 class TestCommandRowId(unittest.TestCase):
@@ -456,6 +468,37 @@ class TestResourceUrlKey(unittest.TestCase):
         for case in _cases("resourceUrlKey"):
             with self.subTest(case["name"]):
                 self.assertEqual(page_resources.url_key(case["url"]), case["expect"])
+
+
+class TestNetworkTwin(unittest.TestCase):
+    def test_cases(self):
+        for case in _cases("networkTwin"):
+            with self.subTest(case["name"]):
+                self.assertEqual(network_twins.is_network_twin(case["page"], case["driver"]), case["expect"])
+
+
+class TestNetworkTwinPairing(unittest.TestCase):
+    def test_cases(self):
+        for case in _cases("networkTwinPairing"):
+            with self.subTest(case["name"]):
+                stats: Dict[str, Any] = {"pending": {}}
+                for d in case["drivers"]:
+                    network_twins.remember_finalized(
+                        stats,
+                        {
+                            "request_id": d["id"],
+                            "url": d["url"],
+                            "method": d["method"],
+                            "timestamp": d["wallTime"],
+                            "start_time": d["wallTime"],
+                            "wall_time": d["wallTime"],
+                            "request_type": "fetch",
+                        },
+                    )
+                transport = _RecordingSink()
+                network_twins.fold_page_bodies(stats, capturer.SessionCapturer(transport), case["pages"])
+                folds = [[row["id"], row["responseBody"]] for _, rows in transport.sent for row in rows]
+                self.assertEqual(folds, case["expect"])
 
 
 class TestCaptureGate(unittest.TestCase):

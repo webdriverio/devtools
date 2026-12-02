@@ -1221,7 +1221,8 @@ describe('captureTrace and BiDi evidence', () => {
     method: 'POST',
     type: 'fetch',
     timestamp: 3,
-    startTime: 2
+    startTime: 2,
+    responseBody: '{"ok":true}'
   }
   /** A session that advertises BiDi and whose drain answers both rows. */
   const advertisingBrowser = () =>
@@ -1240,14 +1241,35 @@ describe('captureTrace and BiDi evidence', () => {
     expect(capturer.networkRequests.map((r) => r.id)).toEqual(['rt-1', 'p-1'])
   })
 
-  it('drops them once a BiDi network event has arrived, keeping the patched row', async () => {
+  it('drops them once a BiDi network event has arrived, and lists the patched fetch once, on its BiDi row', async () => {
     const capturer = new SessionCapturer()
     capturer.handleNetworkRequestStarted({
-      request: { request: 'req-1', url: 'https://example.com/', method: 'GET' },
-      timestamp: 1
+      request: {
+        request: 'req-1',
+        url: 'https://example.com/api',
+        method: 'POST'
+      },
+      timestamp: 3
     })
     await capturer.captureTrace(advertisingBrowser())
-    expect(capturer.networkRequests.map((r) => r.id)).toEqual(['p-1'])
+    // The service lists its BiDi row on the response, so the patched row waits for it.
+    expect(capturer.networkRequests).toEqual([])
+    capturer.handleNetworkResponseCompleted({
+      request: { request: 'req-1' },
+      response: {
+        status: 200,
+        headers: [
+          {
+            name: 'Content-Type',
+            value: { type: 'string', value: 'application/json' }
+          }
+        ]
+      },
+      timestamp: 9
+    } as never)
+    expect(capturer.networkRequests.map((r) => [r.id, r.responseBody])).toEqual(
+      [['9-req-1', '{"ok":true}']]
+    )
   })
 })
 

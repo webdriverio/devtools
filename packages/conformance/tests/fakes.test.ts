@@ -198,7 +198,7 @@ describe('the fake network', () => {
       networkRequests: NetworkRequest[]
     }>
 
-  it('records three loads per document and drains them once, as the page’s Resource Timing', async () => {
+  it('records four loads per document and drains them once: three Resource Timing entries and the patched fetch', async () => {
     const driver = await start('off')
     await session(driver)
     await navigate(driver, '/login')
@@ -214,10 +214,12 @@ describe('the fake network', () => {
     ).toEqual([
       ['/login', 'resource-timing', undefined, ''],
       ['/app.js', 'resource-timing', undefined, 'GET'],
-      ['/app.css', 'resource-timing', undefined, 'GET']
+      ['/app.css', 'resource-timing', undefined, 'GET'],
+      ['/api/data', undefined, 200, 'GET']
     ])
+    expect(first.networkRequests.at(-1)?.responseBody).toBe('{"ok":true}')
     expect((await drained(driver)).networkRequests).toEqual([])
-    expect(driver.truth().requests).toHaveLength(3)
+    expect(driver.truth().requests).toHaveLength(4)
     expect(driver.truth().bidi).toBe('off')
   })
 
@@ -233,7 +235,7 @@ describe('the fake network', () => {
 
   it('emits each load over a live socket to the client that subscribed, and nothing over a silent one', async () => {
     for (const [mode, expected] of [
-      ['live', 6],
+      ['live', 8],
       ['silent', 0]
     ] as const) {
       const driver = await start(mode)
@@ -266,12 +268,10 @@ describe('the fake network', () => {
         continue
       }
       expect(events.map((e) => e.method)).toEqual([
-        'network.beforeRequestSent',
-        'network.responseCompleted',
-        'network.beforeRequestSent',
-        'network.responseCompleted',
-        'network.beforeRequestSent',
-        'network.responseCompleted'
+        ...Array.from({ length: 4 }, () => [
+          'network.beforeRequestSent',
+          'network.responseCompleted'
+        ]).flat()
       ])
       const completed = events[1].params as {
         request: { request: string }

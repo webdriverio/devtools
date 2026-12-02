@@ -262,6 +262,27 @@ describe('NetworkRequestCollector — XHR capture', () => {
     })
   })
 
+  it('stamps an XHR at send, which the page may call long after open', () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1_000)
+    const xhr = new XMLHttpRequest()
+    xhr.open('GET', 'https://api.example.com/later')
+    Object.defineProperty(xhr, 'status', { value: 200, configurable: true })
+    Object.defineProperty(xhr, 'responseText', {
+      value: '{}',
+      configurable: true
+    })
+    Object.defineProperty(xhr, 'getAllResponseHeaders', {
+      value: () => 'content-type: application/json\r\n',
+      configurable: true
+    })
+    now.mockReturnValue(3_000)
+    xhr.send()
+    xhr.dispatchEvent(new Event('load'))
+    now.mockRestore()
+
+    expect(collector.getArtifacts()[0]?.timestamp).toBe(3_000)
+  })
+
   it('skips ignored URLs in XHR open (does not record)', () => {
     const xhr = new XMLHttpRequest()
     xhr.open('GET', 'data:text/plain,hello')

@@ -41,6 +41,7 @@ import sys
 import threading
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from . import network_twins
 from .capture_calls import (
     BIDI_SETUP_TIMEOUT_S,
     NEVER_CANCELLED,
@@ -639,6 +640,7 @@ def _attach_network(
 
     # selenium runs every event callback on a thread of its own, so a request's events race each other.
     order = threading.Lock()
+    stats["order"] = order
     early: Dict[Tuple[str, Any], Tuple[Dict[str, Any], CloseBuilder, str]] = {}
     stats["early"] = early
     stats["early_dropped"] = 0
@@ -656,6 +658,7 @@ def _attach_network(
             return
         pending.pop(kwargs["request_id"], None)
         capturer.capture_network(**kwargs)
+        network_twins.remember_finalized(stats, kwargs)
         stats["captured"] += 1
 
     def guarded(label: str, step: Callable[[], None]) -> None:

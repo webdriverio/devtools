@@ -1726,6 +1726,48 @@
         {"name": "an appium: capability alone marks an Appium session", "capabilities": {"browserName": "chrome", "browserVersion": "156.0.1", "appium:options": {}}, "expect": {"major": 156, "affected": true, "ceilings": false}},
         {"name": "an unreadable version", "capabilities": {"browserName": "chrome", "browserVersion": "stable"}, "expect": {"major": null, "affected": false, "ceilings": false}}
       ]
+    },
+    "networkTwin": {
+      "mirrors": {
+        "ts": "shared/network-twins.ts isNetworkTwin",
+        "py": "network_twins.py is_network_twin"
+      },
+      "notes": "Whether the page's fetch/XHR row and a driver (BiDi) row are one request, so the driver row takes the page row's bodies. URLs are compared as written, without parsing: an absolute page URL must equal the driver's, a protocol-relative one its scheme-less form, a root-relative one its path and query, a document-relative one the tail of its path at a / boundary; the page URL's fragment is ignored. The start times (page timestamp, driver wallTime) must be within 1000 ms.",
+      "cases": [
+        {"name": "an absolute page URL and its driver row", "page": {"url": "https://site.test/api/user", "method": "GET", "type": "fetch", "timestamp": 1000}, "driver": {"url": "https://site.test/api/user", "method": "GET", "type": "fetch", "timestamp": 1400, "wallTime": 1002}, "expect": true},
+        {"name": "a root-relative page URL", "page": {"url": "/api/user", "method": "GET", "type": "fetch", "timestamp": 1000}, "driver": {"url": "https://site.test/api/user", "method": "GET", "type": "fetch", "timestamp": 1400, "wallTime": 1002}, "expect": true},
+        {"name": "a document-relative page URL", "page": {"url": "api/user", "method": "GET", "type": "fetch", "timestamp": 1000}, "driver": {"url": "https://site.test/account/api/user", "method": "GET", "type": "fetch", "timestamp": 1400, "wallTime": 1002}, "expect": true},
+        {"name": "a ./-relative page URL", "page": {"url": "./api/user", "method": "GET", "type": "fetch", "timestamp": 1000}, "driver": {"url": "https://site.test/account/api/user", "method": "GET", "type": "fetch", "timestamp": 1400, "wallTime": 1002}, "expect": true},
+        {"name": "an XHR the page recorded", "page": {"url": "https://site.test/api/user", "method": "GET", "type": "xhr", "timestamp": 1000}, "driver": {"url": "https://site.test/api/user", "method": "GET", "type": "xhr", "timestamp": 1400, "wallTime": 1002}, "expect": true},
+        {"name": "the same path with another query", "page": {"url": "/api/poll?id=1", "method": "GET", "type": "fetch", "timestamp": 1000}, "driver": {"url": "https://site.test/api/poll?id=2", "method": "GET", "type": "fetch", "timestamp": 1400, "wallTime": 1002}, "expect": false},
+        {"name": "an absolute page URL on another origin", "page": {"url": "https://other.test/api/user", "method": "GET", "type": "fetch", "timestamp": 1000}, "driver": {"url": "https://site.test/api/user", "method": "GET", "type": "fetch", "timestamp": 1400, "wallTime": 1002}, "expect": false},
+        {"name": "another method", "page": {"url": "https://site.test/api/user", "method": "POST", "type": "fetch", "timestamp": 1000}, "driver": {"url": "https://site.test/api/user", "method": "GET", "type": "fetch", "timestamp": 1400, "wallTime": 1002}, "expect": false},
+        {"name": "started a second apart", "page": {"url": "https://site.test/api/user", "method": "GET", "type": "fetch", "timestamp": 1000}, "driver": {"url": "https://site.test/api/user", "method": "GET", "type": "fetch", "timestamp": 1400, "wallTime": 2001}, "expect": false},
+        {"name": "exactly at the tolerance", "page": {"url": "https://site.test/api/user", "method": "GET", "type": "fetch", "timestamp": 1000}, "driver": {"url": "https://site.test/api/user", "method": "GET", "type": "fetch", "timestamp": 1400, "wallTime": 2000}, "expect": true},
+        {"name": "a driver row that started first", "page": {"url": "https://site.test/api/user", "method": "GET", "type": "fetch", "timestamp": 1500}, "driver": {"url": "https://site.test/api/user", "method": "GET", "type": "fetch", "timestamp": 1400, "wallTime": 1000}, "expect": true},
+        {"name": "a Resource Timing row is not a page call", "page": {"url": "https://site.test/api/user", "method": "GET", "type": "fetch", "timestamp": 1000, "source": "resource-timing"}, "driver": {"url": "https://site.test/api/user", "method": "GET", "type": "fetch", "timestamp": 1400, "wallTime": 1002}, "expect": false},
+        {"name": "a page row for a document is not a page call", "page": {"url": "https://site.test/api/user", "method": "GET", "type": "document", "timestamp": 1000}, "driver": {"url": "https://site.test/api/user", "method": "GET", "type": "document", "timestamp": 1400, "wallTime": 1002}, "expect": false},
+        {"name": "two page rows", "page": {"url": "https://site.test/api/user", "method": "GET", "type": "fetch", "timestamp": 1000}, "driver": {"url": "https://site.test/api/user", "method": "GET", "type": "fetch", "timestamp": 1000}, "expect": false},
+        {"name": "a root-relative URL is the whole path, not a tail", "page": {"url": "/user", "method": "GET", "type": "fetch", "timestamp": 1000}, "driver": {"url": "https://site.test/api/user", "method": "GET", "type": "fetch", "timestamp": 1400, "wallTime": 1002}, "expect": false},
+        {"name": "a root-relative URL must match the query too", "page": {"url": "/api/user", "method": "GET", "type": "fetch", "timestamp": 1000}, "driver": {"url": "https://site.test/api/user?x=1", "method": "GET", "type": "fetch", "timestamp": 1400, "wallTime": 1002}, "expect": false},
+        {"name": "a document-relative URL ends at a path boundary", "page": {"url": "user", "method": "GET", "type": "fetch", "timestamp": 1000}, "driver": {"url": "https://site.test/apiuser", "method": "GET", "type": "fetch", "timestamp": 1400, "wallTime": 1002}, "expect": false},
+        {"name": "the fragment is ignored", "page": {"url": "/api/user#top", "method": "GET", "type": "fetch", "timestamp": 1000}, "driver": {"url": "https://site.test/api/user", "method": "GET", "type": "fetch", "timestamp": 1400, "wallTime": 1002}, "expect": true},
+        {"name": "a protocol-relative URL", "page": {"url": "//site.test/api/user", "method": "GET", "type": "fetch", "timestamp": 1000}, "driver": {"url": "https://site.test/api/user", "method": "GET", "type": "fetch", "timestamp": 1400, "wallTime": 1002}, "expect": true},
+        {"name": "an empty relative URL", "page": {"url": "", "method": "GET", "type": "fetch", "timestamp": 1000}, "driver": {"url": "https://site.test/api/user", "method": "GET", "type": "fetch", "timestamp": 1400, "wallTime": 1002}, "expect": false}
+      ]
+    },
+    "networkTwinPairing": {
+      "mirrors": {
+        "ts": "core/network-twins.ts NetworkTwinLinker (resolveDriver, then resolvePage)",
+        "py": "network_twins.py remember_finalized, then fold_page_bodies"
+      },
+      "notes": "Which driver row each page row folds into, with every driver row already listed: the twin whose start is nearest the page row's, never one already paired. expect lists [driver id, response body] for each fold, in page-row order. TypeScript also folds a page row listed or held before its driver row (the WebdriverIO service records a BiDi row on the response); Python's BiDi rows exist from the request, so it folds only into a listed row and drops a page row with no twin.",
+      "cases": [
+        {"name": "each call to one URL folds into the driver row nearest its start", "drivers": [{"id": "b1", "url": "https://site.test/api/poll", "method": "GET", "wallTime": 1000}, {"id": "b2", "url": "https://site.test/api/poll", "method": "GET", "wallTime": 1500}], "pages": [{"id": "p2", "url": "/api/poll", "method": "GET", "type": "fetch", "timestamp": 1501, "responseBody": "second"}, {"id": "p1", "url": "/api/poll", "method": "GET", "type": "fetch", "timestamp": 1001, "responseBody": "first"}], "expect": [["b2", "second"], ["b1", "first"]]},
+        {"name": "a driver row takes one page row's bodies", "drivers": [{"id": "b1", "url": "https://site.test/api/poll", "method": "GET", "wallTime": 1000}], "pages": [{"id": "p1", "url": "/api/poll", "method": "GET", "type": "fetch", "timestamp": 1000, "responseBody": "a"}, {"id": "p2", "url": "/api/poll", "method": "GET", "type": "fetch", "timestamp": 1010, "responseBody": "b"}], "expect": [["b1", "a"]]},
+        {"name": "a page row with no twin folds into nothing", "drivers": [{"id": "b1", "url": "https://site.test/api/other", "method": "GET", "wallTime": 1000}], "pages": [{"id": "p1", "url": "/api/poll", "method": "GET", "type": "fetch", "timestamp": 1000, "responseBody": "a"}], "expect": []},
+        {"name": "a driver row started too long before is not a twin", "drivers": [{"id": "b1", "url": "https://site.test/api/poll", "method": "GET", "wallTime": 1000}], "pages": [{"id": "p1", "url": "/api/poll", "method": "GET", "type": "fetch", "timestamp": 2500, "responseBody": "a"}], "expect": []}
+      ]
     }
   }
 }

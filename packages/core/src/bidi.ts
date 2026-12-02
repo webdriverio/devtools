@@ -27,7 +27,8 @@ export interface BidiHandlerSinks {
 /** The capturer state BiDi events land in; `bidiNetworkObserved` is the evidence latch that gates the page's own rows. */
 export interface BidiSinkTarget {
   consoleLogs: ConsoleLog[]
-  networkRequests: NetworkRequest[]
+  /** Upserts by id, so a row the page's patch also reported keeps that row's bodies. */
+  recordNetworkRequests(reqs: NetworkRequest[]): void
   sendUpstream(event: string, data: unknown): void
   bidiNetworkObserved: boolean
 }
@@ -45,18 +46,11 @@ export function buildBidiSinks(
     },
     pushNetworkRequest: (entry) => {
       target.bidiNetworkObserved = true
-      target.networkRequests.push(entry)
-      target.sendUpstream('networkRequests', [entry])
+      target.recordNetworkRequests([entry])
     },
     replaceNetworkRequest: (id, entry) => {
       target.bidiNetworkObserved = true
-      const idx = target.networkRequests.findIndex((r) => r.id === id)
-      if (idx !== -1) {
-        target.networkRequests[idx] = entry
-      } else {
-        target.networkRequests.push(entry)
-      }
-      target.sendUpstream('networkRequests', [entry])
+      target.recordNetworkRequests([{ ...entry, id }])
     }
   }
 }

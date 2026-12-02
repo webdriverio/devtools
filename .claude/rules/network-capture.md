@@ -1,6 +1,8 @@
 ---
 paths:
-  - "packages/core/src/{bidi,appium-interceptor,request-type,net}.ts"
+  - "packages/core/src/{bidi,appium-interceptor,request-type,net,network-twins}.ts"
+  - "packages/shared/src/network-twins.ts"
+  - "packages/selenium-devtools-py/src/selenium_devtools/network_twins.py"
   - "packages/script/src/{collector,index}.ts"
   - "packages/script/src/collectors/**"
   - "packages/trace/src/{trace-network,trace-har}.ts"
@@ -27,12 +29,15 @@ Three sources: driver-side (BiDi, Nightwatch's Chrome performance log), the coll
 - Close a failed BiDi fetch as status 0 with the browser's `errorText`, through the inspector's `fetchError` hook (`subscribeFetchErrors`). Why: otherwise every blocked beacon stays pending for the session.
 - Write Resource Timing rows with `NETWORK_CAPTURE_SOURCE.RESOURCE_TIMING` (`shared/src/types.ts`), method `''` unless the load is parser-initiated (`GET`), and let the HAR writer add `_source`/`_resourceType`. Why: HAR's required `status` is written as 0, which reads back as a transport failure.
 - Read native app traffic only through `NativeNetworkCapture` (`core/appium-interceptor.ts`), throttling per-command drains to `NATIVE_NETWORK_DRAIN_INTERVAL_MS`; test-end and session-end drains are never throttled. Why: every read returns the whole history, bodies included.
+- Keep the page's patched fetch/XHR rows when BiDi serves, and fold each into its driver row (core `NetworkTwinLinker` through `processTracePayload` and `recordNetworkRequests`; Python `network_twins.fold_page_bodies`), matched by `isNetworkTwin` in `shared/src/network-twins.ts`. While a driver serves (`driverServesNetwork`), hold a page row with no driver row yet rather than list it. Why: BiDi rows carry no body, so Selenium and Python, which dropped the page batch, kept none; the service and Nightwatch, which kept it, listed each fetch twice (conformance `one-row-per-browser-request` and `fetch-row-carries-its-body`).
+- Route every BiDi row through `recordNetworkRequests`, never into `networkRequests` directly. Why: BiDi rebuilds a row from its own map on the response, and a write that skips the linker drops the bodies folded into it. Nightwatch's performance-log rows are written in place, but only without BiDi.
 - Read browser-own schemes (`chrome-native:` included) only from `shared/src/browser-schemes.ts`. Why: core's injection gate and the collector's request filter drifted when they kept separate lists.
 
 ## Accepted residuals (not regressions)
 
 - Without BiDi, a failed patched call reads as `unknown`, not failed.
 - Chrome: the log also lists patched fetch/XHR calls, and the ledger can spend on another request to the same URL; the cost is a row's shape, not a request.
-- Python and selenium-devtools withhold the page batch once BiDi serves (bodies lost); the service keeps patched rows beside BiDi's.
+- While a driver serves, a page fetch/XHR row whose driver row never matches (a redirect's final URL, a `../` URL, a start more than `NETWORK_TWIN_TOLERANCE_MS` apart) is dropped, so its body is lost.
+- A fetch that starts in one test and is drained in the next folds its body into the earlier test's row; a per-test trace already written for that test keeps the row without it.
 - A drain before a page's first BiDi event can pass that page's rows once; Nightwatch clears its flags at session rotation, so loads before re-attach can be listed twice.
 - Native: no timing (stamped at first read); launch traffic before the listener starts is not listed.

@@ -127,6 +127,8 @@ def network_request(
     response_headers: Optional[dict] = None,
     error: Optional[str] = None,
     wall_time: Optional[int] = None,
+    request_body: Optional[str] = None,
+    response_body: Optional[str] = None,
 ) -> NetworkRequest:
     entry: NetworkRequest = {
         "id": request_id,
@@ -156,6 +158,10 @@ def network_request(
         entry["error"] = error
     if wall_time is not None:
         entry["wallTime"] = wall_time
+    if request_body is not None:
+        entry["requestBody"] = request_body
+    if response_body is not None:
+        entry["responseBody"] = response_body
     return entry
 
 

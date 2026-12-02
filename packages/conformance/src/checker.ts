@@ -48,6 +48,7 @@ export function checkConformance(
     ...runControlsServed(stream),
     ...requestsListed(stream, truth),
     ...requestSourceServed(stream, truth),
+    ...requestBodyKept(stream, truth),
     ...checkCallSites(stream, truth.scenarioFile),
     ...checkTestRows(stream),
     ...checkPageLevelAssertions(stream),
@@ -154,6 +155,27 @@ function requestSourceServed(stream: Stream, truth: GroundTruth): Violation[] {
       ]
     }
     return []
+  })
+}
+
+// The page's patch is the only source that reads a fetch's body, so whichever row lists the fetch must carry it.
+function requestBodyKept(stream: Stream, truth: GroundTruth): Violation[] {
+  const bodies = new Map(
+    truth.requests.flatMap((r) =>
+      r.body === undefined ? [] : [[r.url, r.body]]
+    )
+  )
+  return stream.requests.flatMap((request) => {
+    const body = bodies.get(request.url)
+    if (body === undefined || request.responseBody === body) {
+      return []
+    }
+    return [
+      {
+        rule: RULES.requestBodyKept,
+        message: `${request.url}: the page read a ${body.length}-character body, the row carries ${request.responseBody === undefined ? 'none' : 'a different one'}`
+      }
+    ]
   })
 }
 

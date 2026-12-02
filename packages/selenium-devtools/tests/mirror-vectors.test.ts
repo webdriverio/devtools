@@ -16,6 +16,7 @@ import {
   redactsTypedText,
   deviceFromCapabilities,
   isNativeAppSession,
+  isNetworkTwin,
   resolveCaptureMask,
   resolveSecrets,
   resourceUrlKey,
@@ -31,6 +32,7 @@ import {
   finalFrameStamp,
   hasPopupBidiHang,
   formatCaptureTimingSummary,
+  NetworkTwinLinker,
   resolveAdapterOutputDir,
   resolveRunId,
   SessionCapturerBase,
@@ -101,7 +103,9 @@ const RUNNERS = [
   'secretResolution',
   'secretRedaction',
   'typedSecret',
-  'popupBidiHang'
+  'popupBidiHang',
+  'networkTwin',
+  'networkTwinPairing'
 ]
 
 it('runs every section the vectors file declares', () => {
@@ -560,6 +564,49 @@ describe('resourceUrlKey', () => {
   ).cases) {
     it(c.name, () => {
       expect(resourceUrlKey(c.url)).toBe(c.expect)
+    })
+  }
+})
+
+describe('networkTwin', () => {
+  type Row = Parameters<typeof isNetworkTwin>[0]
+  for (const c of section<Named & { page: Row; driver: Row; expect: boolean }>(
+    'networkTwin'
+  ).cases) {
+    it(c.name, () => {
+      expect(isNetworkTwin(c.page, c.driver)).toBe(c.expect)
+    })
+  }
+})
+
+describe('networkTwinPairing', () => {
+  type Driver = { id: string; url: string; method: string; wallTime: number }
+  type Page = {
+    id: string
+    url: string
+    method: string
+    type: 'fetch'
+    timestamp: number
+    responseBody: string
+  }
+  for (const c of section<
+    Named & { drivers: Driver[]; pages: Page[]; expect: [string, string][] }
+  >('networkTwinPairing').cases) {
+    it(c.name, () => {
+      const linker = new NetworkTwinLinker()
+      for (const d of c.drivers) {
+        linker.resolveDriver({
+          ...d,
+          type: 'fetch',
+          timestamp: d.wallTime,
+          startTime: d.wallTime
+        })
+      }
+      const folds = c.pages.flatMap((page) => {
+        const row = linker.resolvePage({ ...page, startTime: 0 }, false)
+        return row ? [[row.id, row.responseBody]] : []
+      })
+      expect(folds).toEqual(c.expect)
     })
   }
 })
