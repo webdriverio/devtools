@@ -248,7 +248,7 @@ Every adapter also has a `mobile/` example driving the same Appium capability ba
 4. The rerun goes through the normal flow above.
 5. App receives both attempts and renders the side-by-side compare view.
 
-A run request carrying `replayFrom` (a preserved test's uid) keeps every baseline, as Preserve & Rerun does, and passes the uid to the rerun as `REUSE_ENV.REPLAY_FROM`; the backend refuses it, before announcing a run, when no run was preserved. `BASELINE_API.responses` serves that run's recorded responses (`backend/src/baseline/replay-responses.ts`): each `http(s)` request the driver listed with a status and a body, keyed by method, URL and its occurrence in start order from the test's start, without encoding, length, hop-by-hop, proxy or redacted headers.
+A run request carrying `replayFrom` (a preserved test's uid) keeps every baseline, as Preserve & Rerun does, and passes the uid to the rerun as `REUSE_ENV.REPLAY_FROM`; the backend refuses it, before announcing a run, when no run was preserved. `BASELINE_API.responses` serves that run's recorded responses (`backend/src/baseline/replay-responses.ts`): each `http(s)` request the driver listed from the test's start with a status and a body, keyed by method, URL and its occurrence in start order, without encoding, length, hop-by-hop, proxy, connection-scoped or redacted headers.
 
 ### Rerun mechanics
 

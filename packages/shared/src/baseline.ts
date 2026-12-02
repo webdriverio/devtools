@@ -71,7 +71,7 @@ export interface ReplayResponse {
   occurrence: number
   status: number
   statusText?: string
-  /** Without encoding, length, hop-by-hop and proxy headers, and without any value the capture redacted. */
+  /** Without encoding, length, hop-by-hop, proxy or connection-scoped headers, and without any value the capture redacted. */
   headers: Record<string, string>
   body: string
 }

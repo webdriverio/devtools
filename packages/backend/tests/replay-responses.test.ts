@@ -24,7 +24,10 @@ const driver = (
   ...extra
 })
 
-const attempt = (networkRequests: NetworkRequest[]) => ({ networkRequests })
+const attempt = (networkRequests: NetworkRequest[]) => ({
+  networkRequests,
+  window: { start: T0, end: T0 + 10_000 }
+})
 
 describe('replayResponses', () => {
   it('numbers each call to one method and URL in start order', () => {
@@ -50,6 +53,15 @@ describe('replayResponses', () => {
     ])
   })
 
+  it('leaves out a setup request that started before the test, so the test’s own call is occurrence 0', () => {
+    const served = replayResponses(
+      attempt([driver('setup', -50), driver('test', 100)])
+    )
+    expect(served.map((r) => [r.occurrence, r.body])).toEqual([
+      [0, '{"id":"test"}']
+    ])
+  })
+
   it('serves only http(s) rows the driver listed', () => {
     const page: NetworkRequest = { ...driver('page', 100), wallTime: undefined }
     const socket = driver('ws', 100, { url: 'wss://site.test/live' })
@@ -70,14 +82,14 @@ describe('replayResponses', () => {
             'content-length': '42',
             'transfer-encoding': 'chunked',
             Trailer: 'Expires',
+            Connection: 'keep-alive, X-Transport',
+            'x-transport': 'close',
             'set-cookie': '••••'
           }
         })
       ])
     )
-    expect(served).toMatchObject({
-      statusText: 'OK',
-      headers: { 'content-type': 'application/json' }
-    })
+    expect(served.statusText).toBe('OK')
+    expect(served.headers).toEqual({ 'content-type': 'application/json' })
   })
 })
