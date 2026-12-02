@@ -6,7 +6,7 @@
   "repository": {
     "type": "git",
     "url": "git+https://github.com/webdriverio/devtools.git",
-    "directory": "packages/devtools-script"
+    "directory": "packages/script"
   },
   "type": "module",
   "types": "./types.d.ts",

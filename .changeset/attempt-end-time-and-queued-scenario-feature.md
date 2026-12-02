@@ -1,6 +1,5 @@
 ---
 '@wdio/selenium-devtools': patch
-'@wdio/devtools-core': patch
 '@wdio/devtools-service': patch
 ---
 
