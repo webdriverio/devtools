@@ -186,6 +186,9 @@ export default class DevToolsHookService implements Services.ServiceInstance {
   /** Wall-clock ms at the current test's start, set in beforeTest/beforeScenario;
    *  the lower bound of that test's video frame window (per-test slicing). */
   #currentTestStartWallTime = 0
+  /** The sessions the last action and the last page-changing action ran on, for the final capture to check against whichever of the two it captures: a session that replaced it since (a hook's `reloadSession`) holds no page of that action. */
+  #lastActionSessionId?: string
+  #lastChangeSessionId?: string
   #awaitingInitialCapture = true
   #initialCaptureAttempts = 0
 
@@ -512,13 +515,22 @@ export default class DevToolsHookService implements Services.ServiceInstance {
   // afterStep fires right after each step, so the failing assertion lands next
   // to the step's actions rather than after reloadSession at scenario end.
   async afterStep(
-    _step?: unknown,
-    _scenario?: unknown,
-    result?: { error?: unknown }
+    step?: { id?: string },
+    scenario?: { steps?: readonly { id?: string }[] },
+    result?: { error?: unknown; passed?: boolean }
   ) {
     await this.#closeOpenWaits(result?.error, Date.now())
     this.#currentStepUid = undefined
     this.#assertionTracker.handleOutcome(result?.error)
+    // Cucumber runs AfterStep hooks before the user's After hooks, which can end
+    // or reload the session, so the page the scenario ended on is captured here:
+    // at its last step, or at a failed one, after which the rest are skipped.
+    const steps = scenario?.steps
+    const lastStep =
+      step?.id !== undefined && steps?.[steps.length - 1]?.id === step.id
+    if (lastStep || result?.error !== undefined || result?.passed === false) {
+      await this.#finalizePerScenario()
+    }
   }
 
   /** Stamp final state + the tracker's 0-based attempt onto the test's metadata
@@ -656,6 +668,15 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     if (!capturesTrace(this.#options.mode) || !this.#browser) {
       return
     }
+    const { lastAction, sessionId } = this.#finalCaptureTarget()
+    // A hook that reloaded or ended the session after that action (an After or
+    // afterEach hook's reloadSession) leaves a blank page in its place.
+    if (sessionId !== undefined && this.#browser.sessionId !== sessionId) {
+      log.info(
+        'The session was replaced after the last action, so its page is not captured again'
+      )
+      return
+    }
     // Drain the collector one final time while the session is still alive, so the
     // DOM the LAST command produced is recorded — a closing navigation (e.g. a
     // logout landing back on the login page) fires no subsequent beforeCommand,
@@ -669,13 +690,6 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     // action's has no successor and this is the only capture of it. A session
     // that ran no action names it FINAL_SNAPSHOT_COMMAND, which the per-test
     // screenshot reads as "post-teardown frame, do not use".
-    const lastChange = this.#lastCommandWhere(
-      (command) => !skipsCapture(command)
-    )
-    const lastAction =
-      lastChange && lastChange.timestamp >= this.#currentTestStartWallTime
-        ? lastChange
-        : this.#lastAction()
     // A session with no action has no timestamp of its own to key on, so its
     // frame is recognised by the marker instead — otherwise `Date.now()` differs
     // between the per-test finalize and `after()` and both capture.
@@ -714,6 +728,23 @@ export default class DevToolsHookService implements Services.ServiceInstance {
         upsertRichestSnapshot(this.#actionSnapshots, snap)
         this.#finalizedSlot = { command, timestamp }
       }
+    }
+  }
+
+  /** The action the final capture is of, and the session it ran on: the test's last page-changing action, or its last action of any kind when it changed no page. */
+  #finalCaptureTarget(): {
+    lastAction?: { command: string; timestamp: number }
+    sessionId?: string
+  } {
+    const lastChange = this.#lastCommandWhere(
+      (command) => !skipsCapture(command)
+    )
+    if (lastChange && lastChange.timestamp >= this.#currentTestStartWallTime) {
+      return { lastAction: lastChange, sessionId: this.#lastChangeSessionId }
+    }
+    return {
+      lastAction: this.#lastAction(),
+      sessionId: this.#lastActionSessionId
     }
   }
 
@@ -996,6 +1027,12 @@ export default class DevToolsHookService implements Services.ServiceInstance {
           this.#currentStepUid,
           nesting
         )
+        if (this.#isActionCommand(command)) {
+          this.#lastActionSessionId = this.#browser.sessionId
+          if (!skipsCapture(command)) {
+            this.#lastChangeSessionId = this.#browser.sessionId
+          }
+        }
         // Trace mode captures nothing here: the state this action produced is
         // taken by the NEXT action's pre-capture, when the app has settled.
         if (startsBackend(this.#options.mode)) {
