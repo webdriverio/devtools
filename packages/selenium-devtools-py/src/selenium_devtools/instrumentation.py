@@ -27,6 +27,7 @@ from . import (
     element_locators,
     frames,
     interceptor_network,
+    network_replay,
     page_resources,
     performance,
     read_value_locators,
@@ -700,8 +701,10 @@ def settle_page_resources(capturer: SessionCapturer) -> None:
 
 
 def reset_test_capture() -> None:
-    """Re-arm the initial frame and start the row ledger for the test about to start."""
+    """Re-arm the initial frame, start the row ledger and start replay counting for the test about to start."""
     _state["test"].reset(now_ms())
+    for entry in list(_state["sessions"].values()):
+        network_replay.start_test(entry.get("network"))
 
 
 def _begin_screencast_run(entry: Optional[dict], shot: Optional[str] = None) -> None:
@@ -1008,6 +1011,9 @@ def _ensure_session_setup(driver: Any, capturer: SessionCapturer) -> Optional[di
         entry["network"] = {}
         if bidi.attach(driver, capturer, entry["network"]):
             _log.info("BiDi attached — capturing console + network")
+        if entry["network"].get("attached"):
+            # Held requests are answered by the network handler; a driver a test's fixture builds counts at once.
+            network_replay.arm(driver, entry["network"], test_running=_state["test"].started_ms > 0)
     except Exception as exc:  # noqa: BLE001 — capture must never break the test
         _log.warning("BiDi attach threw: %s", exc)
     entry["interceptor"] = interceptor_network.start(

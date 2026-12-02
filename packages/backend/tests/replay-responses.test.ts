@@ -62,6 +62,20 @@ describe('replayResponses', () => {
     ])
   })
 
+  it('counts a suite from its first test’s start, leaving out its before-all hooks', () => {
+    const served = replayResponses({
+      ...attempt([driver('hook', 20), driver('test', 300)]),
+      steps: [
+        { uid: 't2', start: T0 + 500 },
+        { uid: 't1', start: T0 + 200 },
+        { uid: 'no-start' }
+      ]
+    })
+    expect(served.map((r) => [r.occurrence, r.body])).toEqual([
+      [0, '{"id":"test"}']
+    ])
+  })
+
   it('serves only http(s) rows the driver listed', () => {
     const page: NetworkRequest = { ...driver('page', 100), wallTime: undefined }
     const socket = driver('ws', 100, { url: 'wss://site.test/live' })

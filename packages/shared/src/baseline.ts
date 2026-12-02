@@ -8,6 +8,9 @@ export const BASELINE_API = {
   responses: '/api/baseline/:testUid/responses'
 } as const
 
+/** How long a replayed rerun waits for `BASELINE_API.responses` before running against the server. */
+export const BASELINE_RESPONSES_TIMEOUT_MS = 5000
+
 /** `BASELINE_API.responses` for one preserved test. */
 export function baselineResponsesPath(testUid: string): string {
   return BASELINE_API.responses.replace(':testUid', encodeURIComponent(testUid))

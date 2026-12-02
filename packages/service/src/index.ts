@@ -13,6 +13,7 @@ import {
   lastRenderedScreenshot,
   mapCommandToAction,
   resolveAdapterOutputDir,
+  startNetworkReplay,
   stepMetadataUid,
   TestAttemptTracker,
   upsertRichestSnapshot,
@@ -64,6 +65,7 @@ import {
 } from './utils.js'
 import { ScreencastLifecycle } from './screencast-lifecycle.js'
 import { attachBidiListeners } from './bidi-listeners.js'
+import { wdioInterceptTransport } from './network-replay.js'
 import { type ServiceOptions, TraceType } from './types.js'
 import type { GetSnapshotOptions, GetSnapshotResult } from '@wdio/elements'
 import {
@@ -311,11 +313,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
       }
     }
 
-    // WDIO has already subscribed the BiDi events by now, so attaching here
-    // issues no mid-run protocol traffic and misses no early events.
-    if (browser.isBidi && observesPage(this.#options.mode)) {
-      attachBidiListeners(browser, this.#sessionCapturer)
-    }
+    await this.#attachBidi(browser, this.#sessionCapturer)
 
     await this.#screencast.start(browser)
     if (observesPage(this.#options.mode)) {
@@ -424,12 +422,27 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     }
   }
 
+  // The listeners add no protocol traffic (WDIO subscribed already); a replayed rerun also adds its intercept.
+  async #attachBidi(browser: WebdriverIO.Browser, capturer: SessionCapturer) {
+    if (!browser.isBidi) {
+      return
+    }
+    if (observesPage(this.#options.mode)) {
+      attachBidiListeners(browser, capturer)
+    }
+    capturer.networkReplay = await startNetworkReplay(
+      async () => wdioInterceptTransport(browser),
+      (level, message) => log[level](message)
+    )
+  }
+
   /** Cucumber hook: records feature-file boundaries and tags commands with a stable testUid. */
   beforeScenario(world?: {
     pickle?: { uri?: string; name?: string; astNodeIds?: readonly string[] }
   }) {
     this.resetStack()
     this.#currentTestStartWallTime = Date.now()
+    this.#sessionCapturer?.networkReplay?.startTest()
     this.#awaitingInitialCapture = true
     this.#initialCaptureAttempts = 0
     this.#currentStepIndex = 0
@@ -466,6 +479,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
   beforeTest(test?: { file?: string; title?: string; fullTitle?: string }) {
     this.resetStack()
     this.#currentTestStartWallTime = Date.now()
+    this.#sessionCapturer?.networkReplay?.startTest()
     this.#awaitingInitialCapture = true
     this.#initialCaptureAttempts = 0
 

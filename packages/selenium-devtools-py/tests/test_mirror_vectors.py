@@ -25,6 +25,7 @@ from selenium_devtools import (
     device,
     input_masking,
     instrumentation,
+    network_replay,
     output_dir,
     page_resources,
     performance,
@@ -65,6 +66,9 @@ RUNNERS = {
     "secretRedaction",
     "typedSecret",
     "popupBidiHang",
+    "replayAnswers",
+    "baselineResponsesPath",
+    "replayBidiParams",
 }
 
 UUID4 = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
@@ -456,6 +460,41 @@ class TestResourceUrlKey(unittest.TestCase):
         for case in _cases("resourceUrlKey"):
             with self.subTest(case["name"]):
                 self.assertEqual(page_resources.url_key(case["url"]), case["expect"])
+
+
+class TestReplayAnswers(unittest.TestCase):
+    def test_cases(self):
+        for case in _cases("replayAnswers"):
+            with self.subTest(case["name"]):
+                responder = network_replay.ReplayResponder(case["responses"])
+                served = []
+                for step in case["steps"]:
+                    if step[0] == "start":
+                        responder.start_test()
+                    else:
+                        answer = responder.answer(step[1], step[2])
+                        served.append(answer["body"] if answer else None)
+                self.assertEqual(served, case["expect"])
+
+
+class TestReplayBidiParams(unittest.TestCase):
+    def test_cases(self):
+        for case in _cases("replayBidiParams"):
+            with self.subTest(case["name"]):
+                if case["fn"] == "addInterceptParams":
+                    got = network_replay.add_intercept_params(case["input"])
+                elif case["fn"] == "provideResponseParams":
+                    got = network_replay.provide_response_params(case["input"]["request"], case["input"]["response"])
+                else:
+                    got = network_replay.blocked_request_of(case["input"])
+                self.assertEqual(got, case["expect"])
+
+
+class TestBaselineResponsesPath(unittest.TestCase):
+    def test_cases(self):
+        for case in _cases("baselineResponsesPath"):
+            with self.subTest(case["name"]):
+                self.assertEqual(network_replay.responses_path(case["testUid"]), case["expect"])
 
 
 class TestCaptureGate(unittest.TestCase):

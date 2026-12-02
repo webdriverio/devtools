@@ -738,6 +738,26 @@ class TestTheEventManagerPath(unittest.TestCase):
             "1 early response(s) dropped past the hold limit",
         )
 
+    def test_a_request_replay_holds_is_answered_even_once_capture_is_abandoned(self):
+        module = fake_network_module()
+        network = module.Network()
+        capturer = SessionCapturer(RecordingTransport())
+        stats = {}
+        cancelled = threading.Event()
+        with mock.patch.dict(
+            sys.modules, {"selenium.webdriver.common.bidi.network": module}
+        ):
+            bidi._attach_network(NewSeleniumDriver(network, []), capturer, stats, cancelled)
+        cancelled.set()
+        held = {
+            "request": {"request": "R1", "url": "https://x/api", "method": "GET"},
+            "isBlocked": True, "intercepts": ["i1"], "timestamp": 1000,
+        }
+        with mock.patch.object(bidi.network_replay, "handle_request_sent") as answer:
+            self._dispatch(network, "network.beforeRequestSent", held)
+        answer.assert_called_once_with(stats, held)
+        self.assertEqual(capturer._tx.sent, [])
+
     def test_a_request_the_browser_gave_up_on_is_closed_as_failed(self):
         """A blocked beacon never completes; without fetchError it sat in the
         Network tab as pending for the rest of the session."""
