@@ -431,6 +431,92 @@ describe('baselineStore', () => {
     expect(snap.networkRequests.map((r) => r.url)).toEqual(['/b'])
   })
 
+  it('keeps rows whose startTime is on a performance.now() clock', () => {
+    const t0 = 1_800_000_000_000
+    baselineStore.recordEvent('networkRequests', [
+      // page collector fetch: startTime/endTime are the page's performance.now()
+      {
+        id: 'page',
+        startTime: 1200,
+        endTime: 1300,
+        url: '/api/user',
+        method: 'GET',
+        timestamp: t0 + 250,
+        type: 'fetch',
+        responseBody: '{"name":"Ada"}'
+      },
+      // Resource Timing: startTime is page-relative, timestamp is epoch
+      {
+        id: 'rt',
+        startTime: 900,
+        endTime: 950,
+        url: '/app.js',
+        method: '',
+        timestamp: t0 + 210,
+        type: 'script',
+        source: 'resource-timing'
+      },
+      // service BiDi row: startTime/endTime are Node's performance.now()
+      {
+        id: 'bidi',
+        startTime: 5000,
+        endTime: 5040,
+        url: '/api/settings',
+        method: 'GET',
+        timestamp: t0 + 260,
+        wallTime: t0 + 260,
+        type: 'fetch'
+      },
+      // starts before the window, its page-clock duration ends inside it
+      {
+        id: 'spanning',
+        startTime: 100,
+        endTime: 200,
+        url: '/api/slow',
+        method: 'GET',
+        timestamp: t0 + 150,
+        type: 'fetch'
+      },
+      // a driver row still waiting for its response when the test ended
+      {
+        id: 'pending',
+        startTime: t0 + 100,
+        url: '/api/hang',
+        method: 'GET',
+        timestamp: t0 + 100,
+        wallTime: t0 + 100,
+        type: 'fetch'
+      },
+      // outside the window on the epoch clock
+      {
+        id: 'late',
+        startTime: 9000,
+        endTime: 9010,
+        url: '/api/late',
+        method: 'GET',
+        timestamp: t0 + 900,
+        type: 'fetch'
+      }
+    ])
+    baselineStore.recordEvent('commands', [
+      { timestamp: t0 + 250, command: 'click', args: [] }
+    ])
+    baselineStore.recordEvent(
+      'suites',
+      suite({ start: t0 + 200, end: t0 + 300 })
+    )
+
+    const snap = baselineStore.snapshot(TEST_UID, 'test')!
+    expect(snap.networkRequests.map((r) => r.id)).toEqual([
+      'page',
+      'rt',
+      'bidi',
+      'spanning',
+      'pending'
+    ])
+    expect(snap.networkRequests[0].responseBody).toBe('{"name":"Ada"}')
+  })
+
   it('preserve returns undefined when the uid has no recorded node', () => {
     expect(baselineStore.preserve('unknown-uid', 'test')).toBeUndefined()
   })
