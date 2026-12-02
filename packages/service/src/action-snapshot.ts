@@ -11,8 +11,10 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import logger from '@wdio/logger'
 import {
+  beginDriverCapture,
   captureActionSnapshot as coreCapture,
   errorMessage,
+  ScreencastRecorderBase,
   SNAPSHOT_DRIVER_PROBE_TIMEOUT_MS,
   upsertRichestSnapshot,
   withTimeout
@@ -150,15 +152,31 @@ export function takeGuardedScreenshot(
   command: string
 ): Promise<string | null | undefined> {
   return withTimeout(
-    (directProbes(browser) ?? browser).takeScreenshot().catch((err) => {
-      log.warn(
-        `end-frame check screenshot for ${command} failed, taking a full capture: ${errorMessage(err)}`
-      )
-      return undefined
-    }),
+    guardScreenshot(browser, command),
     SNAPSHOT_DRIVER_PROBE_TIMEOUT_MS,
     undefined
   )
+}
+
+async function guardScreenshot(
+  browser: WebdriverIO.Browser,
+  command: string
+): Promise<string | null | undefined> {
+  const closeDriverWindow = beginDriverCapture()
+  try {
+    const shot = await (directProbes(browser) ?? browser).takeScreenshot()
+    if (shot) {
+      ScreencastRecorderBase.offerCapturedFrame(shot, Date.now())
+    }
+    return shot
+  } catch (err) {
+    log.warn(
+      `end-frame check screenshot for ${command} failed, taking a full capture: ${errorMessage(err)}`
+    )
+    return undefined
+  } finally {
+    closeDriverWindow()
+  }
 }
 
 export function captureActionSnapshot(
