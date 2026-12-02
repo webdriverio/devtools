@@ -162,6 +162,37 @@ describe('TestRunner', () => {
       await run.catch(() => {})
     })
 
+    it('names the preserved test a replayed rerun serves, and nothing for a plain rerun', async () => {
+      vi.mocked(spawn).mockReturnValue(mockChild)
+      process.env[REUSE_ENV.REPLAY_FROM] = 'inherited-from-an-earlier-run'
+      const payload: RunnerRequestBody = {
+        uid: 'tests/test_a.py::test_two',
+        entryType: 'test',
+        devtoolsHost: 'localhost',
+        devtoolsPort: 3000,
+        rerunCommand: `python -m pytest ${RERUN_SLOT.testId}`
+      }
+      try {
+        for (const [replayFrom, expected] of [
+          ['tests/test_a.py::test_two', 'tests/test_a.py::test_two'],
+          [undefined, undefined]
+        ] as const) {
+          vi.mocked(spawn).mockClear()
+          const run = testRunner.run({ ...payload, replayFrom })
+          await new Promise((resolve) => setTimeout(resolve, 10))
+          const env = vi.mocked(spawn).mock.calls[0][2]?.env as Record<
+            string,
+            string
+          >
+          expect(env[REUSE_ENV.REPLAY_FROM]).toBe(expected)
+          testRunner.stop()
+          await run.catch(() => {})
+        }
+      } finally {
+        delete process.env[REUSE_ENV.REPLAY_FROM]
+      }
+    })
+
     it('should handle spawn errors', async () => {
       const errorChild = createMockChild(false, true)
       vi.mocked(spawn).mockReturnValue(errorChild)

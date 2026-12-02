@@ -1,0 +1,83 @@
+import { describe, it, expect } from 'vitest'
+import type { NetworkRequest } from '@wdio/devtools-shared'
+
+import { replayResponses } from '../src/baseline/replay-responses.js'
+
+const T0 = 1_800_000_000_000
+
+const driver = (
+  id: string,
+  start: number,
+  extra: Partial<NetworkRequest> = {}
+): NetworkRequest => ({
+  id,
+  url: 'https://site.test/api/poll',
+  method: 'GET',
+  type: 'fetch',
+  status: 200,
+  timestamp: T0 + start + 5,
+  startTime: T0 + start,
+  endTime: T0 + start + 20,
+  wallTime: T0 + start,
+  responseHeaders: { 'content-type': 'application/json' },
+  responseBody: `{"id":"${id}"}`,
+  ...extra
+})
+
+const attempt = (networkRequests: NetworkRequest[]) => ({ networkRequests })
+
+describe('replayResponses', () => {
+  it('numbers each call to one method and URL in start order', () => {
+    const served = replayResponses(
+      attempt([driver('second', 300), driver('first', 100)])
+    )
+    expect(served.map((r) => [r.occurrence, r.body])).toEqual([
+      [0, '{"id":"first"}'],
+      [1, '{"id":"second"}']
+    ])
+  })
+
+  it('counts a row it cannot serve, so later calls keep the occurrence the rerun sees', () => {
+    const served = replayResponses(
+      attempt([
+        driver('no-body', 100, { responseBody: undefined }),
+        driver('failed', 200, { status: 0 }),
+        driver('third', 300)
+      ])
+    )
+    expect(served.map((r) => [r.occurrence, r.body])).toEqual([
+      [2, '{"id":"third"}']
+    ])
+  })
+
+  it('serves only http(s) rows the driver listed', () => {
+    const page: NetworkRequest = { ...driver('page', 100), wallTime: undefined }
+    const socket = driver('ws', 100, { url: 'wss://site.test/live' })
+    const extension = driver('ext', 100, {
+      url: 'chrome-extension://abc/script.js'
+    })
+    expect(replayResponses(attempt([page, socket, extension]))).toEqual([])
+  })
+
+  it('drops encoding, length and hop-by-hop headers and any redacted value', () => {
+    const [served] = replayResponses(
+      attempt([
+        driver('a', 100, {
+          statusText: 'OK',
+          responseHeaders: {
+            'content-type': 'application/json',
+            'Content-Encoding': 'gzip',
+            'content-length': '42',
+            'transfer-encoding': 'chunked',
+            Trailer: 'Expires',
+            'set-cookie': '••••'
+          }
+        })
+      ])
+    )
+    expect(served).toMatchObject({
+      statusText: 'OK',
+      headers: { 'content-type': 'application/json' }
+    })
+  })
+})

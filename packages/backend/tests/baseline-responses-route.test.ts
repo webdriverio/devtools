@@ -1,0 +1,140 @@
+import os from 'node:os'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { FastifyInstance } from 'fastify'
+import { WebSocket } from 'ws'
+import {
+  baselineResponsesPath,
+  WS_PATHS,
+  WS_SCOPE,
+  type BaselineResponsesResponse
+} from '@wdio/devtools-shared'
+
+import { start } from '../src/index.js'
+import { baselineStore } from '../src/baselineStore.js'
+import { testRunner } from '../src/runner.js'
+import * as utils from '../src/utils.js'
+
+vi.mock('../src/utils.js', () => ({
+  getDevtoolsApp: vi.fn(),
+  getCollectorSource: vi.fn()
+}))
+
+const UID = 'spec.ts::replays a race'
+const T0 = 1_800_000_000_000
+
+let server: FastifyInstance | undefined
+let base = ''
+let port = 0
+
+beforeEach(async () => {
+  baselineStore.resetActiveRun()
+  baselineStore.clearAll()
+  vi.mocked(utils.getDevtoolsApp).mockResolvedValue(os.tmpdir())
+  vi.mocked(utils.getCollectorSource).mockResolvedValue('// collector')
+  const started = await start({ port: 0 })
+  server = started.server
+  port = started.port
+  base = `http://localhost:${port}`
+})
+
+afterEach(async () => {
+  await server?.close()
+  server = undefined
+  vi.restoreAllMocks()
+})
+
+function preserveRun(): void {
+  baselineStore.recordEvent('suites', [
+    {
+      [UID]: {
+        uid: UID,
+        title: 'spec',
+        file: '/spec.ts',
+        start: T0,
+        end: T0 + 1000,
+        tests: [],
+        suites: []
+      }
+    }
+  ])
+  baselineStore.recordEvent('commands', [
+    { command: 'click', args: [], timestamp: T0 + 500, testUid: UID }
+  ])
+  baselineStore.recordEvent('networkRequests', [
+    {
+      id: 'b1',
+      url: 'https://site.test/api/user',
+      method: 'GET',
+      type: 'fetch',
+      status: 200,
+      timestamp: T0 + 10,
+      startTime: T0 + 10,
+      endTime: T0 + 60,
+      wallTime: T0 + 10,
+      responseHeaders: { 'content-type': 'application/json' },
+      responseBody: '{"name":"Ada"}'
+    }
+  ])
+  expect(baselineStore.preserve(UID, 'suite')).toBeDefined()
+}
+
+describe('GET BASELINE_API.responses', () => {
+  it('serves the preserved run’s recorded responses', async () => {
+    preserveRun()
+    const res = await fetch(`${base}${baselineResponsesPath(UID)}`)
+    expect(res.status).toBe(200)
+    const body = (await res.json()) as BaselineResponsesResponse
+    expect(body).toEqual({
+      testUid: UID,
+      responses: [
+        {
+          method: 'GET',
+          url: 'https://site.test/api/user',
+          occurrence: 0,
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+          body: '{"name":"Ada"}'
+        }
+      ]
+    })
+  })
+
+  it('answers 404 for a test with no preserved run', async () => {
+    const res = await fetch(`${base}${baselineResponsesPath('unknown')}`)
+    expect(res.status).toBe(404)
+  })
+})
+
+describe('POST /api/tests/run with replayFrom', () => {
+  const run = (body: Record<string, unknown>) =>
+    fetch(`${base}/api/tests/run`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ uid: UID, entryType: 'suite', ...body })
+    })
+
+  it('refuses a replay with no preserved run, before telling the dashboard a run starts', async () => {
+    const spawn = vi.spyOn(testRunner, 'run').mockResolvedValue(undefined)
+    const dashboard = new WebSocket(`ws://localhost:${port}${WS_PATHS.client}`)
+    const scopes: string[] = []
+    dashboard.on('message', (raw) => scopes.push(JSON.parse(String(raw)).scope))
+    await new Promise((resolve) => dashboard.once('open', resolve))
+    const res = await run({ replayFrom: UID })
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    dashboard.close()
+    expect(res.status).toBe(409)
+    expect(spawn).not.toHaveBeenCalled()
+    expect(scopes).not.toContain(WS_SCOPE.clearExecutionData)
+  })
+
+  it('keeps the preserved run it replays and hands its uid to the rerun', async () => {
+    preserveRun()
+    const spawn = vi.spyOn(testRunner, 'run').mockResolvedValue(undefined)
+    const res = await run({ replayFrom: UID })
+    expect(res.status).toBe(200)
+    expect(spawn).toHaveBeenCalledWith(
+      expect.objectContaining({ replayFrom: UID })
+    )
+    expect(baselineStore.get(UID)).toBeDefined()
+  })
+})

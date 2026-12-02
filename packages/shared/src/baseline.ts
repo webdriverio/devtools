@@ -3,8 +3,15 @@ import type { PreservedAttempt } from './types.js'
 export const BASELINE_API = {
   preserve: '/api/baseline/preserve',
   clear: '/api/baseline/clear',
-  get: '/api/baseline/:testUid'
+  get: '/api/baseline/:testUid',
+  /** The recorded responses a replayed rerun of the preserved test serves. */
+  responses: '/api/baseline/:testUid/responses'
 } as const
+
+/** `BASELINE_API.responses` for one preserved test. */
+export function baselineResponsesPath(testUid: string): string {
+  return BASELINE_API.responses.replace(':testUid', encodeURIComponent(testUid))
+}
 
 export const BASELINE_WS_SCOPE = {
   saved: 'baseline:saved',
@@ -53,6 +60,26 @@ export interface BaselineGetQuery {
 export interface BaselineGetResponse {
   baseline: PreservedAttempt | undefined
   latest: PreservedAttempt | undefined
+}
+
+/** A recorded response a replayed rerun serves to the request with the same method, URL and occurrence. */
+export interface ReplayResponse {
+  method: string
+  /** Absolute, as the browser reported it. */
+  url: string
+  /** Which request to this method and URL it answered, 0-based in start order from the preserved test's start. */
+  occurrence: number
+  status: number
+  statusText?: string
+  /** Without encoding, length, hop-by-hop and proxy headers, and without any value the capture redacted. */
+  headers: Record<string, string>
+  body: string
+}
+
+/** 200 response from GET /api/baseline/:testUid/responses. */
+export interface BaselineResponsesResponse {
+  testUid: string
+  responses: ReplayResponse[]
 }
 
 /** 4xx response shape from any baseline endpoint. */
