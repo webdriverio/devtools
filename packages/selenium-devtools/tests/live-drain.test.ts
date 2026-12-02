@@ -43,6 +43,7 @@ function makeCtx(mode: DevToolsMode) {
     testManager,
     retryTracker: new RetryTracker(),
     options: { captureScreenshots: false, mode },
+    detectedRunner: 'node',
     finalized: false,
     // No driver: keeps the trace-mode per-action snapshot path out of the way.
     driver: undefined,
@@ -181,5 +182,15 @@ describe('selenium replay counting', () => {
     await handleOnCommand(ctx, cmd({ command: 'get', fromElement: false }))
     await Promise.all(snapshotCaptures)
     expect(startTest).toHaveBeenCalled()
+  })
+
+  it('leaves counting to the runner’s own test start, so a before-all hook’s command takes no response', async () => {
+    const { ctx, snapshotCaptures } = makeCtx('live')
+    const startTest = vi.fn()
+    ctx.sessionCapturer!.networkReplay = { startTest } as never
+    ;(ctx as { detectedRunner: string }).detectedRunner = 'mocha'
+    await handleOnCommand(ctx, cmd({ command: 'get', fromElement: false }))
+    await Promise.all(snapshotCaptures)
+    expect(startTest).not.toHaveBeenCalled()
   })
 })

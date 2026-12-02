@@ -22,10 +22,12 @@ import { captureOrReplaceCommand } from './captureOrReplaceCommand.js'
 import { captureActionSnapshot } from '../action-snapshot.js'
 import type { SessionCapturer } from '../session.js'
 import type { TestManager } from './testManager.js'
+import { isRunnerless } from './runtime.js'
 import type {
   ActionSnapshot,
   CapturedCommand,
   CommandLog,
+  DetectedRunner,
   DevToolsMode,
   SeleniumDriverLike
 } from '../types.js'
@@ -181,6 +183,7 @@ export interface OnCommandCtx {
   readonly testManager: TestManager | undefined
   readonly retryTracker: RetryTracker
   readonly options: { captureScreenshots: boolean; mode: DevToolsMode }
+  readonly detectedRunner: DetectedRunner
   readonly finalized: boolean
   readonly driver: SeleniumDriverLike | undefined
   readonly actionSnapshots: ActionSnapshot[]
@@ -297,6 +300,13 @@ function maybeDrainAfterLiveCommand(
   ctx.snapshotCaptures.push(capturer.drainAfterLiveCommand())
 }
 
+// A plain script's synthetic test starts with its first command; a runner's before-all hooks make one too.
+function startRunnerlessReplay(ctx: OnCommandCtx): void {
+  if (isRunnerless(ctx.detectedRunner)) {
+    ctx.sessionCapturer?.networkReplay?.startTest()
+  }
+}
+
 /**
  * Plugin-side handler for a single command capture event. Pulled out of the
  * plugin class so the hot path stays readable and the post-capture branches
@@ -315,7 +325,7 @@ export async function handleOnCommand(
   if (!test || !observesPage(ctx.options.mode)) {
     return
   }
-  capturer.networkReplay?.startTest() // a plain script's synthetic test starts here, unmarked by startTest()
+  startRunnerlessReplay(ctx)
   const entry = await captureOrReplaceCommand({
     capturer,
     retryTracker: ctx.retryTracker,
