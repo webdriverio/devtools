@@ -31,6 +31,7 @@ import {
   finalFrameStamp,
   hasPopupBidiHang,
   formatCaptureTimingSummary,
+  networkRowId,
   resolveAdapterOutputDir,
   resolveRunId,
   SessionCapturerBase,
@@ -101,7 +102,8 @@ const RUNNERS = [
   'secretResolution',
   'secretRedaction',
   'typedSecret',
-  'popupBidiHang'
+  'popupBidiHang',
+  'networkRowId'
 ]
 
 it('runs every section the vectors file declares', () => {
@@ -178,6 +180,16 @@ describe('nativeSession', () => {
         nativeApp: isNativeAppSession(c.capabilities),
         platform: deviceFromCapabilities(c.capabilities)?.platform ?? null
       }).toEqual(c.expect)
+    })
+  }
+})
+
+describe('networkRowId', () => {
+  for (const c of section<
+    Named & { requestId: string; redirectCount: unknown; expect: string }
+  >('networkRowId').cases) {
+    it(c.name, () => {
+      expect(networkRowId(c.requestId, c.redirectCount)).toBe(c.expect)
     })
   }
 })

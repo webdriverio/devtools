@@ -53,6 +53,7 @@ export * from '@wdio/devtools-trace/trace-snapshots'
 export * from '@wdio/devtools-trace/trace-zip-writer'
 export * from './bidi.js'
 export * from './bidi-preload.js'
+export * from './network-row-id.js'
 export {
   ANSI_REGEX,
   CONSOLE_METHODS,
