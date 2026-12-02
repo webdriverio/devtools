@@ -112,6 +112,18 @@ describe('serializeMobileSnapshot with stamped selectors', () => {
   const IOS_XML =
     '<XCUIElementTypeApplication name="App" x="0" y="0" width="390" height="844"><XCUIElementTypeWindow x="0" y="0" width="390" height="844"><XCUIElementTypeButton name="Accept All Cookies" label="Accept All Cookies" enabled="true" visible="true" accessible="true" x="10" y="20" width="200" height="44"/><XCUIElementTypeButton name="Tom &amp; Jerry" label="Tom &amp; Jerry" enabled="true" visible="true" accessible="true" x="10" y="80" width="200" height="44"/></XCUIElementTypeWindow></XCUIElementTypeApplication>'
 
+  it('names a nameless clickable container from its child text when its locator is XPath', () => {
+    const row = mobileEl(
+      'android.widget.LinearLayout',
+      { clickable: 'true', _selector: '//android.widget.LinearLayout' },
+      [mobileEl('android.widget.TextView', { text: 'Row label' })]
+    )
+    const out = serializeMobileSnapshot(mobileEl('hierarchy', {}, [row]), {
+      platform: 'android'
+    })
+    expect(out).toContain('LinearLayout "Row label"')
+  })
+
   it('renders the same snapshot without recomputing stamped locators', () => {
     const unstamped = serializeMobileSnapshot(xmlToJSON(IOS_XML)!, {
       platform: 'ios',
