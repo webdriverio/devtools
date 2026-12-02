@@ -315,6 +315,7 @@ export async function handleOnCommand(
   if (!test || !observesPage(ctx.options.mode)) {
     return
   }
+  capturer.networkReplay?.startTest() // a plain script's synthetic test starts here, unmarked by startTest()
   const entry = await captureOrReplaceCommand({
     capturer,
     retryTracker: ctx.retryTracker,

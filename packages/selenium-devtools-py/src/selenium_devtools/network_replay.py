@@ -132,8 +132,7 @@ def _execute(network: Any, method: str, params: Dict[str, Any]) -> Any:
     return network._conn.execute(command_builder(method, params))
 
 
-def _answer(replay: Dict[str, Any], blocked: Dict[str, Any]) -> None:
-    response = replay["responder"].answer(blocked["method"], blocked["url"])
+def _send(replay: Dict[str, Any], blocked: Dict[str, Any], response: Optional[Dict[str, Any]]) -> None:
     network = replay["network"]
     try:
         if response is not None:
@@ -153,13 +152,22 @@ class _ProcessReplay:
     def __init__(self) -> None:
         self._fetched = False
         self._responder: Optional[ReplayResponder] = None
+        # A test can start before any driver exists (a fixture builds it), so the start is kept for the responder.
+        self.test_started = False
 
     def responder(self) -> Optional[ReplayResponder]:
         if not self._fetched:
             self._fetched = True
             responses = fetch_replay_responses()
             self._responder = ReplayResponder(responses) if responses is not None else None
+            if self._responder is not None and self.test_started:
+                self._responder.start_test()
         return self._responder
+
+    def start_test(self) -> None:
+        self.test_started = True
+        if self._responder is not None:
+            self._responder.start_test()
 
 
 _process = _ProcessReplay()
@@ -224,25 +232,27 @@ def arm(driver: Any, stats: Dict[str, Any], test_running: bool) -> bool:
         _log.warning("replay: could not intercept requests (%s); requests go to the server", exc)
         result = None
     intercept = (result or {}).get("intercept")
-    with replay["lock"]:
-        replay["intercept"] = intercept
-        early = [] if not intercept else replay["early"]
-        if intercept:
-            replay["early"] = []
     if not intercept:
         _log.warning("replay: network.addIntercept gave no intercept id; requests go to the server")
         return False
-    for blocked in early:
-        if intercept in blocked["intercepts"]:
-            _answer(replay, blocked)
+    # Numbered under the lock, so a request arriving now cannot take a buffered earlier one's response.
+    with replay["lock"]:
+        replay["intercept"] = intercept
+        held = [
+            (blocked, responder.answer(blocked["method"], blocked["url"]))
+            for blocked in replay["early"]
+            if intercept in blocked["intercepts"]
+        ]
+        replay["early"] = []
+    for blocked, response in held:
+        _send(replay, blocked, response)
     _log.info("replay: serving %d recorded URL(s) from the preserved run", len(urls))
     return True
 
 
-def start_test(stats: Optional[Dict[str, Any]]) -> None:
-    replay = (stats or {}).get("replay")
-    if replay:
-        replay["responder"].start_test()
+def start_test() -> None:
+    """A test started; the run's one responder counts from here, or from when it is armed."""
+    _process.start_test()
 
 
 def handle_request_sent(stats: Optional[Dict[str, Any]], params: Any) -> None:
@@ -256,7 +266,9 @@ def handle_request_sent(stats: Optional[Dict[str, Any]], params: Any) -> None:
         if intercept is None and abandoned is None:
             replay["early"].append(blocked)
             return
-    if intercept and intercept in blocked["intercepts"]:
-        _answer(replay, blocked)
+        ours = bool(intercept) and intercept in blocked["intercepts"]
+        response = replay["responder"].answer(blocked["method"], blocked["url"]) if ours else None
+    if ours:
+        _send(replay, blocked, response)
     elif abandoned and abandoned in blocked["intercepts"]:
         _release(replay["network"], blocked)

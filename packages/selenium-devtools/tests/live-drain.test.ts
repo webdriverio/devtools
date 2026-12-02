@@ -172,3 +172,14 @@ describe('SessionCapturer.drainAfterLiveCommand', () => {
     expect(trace).toHaveBeenCalledTimes(2)
   })
 })
+
+describe('selenium replay counting', () => {
+  it('starts counting when a plain script’s synthetic test begins with its first command', async () => {
+    const { ctx, snapshotCaptures } = makeCtx('live')
+    const startTest = vi.fn()
+    ctx.sessionCapturer!.networkReplay = { startTest } as never
+    await handleOnCommand(ctx, cmd({ command: 'get', fromElement: false }))
+    await Promise.all(snapshotCaptures)
+    expect(startTest).toHaveBeenCalled()
+  })
+})

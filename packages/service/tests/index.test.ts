@@ -94,6 +94,7 @@ vi.mock('@wdio/devtools-core', async (importOriginal) => {
   const actual = await importOriginal<typeof DevtoolsCore>()
   return {
     ...actual,
+    startNetworkReplay: vi.fn().mockResolvedValue(undefined),
     encodeToVideo: vi.fn().mockResolvedValue(undefined),
     finalizeScreencast: vi.fn(async (opts: any) => {
       await opts.recorder.stop()
@@ -706,6 +707,18 @@ describe('DevtoolsService - Screencast Integration', () => {
     expect(mockScreencastRecorder.stop).toHaveBeenCalled()
     expect(ScreencastRecorder).toHaveBeenCalled()
     expect(mockScreencastRecorder.start).toHaveBeenCalledWith(mockBrowser)
+  })
+
+  it('re-arms replay on the reloaded session, whose intercept the old one took with it', async () => {
+    const { startNetworkReplay } = await import('@wdio/devtools-core')
+    service = new DevToolsHookService({})
+    await service.before({} as any, [], mockBrowser)
+    expect(startNetworkReplay).toHaveBeenCalledTimes(1)
+    vi.mocked(startNetworkReplay).mockClear()
+
+    await service.onReload('old-session', 'new-session')
+
+    expect(startNetworkReplay).toHaveBeenCalledTimes(1)
   })
 
   // #352 mapped `addValue` into ACTION_MAP. It was excluded because WDIO fires it

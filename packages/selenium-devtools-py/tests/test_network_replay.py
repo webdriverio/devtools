@@ -70,7 +70,7 @@ class ArmAndAnswerTest(unittest.TestCase):
     def test_counts_nothing_before_the_test_starts(self):
         self.arm()
         network_replay.handle_request_sent(self.stats, self.held("setup"))
-        network_replay.start_test(self.stats)
+        network_replay.start_test()
         network_replay.handle_request_sent(self.stats, self.held("r1"))
         self.assertEqual([c["method"] for c in self.sent[1:]], ["network.continueRequest", "network.provideResponse"])
 
@@ -103,6 +103,40 @@ class ArmAndAnswerTest(unittest.TestCase):
         self.assertTrue(self.arm(test_running=True))
         self.assertEqual(self.sent[1]["method"], "network.provideResponse")
         self.assertEqual(self.sent[1]["params"]["request"], "early")
+
+    def test_a_test_started_before_its_driver_counts_from_arming(self):
+        network_replay.start_test()
+        self.arm(test_running=False)
+        network_replay.handle_request_sent(self.stats, self.held("r1"))
+        self.assertEqual(self.sent[1]["method"], "network.provideResponse")
+
+    def test_a_driver_armed_during_collection_counts_nothing_until_a_test_starts(self):
+        self.arm(test_running=False)
+        network_replay.handle_request_sent(self.stats, self.held("collect"))
+        self.assertEqual(self.sent[1], {"method": "network.continueRequest", "params": {"request": "collect"}})
+
+    def test_numbers_a_buffered_request_before_releasing_the_lock(self):
+        """Selenium calls back on other threads; numbering outside the lock let a later request take occurrence 0."""
+        locked_while_numbering = []
+        real_answer = network_replay.ReplayResponder.answer
+
+        def answer(responder, method, url):
+            locked_while_numbering.append(self.stats["replay"]["lock"].locked())
+            return real_answer(responder, method, url)
+
+        def add_intercept_while_a_request_is_held(cmd):
+            command = next(cmd)
+            self.sent.append(command)
+            if command["method"] == "network.addIntercept":
+                network_replay.handle_request_sent(self.stats, self.held("early"))
+                return {"intercept": "i1"}
+            return {}
+
+        self.network._conn.execute.side_effect = add_intercept_while_a_request_is_held
+        with mock.patch.object(network_replay.ReplayResponder, "answer", answer):
+            self.arm(test_running=True)
+            network_replay.handle_request_sent(self.stats, self.held("later"))
+        self.assertEqual(locked_while_numbering, [True, True])
 
     def test_leaves_a_request_another_intercept_holds(self):
         self.arm(test_running=True)

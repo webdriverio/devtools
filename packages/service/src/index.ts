@@ -430,10 +430,17 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     if (observesPage(this.#options.mode)) {
       attachBidiListeners(browser, capturer)
     }
-    capturer.networkReplay = await startNetworkReplay(
-      async () => wdioInterceptTransport(browser),
-      (level, message) => log[level](message)
-    )
+    await this.#armReplay(browser, capturer)
+  }
+
+  // A reloaded session needs its own intercept; the count lives on the process's one responder.
+  async #armReplay(browser: WebdriverIO.Browser, capturer: SessionCapturer) {
+    if (browser.isBidi) {
+      capturer.networkReplay = await startNetworkReplay(
+        async () => wdioInterceptTransport(browser),
+        (level, message) => log[level](message)
+      )
+    }
   }
 
   /** Cucumber hook: records feature-file boundaries and tags commands with a stable testUid. */
@@ -1098,6 +1105,9 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     this.#sessionCapturer.resetScriptInjection()
     await this.#ensureInjected('reloadSession')
     await this.#nativeNetwork?.start(this.#browser)
+    if (this.#browser) {
+      await this.#armReplay(this.#browser, this.#sessionCapturer)
+    }
 
     await this.#screencast.handleReload(oldSessionId)
   }
