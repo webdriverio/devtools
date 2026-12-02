@@ -353,6 +353,8 @@ DevTools.configure({ mode: 'trace', filmstrip: true })
 
 See [Trace mode](../../README.md#-trace-mode-tracezip) in the root README for the trace.zip layout and consumer notes, and [Viewing traces](#viewing-traces) below for the player.
 
+`DEVTOOLS_CAPTURE_TIMING=1` on a trace-mode run times every per-action capture. When the trace is written, the run prints a per-probe table to stderr and appends the raw records to `capture-timing-<pid>.ndjson` beside the trace. It only measures; see [Measuring capture cost](../../README.md#measuring-capture-cost).
+
 ---
 
 ## Common recipes
@@ -448,17 +450,15 @@ Working smoke tests are included for each supported runner:
 
 | Directory | Runner | Command |
 |-----------|--------|---------|
-| [`examples/selenium-js/mocha/`](../../examples/selenium-js/mocha) | Mocha | `pnpm example:mocha` |
-| [`examples/selenium-js/jest/`](../../examples/selenium-js/jest) | Jest | `pnpm example:jest` |
-| [`examples/selenium-js/cucumber/`](../../examples/selenium-js/cucumber) | Cucumber | `pnpm example:cucumber` |
+| [`examples/selenium-js/mocha/`](../../examples/selenium-js/mocha) | Mocha | `pnpm --filter @wdio/selenium-devtools example:mocha` |
+| [`examples/selenium-js/jest/`](../../examples/selenium-js/jest) | Jest | `pnpm --filter @wdio/selenium-devtools example:jest` |
+| [`examples/selenium-js/cucumber/`](../../examples/selenium-js/cucumber) | Cucumber | `pnpm --filter @wdio/selenium-devtools example:cucumber` |
 
-Build the package first:
+Build the package and its workspace dependencies first, from the repo root:
 
 ```bash
-# From repo root
-pnpm build --filter @wdio/selenium-devtools
-cd packages/selenium-devtools
-pnpm example:mocha
+pnpm --filter "@wdio/selenium-devtools..." build
+pnpm --filter @wdio/selenium-devtools example:mocha
 ```
 
 ---

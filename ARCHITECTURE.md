@@ -195,6 +195,12 @@ Imports from: `core` and `shared` (`deepCapString`, to read native-session capab
 
 The DOM-walking scripts run in the page via `browser.execute`, so — like `script` — they avoid Node-only APIs.
 
+### `packages/otel` — `@wdio/opentelemetry`
+
+Published package with the `wdio-otel` CLI. It runs after a run, outside the test process: it reads the artifacts manifests a trace- or telemetry-mode run wrote (and, with `--trace-zips`, the trace zips a trace-mode manifest names; a telemetry run writes none) and pushes each test attempt as an OpenTelemetry span to an OTLP collector.
+
+Imports from: `shared` and `@wdio/devtools-trace/trace-reader`. It is not an adapter and imports neither `core` nor an adapter; no ESLint rule enforces this.
+
 ### `packages/conformance`: cross-adapter conformance suite
 
 Test-only and never published or bundled. Each adapter runs one scenario (open `/login`, type, submit to `/secure`, wait for a late element and assert on its text, wait on a condition reading two elements and on a helper repeating the test's own read, log out, then an assertion that fails, an element wait that times out and a navigation that fails) as its own process, against a fake W3C WebDriver server that models two pages and records what really happened in the browser: which documents were born and when, and which navigations failed. The adapter reports into a recording backend that stands in for the dashboard, reached through the same reuse handshake a rerun uses, so no adapter gains a code path for being tested. `src/checker.ts` then judges the recorded frame stream against behavioural rules, for example "a row replays the page the browser was on when its action completed" and "every document gets exactly one anchor at its birth time". Every adapter is checked by the same rules, so a capture fix that lands in one language and not another fails CI.
@@ -213,7 +219,7 @@ Per-adapter demo projects used for manual verification. One directory per adapte
 
 - `examples/wdio/` — `mocha/` (including `native/`, an Appium app spec run by `pnpm demo:wdio:native`), `cucumber/`, `mobile/`, shared page objects in `pageobjects/`. Run via `pnpm demo:wdio` (Cucumber) or `pnpm demo:wdio:mocha`.
 - `examples/nightwatch/` — `bdd/` (Nightwatch's `describe/it` interface), `cucumber/` and `mobile/`. Run via `pnpm demo:nightwatch`.
-- `examples/selenium-js/` — `mocha/`, `jest/`, `cucumber/`, `mobile/`. `pnpm demo:selenium` runs Cucumber; `pnpm --filter @wdio/selenium-devtools example:<runner>` runs a specific one.
+- `examples/selenium-js/` — `mocha/`, `jest/`, `cucumber/`, `mobile/`. `pnpm demo:selenium` runs Cucumber; `pnpm --filter @wdio/selenium-devtools example:mocha`, `example:mocha:allure`, `example:jest` or `example:cucumber` runs a specific one.
 - `examples/selenium-py/` — the Python adapter: `scripts/` for the plain-script cases (no test runner) and `pytest/` for the pytest one. Run via `pnpm demo:python`, `:login` or `:pytest`.
 
 Every adapter also has a `mobile/` example driving the same Appium capability bag. A runner directory holds its own config and specs. `features/` inside a Cucumber directory is Cucumber's own convention, not ours.
