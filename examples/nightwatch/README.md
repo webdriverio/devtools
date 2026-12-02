@@ -4,7 +4,7 @@ This example demonstrates the `@wdio/nightwatch-devtools` plugin in action.
 
 ## Prerequisites
 
-Make sure you have Chrome/Chromium installed on your system. The example uses Nightwatch's built-in chromedriver manager.
+Make sure you have Chrome/Chromium installed on your system. With `webdriver.server_path` unset, as in this example, and no `chromedriver` npm package installed, Nightwatch resolves a chromedriver that matches your Chrome through Selenium Manager.
 
 ## Setup
 
@@ -13,47 +13,26 @@ Make sure you have Chrome/Chromium installed on your system. The example uses Ni
 pnpm install
 ```
 
-2. Build the plugin from the repo root:
+2. Build the plugin and the workspace packages it needs (the backend, the UI and the page script), from the repo root:
 ```bash
-pnpm --filter @wdio/nightwatch-devtools build
+pnpm --filter "@wdio/nightwatch-devtools..." build
 ```
 
 ## Running the Example
 
-### Option 1: Automatic (Recommended)
-
-Run the example tests with DevTools UI, from the repo root:
+Run the example tests with the DevTools UI, from the repo root:
 
 ```bash
 DEVTOOLS_MODE=live pnpm demo:nightwatch
 ```
 
-### Option 2: Manual Setup
-
-If you encounter chromedriver issues, you can:
-
-1. **Install chromedriver globally:**
-```bash
-npm install -g chromedriver
-```
-
-2. **Or download Chrome for Testing:**
-Visit: https://googlechromelabs.github.io/chrome-for-testing/
-
-3. **Update nightwatch.conf.cjs** with your chromedriver path:
-```javascript
-webdriver: {
-  start_process: true,
-  server_path: '/path/to/chromedriver',
-  port: 9515
-}
-```
+Without `DEVTOOLS_MODE=live` the example runs in trace mode: it opens no UI and writes a trace archive instead (see [Trace mode](../../packages/nightwatch-devtools/README.md#trace-mode)).
 
 ## What Happens
 
-When you run the example, the plugin will:
+When you run the example in live mode, the plugin will:
 
-1. ✓ Start the DevTools backend server on port 3000
+1. ✓ Start the DevTools backend server on port 3000 (or the next free port)
 2. ✓ Open the DevTools UI in a new browser window
 3. ✓ Run your Nightwatch tests
 4. ✓ Stream all commands, logs, and results to the UI in real-time
@@ -71,7 +50,7 @@ When you run the example, the plugin will:
 
 ## Zero Test Changes Required
 
-Notice the test files in `example/tests/` have **zero DevTools-specific code**. They're pure Nightwatch tests. The plugin automatically:
+Notice the test files in `bdd/` have **zero DevTools-specific code**. They're pure Nightwatch tests. The plugin automatically:
 - Hooks into Nightwatch's lifecycle
 - Captures all test data
 - Sends it to the DevTools backend
@@ -79,56 +58,48 @@ Notice the test files in `example/tests/` have **zero DevTools-specific code**. 
 
 ## Configuration
 
+The plugin is wired through the `globals` field. All options are optional; see the [option reference](../../packages/nightwatch-devtools/README.md#reference).
+
 ### Minimal (Default)
 
 ```javascript
 // nightwatch.conf.cjs
+const nightwatchDevtools = require('@wdio/nightwatch-devtools').default
+
 module.exports = {
-  plugins: ['@wdio/nightwatch-devtools']
+  test_settings: {
+    default: {
+      globals: nightwatchDevtools({})
+    }
+  }
 }
 ```
 
 ### Custom Port
 
 ```javascript
-module.exports = {
-  plugins: [
-    ['@wdio/nightwatch-devtools', {
-      port: 4000,
-      hostname: 'localhost'
-    }]
-  ]
-}
+globals: nightwatchDevtools({
+  port: 4000,
+  hostname: 'localhost'
+})
 ```
 
 ## Troubleshooting
 
 ### "Failed to connect to ChromeDriver"
 
-Make sure chromedriver is installed:
-```bash
-pnpm install chromedriver
-# Then rebuild it
-pnpm rebuild chromedriver
-```
-
-Or install globally:
-```bash
-npm install -g chromedriver
-```
+Don't install the `chromedriver` npm package: Nightwatch uses it before Selenium Manager, just as Selenium Manager prefers a chromedriver on `PATH`, and either one fails when its major version differs from Chrome's. If Selenium Manager cannot fetch a driver (for example, offline), download the one matching your Chrome from [Chrome for Testing](https://googlechromelabs.github.io/chrome-for-testing/) and point `webdriver.server_path` in `nightwatch.conf.cjs` at it.
 
 ### "Module not found"
 
-Make sure you've built the plugin:
+Build the plugin and its workspace dependencies:
 ```bash
-pnpm build
+pnpm --filter "@wdio/nightwatch-devtools..." build
 ```
 
 ### Port Already in Use
 
-Change the port in your config:
+The backend moves to the next free port when the configured one is taken. To choose the port yourself, set it in the config:
 ```javascript
-plugins: [
-  ['@wdio/nightwatch-devtools', { port: 4000 }]
-]
+globals: nightwatchDevtools({ port: 4000 })
 ```

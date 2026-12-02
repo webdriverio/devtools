@@ -454,13 +454,11 @@ Working smoke tests are included for each supported runner:
 | [`examples/selenium-js/jest/`](../../examples/selenium-js/jest) | Jest | `pnpm --filter @wdio/selenium-devtools example:jest` |
 | [`examples/selenium-js/cucumber/`](../../examples/selenium-js/cucumber) | Cucumber | `pnpm --filter @wdio/selenium-devtools example:cucumber` |
 
-Build the package first:
+Build the package and its workspace dependencies first, from the repo root:
 
 ```bash
-# From repo root
-pnpm build --filter @wdio/selenium-devtools
-cd packages/selenium-devtools
-pnpm example:mocha
+pnpm --filter "@wdio/selenium-devtools..." build
+pnpm --filter @wdio/selenium-devtools example:mocha
 ```
 
 ---

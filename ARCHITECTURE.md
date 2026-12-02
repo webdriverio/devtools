@@ -197,7 +197,7 @@ The DOM-walking scripts run in the page via `browser.execute`, so — like `scri
 
 ### `packages/otel` — `@wdio/opentelemetry`
 
-Published package with the `wdio-otel` CLI. It runs after a run, outside the test process: it reads the artifacts manifests a telemetry-mode run wrote (and, with `--trace-zips`, the trace zips they name) and pushes each test attempt as an OpenTelemetry span to an OTLP collector.
+Published package with the `wdio-otel` CLI. It runs after a run, outside the test process: it reads the artifacts manifests a trace- or telemetry-mode run wrote (and, with `--trace-zips`, the trace zips a trace-mode manifest names; a telemetry run writes none) and pushes each test attempt as an OpenTelemetry span to an OTLP collector.
 
 Imports from: `shared` and `@wdio/devtools-trace/trace-reader`. It is not an adapter and imports neither `core` nor an adapter; no ESLint rule enforces this.
 
