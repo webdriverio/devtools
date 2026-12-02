@@ -215,11 +215,11 @@ export class NetworkRequestCollector implements Collector<NetworkRequest> {
       const request: Partial<NetworkRequest> = {
         id,
         url,
-        method: init?.method?.toUpperCase() || 'GET',
+        method: self.#fetchMethod(input, init),
         type: 'fetch',
         timestamp: Date.now(),
         startTime,
-        requestHeaders: init?.headers ? self.#extractHeaders(init.headers) : {},
+        requestHeaders: self.#fetchHeaders(input, init),
         requestBody: init?.body ? String(init.body) : undefined
       }
       self.#pendingRequests.set(id, request)
@@ -373,6 +373,27 @@ export class NetworkRequestCollector implements Collector<NetworkRequest> {
     this.#originalXhrSend = XMLHttpRequest.prototype.send
     this.#patchXHROpen(this)
     this.#patchXHRSend(this)
+  }
+
+  // A `Request` carries its own method and headers; `init` overrides them, as fetch() does.
+  #fetchMethod(input: RequestInfo | URL, init?: RequestInit): string {
+    const fromRequest =
+      typeof Request !== 'undefined' && input instanceof Request
+        ? input.method
+        : undefined
+    return (init?.method ?? fromRequest ?? 'GET').toUpperCase()
+  }
+
+  #fetchHeaders(
+    input: RequestInfo | URL,
+    init?: RequestInit
+  ): Record<string, string> {
+    if (init?.headers) {
+      return this.#extractHeaders(init.headers)
+    }
+    return typeof Request !== 'undefined' && input instanceof Request
+      ? this.#extractHeaders(input.headers)
+      : {}
   }
 
   #extractHeaders(headers: HeadersInit | Headers): Record<string, string> {

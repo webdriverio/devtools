@@ -102,8 +102,8 @@ def fold_page_bodies(
     """Re-send each page fetch/XHR's BiDi row with the page's bodies; a page row with no BiDi row is dropped."""
     if not stats:
         return 0
-    folded: List[Dict[str, Any]] = []
-    # A pending row's kwargs are what its response frame is built from, so they change under BiDi's lock.
+    folded = 0
+    # Under BiDi's lock, as its handlers send: a copy sent after the response frame would replace it with the pending row.
     with stats.get("order") or nullcontext():
         paired: Dict[str, bool] = stats.setdefault("paired", {})
         for page in page_rows:
@@ -114,7 +114,6 @@ def fold_page_bodies(
                 continue
             twin.update(page_call_bodies(page))
             _remember(paired, twin["request_id"], True)
-            folded.append(dict(twin))
-    for kwargs in folded:
-        capturer.capture_network(**kwargs)
-    return len(folded)
+            capturer.capture_network(**twin)
+            folded += 1
+    return folded

@@ -64,6 +64,13 @@ class FoldPageBodiesTest(unittest.TestCase):
         )
         self.assertEqual(response["response_body"], '{"name":"Ada"}')
 
+    def test_sends_the_folded_row_while_holding_bidis_lock(self):
+        held = []
+        self.capturer.capture_network = lambda **kwargs: held.append(self.stats["order"].locked())
+        self.stats["pending"]["bidi-7"] = _bidi_kwargs()
+        network_twins.fold_page_bodies(self.stats, self.capturer, [_page_row()])
+        self.assertEqual(held, [True])
+
     def test_drops_a_page_row_with_no_twin_and_resource_timing_rows(self):
         network_twins.remember_finalized(self.stats, _bidi_kwargs(url="https://site.test/api/other"))
         folded = network_twins.fold_page_bodies(
