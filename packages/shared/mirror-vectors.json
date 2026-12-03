@@ -1761,7 +1761,7 @@
         "ts": "core/network-twins.ts NetworkTwinLinker (resolveDriver, then resolvePage)",
         "py": "network_twins.py remember_finalized, then fold_page_bodies"
       },
-      "notes": "Which driver row each page row folds into, with every driver row already listed: the twin whose start is nearest the page row's, never one already paired. expect lists [driver id, request body, response body] for each row a fold sends, in page-row order. A redirected call is one page row but a driver row per hop, linked by the 3xx row's Location (redirectTarget, redirectHop): the hop it was sent as takes the request body, a 307/308's next hop takes it too, and the last hop takes the response body. Of several redirects to one URL, a hop goes to the one answered nearest its start (endTime is on the wallTime clock in these cases). TypeScript also folds a page row listed or held before its driver row (the WebdriverIO service records a BiDi row on the response); Python's BiDi rows exist from the request, so it folds only into a listed row and drops a page row with no twin.",
+      "notes": "Which driver row each page row folds into, with every driver row already listed: the twin whose start is nearest the page row's, never one already paired. expect lists [driver id, request body, response body] for each row a fold sends, in page-row order. A redirected call is one page row but a driver row per hop, linked by the 3xx row's Location (redirectTarget, redirectHop): the hop it was sent as takes the request body, the next hop of a redirect that re-sends it (redirectKeepsBody) takes it too, and the last hop takes the response body. Of several redirects to one URL, a hop goes to the one answered nearest its start (endTime is on the wallTime clock in these cases). TypeScript also folds a page row listed or held before its driver row (the WebdriverIO service records a BiDi row on the response); Python's BiDi rows exist from the request, so it folds only into a listed row and drops a page row with no twin.",
       "cases": [
         {"name": "each call to one URL folds into the driver row nearest its start", "drivers": [{"id": "b1", "url": "https://site.test/api/poll", "method": "GET", "wallTime": 1000}, {"id": "b2", "url": "https://site.test/api/poll", "method": "GET", "wallTime": 1500}], "pages": [{"id": "p2", "url": "/api/poll", "method": "GET", "type": "fetch", "timestamp": 1501, "responseBody": "second"}, {"id": "p1", "url": "/api/poll", "method": "GET", "type": "fetch", "timestamp": 1001, "responseBody": "first"}], "expect": [["b2", null, "second"], ["b1", null, "first"]]},
         {"name": "a driver row takes one page row's bodies", "drivers": [{"id": "b1", "url": "https://site.test/api/poll", "method": "GET", "wallTime": 1000}], "pages": [{"id": "p1", "url": "/api/poll", "method": "GET", "type": "fetch", "timestamp": 1000, "responseBody": "a"}, {"id": "p2", "url": "/api/poll", "method": "GET", "type": "fetch", "timestamp": 1010, "responseBody": "b"}], "expect": [["b1", null, "a"]]},
@@ -1799,6 +1799,7 @@
         {"name": "a port out of range does not resolve", "row": {"url": "https://site.test/form", "status": 302, "responseHeaders": {"location": "https://site.test:99999/done"}}, "expect": null},
         {"name": "a port that is not a number does not resolve", "row": {"url": "https://site.test/form", "status": 302, "responseHeaders": {"location": "https://site.test:abc/done"}}, "expect": null},
         {"name": "a 300 is answered, not followed", "row": {"url": "https://site.test/form", "status": 300, "responseHeaders": {"location": "/choice-a"}}, "expect": null},
+        {"name": "encoded dot segments are removed as dots", "row": {"url": "https://site.test/form", "status": 302, "responseHeaders": {"location": "/a/%2e%2E/b/.%2e/c/%2e/done"}}, "expect": "https://site.test/c/done"},
         {"name": "a 200 is no redirect", "row": {"url": "https://site.test/form", "status": 200, "responseHeaders": {"location": "/done"}}, "expect": null},
         {"name": "a 304 with no Location", "row": {"url": "https://site.test/form", "status": 304, "responseHeaders": {}}, "expect": null},
         {"name": "a row with no status yet", "row": {"url": "https://site.test/form", "responseHeaders": {"location": "/done"}}, "expect": null},
@@ -1815,6 +1816,20 @@
         {"name": "a request to the target that started before the redirect", "from": {"url": "https://site.test/form", "status": 302, "responseHeaders": {"location": "/done"}, "timestamp": 9000, "wallTime": 1000, "startTime": 50, "endTime": 80}, "next": {"url": "https://site.test/done", "timestamp": 9040, "wallTime": 999}, "expect": false},
         {"name": "another URL", "from": {"url": "https://site.test/form", "status": 302, "responseHeaders": {"location": "/done"}, "timestamp": 9000, "wallTime": 1000, "startTime": 50, "endTime": 80}, "next": {"url": "https://site.test/other", "timestamp": 9040, "wallTime": 1031}, "expect": false},
         {"name": "rows with no wallTime start at their timestamp", "from": {"url": "https://site.test/form", "status": 302, "responseHeaders": {"location": "/done"}, "timestamp": 1000, "startTime": 1000, "endTime": 1030}, "next": {"url": "https://site.test/done", "timestamp": 1031}, "expect": true}
+      ]
+    },
+    "redirectKeepsBody": {
+      "mirrors": {"ts": "shared/network-twins.ts redirectKeepsBody", "py": "network_twins.py redirect_keeps_body"},
+      "notes": "Whether a redirect's next hop re-sends its request body, as fetch's HTTP-redirect fetch decides: a POST answered 301 or 302, and any method answered 303, becomes a bodiless GET; every other followed redirect keeps its method and body. The method is compared without case.",
+      "cases": [
+        {"name": "a POST answered 307", "row": {"status": 307, "method": "POST"}, "expect": true},
+        {"name": "a PUT answered 308", "row": {"status": 308, "method": "PUT"}, "expect": true},
+        {"name": "a PUT answered 302", "row": {"status": 302, "method": "PUT"}, "expect": true},
+        {"name": "a PATCH answered 301, in lower case", "row": {"status": 301, "method": "patch"}, "expect": true},
+        {"name": "a POST answered 302", "row": {"status": 302, "method": "POST"}, "expect": false},
+        {"name": "a POST answered 301, in lower case", "row": {"status": 301, "method": "post"}, "expect": false},
+        {"name": "a PUT answered 303", "row": {"status": 303, "method": "PUT"}, "expect": false},
+        {"name": "a 200 is no redirect", "row": {"status": 200, "method": "PUT"}, "expect": false}
       ]
     },
     "networkRowId": {

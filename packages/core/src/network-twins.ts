@@ -173,7 +173,7 @@ export class NetworkTwinLinker {
     return touched.map(listed)
   }
 
-  /** Where a redirect with a body to pass on sends its next hop: its response body, or the request body a 307/308 re-sends. */
+  /** Where a redirect with a body to pass on sends its next hop: its response body, or the request body the redirect re-sends. */
   #passesTo(holder: TwinLink): string | undefined {
     const { requestBody, responseBody } = holder.bodies
     const carries =

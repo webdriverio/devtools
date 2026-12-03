@@ -63,16 +63,21 @@ _DEFAULT_PORTS = {"http": 80, "https": 443}
 _FOLLOWED_REDIRECTS = (301, 302, 303, 307, 308)
 
 
+def _dots(segment: str) -> str:
+    """A segment as a browser reads it for dot removal, where %2e (any case) is a dot."""
+    return segment.lower().replace("%2e", ".")
+
+
 def _without_dot_segments(path: str) -> str:
     kept: List[str] = []
     segments = path.split("/")
     for segment in segments:
-        if segment == "..":
+        if _dots(segment) == "..":
             if len(kept) > 1:
                 kept.pop()
-        elif segment != ".":
+        elif _dots(segment) != ".":
             kept.append(segment)
-    if segments[-1] in (".", ".."):
+    if _dots(segments[-1]) in (".", ".."):
         kept.append("")
     return "/".join(kept) or "/"
 
@@ -144,8 +149,10 @@ def redirect_answered_at(row: Dict[str, Any]) -> Any:
 
 
 def redirect_keeps_body(row: Dict[str, Any]) -> bool:
-    """A 307 or 308 sends its next hop with the same method and body; any other redirect sends no body on."""
-    return row.get("status") in (307, 308)
+    """Whether the next hop re-sends this redirected request's body: fetch turns a POST answered 301/302, and anything answered 303, into a bodiless GET, and keeps the method and body otherwise."""
+    status = row.get("status")
+    post = str(row.get("method") or "").upper() == "POST"
+    return status in (307, 308) or (status in (301, 302) and not post)
 
 
 def is_redirect_hop(from_row: Dict[str, Any], next_row: Dict[str, Any]) -> bool:
@@ -208,7 +215,7 @@ def _nearest_twin(stats: Dict[str, Any], page: Dict[str, Any]) -> Optional[Dict[
 
 
 def _passes_to(stats: Dict[str, Any], holder: Dict[str, Any], row: Dict[str, Any]) -> Optional[str]:
-    """Where a redirect with a body to pass on sends its next hop: its response body, or the request body a 307/308 re-sends."""
+    """Where a redirect with a body to pass on sends its next hop: its response body, or the request body the redirect re-sends."""
     carries = "response_body" in holder or ("request_body" in holder and redirect_keeps_body(row))
     if not carries or holder["request_id"] in stats.get("passed_on", {}):
         return None
@@ -218,9 +225,9 @@ def _passes_to(stats: Dict[str, Any], holder: Dict[str, Any], row: Dict[str, Any
 def pass_response_body(stats: Dict[str, Any], holder: Dict[str, Any]) -> List[Dict[str, Any]]:
     """Passes a folded call's bodies down the redirect chain to each hop already seen; the rows it changed, holder first.
 
-    A redirected call is one page row but a BiDi row per hop: the hop it was sent as keeps the request body (a 307/308's
-    next hop takes it too), and the hop that answered it, at the end of the chain, takes the response body. A hop not
-    seen yet is awaited.
+    A redirected call is one page row but a BiDi row per hop: the hop it was sent as keeps the request body (and a
+    redirect that re-sends it gives it to its next hop too), and the hop that answered it, at the end of the chain,
+    takes the response body. A hop not seen yet is awaited.
     """
     changed: List[Dict[str, Any]] = []
     awaiting = stats.setdefault("awaiting_hop", {})

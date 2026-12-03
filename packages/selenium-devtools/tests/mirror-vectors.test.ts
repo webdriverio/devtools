@@ -22,6 +22,7 @@ import {
   isNativeAppSession,
   isNetworkTwin,
   isRedirectHop,
+  redirectKeepsBody,
   redirectTarget,
   resolveCaptureMask,
   resolveSecrets,
@@ -115,6 +116,7 @@ const RUNNERS = [
   'networkTwinPairing',
   'redirectTarget',
   'redirectHop',
+  'redirectKeepsBody',
   'networkRowId'
 ]
 
@@ -656,6 +658,16 @@ describe('redirectHop', () => {
   ).cases) {
     it(c.name, () => {
       expect(isRedirectHop(c.from, c.next)).toBe(c.expect)
+    })
+  }
+})
+
+describe('redirectKeepsBody', () => {
+  for (const c of section<
+    Named & { row: { status: number; method: string }; expect: boolean }
+  >('redirectKeepsBody').cases) {
+    it(c.name, () => {
+      expect(redirectKeepsBody(c.row)).toBe(c.expect)
     })
   }
 })

@@ -110,11 +110,16 @@ export function redirectTarget(
   }
 }
 
-/** A 307 or 308 sends its next hop with the same method and body; any other redirect sends no body on. */
+/** Whether the next hop re-sends this redirected request's body: fetch turns a POST answered 301/302, and anything answered 303, into a bodiless GET, and keeps the method and body otherwise. */
 export function redirectKeepsBody(
-  row: Pick<NetworkRequest, 'status'>
+  row: Pick<NetworkRequest, 'status' | 'method'>
 ): boolean {
-  return row.status === 307 || row.status === 308
+  const post = row.method.toUpperCase() === 'POST'
+  return (
+    row.status === 307 ||
+    row.status === 308 ||
+    ((row.status === 301 || row.status === 302) && !post)
+  )
 }
 
 /** Whether `next` is the request the browser sent on `from`'s redirect: the URL its `Location` names, started after it and within `NETWORK_TWIN_TOLERANCE_MS` of its answer. */

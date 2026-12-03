@@ -137,10 +137,14 @@ describe('redirectTarget / isRedirectHop', () => {
     ).toBe(false)
   })
 
-  it('sends the body on only for a 307 or 308', () => {
-    expect(redirectKeepsBody({ status: 307 })).toBe(true)
-    expect(redirectKeepsBody({ status: 308 })).toBe(true)
-    expect(redirectKeepsBody({ status: 302 })).toBe(false)
-    expect(redirectKeepsBody({})).toBe(false)
+  it('sends the body on as fetch does: not for a POST answered 301/302, nor anything answered 303', () => {
+    expect(redirectKeepsBody({ status: 307, method: 'POST' })).toBe(true)
+    expect(redirectKeepsBody({ status: 308, method: 'PUT' })).toBe(true)
+    expect(redirectKeepsBody({ status: 302, method: 'PUT' })).toBe(true)
+    expect(redirectKeepsBody({ status: 301, method: 'patch' })).toBe(true)
+    expect(redirectKeepsBody({ status: 302, method: 'POST' })).toBe(false)
+    expect(redirectKeepsBody({ status: 301, method: 'post' })).toBe(false)
+    expect(redirectKeepsBody({ status: 303, method: 'PUT' })).toBe(false)
+    expect(redirectKeepsBody({ status: 200, method: 'PUT' })).toBe(false)
   })
 })

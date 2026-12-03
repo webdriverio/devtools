@@ -71,6 +71,7 @@ RUNNERS = {
     "networkTwinPairing",
     "redirectTarget",
     "redirectHop",
+    "redirectKeepsBody",
     "networkRowId",
 }
 
@@ -527,6 +528,13 @@ class TestRedirectHop(unittest.TestCase):
         for case in _cases("redirectHop"):
             with self.subTest(case["name"]):
                 self.assertEqual(network_twins.is_redirect_hop(case["from"], case["next"]), case["expect"])
+
+
+class TestRedirectKeepsBody(unittest.TestCase):
+    def test_cases(self):
+        for case in _cases("redirectKeepsBody"):
+            with self.subTest(case["name"]):
+                self.assertEqual(network_twins.redirect_keeps_body(case["row"]), case["expect"])
 
 
 class TestRedirectTarget(unittest.TestCase):
