@@ -660,7 +660,9 @@ def _attach_network(
                     stats["early_dropped"] += 1
             return
         pending.pop(kwargs["request_id"], None)
-        capturer.capture_network(**kwargs)
+        moved = network_twins.pass_response_body(stats, kwargs)
+        for row in [kwargs, *moved[1:]]:
+            capturer.capture_network(**row)
         network_twins.remember_finalized(stats, kwargs)
         stats["captured"] += 1
 
@@ -687,7 +689,7 @@ def _attach_network(
             held = early.pop(kwargs["request_id"], None)
             stats["observed"] = True
             pending[kwargs["request_id"]] = kwargs
-            guarded(BIDI_NET_BEFORE_REQUEST, lambda: capturer.capture_network(**kwargs))
+            guarded(BIDI_NET_BEFORE_REQUEST, lambda: network_twins.send_request_sent(stats, capturer, kwargs))
             if held is not None:
                 guarded(held[2], lambda: close_request(*held))
 

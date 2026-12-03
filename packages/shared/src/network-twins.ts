@@ -57,6 +57,79 @@ export function isNetworkTwin(page: TwinShape, driver: TwinShape): boolean {
   )
 }
 
+/** When a row started: the browser's clock for a driver row, the epoch timestamp otherwise. */
+export function networkRowStart(
+  row: Pick<NetworkRequest, 'wallTime' | 'timestamp'>
+): number {
+  return row.wallTime ?? row.timestamp
+}
+
+type RedirectShape = Pick<
+  NetworkRequest,
+  | 'url'
+  | 'status'
+  | 'responseHeaders'
+  | 'wallTime'
+  | 'timestamp'
+  | 'startTime'
+  | 'endTime'
+>
+
+/** When a redirect was answered, on the same clock as its start; its next hop is sent right after. */
+export function redirectAnsweredAt(
+  row: Pick<NetworkRequest, 'wallTime' | 'timestamp' | 'startTime' | 'endTime'>
+): number {
+  return (
+    networkRowStart(row) +
+    Math.max(0, (row.endTime ?? row.startTime) - row.startTime)
+  )
+}
+
+/** The statuses fetch and XHR follow; a 300, 304 or 305 with a `Location` is answered, not followed. */
+const FOLLOWED_REDIRECTS = new Set([301, 302, 303, 307, 308])
+
+/** Where a followed redirect's `Location` sends the browser next, absolute and without its fragment; undefined for any other row. */
+export function redirectTarget(
+  row: Pick<NetworkRequest, 'url' | 'status' | 'responseHeaders'>
+): string | undefined {
+  if (row.status === undefined || !FOLLOWED_REDIRECTS.has(row.status)) {
+    return undefined
+  }
+  const location = Object.entries(row.responseHeaders ?? {}).find(
+    ([name]) => name.toLowerCase() === 'location'
+  )?.[1]
+  if (!location) {
+    return undefined
+  }
+  try {
+    const target = new URL(location, row.url)
+    target.hash = ''
+    return target.href
+  } catch {
+    return undefined
+  }
+}
+
+/** A 307 or 308 sends its next hop with the same method and body; any other redirect sends no body on. */
+export function redirectKeepsBody(
+  row: Pick<NetworkRequest, 'status'>
+): boolean {
+  return row.status === 307 || row.status === 308
+}
+
+/** Whether `next` is the request the browser sent on `from`'s redirect: the URL its `Location` names, started after it and within `NETWORK_TWIN_TOLERANCE_MS` of its answer. */
+export function isRedirectHop(
+  from: RedirectShape,
+  next: Pick<NetworkRequest, 'url' | 'wallTime' | 'timestamp'>
+): boolean {
+  const start = networkRowStart(next)
+  return (
+    next.url === redirectTarget(from) &&
+    start >= networkRowStart(from) &&
+    start - redirectAnsweredAt(from) <= NETWORK_TWIN_TOLERANCE_MS
+  )
+}
+
 /** What a page row adds to its driver twin. */
 export function pageCallBodies(
   row: Pick<NetworkRequest, 'requestBody' | 'responseBody'>

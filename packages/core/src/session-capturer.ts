@@ -560,8 +560,7 @@ export abstract class SessionCapturerBase {
     this.#listNetworkRows(
       this.#acceptedNetworkRequests(networkRequests, opts).flatMap((req) =>
         isPageCallRow(req)
-          ? (this.#networkTwins.resolvePage(req, !opts.driverServesNetwork) ??
-            [])
+          ? this.#networkTwins.resolvePage(req, !opts.driverServesNetwork)
           : [req]
       )
     )
@@ -604,8 +603,8 @@ export abstract class SessionCapturerBase {
   /** Lists network rows and sends them in one message; a re-sent id replaces its row, as the dashboard does. */
   recordNetworkRequests(reqs: NetworkRequest[]): void {
     this.#listNetworkRows(
-      reqs.map((req) =>
-        isDriverNetworkRow(req) ? this.#networkTwins.resolveDriver(req) : req
+      reqs.flatMap((req) =>
+        isDriverNetworkRow(req) ? this.#networkTwins.resolveDriver(req) : [req]
       )
     )
   }

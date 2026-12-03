@@ -4,8 +4,13 @@ import {
   isDriverNetworkRow,
   isNetworkTwin,
   isPageCallRow,
+  isRedirectHop,
   NETWORK_TWIN_TOLERANCE_MS,
+  networkRowStart,
   pageCallBodies,
+  redirectAnsweredAt,
+  redirectKeepsBody,
+  redirectTarget,
   sameRequestUrl
 } from '../src/network-twins.js'
 
@@ -81,5 +86,61 @@ describe('pageCallBodies', () => {
     })
     expect(pageCallBodies({ responseBody: '' })).toEqual({ responseBody: '' })
     expect(pageCallBodies({})).toEqual({})
+  })
+})
+
+describe('redirectTarget / isRedirectHop', () => {
+  const redirect = {
+    url: 'https://site.test/a/form',
+    status: 302,
+    responseHeaders: { Location: 'done#top' },
+    timestamp: 5000,
+    wallTime: 1000,
+    startTime: 40,
+    endTime: 70
+  }
+
+  it('resolves a 3xx Location against its row, whatever the header case, without the fragment', () => {
+    expect(redirectTarget(redirect)).toBe('https://site.test/a/done')
+  })
+
+  it('names no target for a row that is not a redirect or has no Location', () => {
+    expect(redirectTarget({ ...redirect, status: 200 })).toBeUndefined()
+    expect(redirectTarget({ ...redirect, status: undefined })).toBeUndefined()
+    expect(redirectTarget({ ...redirect, responseHeaders: {} })).toBeUndefined()
+    expect(redirectTarget({ ...redirect, url: 'not a url' })).toBeUndefined()
+  })
+
+  it('dates a row by its wallTime, or its timestamp without one, and its answer by its duration', () => {
+    expect(networkRowStart(redirect)).toBe(1000)
+    expect(networkRowStart({ timestamp: 5000 })).toBe(5000)
+    expect(redirectAnsweredAt(redirect)).toBe(1030)
+    expect(redirectAnsweredAt({ ...redirect, endTime: undefined })).toBe(1000)
+  })
+
+  it('takes the target URL sent after the redirect and within reach of its answer as the next hop', () => {
+    const next = {
+      url: 'https://site.test/a/done',
+      timestamp: 1,
+      wallTime: 1031
+    }
+    expect(isRedirectHop(redirect, next)).toBe(true)
+    expect(isRedirectHop(redirect, { ...next, wallTime: 990 })).toBe(false)
+    expect(
+      isRedirectHop(redirect, {
+        ...next,
+        wallTime: 1030 + NETWORK_TWIN_TOLERANCE_MS + 1
+      })
+    ).toBe(false)
+    expect(
+      isRedirectHop(redirect, { ...next, url: 'https://site.test/other' })
+    ).toBe(false)
+  })
+
+  it('sends the body on only for a 307 or 308', () => {
+    expect(redirectKeepsBody({ status: 307 })).toBe(true)
+    expect(redirectKeepsBody({ status: 308 })).toBe(true)
+    expect(redirectKeepsBody({ status: 302 })).toBe(false)
+    expect(redirectKeepsBody({})).toBe(false)
   })
 })
