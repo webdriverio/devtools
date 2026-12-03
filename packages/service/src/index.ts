@@ -37,13 +37,15 @@ import { TraceSliceTracker } from './trace-slices.js'
 import {
   captureActionSnapshot,
   isServiceProbe,
-  settleAfterLastAction
+  settleAfterLastAction,
+  takeGuardedScreenshot
 } from './action-snapshot.js'
 import {
   assertDevToolsMode,
   capturesTrace,
   ignoredOptionsWarning,
   isWaitCommand,
+  sessionHasDocument,
   skipsCapture,
   startsBackend,
   type ActionSnapshot,
@@ -90,6 +92,13 @@ export * from './types.js'
 export const launcher = DevToolsAppLauncher
 
 const log = logger('@wdio/devtools-service')
+
+/** Core returns a screenshot with no elements when the page source times out; replaying that frame would show an empty page. */
+function isCompleteFrame(
+  snap: ActionSnapshot | null | undefined
+): snap is ActionSnapshot & { screenshot: string } {
+  return Boolean(snap?.screenshot && snap.elements?.length)
+}
 const INITIAL_CAPTURE_MAX_ATTEMPTS = 2
 
 export { setupForDevtools } from './standalone.js'
@@ -191,6 +200,9 @@ export default class DevToolsHookService implements Services.ServiceInstance {
   #lastChangeSessionId?: string
   #awaitingInitialCapture = true
   #initialCaptureAttempts = 0
+  #lastFinalSnapshot?: ActionSnapshot
+  #userCommandsSinceFinal = 0
+  #endFrameCheckDisabled = false
 
   /** Map of testUid → metadata for trace group events and per-spec partitioning. */
   #testMetadata: TestMetadataMap = new Map()
@@ -273,6 +285,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
       ...wdioCaps['wdio:devtoolsOptions'],
       captureOutput: observesPage(this.#options.mode)
     })
+    this.#forgetFinalFrame()
     this.#sessionCapturer.traceMode = this.#options.mode ?? 'live'
     this.#sessionCapturer.pageResourceStore.configure(this.#options)
     // The dashboard window took the front; Safari clicks reach nothing there.
@@ -709,24 +722,29 @@ export default class DevToolsHookService implements Services.ServiceInstance {
         slot?.timestamp === lastAction.timestamp
       : slot?.command === FINAL_SNAPSHOT_COMMAND
     if (!alreadyCaptured) {
-      await settleAfterLastAction(
-        this.#browser,
-        navigated,
-        this.#sessionCapturer.currentContext
-      )
-      const snap = await captureActionSnapshot(
-        this.#browser,
-        command,
-        timestamp,
-        this.#sessionCapturer.currentContext,
-        'final'
-      )
+      const browser = this.#browser
+      const snap = await runAsServiceWork(async () => {
+        await settleAfterLastAction(
+          browser,
+          navigated,
+          this.#sessionCapturer.currentContext
+        )
+        return captureActionSnapshot(
+          browser,
+          command,
+          timestamp,
+          this.#sessionCapturer.currentContext,
+          'final'
+        )
+      })
       if (snap) {
         // Stamped at the last action's own timestamp, where an assertion row can
         // have captured too, and resources are named by timestamp — keep only the
         // richer screenshot so a blank end-of-scenario frame cannot clobber it.
         upsertRichestSnapshot(this.#actionSnapshots, snap)
         this.#finalizedSlot = { command, timestamp }
+        this.#lastFinalSnapshot = snap
+        this.#userCommandsSinceFinal = 0
       }
     }
   }
@@ -941,14 +959,10 @@ export default class DevToolsHookService implements Services.ServiceInstance {
       const previousEnd =
         this.#lastCommandWhere((cmd) => !skipsCapture(cmd))?.timestamp ??
         Date.now()
-      const snap = await captureActionSnapshot(
+      const snap = await this.#preActionSnapshot(
         this.#browser,
         command,
-        previousEnd >= this.#currentTestStartWallTime
-          ? previousEnd
-          : Date.now(),
-        this.#sessionCapturer.currentContext,
-        this.#assertionTracker.matcherPolling ? 'matcher-poll' : 'action'
+        previousEnd
       )
       if (snap) {
         upsertRichestSnapshot(this.#actionSnapshots, snap)
@@ -961,6 +975,62 @@ export default class DevToolsHookService implements Services.ServiceInstance {
         this.#awaitingInitialCapture = false
       }
     }
+    this.#countScreenChange(command, issuedByService)
+  }
+
+  /** Waits count because they exist to watch the page change underneath. */
+  #countScreenChange(command: string, issuedByService: boolean) {
+    if (
+      !issuedByService &&
+      (!skipsCapture(command) || isWaitCommand(command))
+    ) {
+      this.#userCommandsSinceFinal++
+    }
+  }
+
+  #forgetFinalFrame() {
+    this.#lastFinalSnapshot = undefined
+    this.#userCommandsSinceFinal = 0
+    this.#endFrameCheckDisabled = false
+  }
+
+  /** Reuses the previous test's end frame only when a fresh screenshot matches it.
+   *  A failed or missing check turns the check off for the rest of the session. */
+  async #preActionSnapshot(
+    browser: WebdriverIO.Browser,
+    command: string,
+    previousEnd: number
+  ): Promise<ActionSnapshot | null> {
+    const startsTest = previousEnd < this.#currentTestStartWallTime
+    const endFrame = this.#lastFinalSnapshot
+    if (
+      startsTest &&
+      isCompleteFrame(endFrame) &&
+      this.#userCommandsSinceFinal === 0 &&
+      !this.#endFrameCheckDisabled &&
+      !sessionHasDocument(
+        browser.capabilities,
+        this.#sessionCapturer.currentContext
+      )
+    ) {
+      const shot = await takeGuardedScreenshot(browser, command)
+      if (shot === endFrame.screenshot) {
+        return { ...endFrame, command, timestamp: Date.now() }
+      }
+      if (!shot) {
+        this.#endFrameCheckDisabled = true
+        log.warn(
+          'end-frame check disabled for this session after a failed guard screenshot; later tests take full captures'
+        )
+      }
+    }
+    return captureActionSnapshot(
+      browser,
+      command,
+      startsTest ? Date.now() : previousEnd,
+      this.#sessionCapturer.currentContext,
+      this.#assertionTracker.matcherPolling ? 'matcher-poll' : 'action'
+    )
   }
 
   afterCommand(
@@ -1119,6 +1189,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     // prior session's last DOM. Re-arm capture for the new session here,
     // independent of screencast, so it runs before that early-returns.
     this.#sessionCapturer.resetScriptInjection()
+    this.#forgetFinalFrame()
     await this.#ensureInjected('reloadSession')
     await this.#nativeNetwork?.start(this.#browser)
 
