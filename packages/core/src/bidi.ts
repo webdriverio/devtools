@@ -16,6 +16,7 @@ import {
 } from './capture-call-guard.js'
 import { errorMessage } from './error.js'
 import { getRequestType } from './net.js'
+import { networkRowId } from './network-row-id.js'
 
 /** Generic sinks the BiDi handlers push into; {@link buildBidiSinks} wires them to a capturer. */
 export interface BidiHandlerSinks {
@@ -213,6 +214,8 @@ const isFiniteNumber = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value)
 
 interface BeforeRequestSentEvent {
+  /** How many redirects led to this hop; 0 or absent for the request itself. */
+  redirectCount?: number
   request?: {
     request?: string
     url?: string
@@ -225,6 +228,7 @@ interface BeforeRequestSentEvent {
 }
 
 interface ResponseCompletedEvent {
+  redirectCount?: number
   request?: { request?: string; timings?: FetchTimings }
   id?: string
   timestamp?: number
@@ -265,8 +269,8 @@ function wallTimeOf(value: unknown): { wallTime?: number } {
   return isFiniteNumber(value) ? { wallTime: Number(value) } : {}
 }
 
-/** Rows a session has seen, by request id: a later event for the same request
- *  (a redirect hop, a late failure) continues the row rather than adding one. */
+/** Rows a session has seen, by row id (`networkRowId`): an answer or failure
+ *  closes the row of the hop it names, whatever order the hops arrive in. */
 const MAX_TRACKED_REQUESTS = 5000
 
 function remember(
@@ -304,22 +308,22 @@ export function handleBidiRequestSent(
     if (!requestId || shape?.response || shape?.errorText) {
       return
     }
-    const previous = rows.get(requestId)
+    const rowId = networkRowId(requestId, event?.redirectCount)
+    // The same hop sent again replaces its row.
+    const sameHop = rows.get(rowId)
     const entry: NetworkRequest = {
-      id: requestId,
+      id: rowId,
       url: event?.request?.url ?? '',
       method: event?.request?.method ?? 'GET',
       requestHeaders: arrayHeadersToObject(event?.request?.headers),
-      // A redirect hop re-sends the request under the same id: one row, which
-      // keeps the clock of the hop it follows and reopens for the next answer.
-      timestamp: previous?.timestamp ?? Date.now(),
-      startTime: previous?.startTime ?? Number(event?.timestamp ?? Date.now()),
-      ...wallTimeOf(previous?.wallTime ?? event?.timestamp),
+      timestamp: sameHop?.timestamp ?? Date.now(),
+      startTime: sameHop?.startTime ?? Number(event?.timestamp ?? Date.now()),
+      ...wallTimeOf(sameHop?.wallTime ?? event?.timestamp),
       type: getRequestType(event?.request?.url ?? '')
     }
-    remember(rows, requestId, entry)
-    if (previous) {
-      sinks.replaceNetworkRequest(requestId, entry)
+    remember(rows, rowId, entry)
+    if (sameHop) {
+      sinks.replaceNetworkRequest(rowId, entry)
     } else {
       sinks.pushNetworkRequest(entry)
     }
@@ -337,7 +341,7 @@ export function handleBidiResponseCompleted(
   const event = rawEvent as ResponseCompletedEvent
   try {
     const requestId = String(event?.request?.request ?? event?.id ?? '')
-    const previous = rows.get(requestId)
+    const previous = rows.get(networkRowId(requestId, event?.redirectCount))
     // A request event delivered here (see handleBidiRequestSent) carries no
     // response; finalizing on it emptied the row.
     if (!previous || !event?.response) {
@@ -358,14 +362,15 @@ export function handleBidiResponseCompleted(
       time,
       size: Number(event?.response?.bytesReceived) || undefined
     }
-    remember(rows, requestId, finalized)
-    sinks.replaceNetworkRequest(requestId, finalized)
+    remember(rows, finalized.id, finalized)
+    sinks.replaceNetworkRequest(finalized.id, finalized)
   } catch (err) {
     log('warn', `responseCompleted threw: ${errorMessage(err)}`)
   }
 }
 
 interface FetchErrorEvent {
+  redirectCount?: number
   request?: { request?: string; timings?: FetchTimings }
   id?: string
   timestamp?: number
@@ -383,7 +388,7 @@ export function handleBidiFetchError(
   const event = rawEvent as FetchErrorEvent
   try {
     const requestId = String(event?.request?.request ?? event?.id ?? '')
-    const previous = rows.get(requestId)
+    const previous = rows.get(networkRowId(requestId, event?.redirectCount))
     // The inspector delivers every network event here too; only a failure
     // carries `errorText`.
     if (!previous || typeof event?.errorText !== 'string') {
@@ -403,8 +408,8 @@ export function handleBidiFetchError(
       endTime,
       time
     }
-    remember(rows, requestId, finalized)
-    sinks.replaceNetworkRequest(requestId, finalized)
+    remember(rows, finalized.id, finalized)
+    sinks.replaceNetworkRequest(finalized.id, finalized)
   } catch (err) {
     log('warn', `fetchError threw: ${errorMessage(err)}`)
   }

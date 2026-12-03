@@ -40,6 +40,7 @@ const capturer = {
   resetRetryTracker: vi.fn(),
   captureSource: vi.fn(),
   captureAssertCommand: vi.fn(),
+  failLastAction: vi.fn(),
   cleanup: vi.fn(),
   commandsLog,
   sources: new Map(),
@@ -492,6 +493,148 @@ describe('trace mode: one capture per action, taken before it', () => {
       ['click', undefined],
       ['getTitle', 'user']
     ])
+  })
+
+  describe('a cucumber scenario whose After hook replaces the session', () => {
+    const pickle = {
+      uri: 'features/login.feature',
+      name: 'logs in',
+      steps: [{ id: 'step-1' }, { id: 'step-2' }]
+    }
+
+    async function scenarioUpToItsLastStep(result: {
+      passed: boolean
+      error?: unknown
+    }) {
+      const browser = nativeBrowser()
+      const service = new DevToolsHookService({ mode: 'trace' })
+      await service.before({} as never, [], browser)
+      service.beforeScenario({ pickle })
+      clock = Date.now() + 1000
+      service.beforeStep({ text: 'I fill the form' })
+      await service.beforeCommand('setValue' as never, [])
+      await service.afterCommand('setValue' as never, [], undefined)
+      await service.afterStep({ id: 'step-1' }, pickle, { passed: true })
+      service.beforeStep({ text: 'I submit it' })
+      await service.beforeCommand('click' as never, [])
+      await service.afterCommand('click' as never, [], undefined)
+      vi.mocked(captureActionSnapshot).mockClear()
+      await service.afterStep(
+        { id: result.passed ? 'step-2' : 'step-1' },
+        pickle,
+        result
+      )
+      return { browser, service }
+    }
+
+    it('captures the page the scenario ended on at its last step, before the After hooks run', async () => {
+      const { browser, service } = await scenarioUpToItsLastStep({
+        passed: true
+      })
+      expect(vi.mocked(captureActionSnapshot)).toHaveBeenCalledTimes(1)
+      expect(namedAt(0)).toBe('click')
+
+      // The example's After hook: browser.reloadSession() gives the browser a new, blank session.
+      ;(browser as { sessionId: string }).sessionId = 'reloaded-session'
+      await service.afterScenario({ pickle }, { passed: true })
+      expect(vi.mocked(captureActionSnapshot)).toHaveBeenCalledTimes(1)
+    })
+
+    it('captures at a failed step, after which cucumber skips the rest', async () => {
+      await scenarioUpToItsLastStep({
+        passed: false,
+        error: new Error('flash text did not match')
+      })
+      expect(vi.mocked(captureActionSnapshot)).toHaveBeenCalledTimes(1)
+      expect(namedAt(0)).toBe('click')
+    })
+
+    it('does not capture the end of the scenario at a step before its last', async () => {
+      const browser = nativeBrowser()
+      const service = new DevToolsHookService({ mode: 'trace' })
+      await service.before({} as never, [], browser)
+      service.beforeScenario({ pickle })
+      service.beforeStep({ text: 'I fill the form' })
+      await service.beforeCommand('setValue' as never, [])
+      await service.afterCommand('setValue' as never, [], undefined)
+      vi.mocked(captureActionSnapshot).mockClear()
+      await service.afterStep({ id: 'step-1' }, pickle, { passed: true })
+      expect(vi.mocked(captureActionSnapshot)).not.toHaveBeenCalled()
+    })
+  })
+
+  it('takes no end-of-test capture from a session a hook replaced', async () => {
+    const browser = nativeBrowser()
+    const service = new DevToolsHookService({ mode: 'trace' })
+    await service.before({} as never, [], browser)
+    const test = { file: '/spec/a.ts', title: 'submit' }
+    service.beforeTest(test as never)
+    await service.beforeCommand('click' as never, [])
+    await service.afterCommand('click' as never, [], undefined)
+
+    // A mocha afterEach that reloads the session runs before the service's afterTest.
+    ;(browser as { sessionId: string }).sessionId = 'reloaded-session'
+    vi.mocked(captureActionSnapshot).mockClear()
+    await service.afterTest(test as never, {} as never, {} as never)
+
+    expect(vi.mocked(captureActionSnapshot)).not.toHaveBeenCalled()
+  })
+
+  it('captures the last action of a test that reloaded its session and carried on', async () => {
+    const browser = nativeBrowser()
+    const service = new DevToolsHookService({ mode: 'trace' })
+    await service.before({} as never, [], browser)
+    const test = { file: '/spec/a.ts', title: 'reload then submit' }
+    service.beforeTest(test as never)
+    await service.beforeCommand('click' as never, [])
+    await service.afterCommand('click' as never, [], undefined)
+
+    ;(browser as { sessionId: string }).sessionId = 'reloaded-session'
+    clock = Date.now() + 1000
+    await service.beforeCommand('click' as never, [])
+    await service.afterCommand('click' as never, [], undefined)
+    vi.mocked(captureActionSnapshot).mockClear()
+    await service.afterTest(test as never, {} as never, {} as never)
+
+    expect(vi.mocked(captureActionSnapshot)).toHaveBeenCalledTimes(1)
+    expect(stampedAt(0)).toBe(commandsLog.at(-1)!.timestamp)
+  })
+
+  it('takes no capture of a click on a session a later read ran after a reload', async () => {
+    const browser = nativeBrowser()
+    const service = new DevToolsHookService({ mode: 'trace' })
+    await service.before({} as never, [], browser)
+    const test = { file: '/spec/a.ts', title: 'click, reload, read' }
+    service.beforeTest(test as never)
+    clock = Date.now() + 1000
+    await service.beforeCommand('click' as never, [])
+    await service.afterCommand('click' as never, [], undefined)
+
+    ;(browser as { sessionId: string }).sessionId = 'reloaded-session'
+    await service.beforeCommand('getTitle' as never, [])
+    await service.afterCommand('getTitle' as never, [], undefined)
+    vi.mocked(captureActionSnapshot).mockClear()
+    await service.afterTest(test as never, {} as never, {} as never)
+
+    // The capture would be of the click, whose page the reloaded session no longer holds.
+    expect(vi.mocked(captureActionSnapshot)).not.toHaveBeenCalled()
+  })
+
+  it('takes no capture at worker end from a session the last test reloaded', async () => {
+    const browser = nativeBrowser()
+    const service = new DevToolsHookService({ mode: 'trace' })
+    await service.before({} as never, [], browser)
+    const test = { file: '/spec/a.ts', title: 'submit' }
+    service.beforeTest(test as never)
+    await service.beforeCommand('click' as never, [])
+    await service.afterCommand('click' as never, [], undefined)
+
+    ;(browser as { sessionId: string }).sessionId = 'reloaded-session'
+    await service.afterTest(test as never, {} as never, {} as never)
+    vi.mocked(captureActionSnapshot).mockClear()
+    await service.after()
+
+    expect(vi.mocked(captureActionSnapshot)).not.toHaveBeenCalled()
   })
 
   it('stamps the final capture at the test last page change, past later reads', async () => {

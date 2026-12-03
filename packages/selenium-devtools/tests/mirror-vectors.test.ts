@@ -33,6 +33,7 @@ import {
   hasPopupBidiHang,
   formatCaptureTimingSummary,
   NetworkTwinLinker,
+  networkRowId,
   resolveAdapterOutputDir,
   resolveRunId,
   SessionCapturerBase,
@@ -105,7 +106,8 @@ const RUNNERS = [
   'typedSecret',
   'popupBidiHang',
   'networkTwin',
-  'networkTwinPairing'
+  'networkTwinPairing',
+  'networkRowId'
 ]
 
 it('runs every section the vectors file declares', () => {
@@ -182,6 +184,16 @@ describe('nativeSession', () => {
         nativeApp: isNativeAppSession(c.capabilities),
         platform: deviceFromCapabilities(c.capabilities)?.platform ?? null
       }).toEqual(c.expect)
+    })
+  }
+})
+
+describe('networkRowId', () => {
+  for (const c of section<
+    Named & { requestId: string; redirectCount: unknown; expect: string }
+  >('networkRowId').cases) {
+    it(c.name, () => {
+      expect(networkRowId(c.requestId, c.redirectCount)).toBe(c.expect)
     })
   }
 })

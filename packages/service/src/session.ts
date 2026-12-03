@@ -25,11 +25,13 @@ import {
   collectorDrainExpression,
   drainCollectorWithRecovery,
   errorMessage,
+  foldedStartTime,
   getRequestType,
   isSessionGoneError,
   loadCollectorSource,
   loadInjectableScript,
   LOG_SOURCES,
+  networkRowId,
   rememberReadValue,
   RetryTracker,
   SessionCapturerBase,
@@ -298,6 +300,7 @@ export class SessionCapturer extends SessionCapturerBase {
       const oldTimestamp = prev?.timestamp ?? entry.timestamp
       if (prev) {
         entry._id = prev._id
+        entry.startTime = foldedStartTime(prev.startTime, entry.startTime)
         Object.assign(prev, entry)
       } else {
         this.commandsLog.push(entry)
@@ -415,7 +418,7 @@ export class SessionCapturer extends SessionCapturerBase {
       ...entry,
       _id: last._id,
       timestamp: last.timestamp,
-      startTime: last.startTime,
+      startTime: foldedStartTime(last.startTime, entry.startTime),
       callSource: entry.callSource ?? last.callSource,
       screenshot: entry.screenshot ?? last.screenshot,
       error: entry.error ?? last.error,
@@ -743,6 +746,8 @@ export class SessionCapturer extends SessionCapturerBase {
 
   handleNetworkResponseCompleted(event: {
     request: { request: string }
+    /** Which redirect hop this answers; 0 or absent for the request itself. */
+    redirectCount?: number
     response: {
       status?: number
       statusText?: string
@@ -763,13 +768,14 @@ export class SessionCapturer extends SessionCapturerBase {
       }
       this.#pendingNetworkRequests.delete(requestId)
       const responseHeaders = this.#flattenBidiHeaders(response.headers)
-      const contentType = responseHeaders['content-type']?.trim()
-      if (!contentType || contentType === '-') {
-        return
-      }
+      // A response with no body type (a redirect, a 204, a CORS preflight) is
+      // still a request the page made, so it is typed by its URL instead.
+      const declared = responseHeaders['content-type']?.trim()
+      const contentType = declared && declared !== '-' ? declared : undefined
       const endTime = performance.now()
       const networkRequest: NetworkRequest = {
-        id: `${timestamp}-${requestId}`,
+        // Each hop of a redirect chain is a row of its own, even when its answer lands in the same millisecond.
+        id: `${timestamp}-${networkRowId(requestId, event.redirectCount)}`,
         url: pending.url,
         method: pending.method,
         status: response.status,
@@ -792,6 +798,7 @@ export class SessionCapturer extends SessionCapturerBase {
 
   handleNetworkFetchError(event: {
     request: { request: string }
+    redirectCount?: number
     errorText?: string
   }) {
     const requestId = event.request.request
@@ -802,7 +809,7 @@ export class SessionCapturer extends SessionCapturerBase {
       this.#pendingNetworkRequests.delete(requestId)
       const endTime = performance.now()
       const networkRequest: NetworkRequest = {
-        id: `${Date.now()}-${requestId}`,
+        id: `${Date.now()}-${networkRowId(requestId, event.redirectCount)}`,
         url: pending.url,
         method: pending.method,
         status: 0,

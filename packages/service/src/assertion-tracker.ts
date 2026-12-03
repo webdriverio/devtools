@@ -39,6 +39,8 @@ interface PendingAssertion {
   expectedValue?: unknown
   testUid?: string
   stepUid?: string
+  /** When the matcher began, before it resolved its element and polled. */
+  startedAt: number
 }
 
 export class AssertionTracker {
@@ -97,7 +99,8 @@ export class AssertionTracker {
         matcherName: params.matcherName,
         expectedValue: params.expectedValue,
         testUid: this.#ctx.getTestUid(),
-        stepUid: this.#ctx.getStepUid()
+        stepUid: this.#ctx.getStepUid(),
+        startedAt: Date.now()
       }
       // Reset before the matcher resolves its element (WDIO's $ is lazy, so it
       // resolves inside the matcher) — only an element resolved during this
@@ -127,10 +130,13 @@ export class AssertionTracker {
     }
     // Reached afterAssertion → the matcher resolved (pass or value-fail), so no
     // hard-throw synthesis is needed at test end.
+    const startedAt = this.#pendingAssertion?.startedAt
     this.#pendingAssertion = undefined
     const capturer = this.#ctx.getCapturer()
     const entry = expectAssertionToCommandLog(params, this.#ctx.getTestUid())
     entry.stepUid = this.#ctx.getStepUid()
+    // The row spans the matcher from its start, its retries included.
+    entry.startTime = startedAt ?? entry.startTime
     if (capturer.coalesceAssertionIntoLastRead(entry, isMatcherReadCommand)) {
       return
     }
@@ -207,6 +213,7 @@ export class AssertionTracker {
       true
     )
     entry.stepUid = pending.stepUid
+    entry.startTime = pending.startedAt
     const capturer = this.#ctx.getCapturer()
     if (
       capturer.coalesceAssertionIntoLastRead(entry, isMatcherReadCommand, true)

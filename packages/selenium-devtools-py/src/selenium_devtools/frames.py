@@ -110,6 +110,16 @@ def console_log(
     return {"type": level, "args": args, "timestamp": timestamp, "source": source}
 
 
+def network_row_id(request_id: str, redirect_count: Any) -> str:
+    """The request id for a request's first hop, with ``redirectCount`` appended for each redirect after it.
+
+    Mirrors core ``networkRowId``."""
+    is_count = isinstance(redirect_count, (int, float)) and not isinstance(redirect_count, bool)
+    if is_count and float(redirect_count).is_integer() and redirect_count > 0:
+        return f"{request_id}#{int(redirect_count)}"
+    return request_id
+
+
 def network_request(
     *,
     request_id: str,

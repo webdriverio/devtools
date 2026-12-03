@@ -534,10 +534,10 @@ describe('captureNativeAssertions with no results bag (cucumber runner)', () => 
     expect(sent[0].error).toBeUndefined()
   })
 
-  it('keeps the results-bag outcome and its enqueue timestamp when both sources exist', async () => {
-    // The BDD interface reports no per-assertion command window, so a correlated
-    // row must keep its enqueue timestamp — `sequence` ordering depends on the
-    // resulting tie. The settlement must not quietly reposition it.
+  it('keeps the results-bag outcome and ends the row when the assertion settled', async () => {
+    // The BDD interface reports no per-assertion command window: the row keeps
+    // its enqueue start, which with `sequence` keeps issue order, and ends when
+    // the assertion settled, so its wait shows.
     const { capturer, sent } = makeFakeCapturer()
     const calls = [call('assert', 'titleContains', ['Example'])]
     emitPending(capturer, calls, 'uid')
@@ -559,6 +559,66 @@ describe('captureNativeAssertions with no results bag (cucumber runner)', () => 
     )
 
     expect((sent[0].result as { passed: boolean }).passed).toBe(true)
-    expect(sent[0].timestamp).toBe(enqueued)
+    expect(sent[0].startTime).toBe(enqueued)
+    expect(sent[0].timestamp).toBe(enqueued + 500)
+  })
+
+  it('ends consecutive queued failures one after another, keeping each start at enqueue', async () => {
+    const { capturer, sent } = makeFakeCapturer()
+    const calls = [
+      call('assert', 'textContains', ['#flash', 'secure area']),
+      call('assert', 'textContains', ['#title', 'Welcome'])
+    ]
+    emitPending(capturer, calls, 'uid')
+    // Queued together, as Nightwatch's synchronous assertions are.
+    calls[1].timestamp = calls[0].timestamp
+    const enqueued = calls[0].timestamp
+
+    await captureNativeAssertions(
+      capturer,
+      browser,
+      currentTestWith([
+        failing(
+          "Testing if element <#flash> contains text 'secure area' in 5000ms (5000ms)"
+        ),
+        failing(
+          "Testing if element <#title> contains text 'Welcome' in 5000ms (4000ms)"
+        )
+      ]),
+      'uid',
+      calls
+    )
+
+    expect([sent[0].startTime, sent[0].timestamp]).toEqual([
+      enqueued,
+      enqueued + 5000
+    ])
+    // Its start stays the ordering key; it ends its own 4 s after the first, which the exporter shows as a 4 s row.
+    expect([sent[1].startTime, sent[1].timestamp]).toEqual([
+      enqueued,
+      enqueued + 9000
+    ])
+  })
+
+  it('ends an unobserved failed row after the wait its message names', async () => {
+    const { capturer, sent } = makeFakeCapturer()
+    const calls = [call('assert', 'textContains', ['#flash', 'secure area'])]
+    emitPending(capturer, calls, 'uid')
+    const enqueued = calls[0].timestamp
+
+    await captureNativeAssertions(
+      capturer,
+      browser,
+      currentTestWith([
+        failing(
+          "Testing if element <#flash> contains text 'secure area' in 5000ms - expected \"contains text 'secure area'\" but got: \"does not contain 'secure area'\" (5276ms)"
+        )
+      ]),
+      'uid',
+      calls
+    )
+
+    expect(sent[0].startTime).toBe(enqueued)
+    expect(sent[0].timestamp).toBe(enqueued + 5276)
   })
 })

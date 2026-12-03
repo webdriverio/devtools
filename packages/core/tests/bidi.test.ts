@@ -373,7 +373,7 @@ describe('handleBidi* under selenium-webdriver dispatch', () => {
     expect(replacements).toEqual([])
   })
 
-  it('moves a redirected request’s row instead of adding one', () => {
+  it('lists a redirect hop as a row of its own beside the hop it followed', () => {
     const { sinks, networkRequests, replacements } = makeSinks()
     const pending = new Map<string, NetworkRequest>()
     handleBidiRequestSent(requestEvent, pending, sinks, silentLog)
@@ -387,21 +387,32 @@ describe('handleBidi* under selenium-webdriver dispatch', () => {
       sinks,
       silentLog
     )
-    expect(networkRequests).toHaveLength(1)
-    expect(replacements).toEqual([
-      { id: 'R1', entry: expect.objectContaining({ url: 'https://x/moved' }) }
+    expect(networkRequests.map((row) => [row.id, row.url])).toEqual([
+      ['R1', 'https://x/'],
+      ['R1#1', 'https://x/moved']
     ])
+    expect(replacements).toEqual([])
   })
 
-  it('moves a redirect hop onto the row its completed hop left', () => {
-    // Chrome completes the 302 before re-sending the request under the same
-    // id; the row left `pending` with it, and a fresh push listed the hop
-    // twice: once finalized, once pending for the rest of the session.
+  // A form submit: the POST answers 303, then the browser loads the page it names under the same request id.
+  it('keeps a form POST and its 303 beside the page it redirected to, each closed on its own answer', () => {
     const { sinks, networkRequests, replacements } = makeSinks()
     const pending = new Map<string, NetworkRequest>()
-    handleBidiRequestSent(requestEvent, pending, sinks, silentLog)
+    handleBidiRequestSent(
+      {
+        ...requestEvent,
+        request: {
+          ...requestEvent.request,
+          url: 'https://x/authenticate',
+          method: 'POST'
+        }
+      },
+      pending,
+      sinks,
+      silentLog
+    )
     handleBidiResponseCompleted(
-      { ...responseEvent, response: { status: 302, headers: [] } },
+      { ...responseEvent, response: { status: 303, headers: [] } },
       pending,
       sinks,
       silentLog
@@ -410,7 +421,82 @@ describe('handleBidi* under selenium-webdriver dispatch', () => {
       {
         ...requestEvent,
         request: { ...requestEvent.request, url: 'https://x/secure' },
+        timestamp: 5,
         redirectCount: 1
+      },
+      pending,
+      sinks,
+      silentLog
+    )
+    handleBidiResponseCompleted(
+      { ...responseEvent, timestamp: 7, redirectCount: 1 },
+      pending,
+      sinks,
+      silentLog
+    )
+    expect(networkRequests.map((row) => row.id)).toEqual(['R1', 'R1#1'])
+    expect(
+      replacements.map(({ id, entry }) => [
+        id,
+        entry.method,
+        entry.url,
+        entry.status
+      ])
+    ).toEqual([
+      ['R1', 'POST', 'https://x/authenticate', 303],
+      ['R1#1', 'GET', 'https://x/secure', 200]
+    ])
+    expect(replacements[1]?.entry.startTime).toBe(5)
+  })
+
+  it('closes each hop on its own answer when the next hop is sent before the last one is answered', () => {
+    const { sinks, networkRequests, replacements } = makeSinks()
+    const pending = new Map<string, NetworkRequest>()
+    handleBidiRequestSent(
+      { ...requestEvent, request: { ...requestEvent.request, method: 'POST' } },
+      pending,
+      sinks,
+      silentLog
+    )
+    handleBidiRequestSent(
+      { ...requestEvent, timestamp: 5, redirectCount: 1 },
+      pending,
+      sinks,
+      silentLog
+    )
+    handleBidiResponseCompleted(
+      {
+        ...responseEvent,
+        redirectCount: 0,
+        response: { status: 303, headers: [] }
+      },
+      pending,
+      sinks,
+      silentLog
+    )
+    handleBidiResponseCompleted(
+      { ...responseEvent, redirectCount: 1 },
+      pending,
+      sinks,
+      silentLog
+    )
+    expect(networkRequests.map((row) => row.id)).toEqual(['R1', 'R1#1'])
+    expect(
+      replacements.map(({ id, entry }) => [id, entry.method, entry.status])
+    ).toEqual([
+      ['R1', 'POST', 303],
+      ['R1#1', 'GET', 200]
+    ])
+  })
+
+  it('keeps one row per chain for a driver whose events carry no redirectCount', () => {
+    const { sinks, networkRequests, replacements } = makeSinks()
+    const pending = new Map<string, NetworkRequest>()
+    handleBidiRequestSent(requestEvent, pending, sinks, silentLog)
+    handleBidiRequestSent(
+      {
+        ...requestEvent,
+        request: { ...requestEvent.request, url: 'https://x/secure' }
       },
       pending,
       sinks,
@@ -418,16 +504,27 @@ describe('handleBidi* under selenium-webdriver dispatch', () => {
     )
     handleBidiResponseCompleted(responseEvent, pending, sinks, silentLog)
     expect(networkRequests).toHaveLength(1)
-    // The row ends on the url the chain landed on, with the final status.
-    expect(replacements.map((r) => r.entry.url)).toEqual([
-      'https://x/',
-      'https://x/secure',
-      'https://x/secure'
+    expect(replacements.at(-1)?.entry).toMatchObject({
+      id: 'R1',
+      url: 'https://x/secure',
+      status: 200
+    })
+  })
+
+  it('replaces the row when the same hop is sent again, keeping its clock', () => {
+    const { sinks, networkRequests, replacements } = makeSinks()
+    const pending = new Map<string, NetworkRequest>()
+    handleBidiRequestSent(requestEvent, pending, sinks, silentLog)
+    handleBidiRequestSent(
+      { ...requestEvent, timestamp: 9 },
+      pending,
+      sinks,
+      silentLog
+    )
+    expect(networkRequests).toHaveLength(1)
+    expect(replacements).toEqual([
+      { id: 'R1', entry: expect.objectContaining({ startTime: 1 }) }
     ])
-    expect(replacements.at(-1)?.entry.status).toBe(200)
-    // The chain's clock is the first hop's, so its duration spans the chain.
-    expect(replacements.at(-1)?.entry.startTime).toBe(1)
-    expect(pending.size).toBe(1)
   })
 
   it('closes a request the browser gave up on as a failure, not a pending row', () => {

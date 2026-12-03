@@ -23,6 +23,7 @@ from selenium_devtools import (
     capture_timing,
     capturer,
     device,
+    frames,
     input_masking,
     instrumentation,
     network_twins,
@@ -68,6 +69,7 @@ RUNNERS = {
     "popupBidiHang",
     "networkTwin",
     "networkTwinPairing",
+    "networkRowId",
 }
 
 UUID4 = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
@@ -126,6 +128,16 @@ class TestAssertionTarget(unittest.TestCase):
                             read_value_locators.assertion_target(*operands), step["expect"], step
                         )
         read_value_locators.reset()
+
+
+class TestNetworkRowId(unittest.TestCase):
+    def test_cases(self):
+        for case in _cases("networkRowId"):
+            with self.subTest(case["name"]):
+                self.assertEqual(
+                    frames.network_row_id(case["requestId"], case["redirectCount"]),
+                    case["expect"],
+                )
 
 
 class TestPopupBidiHang(unittest.TestCase):

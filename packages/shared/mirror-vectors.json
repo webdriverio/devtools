@@ -1768,6 +1768,21 @@
         {"name": "a page row with no twin folds into nothing", "drivers": [{"id": "b1", "url": "https://site.test/api/other", "method": "GET", "wallTime": 1000}], "pages": [{"id": "p1", "url": "/api/poll", "method": "GET", "type": "fetch", "timestamp": 1000, "responseBody": "a"}], "expect": []},
         {"name": "a driver row started too long before is not a twin", "drivers": [{"id": "b1", "url": "https://site.test/api/poll", "method": "GET", "wallTime": 1000}], "pages": [{"id": "p1", "url": "/api/poll", "method": "GET", "type": "fetch", "timestamp": 2500, "responseBody": "a"}], "expect": []}
       ]
+    },
+    "networkRowId": {
+      "mirrors": {"ts": "core/network-row-id.ts networkRowId", "py": "frames.py network_row_id"},
+      "notes": "The id of the network row a BiDi event belongs to: the request id for a request's first hop, and the request id with the hop's redirectCount for each redirect after it, so a redirect chain lists every hop. redirectCount null means the event carried none.",
+      "cases": [
+        {"name": "the request itself, with no redirectCount", "requestId": "R1", "redirectCount": null, "expect": "R1"},
+        {"name": "the request itself, redirectCount 0", "requestId": "R1", "redirectCount": 0, "expect": "R1"},
+        {"name": "the first redirect", "requestId": "R1", "redirectCount": 1, "expect": "R1#1"},
+        {"name": "a later redirect", "requestId": "R1", "redirectCount": 3, "expect": "R1#3"},
+        {"name": "a whole number JSON gives Python as a float", "requestId": "R1", "redirectCount": 1.0, "expect": "R1#1"},
+        {"name": "a fraction reads as the first hop", "requestId": "R1", "redirectCount": 1.5, "expect": "R1"},
+        {"name": "a negative count reads as the first hop", "requestId": "R1", "redirectCount": -1, "expect": "R1"},
+        {"name": "a count sent as text reads as the first hop", "requestId": "R1", "redirectCount": "2", "expect": "R1"},
+        {"name": "a boolean reads as the first hop", "requestId": "R1", "redirectCount": true, "expect": "R1"}
+      ]
     }
   }
 }
