@@ -28,6 +28,7 @@ from selenium_devtools import (
     instrumentation,
     network_twins,
     output_dir,
+    page_bodies,
     page_resources,
     performance,
     read_value_locators,
@@ -72,6 +73,9 @@ RUNNERS = {
     "redirectTarget",
     "redirectHop",
     "redirectKeepsBody",
+    "keepsPageBody",
+    "pageBodyText",
+    "pageLoadNavigation",
     "networkRowId",
 }
 
@@ -528,6 +532,30 @@ class TestRedirectHop(unittest.TestCase):
         for case in _cases("redirectHop"):
             with self.subTest(case["name"]):
                 self.assertEqual(network_twins.is_redirect_hop(case["from"], case["next"]), case["expect"])
+
+
+class TestKeepsPageBody(unittest.TestCase):
+    def test_cases(self):
+        for case in _cases("keepsPageBody"):
+            with self.subTest(case["name"]):
+                self.assertEqual(page_bodies.keeps_page_body(case["navigation"], case["row"]), case["expect"])
+
+
+class TestPageLoadNavigation(unittest.TestCase):
+    def test_cases(self):
+        for case in _cases("pageLoadNavigation"):
+            with self.subTest(case["name"]):
+                navigation = case["navigation"]
+                if isinstance(navigation, dict):
+                    navigation = type("Wrapper", (), navigation)()
+                self.assertEqual(page_bodies.navigation_id_of(navigation), case["expect"])
+
+
+class TestPageBodyText(unittest.TestCase):
+    def test_cases(self):
+        for case in _cases("pageBodyText"):
+            with self.subTest(case["name"]):
+                self.assertEqual(page_bodies.bytes_text(case["bytes"]), case["expect"])
 
 
 class TestRedirectKeepsBody(unittest.TestCase):

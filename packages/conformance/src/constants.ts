@@ -33,6 +33,7 @@ export const RULES = {
   requestListedOnce: 'one-row-per-browser-request',
   requestSourceServed: 'request-row-carries-what-the-browser-served',
   requestBodyKept: 'fetch-row-carries-its-body',
+  pageHtmlKept: 'page-row-carries-its-html',
   agreeOnRequests: 'adapters-agree-on-requests',
   completionStamp: 'row-stamped-at-completion',
   anchorBirthTime: 'anchor-carries-birth-time',
@@ -226,7 +227,8 @@ export const BIDI_PATH = '/session/conformance/bidi'
 /** BiDi acknowledgements whose callers read a field back; commands the fake browser models are answered from its state. */
 export const BIDI_RESULTS: Record<string, unknown> = {
   'session.subscribe': { subscription: 'subscription-1' },
-  'network.addIntercept': { intercept: 'intercept-1' }
+  'network.addIntercept': { intercept: 'intercept-1' },
+  'network.addDataCollector': { collector: 'collector-1' }
 }
 
 /** The one top-level browsing context, as a window handle and as a BiDi context id. */

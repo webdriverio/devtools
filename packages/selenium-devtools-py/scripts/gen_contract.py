@@ -259,6 +259,17 @@ def _page_resource_constants(page_resources_ts: str) -> dict:
     }
 
 
+def _page_body_constants(page_bodies_ts: str) -> dict:
+    """The cap and ceiling the Python adapter applies to page bodies read over BiDi."""
+    numbers = {
+        name: re.search(rf"export const {name} = ([0-9_]+)", page_bodies_ts)
+        for name in ("PAGE_BODY_MAX_BYTES", "PAGE_BODY_TIMEOUT_MS")
+    }
+    if not all(numbers.values()):
+        raise SystemExit("could not read the page-body constants in shared/page-bodies.ts")
+    return {name: int(m.group(1).replace("_", "")) for name, m in numbers.items()}
+
+
 def _screencast_poll_interval_ms(types_ts: str) -> int:
     """The JS adapters' screenshot poll interval, which paces this adapter's read frames."""
     m = re.search(
@@ -402,6 +413,7 @@ def main() -> int:
     page_resources = _page_resource_constants(
         (shared / "src" / "page-resources.ts").read_text()
     )
+    page_bodies = _page_body_constants((shared / "src" / "page-bodies.ts").read_text())
     screencast_poll_interval_ms = _screencast_poll_interval_ms(
         (shared / "src" / "types.ts").read_text()
     )
@@ -517,6 +529,8 @@ def main() -> int:
         f"PAGE_RESOURCE_SETTLE_POLL_S = {page_resources['PAGE_RESOURCE_SETTLE_POLL_MS'] / 1000}",
         f"MAX_STORED_RESOURCE_KEYS = {page_resources['MAX_STORED_RESOURCE_KEYS']}",
         f"SCREENCAST_POLL_INTERVAL_MS = {screencast_poll_interval_ms}",
+        f"PAGE_BODY_MAX_BYTES = {page_bodies['PAGE_BODY_MAX_BYTES']}",
+        f"PAGE_BODY_TIMEOUT_S = {page_bodies['PAGE_BODY_TIMEOUT_MS'] / 1000}",
         "",
     ]
     pkg = shared.parent / "selenium-devtools-py" / "src" / "selenium_devtools"

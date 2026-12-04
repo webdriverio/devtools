@@ -4,7 +4,7 @@ import types
 import unittest
 from unittest import mock
 
-from selenium_devtools import bidi, network_twins
+from selenium_devtools import bidi, network_twins, page_bodies
 from selenium_devtools.capturer import SessionCapturer
 
 from wire_contract import RecordingTransport
@@ -748,6 +748,30 @@ class TestTheEventManagerPath(unittest.TestCase):
         frames = [b[0] for s, b in capturer._tx.sent if s == "networkRequests"]
         closed = {f["id"]: f["status"] for f in frames if f.get("status") is not None}
         self.assertEqual(closed, {"R1": 303, "R1#1": 200})
+
+    def test_a_page_load_is_sent_again_with_its_html_whichever_event_arrives_first(self):
+        """selenium runs each callback on its own thread, so a response can be handled before its request."""
+        sent = ("network.beforeRequestSent", {
+            "request": {"request": "R1", "url": "https://x/login", "method": "GET"},
+            "navigation": "nav-1", "timestamp": 1000,
+        })
+        answered = ("network.responseCompleted", {
+            "request": {"request": "R1"}, "navigation": "nav-1", "timestamp": 1100,
+            "response": {"status": 200, "headers": [
+                {"name": "Content-Type", "value": {"type": "string", "value": "text/html"}},
+            ]},
+        })
+        for request_first in (True, False):
+            with self.subTest(request_first=request_first):
+                stats = {}
+                network, capturer = self._attached_capturer(stats=stats)
+                stats["page_bodies"] = {"network": network, "collector": "c1", "warned": False}
+                with mock.patch.object(page_bodies, "_body_of", return_value="<h1>Login</h1>") as read:
+                    for event, params in ([sent, answered] if request_first else [answered, sent]):
+                        self._dispatch(network, event, params)
+                frames = [b[0] for s, b in capturer._tx.sent if s == "networkRequests"]
+                self.assertEqual(frames[-1].get("responseBody"), "<h1>Login</h1>")
+                read.assert_called_once_with(stats["page_bodies"], "R1")
 
     def _redirected_fetch(self, fold_at, hop_request_first=False):
         """A page fetch POSTed and answered 303, then the page it names, with the page's row drained at ``fold_at``."""
