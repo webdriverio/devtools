@@ -49,14 +49,24 @@ function isDriverRow(row: NetworkRequest): row is DriverRow {
   return row.wallTime !== undefined
 }
 
-/** What a replayed rerun serves; occurrences count every driver row started in the preserved window, served or not. */
+// The rerun counts from its first test's start, so a suite's before-all hooks and setup still running are left out.
+function firstTestStart(
+  attempt: Pick<PreservedAttempt, 'window' | 'steps'>
+): number {
+  const starts = (attempt.steps ?? [])
+    .map((step) => step.start)
+    .filter((start): start is number => typeof start === 'number')
+  return starts.length > 0 ? Math.min(...starts) : attempt.window.start
+}
+
+/** What a replayed rerun serves; occurrences count every driver row started from the first test's start, served or not. */
 export function replayResponses(
-  attempt: Pick<PreservedAttempt, 'networkRequests' | 'window'>
+  attempt: Pick<PreservedAttempt, 'networkRequests' | 'window' | 'steps'>
 ): ReplayResponse[] {
-  // The snapshot also keeps a setup request still running at the test's start; the rerun counts from that start.
+  const from = firstTestStart(attempt)
   const rows = attempt.networkRequests
     .filter(isDriverRow)
-    .filter((row) => row.wallTime >= attempt.window.start)
+    .filter((row) => row.wallTime >= from)
     .filter((row) => SERVABLE_SCHEMES.has(schemeOf(row.url) ?? ''))
     .sort((a, b) => a.wallTime - b.wallTime)
   const seen = new Map<string, number>()
@@ -75,7 +85,8 @@ export function replayResponses(
         status: row.status,
         ...(row.statusText === undefined ? {} : { statusText: row.statusText }),
         headers: servableHeaders(row.responseHeaders),
-        body: row.responseBody
+        body: row.responseBody,
+        ...(row.navigation === undefined ? {} : { pageLoad: true })
       }
     ]
   })

@@ -41,6 +41,7 @@ import sys
 import threading
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from . import network_replay
 from .capture_calls import (
     BIDI_SETUP_TIMEOUT_S,
     NEVER_CANCELLED,
@@ -665,6 +666,8 @@ def _attach_network(
             _warn(f"{label} handler threw: {exc}")
 
     def on_request_sent(event: Any) -> None:
+        # A request this rerun's intercept holds waits for an answer whatever the capture's state.
+        guarded("replay", lambda: network_replay.handle_request_sent(stats, event_params(event)))
         if not active["ok"] or cancelled.is_set():
             return
         try:

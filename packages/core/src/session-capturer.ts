@@ -35,6 +35,7 @@ import { reattributeDomAnchors } from '@wdio/devtools-trace/trace-mutations'
 import { TestCapture } from './test-capture.js'
 import { nativeAppOf, type NativeApp } from './action-snapshot.js'
 import { PageResourceStore } from './page-resource-store.js'
+import type { ReplayResponder } from './network-replay.js'
 import {
   CONSOLE_METHODS,
   LOG_SOURCES,
@@ -122,6 +123,8 @@ export abstract class SessionCapturerBase {
   commandsLog: CommandLog[] = []
   consoleLogs: ConsoleLog[] = []
   networkRequests: NetworkRequest[] = []
+  /** Set in a rerun that replays a preserved run's recorded responses; told when each test starts. */
+  networkReplay: ReplayResponder | undefined
   mutations: TraceMutation[] = []
   traceLogs: string[] = []
   metadata?: Metadata

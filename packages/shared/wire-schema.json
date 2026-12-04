@@ -1081,6 +1081,9 @@
         },
         "body": {
           "type": "string"
+        },
+        "pageLoad": {
+          "type": "boolean"
         }
       },
       "required": [

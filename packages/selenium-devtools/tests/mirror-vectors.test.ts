@@ -11,6 +11,8 @@ import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CaptureTimingRecord, CommandLog } from '@wdio/devtools-shared'
 import {
+  baselineResponsesPath,
+  replaysPageLoads,
   captureMaskPrelude,
   createSecretRedactor,
   redactsTypedText,
@@ -31,6 +33,10 @@ import {
   finalFrameStamp,
   hasPopupBidiHang,
   formatCaptureTimingSummary,
+  addInterceptParams,
+  blockedRequestOf,
+  provideResponseParams,
+  ReplayResponder,
   resolveAdapterOutputDir,
   resolveRunId,
   SessionCapturerBase,
@@ -101,7 +107,12 @@ const RUNNERS = [
   'secretResolution',
   'secretRedaction',
   'typedSecret',
-  'popupBidiHang'
+  'popupBidiHang',
+  'replayAnswers',
+  'baselineResponsesPath',
+  'replayBidiParams',
+  'replaysPageLoads',
+  'replayUrls'
 ]
 
 it('runs every section the vectors file declares', () => {
@@ -560,6 +571,89 @@ describe('resourceUrlKey', () => {
   ).cases) {
     it(c.name, () => {
       expect(resourceUrlKey(c.url)).toBe(c.expect)
+    })
+  }
+})
+
+describe('replaysPageLoads', () => {
+  for (const c of section<Named & { capabilities: unknown; expect: boolean }>(
+    'replaysPageLoads'
+  ).cases) {
+    it(c.name, () => {
+      expect(replaysPageLoads(c.capabilities)).toBe(c.expect)
+    })
+  }
+})
+
+describe('replayUrls', () => {
+  for (const c of section<
+    Named & {
+      pageLoads: boolean
+      responses: ConstructorParameters<typeof ReplayResponder>[0]
+      expect: string[]
+    }
+  >('replayUrls').cases) {
+    it(c.name, () => {
+      expect(new ReplayResponder(c.responses).urls(c.pageLoads)).toEqual(
+        c.expect
+      )
+    })
+  }
+})
+
+describe('replayAnswers', () => {
+  type Step = ['start'] | ['request', string, string]
+  for (const c of section<
+    Named & {
+      responses: ConstructorParameters<typeof ReplayResponder>[0]
+      steps: Step[]
+      expect: (string | null)[]
+    }
+  >('replayAnswers').cases) {
+    it(c.name, () => {
+      const responder = new ReplayResponder(c.responses)
+      const served = c.steps.flatMap((step) => {
+        if (step[0] === 'start') {
+          responder.startTest()
+          return []
+        }
+        return [responder.answer(step[1], step[2])?.body ?? null]
+      })
+      expect(served).toEqual(c.expect)
+    })
+  }
+})
+
+describe('replayBidiParams', () => {
+  type Case = Named & { fn: string; input: unknown; expect: unknown }
+  const run = (c: Case): unknown => {
+    switch (c.fn) {
+      case 'addInterceptParams':
+        return addInterceptParams(c.input as string[])
+      case 'provideResponseParams': {
+        const { request, response } = c.input as {
+          request: string
+          response: Parameters<typeof provideResponseParams>[1]
+        }
+        return provideResponseParams(request, response)
+      }
+      default:
+        return blockedRequestOf(c.input) ?? null
+    }
+  }
+  for (const c of section<Case>('replayBidiParams').cases) {
+    it(c.name, () => {
+      expect(run(c)).toEqual(c.expect)
+    })
+  }
+})
+
+describe('baselineResponsesPath', () => {
+  for (const c of section<Named & { testUid: string; expect: string }>(
+    'baselineResponsesPath'
+  ).cases) {
+    it(c.name, () => {
+      expect(baselineResponsesPath(c.testUid)).toBe(c.expect)
     })
   }
 })

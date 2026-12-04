@@ -94,6 +94,7 @@ vi.mock('@wdio/devtools-core', async (importOriginal) => {
   const actual = await importOriginal<typeof DevtoolsCore>()
   return {
     ...actual,
+    startNetworkReplay: vi.fn().mockResolvedValue(undefined),
     encodeToVideo: vi.fn().mockResolvedValue(undefined),
     finalizeScreencast: vi.fn(async (opts: any) => {
       await opts.recorder.stop()
@@ -706,6 +707,26 @@ describe('DevtoolsService - Screencast Integration', () => {
     expect(mockScreencastRecorder.stop).toHaveBeenCalled()
     expect(ScreencastRecorder).toHaveBeenCalled()
     expect(mockScreencastRecorder.start).toHaveBeenCalledWith(mockBrowser)
+  })
+
+  it('re-arms replay on the reloaded session, whose intercept the old one took with it', async () => {
+    const { startNetworkReplay } = await import('@wdio/devtools-core')
+    service = new DevToolsHookService({})
+    await service.before({} as any, [], mockBrowser)
+    expect(startNetworkReplay).toHaveBeenCalledTimes(1)
+    vi.mocked(startNetworkReplay).mockClear()
+
+    await service.onReload('old-session', 'new-session')
+
+    expect(startNetworkReplay).toHaveBeenCalledTimes(1)
+  })
+
+  // ChromeDriver runs a BiDi command only after a running classic one returns, so a held page load would hang a click.
+  it("tells replay a Chrome session's page loads may not be held", async () => {
+    const { startNetworkReplay } = await import('@wdio/devtools-core')
+    service = new DevToolsHookService({})
+    await service.before({} as any, [], mockBrowser)
+    expect(vi.mocked(startNetworkReplay).mock.calls[0][3]).toBe(false)
   })
 
   // #352 mapped `addValue` into ACTION_MAP. It was excluded because WDIO fires it

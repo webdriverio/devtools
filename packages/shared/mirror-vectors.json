@@ -1726,6 +1726,73 @@
         {"name": "an appium: capability alone marks an Appium session", "capabilities": {"browserName": "chrome", "browserVersion": "156.0.1", "appium:options": {}}, "expect": {"major": 156, "affected": true, "ceilings": false}},
         {"name": "an unreadable version", "capabilities": {"browserName": "chrome", "browserVersion": "stable"}, "expect": {"major": null, "affected": false, "ceilings": false}}
       ]
+    },
+    "replaysPageLoads": {
+      "mirrors": {"ts": "shared/baseline.ts replaysPageLoads", "py": "network_replay.py replays_page_loads"},
+      "notes": "Whether a replayed rerun may hold a session's page loads: false for the browsers ChromeDriver or EdgeDriver drive (browserName chrome, chromium, chrome-headless-shell, msedge, MicrosoftEdge, Microsoft Edge, any case), which run a BiDi command only after a running classic one returns, so a page load held while a click waits for it could never be answered. capabilities null means the session named none.",
+      "cases": [
+        {"name": "Chrome", "capabilities": {"browserName": "chrome"}, "expect": false},
+        {"name": "Edge as WebdriverIO names it", "capabilities": {"browserName": "MicrosoftEdge"}, "expect": false},
+        {"name": "Edge as Selenium names it", "capabilities": {"browserName": "msedge"}, "expect": false},
+        {"name": "Chrome's headless shell", "capabilities": {"browserName": "chrome-headless-shell"}, "expect": false},
+        {"name": "Firefox", "capabilities": {"browserName": "firefox"}, "expect": true},
+        {"name": "Safari", "capabilities": {"browserName": "Safari"}, "expect": true},
+        {"name": "no capabilities", "capabilities": null, "expect": true}
+      ]
+    },
+    "replayUrls": {
+      "mirrors": {"ts": "core/network-replay.ts ReplayResponder.urls", "py": "network_replay.py ReplayResponder.urls"},
+      "notes": "The URLs a replayed rerun intercepts: each recorded URL once, in recorded order; with pageLoads false (a ChromeDriver session), a URL any page-load response (pageLoad true) was recorded for is left out.",
+      "cases": [
+        {"name": "everything, where page loads can be held", "pageLoads": true, "responses": [{"method": "GET", "url": "https://site.test/login", "occurrence": 0, "status": 200, "headers": {}, "body": "<p>login</p>", "pageLoad": true}, {"method": "GET", "url": "https://site.test/api/user", "occurrence": 0, "status": 200, "headers": {}, "body": "{}"}], "expect": ["https://site.test/login", "https://site.test/api/user"]},
+        {"name": "only the API call under ChromeDriver", "pageLoads": false, "responses": [{"method": "GET", "url": "https://site.test/login", "occurrence": 0, "status": 200, "headers": {}, "body": "<p>login</p>", "pageLoad": true}, {"method": "GET", "url": "https://site.test/api/user", "occurrence": 0, "status": 200, "headers": {}, "body": "{}"}], "expect": ["https://site.test/api/user"]},
+        {"name": "nothing when every response was a page load", "pageLoads": false, "responses": [{"method": "GET", "url": "https://site.test/login", "occurrence": 0, "status": 200, "headers": {}, "body": "<p>login</p>", "pageLoad": true}], "expect": []}
+      ]
+    },
+    "replayAnswers": {
+      "mirrors": {
+        "ts": "core/network-replay.ts ReplayResponder",
+        "py": "network_replay.py ReplayResponder"
+      },
+      "notes": "Which recorded response a replayed rerun serves each request. steps run in order: [\"start\"] is a test starting, [\"request\", method, url] a held request; expect lists, per request step, the served response's body or null for a request let through to the server. Calls are counted per method (upper-cased) and URL from the first test start.",
+      "cases": [
+        {"name": "nothing is answered before the test starts", "responses": [{"method": "GET", "url": "https://site.test/api/user", "occurrence": 0, "status": 200, "headers": {}, "body": "a"}], "steps": [["request", "GET", "https://site.test/api/user"], ["start"], ["request", "GET", "https://site.test/api/user"]], "expect": [null, "a"]},
+        {"name": "each call to a URL gets its own occurrence", "responses": [{"method": "GET", "url": "https://site.test/api/user", "occurrence": 0, "status": 200, "headers": {}, "body": "a"}, {"method": "GET", "url": "https://site.test/api/user", "occurrence": 1, "status": 200, "headers": {}, "body": "b"}], "steps": [["start"], ["request", "GET", "https://site.test/api/user"], ["request", "GET", "https://site.test/api/user"], ["request", "GET", "https://site.test/api/user"]], "expect": ["a", "b", null]},
+        {"name": "an occurrence the recording did not serve is let through, and later ones still match", "responses": [{"method": "GET", "url": "https://site.test/api/user", "occurrence": 1, "status": 200, "headers": {}, "body": "b"}], "steps": [["start"], ["request", "GET", "https://site.test/api/user"], ["request", "GET", "https://site.test/api/user"]], "expect": [null, "b"]},
+        {"name": "the method is part of the key, in any case", "responses": [{"method": "POST", "url": "https://site.test/api/user", "occurrence": 0, "status": 200, "headers": {}, "body": "post"}], "steps": [["start"], ["request", "get", "https://site.test/api/user"], ["request", "post", "https://site.test/api/user"]], "expect": [null, "post"]},
+        {"name": "another URL is let through", "responses": [{"method": "GET", "url": "https://site.test/api/user", "occurrence": 0, "status": 200, "headers": {}, "body": "a"}], "steps": [["start"], ["request", "GET", "https://site.test/api/user?x=1"]], "expect": [null]},
+        {"name": "a second test start does not reset the count", "responses": [{"method": "GET", "url": "https://site.test/api/user", "occurrence": 0, "status": 200, "headers": {}, "body": "a"}, {"method": "GET", "url": "https://site.test/api/user", "occurrence": 1, "status": 200, "headers": {}, "body": "b"}], "steps": [["start"], ["request", "GET", "https://site.test/api/user"], ["start"], ["request", "GET", "https://site.test/api/user"]], "expect": ["a", "b"]}
+      ]
+    },
+    "baselineResponsesPath": {
+      "mirrors": {
+        "ts": "shared/baseline.ts baselineResponsesPath",
+        "py": "network_replay.py responses_path"
+      },
+      "notes": "The route a replayed rerun reads its responses from: the uid encoded as encodeURIComponent does. Python's quote() escapes !*'() unless told otherwise, so the cases pin those.",
+      "cases": [
+        {"name": "a plain uid", "testUid": "spec.ts", "expect": "/api/baseline/spec.ts/responses"},
+        {"name": "pytest node id with spaces and a slash", "testUid": "tests/test_a.py::Test::test a/b", "expect": "/api/baseline/tests%2Ftest_a.py%3A%3ATest%3A%3Atest%20a%2Fb/responses"},
+        {"name": "encodeURIComponent leaves !*'() and -_.~ unescaped", "testUid": "a!*'()-_.~b", "expect": "/api/baseline/a!*'()-_.~b/responses"},
+        {"name": "reserved characters are escaped", "testUid": "a?b#c&d=e+f", "expect": "/api/baseline/a%3Fb%23c%26d%3De%2Bf/responses"},
+        {"name": "non-ASCII is escaped as UTF-8", "testUid": "café", "expect": "/api/baseline/caf%C3%A9/responses"}
+      ]
+    },
+    "replayBidiParams": {
+      "mirrors": {
+        "ts": "core/network-replay.ts addInterceptParams, provideResponseParams, blockedRequestOf",
+        "py": "network_replay.py add_intercept_params, provide_response_params, blocked_request_of"
+      },
+      "notes": "The BiDi parameters a replayed rerun sends and reads. fn names the function; for provideResponseParams, input is {request, response}. A pattern backslash-escapes \\, *, (, ), { and } because BiDi's string pattern unescapes \\ and refuses the others unescaped.",
+      "cases": [
+        {"name": "intercept params escape a pattern's special characters", "fn": "addInterceptParams", "input": ["https://site.test/api/user", "https://api.test/items?f=(id,name)&q=*", "https://a.test/x{1}\\y"], "expect": {"phases": ["beforeRequestSent"], "urlPatterns": [{"type": "string", "pattern": "https://site.test/api/user"}, {"type": "string", "pattern": "https://api.test/items?f=\\(id,name\\)&q=\\*"}, {"type": "string", "pattern": "https://a.test/x\\{1\\}\\\\y"}]}},
+        {"name": "a recorded response with its reason phrase", "fn": "provideResponseParams", "input": {"request": "r1", "response": {"method": "GET", "url": "https://site.test/api/user", "occurrence": 0, "status": 201, "statusText": "Created", "headers": {"content-type": "application/json", "x-a": "1"}, "body": "{}"}}, "expect": {"request": "r1", "statusCode": 201, "reasonPhrase": "Created", "headers": [{"name": "content-type", "value": {"type": "string", "value": "application/json"}}, {"name": "x-a", "value": {"type": "string", "value": "1"}}], "body": {"type": "string", "value": "{}"}}},
+        {"name": "an empty reason phrase is left out", "fn": "provideResponseParams", "input": {"request": "r1", "response": {"method": "GET", "url": "https://site.test/api/user", "occurrence": 0, "status": 200, "statusText": "", "headers": {}, "body": ""}}, "expect": {"request": "r1", "statusCode": 200, "headers": [], "body": {"type": "string", "value": ""}}},
+        {"name": "a held request", "fn": "blockedRequestOf", "input": {"isBlocked": true, "intercepts": ["i1"], "request": {"request": "r1", "method": "POST", "url": "https://site.test/api/user"}}, "expect": {"request": "r1", "method": "POST", "url": "https://site.test/api/user", "intercepts": ["i1"]}},
+        {"name": "a held request with no method reads as GET", "fn": "blockedRequestOf", "input": {"isBlocked": true, "request": {"request": "r1", "method": "", "url": "https://site.test/api/user"}}, "expect": {"request": "r1", "method": "GET", "url": "https://site.test/api/user", "intercepts": []}},
+        {"name": "a request no intercept holds", "fn": "blockedRequestOf", "input": {"isBlocked": false, "request": {"request": "r1", "method": "GET", "url": "https://site.test/api/user"}}, "expect": null},
+        {"name": "an event without a request id", "fn": "blockedRequestOf", "input": {"isBlocked": true, "request": {}}, "expect": null}
+      ]
     }
   }
 }
