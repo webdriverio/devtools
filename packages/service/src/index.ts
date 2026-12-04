@@ -327,10 +327,10 @@ export default class DevToolsHookService implements Services.ServiceInstance {
       }
     }
 
-    // WDIO has already subscribed the BiDi events by now, so attaching here
-    // issues no mid-run protocol traffic and misses no early events.
+    // WDIO has already subscribed most BiDi events by now; attaching here,
+    // before any test command, misses no early events.
     if (browser.isBidi && observesPage(this.#options.mode)) {
-      attachBidiListeners(browser, this.#sessionCapturer)
+      await attachBidiListeners(browser, this.#sessionCapturer)
     }
 
     await this.#screencast.start(browser)

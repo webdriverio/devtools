@@ -9,7 +9,11 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { CaptureTimingRecord, CommandLog } from '@wdio/devtools-shared'
+import type {
+  CaptureTimingRecord,
+  CommandLog,
+  NetworkRequest
+} from '@wdio/devtools-shared'
 import {
   captureMaskPrelude,
   createSecretRedactor,
@@ -31,13 +35,18 @@ import {
   finalFrameStamp,
   hasPopupBidiHang,
   formatCaptureTimingSummary,
+  handleBidiFetchError,
+  handleBidiRequestSent,
+  handleBidiResponseStarted,
   networkRowId,
   resolveAdapterOutputDir,
   resolveRunId,
   SessionCapturerBase,
   summarizeCaptureTiming,
+  type BidiHandlerSinks,
   type CapturedPerformancePayload,
-  type CaptureTimingSummary
+  type CaptureTimingSummary,
+  type StartedResponse
 } from '@wdio/devtools-core'
 import { TestCapture } from '@wdio/devtools-core/test-capture'
 import { rememberElementLocator } from '../src/helpers/element-locators.js'
@@ -103,7 +112,8 @@ const RUNNERS = [
   'secretRedaction',
   'typedSecret',
   'popupBidiHang',
-  'networkRowId'
+  'networkRowId',
+  'failedAfterResponse'
 ]
 
 it('runs every section the vectors file declares', () => {
@@ -179,6 +189,49 @@ describe('nativeSession', () => {
       expect({
         nativeApp: isNativeAppSession(c.capabilities),
         platform: deviceFromCapabilities(c.capabilities)?.platform ?? null
+      }).toEqual(c.expect)
+    })
+  }
+})
+
+describe('failedAfterResponse', () => {
+  const request = {
+    request: { request: 'S1', url: 'https://x/app.v2.js', method: 'GET' },
+    timestamp: 1
+  }
+  for (const c of section<
+    Named & {
+      started: unknown
+      failure: unknown
+      expect: {
+        status: number
+        statusText: string
+        error: string
+        responseHeaders: Record<string, string> | null
+      }
+    }
+  >('failedAfterResponse').cases) {
+    it(c.name, () => {
+      const closed: NetworkRequest[] = []
+      const sinks: BidiHandlerSinks = {
+        pushConsoleLog: () => {},
+        pushNetworkRequest: () => {},
+        replaceNetworkRequest: (_id, entry) => closed.push(entry)
+      }
+      const rows = new Map<string, NetworkRequest>()
+      const started = new Map<string, StartedResponse>()
+      const log = () => {}
+      if (c.started) {
+        handleBidiResponseStarted(c.started, started, log)
+      }
+      handleBidiRequestSent(request, rows, sinks, log)
+      handleBidiFetchError(c.failure, rows, sinks, log, started)
+      const row = closed.at(-1)
+      expect({
+        status: row?.status,
+        statusText: row?.statusText,
+        error: row?.error,
+        responseHeaders: row?.responseHeaders ?? null
       }).toEqual(c.expect)
     })
   }
