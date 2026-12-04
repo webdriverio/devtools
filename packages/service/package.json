@@ -95,6 +95,7 @@
   "peerDependencies": {
     "@wdio/allure-reporter": "^9.0.0 || ^10.0.0",
     "@wdio/logger": "^9.18.0 || ^10.0.0",
+    "@wdio/opentelemetry": "workspace:^",
     "@wdio/protocols": "^9.30.1 || ^10.0.0",
     "@wdio/reporter": "^9.19.1 || ^10.0.0",
     "@wdio/types": "^9.19.1 || ^10.0.0",
@@ -102,6 +103,9 @@
   },
   "peerDependenciesMeta": {
     "@wdio/allure-reporter": {
+      "optional": true
+    },
+    "@wdio/opentelemetry": {
       "optional": true
     }
   }

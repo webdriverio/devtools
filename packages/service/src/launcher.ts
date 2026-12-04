@@ -11,10 +11,17 @@ import {
 } from '@wdio/devtools-shared'
 import { resolveRunId } from '@wdio/devtools-core'
 import { DEFAULT_LAUNCH_CAPS } from './constants.js'
+import { OTEL_SPECIFIER, pushRunManifests } from './otel-push.js'
+import { resolveServiceOutputDir, type OutputDirConfig } from './output-dir.js'
 import { configPathFromArgv, detectInvocationSpecs } from './invocation-args.js'
 import type { ServiceOptions, ExtendedCapabilities } from './types.js'
 
 const log = logger('@wdio/devtools-service:Launcher')
+// The push outcome must reach the terminal; launcher logger output did not in a real run.
+const otelLog = {
+  info: (message: string) => console.log(`[devtools] ${message}`),
+  warn: (message: string) => console.warn(`[devtools] ${message}`)
+}
 
 // On rerun the original CLI process still owns its port-binding services;
 // swallow EADDRINUSE so other services' onPrepare don't fail loudly.
@@ -46,6 +53,7 @@ if (process.env[REUSE_ENV.REUSE] === '1') {
 export class DevToolsAppLauncher {
   #options: ServiceOptions
   #browser?: WebdriverIO.Browser
+  #startedAtMs = 0
 
   constructor(options: ServiceOptions) {
     assertDevToolsMode(options.mode)
@@ -72,6 +80,7 @@ export class DevToolsAppLauncher {
   }
 
   async onPrepare(_: never, caps: ExtendedCapabilities[]) {
+    this.#startedAtMs = Date.now()
     // Stamped here, in the launcher, because workers inherit its environment:
     // every worker this run forks then reports the same run id, which is what
     // stops the backend reading the next spec's worker as a new run.
@@ -119,7 +128,8 @@ export class DevToolsAppLauncher {
     }
   }
 
-  async onComplete() {
+  async onComplete(_exitCode: number, config: OutputDirConfig) {
+    await this.#pushOtel(config)
     if (this.#browser) {
       logger.setLevel('webdriver', 'warn')
       log.info('Please close the browser window to finish...')
@@ -141,6 +151,29 @@ export class DevToolsAppLauncher {
         )
       }
     }
+  }
+
+  async #pushOtel(config: OutputDirConfig) {
+    const otel = this.#options.otel
+    if (otel === undefined) {
+      return
+    }
+    const mode = this.#options.mode ?? 'live'
+    if (startsBackend(mode)) {
+      log.warn('otel is ignored in live mode; use trace or telemetry')
+      return
+    }
+    if (mode === 'telemetry' && otel.traceZips) {
+      log.warn('telemetry mode writes no zips, so otel.traceZips has no effect')
+    }
+    await pushRunManifests({
+      dir: resolveServiceOutputDir(config),
+      runId: process.env[RUNNER_ENV.RUN_ID] ?? '',
+      startedAtMs: this.#startedAtMs,
+      options: otel,
+      load: () => import(/* @vite-ignore */ OTEL_SPECIFIER),
+      log: otelLog
+    })
   }
 
   #updateCapabilities(

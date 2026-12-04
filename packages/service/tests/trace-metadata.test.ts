@@ -1,4 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import logger from '@wdio/logger'
+import type { ServiceOptions } from '../src/types.js'
 import type * as DevtoolsCore from '@wdio/devtools-core'
 import { deterministicUid } from '@wdio/devtools-core'
 import { HooksInFlight } from '../src/command-stack.js'
@@ -19,6 +21,19 @@ import {
 const finalizeTraceExport = vi.fn().mockResolvedValue([])
 
 vi.mock('stack-trace', () => ({ parse: () => [] }))
+
+vi.mock('@wdio/logger', () => {
+  const mockLogger = {
+    trace: vi.fn(),
+    debug: vi.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn()
+  }
+  const loggerFunc: any = vi.fn(() => mockLogger)
+  loggerFunc.setLevel = vi.fn()
+  return { default: loggerFunc }
+})
 
 const mockSessionCapturerInstance = {
   pageResourceStore: {
@@ -239,6 +254,63 @@ describe('DevtoolsService - afterTest state stamping', () => {
     }
     return ctx
   }
+
+  describe('emitArtifactsManifest with otel', () => {
+    const ignoredWarning =
+      'emitArtifactsManifest: false is ignored because otel is set'
+    const warn = () => logger('@wdio/devtools-service').warn
+
+    async function exportEmitManifest(options: ServiceOptions) {
+      const service = new DevToolsHookService(options)
+      await service.before({} as never, [], mockBrowser as never)
+      service.beforeTest({ file, fullTitle: 'manifest' })
+      await service.afterTest(
+        { file, fullTitle: 'manifest' },
+        {},
+        { passed: true }
+      )
+      await service.after()
+      const ctx = finalizeTraceExport.mock.calls.at(-1)?.[0] as {
+        emitManifest: boolean
+      }
+      return ctx.emitManifest
+    }
+
+    it('warns and forces the manifest on in trace mode with otel', async () => {
+      const emitManifest = await exportEmitManifest({
+        mode: 'trace',
+        otel: {},
+        emitArtifactsManifest: false
+      })
+      expect(warn()).toHaveBeenCalledWith(ignoredWarning)
+      expect(emitManifest).toBe(true)
+    })
+
+    it.each(['telemetry', 'live'] as const)(
+      'does not warn with otel in %s mode',
+      (mode) => {
+        new DevToolsHookService({
+          mode,
+          otel: {},
+          emitArtifactsManifest: false
+        })
+        expect(warn()).not.toHaveBeenCalledWith(ignoredWarning)
+      }
+    )
+
+    it('follows emitArtifactsManifest without otel and does not warn', async () => {
+      expect(
+        await exportEmitManifest({
+          mode: 'trace',
+          emitArtifactsManifest: false
+        })
+      ).toBe(false)
+      expect(
+        await exportEmitManifest({ mode: 'trace', emitArtifactsManifest: true })
+      ).toBe(true)
+      expect(warn()).not.toHaveBeenCalledWith(ignoredWarning)
+    })
+  })
 
   it('stamps passed / failed / skipped from the WDIO result', async () => {
     const passed = await runTest('login works', { passed: true })
