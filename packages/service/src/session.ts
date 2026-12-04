@@ -591,7 +591,7 @@ export class SessionCapturer extends SessionCapturerBase {
         this.#replacedDocumentInLastDrain = true
       }
       this.processTracePayload(payload as Record<string, unknown>, {
-        skipResourceTimingRequests: this.#bidiNetworkObserved
+        driverServesNetwork: this.#bidiNetworkObserved
       })
     } catch (err) {
       log.error(`Failed to capture trace: ${errorMessage(err)}`)

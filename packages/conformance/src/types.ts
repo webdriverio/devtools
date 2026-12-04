@@ -48,6 +48,8 @@ export interface BrowserRequest {
   /** The document that loaded it. */
   document: string
   at: number
+  /** The response body the page's own fetch read, which its row must carry whichever source lists it. */
+  body?: string
 }
 
 /** Text an element received through Element Send Keys. */

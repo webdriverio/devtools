@@ -763,7 +763,7 @@ export class SessionCapturer extends SessionCapturerBase {
         withoutLoadsTheLogListed(traceData, listedByLog),
         {
           anchorTimestamp,
-          skipResourceTimingRequests: this.bidiNetworkObserved
+          driverServesNetwork: this.bidiNetworkObserved
         }
       )
       const mutationCount = Array.isArray(

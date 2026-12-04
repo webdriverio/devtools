@@ -4,7 +4,7 @@ import types
 import unittest
 from unittest import mock
 
-from selenium_devtools import bidi
+from selenium_devtools import bidi, network_twins
 from selenium_devtools.capturer import SessionCapturer
 
 from wire_contract import RecordingTransport
@@ -608,7 +608,7 @@ class TestTheEventManagerPath(unittest.TestCase):
         self.assertEqual(frames[0]["url"], "https://x/a.js")
         self.assertEqual(frames[1]["status"], 200)  # correlated with the request
 
-    def _attached_capturer(self, transport=None):
+    def _attached_capturer(self, transport=None, stats=None):
         module = fake_network_module()
         network = module.Network()
         capturer = SessionCapturer(transport or RecordingTransport())
@@ -616,7 +616,7 @@ class TestTheEventManagerPath(unittest.TestCase):
             sys.modules, {"selenium.webdriver.common.bidi.network": module}
         ):
             self.assertTrue(
-                bidi._attach_network(NewSeleniumDriver(network, []), capturer)
+                bidi._attach_network(NewSeleniumDriver(network, []), capturer, stats)
             )
         return network, capturer
 
@@ -748,6 +748,56 @@ class TestTheEventManagerPath(unittest.TestCase):
         frames = [b[0] for s, b in capturer._tx.sent if s == "networkRequests"]
         closed = {f["id"]: f["status"] for f in frames if f.get("status") is not None}
         self.assertEqual(closed, {"R1": 303, "R1#1": 200})
+
+    def _redirected_fetch(self, fold_at, hop_request_first=False):
+        """A page fetch POSTed and answered 303, then the page it names, with the page's row drained at ``fold_at``."""
+        stats = {}
+        network, capturer = self._attached_capturer(stats=stats)
+        events = [
+            ("network.beforeRequestSent", {
+                "request": {"request": "R1", "url": "https://x/form", "method": "POST"},
+                "redirectCount": 0, "timestamp": 1000,
+            }),
+            ("network.responseCompleted", {
+                "request": {"request": "R1"}, "redirectCount": 0, "timestamp": 1100,
+                "response": {"status": 303, "headers": [
+                    {"name": "Location", "value": {"type": "string", "value": "/done"}},
+                ]},
+            }),
+            ("network.beforeRequestSent", {
+                "request": {"request": "R1", "url": "https://x/done", "method": "GET"},
+                "redirectCount": 1, "timestamp": 1150,
+            }),
+            ("network.responseCompleted", {
+                "request": {"request": "R1"}, "redirectCount": 1, "timestamp": 1300,
+                "response": {"status": 200},
+            }),
+        ]
+        if hop_request_first:
+            events[1], events[2] = events[2], events[1]
+        page_row = {
+            "id": "p1", "url": "/form", "method": "POST", "type": "fetch", "status": 200,
+            "timestamp": 1000, "startTime": 5, "requestBody": "name=a", "responseBody": "landed",
+        }
+        for at, (event, params) in enumerate(events):
+            if at == fold_at:
+                network_twins.fold_page_bodies(stats, capturer, [page_row])
+            self._dispatch(network, event, params)
+        if fold_at == len(events):
+            network_twins.fold_page_bodies(stats, capturer, [page_row])
+        rows = {}
+        for scope, batch in capturer._tx.sent:
+            if scope == "networkRequests":
+                rows[batch[0]["id"]] = (batch[0].get("requestBody"), batch[0].get("responseBody"))
+        return rows
+
+    def test_a_redirected_fetch_gives_each_body_to_its_own_hop_whenever_the_page_row_is_drained(self):
+        """The page records one row for the call; its request body is the POST's and its response body the page it landed on."""
+        expected = {"R1": ("name=a", None), "R1#1": (None, "landed")}
+        for fold_at in (1, 2, 3, 4):
+            for hop_request_first in (False, True):
+                with self.subTest(fold_at=fold_at, hop_request_first=hop_request_first):
+                    self.assertEqual(self._redirected_fetch(fold_at, hop_request_first), expected)
 
     def test_a_response_whose_request_never_arrives_is_reported_and_capped(self):
         module = fake_network_module()
