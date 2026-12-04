@@ -67,6 +67,8 @@ RUNNERS = {
     "typedSecret",
     "popupBidiHang",
     "replayAnswers",
+    "replaysPageLoads",
+    "replayUrls",
     "baselineResponsesPath",
     "replayBidiParams",
 }
@@ -460,6 +462,20 @@ class TestResourceUrlKey(unittest.TestCase):
         for case in _cases("resourceUrlKey"):
             with self.subTest(case["name"]):
                 self.assertEqual(page_resources.url_key(case["url"]), case["expect"])
+
+
+class TestReplaysPageLoads(unittest.TestCase):
+    def test_cases(self):
+        for case in _cases("replaysPageLoads"):
+            with self.subTest(case["name"]):
+                self.assertEqual(network_replay.replays_page_loads(case["capabilities"]), case["expect"])
+
+
+class TestReplayUrls(unittest.TestCase):
+    def test_cases(self):
+        for case in _cases("replayUrls"):
+            with self.subTest(case["name"]):
+                self.assertEqual(network_replay.ReplayResponder(case["responses"]).urls(case["pageLoads"]), case["expect"])
 
 
 class TestReplayAnswers(unittest.TestCase):

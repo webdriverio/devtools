@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CaptureTimingRecord, CommandLog } from '@wdio/devtools-shared'
 import {
   baselineResponsesPath,
+  replaysPageLoads,
   captureMaskPrelude,
   createSecretRedactor,
   redactsTypedText,
@@ -109,7 +110,9 @@ const RUNNERS = [
   'popupBidiHang',
   'replayAnswers',
   'baselineResponsesPath',
-  'replayBidiParams'
+  'replayBidiParams',
+  'replaysPageLoads',
+  'replayUrls'
 ]
 
 it('runs every section the vectors file declares', () => {
@@ -568,6 +571,32 @@ describe('resourceUrlKey', () => {
   ).cases) {
     it(c.name, () => {
       expect(resourceUrlKey(c.url)).toBe(c.expect)
+    })
+  }
+})
+
+describe('replaysPageLoads', () => {
+  for (const c of section<Named & { capabilities: unknown; expect: boolean }>(
+    'replaysPageLoads'
+  ).cases) {
+    it(c.name, () => {
+      expect(replaysPageLoads(c.capabilities)).toBe(c.expect)
+    })
+  }
+})
+
+describe('replayUrls', () => {
+  for (const c of section<
+    Named & {
+      pageLoads: boolean
+      responses: ConstructorParameters<typeof ReplayResponder>[0]
+      expect: string[]
+    }
+  >('replayUrls').cases) {
+    it(c.name, () => {
+      expect(new ReplayResponder(c.responses).urls(c.pageLoads)).toEqual(
+        c.expect
+      )
     })
   }
 })

@@ -168,6 +168,33 @@ describe('armNetworkReplay', () => {
     expect(transport.continueRequest).toHaveBeenCalledWith('r2')
   })
 
+  it("never holds a page load's URL where page loads cannot be answered, and says how many reach the server", async () => {
+    const { transport } = fakeTransport()
+    const page = response(0, '<h1>Login</h1>', {
+      url: 'https://site.test/login',
+      pageLoad: true
+    })
+    const responder = new ReplayResponder([page, response(0, 'user')])
+    log.mockClear()
+    expect(await armNetworkReplay(transport, responder, log, false)).toBe(true)
+    expect(transport.addIntercept).toHaveBeenCalledWith(
+      addInterceptParams([URL_USER])
+    )
+    expect(log).toHaveBeenCalledWith(
+      'info',
+      expect.stringMatching(/^replay: 1 page-load URL\(s\) reach the server/)
+    )
+  })
+
+  it('arms nothing when every recorded response is a page load it may not hold', async () => {
+    const { transport } = fakeTransport()
+    const responder = new ReplayResponder([
+      response(0, '<h1>Login</h1>', { pageLoad: true })
+    ])
+    expect(await armNetworkReplay(transport, responder, log, false)).toBe(false)
+    expect(transport.addIntercept).not.toHaveBeenCalled()
+  })
+
   it('lets a request through when the browser refuses its recorded response', async () => {
     const { transport, block } = fakeTransport()
     transport.provideResponse.mockRejectedValueOnce(

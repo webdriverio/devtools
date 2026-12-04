@@ -47,12 +47,18 @@ class ReplayResponder:
         self._counting = False
         # Selenium runs each event callback on a thread of its own.
         self._lock = threading.Lock()
+        self._page_load_urls = {response["url"] for response in responses if response.get("pageLoad")}
         for response in responses:
             key = _key(response["method"], response["url"])
             self._by_key.setdefault(key, {})[response["occurrence"]] = response
 
-    def urls(self) -> List[str]:
-        return list(dict.fromkeys(key.split(" ", 1)[1] for key in self._by_key))
+    def urls(self, page_loads: bool = True) -> List[str]:
+        """The URLs worth intercepting, once each in recorded order, without a page load's where ``page_loads`` is False."""
+        urls = dict.fromkeys(key.split(" ", 1)[1] for key in self._by_key)
+        return [url for url in urls if page_loads or url not in self._page_load_urls]
+
+    def page_load_url_count(self) -> int:
+        return len(self._page_load_urls)
 
     def start_test(self) -> None:
         self._counting = True
@@ -65,6 +71,16 @@ class ReplayResponder:
             call = self._calls.get(key, 0)
             self._calls[key] = call + 1
             return self._by_key.get(key, {}).get(call)
+
+
+# ChromeDriver and EdgeDriver run a BiDi command only once a running classic one returns, and a click that loads a page waits for it.
+_CHROME_DRIVER_BROWSERS = {"chrome", "chromium", "chrome-headless-shell", "msedge", "microsoftedge", "microsoft edge"}
+
+
+def replays_page_loads(capabilities: Any) -> bool:
+    """Whether a replayed rerun may hold this session's page loads: never under ChromeDriver or EdgeDriver."""
+    name = capabilities.get("browserName") if isinstance(capabilities, dict) else None
+    return str(name or "").lower() not in _CHROME_DRIVER_BROWSERS
 
 
 def add_intercept_params(urls: List[str]) -> Dict[str, Any]:
@@ -187,7 +203,14 @@ def arm(driver: Any, stats: Dict[str, Any], test_running: bool) -> bool:
         return False
     if test_running:
         responder.start_test()
-    urls = responder.urls()
+    page_loads = replays_page_loads(getattr(driver, "caps", None))
+    urls = responder.urls(page_loads)
+    if not page_loads and responder.page_load_url_count():
+        _log.info(
+            "replay: %d page-load URL(s) reach the server: ChromeDriver cannot answer a page load held while a "
+            "click or other WebDriver command waits for it",
+            responder.page_load_url_count(),
+        )
     if not urls:
         _log.info("replay: the preserved run recorded no responses to serve")
         return False

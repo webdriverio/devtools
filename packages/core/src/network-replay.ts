@@ -52,9 +52,13 @@ export class ReplayResponder {
   #byKey = new Map<string, Map<number, ReplayResponse>>()
   #calls = new Map<string, number>()
   #counting = false
+  #pageLoadUrls = new Set<string>()
 
   constructor(responses: readonly ReplayResponse[]) {
     for (const response of responses) {
+      if (response.pageLoad) {
+        this.#pageLoadUrls.add(response.url)
+      }
       const key = keyOf(response.method, response.url)
       const byOccurrence = this.#byKey.get(key) ?? new Map()
       byOccurrence.set(response.occurrence, response)
@@ -62,13 +66,18 @@ export class ReplayResponder {
     }
   }
 
-  /** The URLs worth intercepting, once each in recorded order; any other request is never held. */
-  urls(): string[] {
+  /** The URLs worth intercepting, once each in recorded order; any other request is never held, nor a page load's URL where `pageLoads` is false. */
+  urls(pageLoads = true): string[] {
     return [
       ...new Set(
         [...this.#byKey.keys()].map((key) => key.slice(key.indexOf(' ') + 1))
       )
-    ]
+    ].filter((url) => pageLoads || !this.#pageLoadUrls.has(url))
+  }
+
+  /** How many recorded page-load URLs a session that holds no page loads leaves to the server. */
+  pageLoadUrlCount(): number {
+    return this.#pageLoadUrls.size
   }
 
   /** The recording counted from its test's start, so earlier requests (session setup, hooks before it) pass uncounted. */
@@ -266,9 +275,16 @@ function onHeld(
 export async function armNetworkReplay(
   transport: InterceptTransport,
   responder: ReplayResponder,
-  log: CaptureCallLog
+  log: CaptureCallLog,
+  pageLoads = true
 ): Promise<boolean> {
-  const urls = responder.urls()
+  const urls = responder.urls(pageLoads)
+  if (!pageLoads && responder.pageLoadUrlCount() > 0) {
+    log(
+      'info',
+      `replay: ${responder.pageLoadUrlCount()} page-load URL(s) reach the server: ChromeDriver cannot answer a page load held while a click or other WebDriver command waits for it`
+    )
+  }
   if (urls.length === 0) {
     log('info', 'replay: the preserved run recorded no responses to serve')
     return false
@@ -316,7 +332,9 @@ export class NetworkReplaySession {
     transportOf: () => Promise<InterceptTransport | undefined>,
     log: CaptureCallLog,
     /** A session a test opens (a driver built in a hook) arms after its start, so counting begins at once. */
-    testRunning = false
+    testRunning = false,
+    /** False for a ChromeDriver session (`replaysPageLoads`), whose page loads are never held. */
+    pageLoads = true
   ): Promise<ReplayResponder | undefined> {
     this.#responder ??= fetchReplayResponses(log).then((responses) =>
       responses ? new ReplayResponder(responses) : undefined
@@ -340,7 +358,7 @@ export class NetworkReplaySession {
       return undefined
     })
     if (transport) {
-      await armNetworkReplay(transport, responder, log)
+      await armNetworkReplay(transport, responder, log, pageLoads)
     } else {
       log(
         'warn',
@@ -357,7 +375,8 @@ const processReplay = new NetworkReplaySession()
 export function startNetworkReplay(
   transportOf: () => Promise<InterceptTransport | undefined>,
   log: CaptureCallLog,
-  testRunning = false
+  testRunning = false,
+  pageLoads = true
 ): Promise<ReplayResponder | undefined> {
-  return processReplay.start(transportOf, log, testRunning)
+  return processReplay.start(transportOf, log, testRunning, pageLoads)
 }

@@ -76,6 +76,25 @@ describe('replayResponses', () => {
     ])
   })
 
+  it('marks a page load (a row carrying its navigation), which a ChromeDriver rerun never holds', () => {
+    const [page, call] = replayResponses(
+      attempt([
+        driver('b1', 0, {
+          url: 'https://site.test/login',
+          type: 'document',
+          navigation: 'nav-1',
+          responseBody: '<h1>Login</h1>'
+        }),
+        driver('b2', 10)
+      ])
+    )
+    expect(page).toMatchObject({
+      url: 'https://site.test/login',
+      pageLoad: true
+    })
+    expect(call).not.toHaveProperty('pageLoad')
+  })
+
   it('serves only http(s) rows the driver listed', () => {
     const page: NetworkRequest = { ...driver('page', 100), wallTime: undefined }
     const socket = driver('ws', 100, { url: 'wss://site.test/live' })

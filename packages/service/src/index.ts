@@ -45,6 +45,7 @@ import {
   capturesTrace,
   ignoredOptionsWarning,
   isWaitCommand,
+  replaysPageLoads,
   skipsCapture,
   startsBackend,
   type ActionSnapshot,
@@ -438,7 +439,9 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     if (browser.isBidi) {
       capturer.networkReplay = await startNetworkReplay(
         async () => wdioInterceptTransport(browser),
-        (level, message) => log[level](message)
+        (level, message) => log[level](message),
+        false,
+        replaysPageLoads(browser.capabilities)
       )
     }
   }

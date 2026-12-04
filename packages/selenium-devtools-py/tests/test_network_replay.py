@@ -42,8 +42,8 @@ class ArmAndAnswerTest(unittest.TestCase):
         self.sent = []
         self.stats = {}
 
-    def arm(self, responses=(RESPONSE,), test_running=False, stats=None, network=None):
-        driver = mock.Mock(network=network or self.network, caps={"browserName": "chrome", "browserVersion": "149.0"})
+    def arm(self, responses=(RESPONSE,), test_running=False, stats=None, network=None, browser="chrome"):
+        driver = mock.Mock(network=network or self.network, caps={"browserName": browser, "browserVersion": "149.0"})
         found = None if responses is None else list(responses)
         with mock.patch.object(network_replay, "fetch_replay_responses", return_value=found):
             return network_replay.arm(driver, self.stats if stats is None else stats, test_running=test_running)
@@ -142,6 +142,19 @@ class ArmAndAnswerTest(unittest.TestCase):
         self.arm(test_running=True)
         network_replay.handle_request_sent(self.stats, self.held(intercepts=["someone-elses"]))
         self.assertEqual(len(self.sent), 1)
+
+    def test_leaves_a_page_load_to_the_server_under_chromedriver_and_holds_it_elsewhere(self):
+        page = {**RESPONSE, "url": "https://site.test/login", "body": "<h1>Login</h1>", "pageLoad": True}
+        with self.assertLogs("selenium_devtools", level="INFO") as logs:
+            self.assertTrue(self.arm(responses=(page, RESPONSE)))
+        self.assertEqual(self.sent[0]["params"]["urlPatterns"], [{"type": "string", "pattern": URL}])
+        self.assertTrue(any("1 page-load URL(s) reach the server" in line for line in logs.output))
+        self.sent.clear()
+        self.assertTrue(self.arm(responses=(page, RESPONSE), browser="firefox"))
+        self.assertEqual(
+            [pattern["pattern"] for pattern in self.sent[0]["params"]["urlPatterns"]],
+            ["https://site.test/login", URL],
+        )
 
     def test_arms_nothing_with_no_responses(self):
         self.assertFalse(self.arm(responses=()))

@@ -85,7 +85,8 @@ export function replayResponses(
         status: row.status,
         ...(row.statusText === undefined ? {} : { statusText: row.statusText }),
         headers: servableHeaders(row.responseHeaders),
-        body: row.responseBody
+        body: row.responseBody,
+        ...(row.navigation === undefined ? {} : { pageLoad: true })
       }
     ]
   })

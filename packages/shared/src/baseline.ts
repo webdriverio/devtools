@@ -77,6 +77,25 @@ export interface ReplayResponse {
   /** Without encoding, length, hop-by-hop, proxy or connection-scoped headers, and without any value the capture redacted. */
   headers: Record<string, string>
   body: string
+  /** A page load or form submit's response (its row carries a navigation), which a ChromeDriver session never holds. */
+  pageLoad?: boolean
+}
+
+// ChromeDriver and EdgeDriver run a BiDi command only once a running classic one returns, and a click that loads a page waits for it.
+const CHROME_DRIVER_BROWSERS = new Set([
+  'chrome',
+  'chromium',
+  'chrome-headless-shell',
+  'msedge',
+  'microsoftedge',
+  'microsoft edge'
+])
+
+/** Whether a replayed rerun may hold this session's page loads: never under ChromeDriver or EdgeDriver, where one held during a click could not be answered. */
+export function replaysPageLoads(capabilities: unknown): boolean {
+  const name = (capabilities as { browserName?: unknown } | null | undefined)
+    ?.browserName
+  return !CHROME_DRIVER_BROWSERS.has(String(name ?? '').toLowerCase())
 }
 
 /** 200 response from GET /api/baseline/:testUid/responses. */

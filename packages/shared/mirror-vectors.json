@@ -1727,6 +1727,28 @@
         {"name": "an unreadable version", "capabilities": {"browserName": "chrome", "browserVersion": "stable"}, "expect": {"major": null, "affected": false, "ceilings": false}}
       ]
     },
+    "replaysPageLoads": {
+      "mirrors": {"ts": "shared/baseline.ts replaysPageLoads", "py": "network_replay.py replays_page_loads"},
+      "notes": "Whether a replayed rerun may hold a session's page loads: false for the browsers ChromeDriver or EdgeDriver drive (browserName chrome, chromium, chrome-headless-shell, msedge, MicrosoftEdge, Microsoft Edge, any case), which run a BiDi command only after a running classic one returns, so a page load held while a click waits for it could never be answered. capabilities null means the session named none.",
+      "cases": [
+        {"name": "Chrome", "capabilities": {"browserName": "chrome"}, "expect": false},
+        {"name": "Edge as WebdriverIO names it", "capabilities": {"browserName": "MicrosoftEdge"}, "expect": false},
+        {"name": "Edge as Selenium names it", "capabilities": {"browserName": "msedge"}, "expect": false},
+        {"name": "Chrome's headless shell", "capabilities": {"browserName": "chrome-headless-shell"}, "expect": false},
+        {"name": "Firefox", "capabilities": {"browserName": "firefox"}, "expect": true},
+        {"name": "Safari", "capabilities": {"browserName": "Safari"}, "expect": true},
+        {"name": "no capabilities", "capabilities": null, "expect": true}
+      ]
+    },
+    "replayUrls": {
+      "mirrors": {"ts": "core/network-replay.ts ReplayResponder.urls", "py": "network_replay.py ReplayResponder.urls"},
+      "notes": "The URLs a replayed rerun intercepts: each recorded URL once, in recorded order; with pageLoads false (a ChromeDriver session), a URL any page-load response (pageLoad true) was recorded for is left out.",
+      "cases": [
+        {"name": "everything, where page loads can be held", "pageLoads": true, "responses": [{"method": "GET", "url": "https://site.test/login", "occurrence": 0, "status": 200, "headers": {}, "body": "<p>login</p>", "pageLoad": true}, {"method": "GET", "url": "https://site.test/api/user", "occurrence": 0, "status": 200, "headers": {}, "body": "{}"}], "expect": ["https://site.test/login", "https://site.test/api/user"]},
+        {"name": "only the API call under ChromeDriver", "pageLoads": false, "responses": [{"method": "GET", "url": "https://site.test/login", "occurrence": 0, "status": 200, "headers": {}, "body": "<p>login</p>", "pageLoad": true}, {"method": "GET", "url": "https://site.test/api/user", "occurrence": 0, "status": 200, "headers": {}, "body": "{}"}], "expect": ["https://site.test/api/user"]},
+        {"name": "nothing when every response was a page load", "pageLoads": false, "responses": [{"method": "GET", "url": "https://site.test/login", "occurrence": 0, "status": 200, "headers": {}, "body": "<p>login</p>", "pageLoad": true}], "expect": []}
+      ]
+    },
     "replayAnswers": {
       "mirrors": {
         "ts": "core/network-replay.ts ReplayResponder",

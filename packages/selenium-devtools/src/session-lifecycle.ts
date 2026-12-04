@@ -40,6 +40,7 @@ import { gracefulShutdown } from './helpers/processHooks.js'
 import { isRunnerless } from './helpers/runtime.js'
 import {
   capturesTrace,
+  replaysPageLoads,
   startsBackend,
   observesPage
 } from '@wdio/devtools-shared'
@@ -247,7 +248,8 @@ async function initPerDriverCapture(
   ctx.sessionCapturer!.networkReplay = await startNetworkReplay(
     () => seleniumInterceptTransport(driver),
     (level, message) => log[level](message),
-    Boolean(ctx.testManager?.getCurrentTest())
+    Boolean(ctx.testManager?.getCurrentTest()),
+    replaysPageLoads(ctx.sessionCapturer!.metadata?.capabilities)
   )
 }
 
