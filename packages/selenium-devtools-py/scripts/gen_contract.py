@@ -97,49 +97,14 @@ def _trace_export_scopes(trace_export_ts: str) -> dict[str, str]:
     return dict(re.findall(r"(\w+):\s*'([^']+)'", m.group(1)))
 
 
-def _element_scripts_path(element_scripts_ts: str) -> str:
-    """`ELEMENT_SCRIPTS_API.get` — where the backend serves the page-side
-    element scripts. Python cannot import them; this route is the only way it
-    reaches the code that fills the A11y tab."""
-    m = re.search(
-        r"export const ELEMENT_SCRIPTS_API = \{(.*?)\n\} as const",
-        element_scripts_ts,
-        re.DOTALL,
-    )
+def _api_route(source_ts: str, const_name: str, key: str, file_label: str) -> str:
+    """One route of a shared `export const X_API = { ... } as const` block; Python cannot import shared."""
+    m = re.search(rf"export const {const_name} = \{{(.*?)\}} as const", source_ts, re.DOTALL)
     if not m:
-        raise SystemExit(
-            "could not find `ELEMENT_SCRIPTS_API` in shared/element-scripts.ts"
-        )
-    got = re.search(r"get:\s*'([^']+)'", m.group(1))
+        raise SystemExit(f"could not find `{const_name}` in shared/{file_label}")
+    got = re.search(rf"{key}:\s*'([^']+)'", m.group(1))
     if not got:
-        raise SystemExit("`ELEMENT_SCRIPTS_API` has no `get` path")
-    return got.group(1)
-
-
-def _page_scripts_path(page_scripts_ts: str) -> str:
-    """`PAGE_SCRIPTS_API.get`: where the backend serves the collector probe,
-    injection and drain, and the navigation timing read."""
-    m = re.search(
-        r"export const PAGE_SCRIPTS_API = \{(.*?)\n\} as const",
-        page_scripts_ts,
-        re.DOTALL,
-    )
-    if not m:
-        raise SystemExit("could not find `PAGE_SCRIPTS_API` in shared/page-scripts.ts")
-    got = re.search(r"get:\s*'([^']+)'", m.group(1))
-    if not got:
-        raise SystemExit("`PAGE_SCRIPTS_API` has no `get` path")
-    return got.group(1)
-
-
-def _collector_path(collector_ts: str) -> str:
-    """The route the backend serves the page-side collector from."""
-    m = re.search(r"export const COLLECTOR_API = \{(.*?)\} as const", collector_ts, re.DOTALL)
-    if not m:
-        raise SystemExit("could not find `COLLECTOR_API` in shared/collector.ts")
-    got = re.search(r"get:\s*'([^']+)'", m.group(1))
-    if not got:
-        raise SystemExit("`COLLECTOR_API` has no `get` route")
+        raise SystemExit(f"`{const_name}` has no `{key}` route")
     return got.group(1)
 
 
@@ -385,13 +350,13 @@ def main() -> int:
     data_keys = _trace_log_keys(types_ts)
     runner_ids = _test_runner_ids(types_ts)
     page_source_key = _page_source_key(types_ts)
-    collector_path = _collector_path((shared / "src" / "collector.ts").read_text())
-    element_scripts_path = _element_scripts_path(
-        (shared / "src" / "element-scripts.ts").read_text()
-    )
-    page_scripts_path = _page_scripts_path(
-        (shared / "src" / "page-scripts.ts").read_text()
-    )
+    def route(file_name: str, const_name: str, key: str) -> str:
+        return _api_route((shared / "src" / file_name).read_text(), const_name, key, file_name)
+
+    collector_path = route("collector.ts", "COLLECTOR_API", "get")
+    baseline_responses_path = route("baseline.ts", "BASELINE_API", "responses")
+    element_scripts_path = route("element-scripts.ts", "ELEMENT_SCRIPTS_API", "get")
+    page_scripts_path = route("page-scripts.ts", "PAGE_SCRIPTS_API", "get")
     trace_export = _trace_export_scopes(
         (shared / "src" / "trace-export.ts").read_text()
     )
@@ -445,7 +410,7 @@ def main() -> int:
 
     missing_reuse = [
         k
-        for k in ("REUSE", "HOST", "PORT", "LAUNCH_COMMAND")
+        for k in ("REUSE", "HOST", "PORT", "LAUNCH_COMMAND", "REPLAY_FROM")
         if k not in reuse_env
     ]
     if missing_reuse:
@@ -454,7 +419,8 @@ def main() -> int:
             f"shared (present: {sorted(reuse_env)}). REUSE/HOST/PORT are how "
             "a rerun child reports into the dashboard that launched it, and "
             "LAUNCH_COMMAND is how it publishes a Run-all that is not "
-            "narrowed to the one test it was spawned for."
+            "narrowed to the one test it was spawned for. REPLAY_FROM names "
+            "the preserved test whose recorded responses a replayed rerun serves."
         )
 
     missing_export = [k for k in ("request", "result") if k not in trace_export]
@@ -510,6 +476,8 @@ def main() -> int:
         f'ENV_REUSE_HOST = "{reuse_env["HOST"]}"',
         f'ENV_REUSE_PORT = "{reuse_env["PORT"]}"',
         f'ENV_LAUNCH_COMMAND = "{reuse_env["LAUNCH_COMMAND"]}"',
+        f'ENV_REPLAY_FROM = "{reuse_env["REPLAY_FROM"]}"',
+        f'BASELINE_RESPONSES_PATH = "{baseline_responses_path}"',
         "",
         f"TRACE_RESOURCES_MODES = {tuple(page_resources['modes'])!r}",
         f'DEFAULT_TRACE_RESOURCES = "{page_resources["default"]}"',

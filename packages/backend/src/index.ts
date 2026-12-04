@@ -16,6 +16,7 @@ import { getCollectorSource, getDevtoolsApp } from './utils.js'
 import { DEFAULT_PORT } from './constants.js'
 import { testRunner } from './runner.js'
 import { baselineStore } from './baselineStore.js'
+import { replayResponses } from './baseline/replay-responses.js'
 import { createWorkerMessageHandler } from './worker-message-handler.js'
 import { resolveByteRange } from './video-range.js'
 import { registerTraceRoutes, type TraceServe } from './trace-routes.js'
@@ -38,6 +39,7 @@ import {
   type BaselineClearRequest,
   type BaselineGetParams,
   type BaselineGetQuery,
+  type BaselineResponsesResponse,
   type BaselineSavedWsPayload,
   type BaselineClearedWsPayload,
   type RunnerRequestBody,
@@ -146,6 +148,11 @@ async function handleTestRun(
   if (!body?.uid || !body.entryType) {
     return reply.code(400).send({ error: 'Invalid run payload' })
   }
+  if (body.replayFrom && !baselineStore.get(body.replayFrom)) {
+    return reply
+      .code(409)
+      .send({ error: 'No preserved run to replay for the requested uid' })
+  }
   // Logged through fastify so it survives a config `logLevel` that silences
   // @wdio/logger: a rerun that filters to nothing reports only "spec skipped",
   // and these fields are what decide the filter.
@@ -162,7 +169,7 @@ async function handleTestRun(
     })
   )
   // Plain Rerun hides the Compare tab by dropping all baselines.
-  if (!body.preserveBaseline) {
+  if (!body.preserveBaseline && !body.replayFrom) {
     const clearedUids = baselineStore.clearAll()
     for (const testUid of clearedUids) {
       broadcastToClients(
@@ -280,6 +287,20 @@ function registerBaselineRoutes(s: FastifyInstance): void {
       const { testUid } = request.params
       const scope = request.query.scope === 'suite' ? 'suite' : 'test'
       return reply.send(baselineStore.getPair(testUid, scope))
+    }
+  )
+  s.get(
+    BASELINE_API.responses,
+    async (request: FastifyRequest<{ Params: BaselineGetParams }>, reply) => {
+      const attempt = baselineStore.get(request.params.testUid)
+      if (!attempt) {
+        return reply.code(404).send({ error: 'No preserved run for this uid' })
+      }
+      const body: BaselineResponsesResponse = {
+        testUid: attempt.testUid,
+        responses: replayResponses(attempt)
+      }
+      return reply.send(body)
     }
   )
 }
