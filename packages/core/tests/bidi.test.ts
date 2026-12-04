@@ -608,7 +608,10 @@ describe('attachNetworkInspector and the socket it reads failures from', () => {
       silentLog
     )
     expect(attached).toBe(true)
-    expect(subscribed).toEqual(['network.fetchError'])
+    expect(subscribed).toEqual([
+      'network.responseStarted',
+      'network.fetchError'
+    ])
     callbacks.request({
       request: { request: 'R1', url: 'https://x/beacon', method: 'GET' },
       timestamp: 1,
@@ -706,7 +709,7 @@ describe('attachNetworkInspector with an inspector that has a fetchError hook', 
     initiator: { type: 'other' }
   })
 
-  it('subscribes through the hook and reads nothing off the socket', async () => {
+  it('subscribes failures through the hook, not the socket', async () => {
     const { sinks, replacements } = makeSinks()
     const callbacks: Record<string, (e: unknown) => void> = {}
     const subscribed: string[] = []
@@ -728,7 +731,7 @@ describe('attachNetworkInspector with an inspector that has a fetchError hook', 
       }
     }
     await attachNetworkInspector({}, async () => inspector, sinks, silentLog)
-    expect(subscribed).toEqual([])
+    expect(subscribed).toEqual(['network.responseStarted'])
     callbacks.request(requestEventFor('R1'))
     // selenium-webdriver hands every network event to every hook's callback.
     callbacks.failure(requestEventFor('R1'))

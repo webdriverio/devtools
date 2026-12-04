@@ -1741,6 +1741,17 @@
         {"name": "a count sent as text reads as the first hop", "requestId": "R1", "redirectCount": "2", "expect": "R1"},
         {"name": "a boolean reads as the first hop", "requestId": "R1", "redirectCount": true, "expect": "R1"}
       ]
+    },
+    "failedAfterResponse": {
+      "mirrors": {"ts": "core/bidi.ts handleBidiResponseStarted, handleBidiFetchError", "py": "bidi.py response_started_entry, fetch_error_kwargs"},
+      "notes": "How a request the browser gave up on closes, given what network.responseStarted reported for its hop. Chrome sends responseStarted 404 and then fetchError net::ERR_ABORTED for a 404 script, so the hop keeps the started status and headers beside the error. A hop with no started response closes as status 0 with the error as its text. Each case's request is S1 for https://x/app.v2.js; started is null when no responseStarted arrived. responseHeaders null means the closed row carries none.",
+      "cases": [
+        {"name": "a 404 script the browser stopped loading", "started": {"request": {"request": "S1"}, "response": {"status": 404, "statusText": "Not Found", "mimeType": "text/plain", "headers": [{"name": "Content-Type", "value": {"type": "string", "value": "text/plain"}}]}}, "failure": {"request": {"request": "S1"}, "errorText": "net::ERR_ABORTED"}, "expect": {"status": 404, "statusText": "Not Found", "error": "net::ERR_ABORTED", "responseHeaders": {"content-type": "text/plain"}}},
+        {"name": "a request blocked before any answer", "started": null, "failure": {"request": {"request": "S1"}, "errorText": "net::ERR_BLOCKED_BY_CLIENT"}, "expect": {"status": 0, "statusText": "net::ERR_BLOCKED_BY_CLIENT", "error": "net::ERR_BLOCKED_BY_CLIENT", "responseHeaders": null}},
+        {"name": "an answer for another redirect hop does not apply", "started": {"request": {"request": "S1"}, "redirectCount": 1, "response": {"status": 404, "statusText": "Not Found"}}, "failure": {"request": {"request": "S1"}, "errorText": "net::ERR_ABORTED"}, "expect": {"status": 0, "statusText": "net::ERR_ABORTED", "error": "net::ERR_ABORTED", "responseHeaders": null}},
+        {"name": "an answer with no status text takes the error as its text", "started": {"request": {"request": "S1"}, "response": {"status": 404}}, "failure": {"request": {"request": "S1"}, "errorText": "net::ERR_ABORTED"}, "expect": {"status": 404, "statusText": "net::ERR_ABORTED", "error": "net::ERR_ABORTED", "responseHeaders": null}},
+        {"name": "an answer without a status is not kept", "started": {"request": {"request": "S1"}, "response": {"status": 0, "statusText": ""}}, "failure": {"request": {"request": "S1"}, "errorText": "net::ERR_FAILED"}, "expect": {"status": 0, "statusText": "net::ERR_FAILED", "error": "net::ERR_FAILED", "responseHeaders": null}}
+      ]
     }
   }
 }

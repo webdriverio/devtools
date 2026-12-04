@@ -52,6 +52,7 @@ export * from '@wdio/devtools-trace/trace-mutations'
 export * from '@wdio/devtools-trace/trace-snapshots'
 export * from '@wdio/devtools-trace/trace-zip-writer'
 export * from './bidi.js'
+export * from './bidi-started-response.js'
 export * from './bidi-preload.js'
 export * from './network-row-id.js'
 export {

@@ -1,6 +1,6 @@
 ---
 paths:
-  - "packages/core/src/{bidi,appium-interceptor,request-type,net,network-row-id}.ts"
+  - "packages/core/src/{bidi,bidi-started-response,appium-interceptor,request-type,net,network-row-id}.ts"
   - "packages/script/src/{collector,index}.ts"
   - "packages/script/src/collectors/**"
   - "packages/trace/src/{trace-network,trace-har}.ts"
@@ -27,6 +27,8 @@ Three sources: driver-side (BiDi, Nightwatch's Chrome performance log), the coll
 - Give each redirect hop a row of its own, its id from `networkRowId` (`core/network-row-id.ts`; Python `frames.network_row_id`, held equal by `mirror-vectors.json`): the request id for the first hop, the id with BiDi's `redirectCount` after it, each on its own clock. Key tracked rows by that id (`MAX_TRACKED_REQUESTS`), match every answer and failure to its hop by its own `redirectCount`, and replace a row only when the same hop is sent again. Why: one row per chain showed a form submit as the `GET` it landed on, losing the `POST` and its 3xx; and matching by the latest hop left the `POST` pending when the next hop was sent before it was answered. The WebdriverIO service has handlers of its own and lists one row per response.
 - Report a hop's request headers as the browser gives them; nothing copies headers across hops. Why: a hop after a 303 can carry the `POST`'s `content-type` and `origin` in Chrome's BiDi event, which is the browser's report, not ours.
 - Close a failed BiDi fetch as status 0 with the browser's `errorText`, through the inspector's `fetchError` hook (`subscribeFetchErrors`). Why: otherwise every blocked beacon stays pending for the session.
+- Keep each hop's `network.responseStarted` (core `handleBidiResponseStarted`, which the service calls too; Python `response_started_entry`) and close a hop that `fetchError` ends with that status and headers beside the error (`failedRowFields`; mirror section `failedAfterResponse`). Why: Chrome cancels a 404 script's body and sends `fetchError` `net::ERR_ABORTED`, never `responseCompleted`, so a missing bundle read as status 0. Keep it whether or not the hop's row exists: Chrome 158 delivered `responseStarted` before `beforeRequestSent`.
+- Read `responseStarted` in core off the inspector's socket by method (`onSocketEvent`). Why: selenium-webdriver's inspector hands it to every callback shaped like a `responseCompleted`, so no shape tells the two apart. The completed handler therefore also closes a row when its headers arrive, and the real completion replaces it.
 - Write Resource Timing rows with `NETWORK_CAPTURE_SOURCE.RESOURCE_TIMING` (`shared/src/types.ts`), method `''` unless the load is parser-initiated (`GET`), and let the HAR writer add `_source`/`_resourceType`. Why: HAR's required `status` is written as 0, which reads back as a transport failure.
 - Read native app traffic only through `NativeNetworkCapture` (`core/appium-interceptor.ts`), throttling per-command drains to `NATIVE_NETWORK_DRAIN_INTERVAL_MS`; test-end and session-end drains are never throttled. Why: every read returns the whole history, bodies included.
 - Read browser-own schemes (`chrome-native:` included) only from `shared/src/browser-schemes.ts`. Why: core's injection gate and the collector's request filter drifted when they kept separate lists.
@@ -38,3 +40,4 @@ Three sources: driver-side (BiDi, Nightwatch's Chrome performance log), the coll
 - Python and selenium-devtools withhold the page batch once BiDi serves (bodies lost); the service keeps patched rows beside BiDi's.
 - A drain before a page's first BiDi event can pass that page's rows once; Nightwatch clears its flags at session rotation, so loads before re-attach can be listed twice.
 - Native: no timing (stamped at first read); launch traffic before the listener starts is not listed.
+- Python handles each BiDi event on its own thread, so a fetch error handled before its hop's `responseStarted` still closes as status 0.

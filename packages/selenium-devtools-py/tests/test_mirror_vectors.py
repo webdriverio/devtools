@@ -19,6 +19,7 @@ from selenium.webdriver.support import expected_conditions as EC
 
 from selenium_devtools import (
     _contract,
+    bidi,
     capture_calls,
     capture_timing,
     capturer,
@@ -67,6 +68,7 @@ RUNNERS = {
     "typedSecret",
     "popupBidiHang",
     "networkRowId",
+    "failedAfterResponse",
 }
 
 UUID4 = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
@@ -133,6 +135,32 @@ class TestNetworkRowId(unittest.TestCase):
             with self.subTest(case["name"]):
                 self.assertEqual(
                     frames.network_row_id(case["requestId"], case["redirectCount"]),
+                    case["expect"],
+                )
+
+
+class TestFailedAfterResponse(unittest.TestCase):
+    def test_cases(self):
+        for case in _cases("failedAfterResponse"):
+            with self.subTest(case["name"]):
+                sent = bidi.request_sent_kwargs({
+                    "request": {"request": "S1", "url": "https://x/app.v2.js", "method": "GET"},
+                    "timestamp": 1,
+                })
+                pending = {sent["request_id"]: sent}
+                started = {}
+                if case["started"]:
+                    entry = bidi.response_started_entry(case["started"])
+                    if entry is not None:
+                        started[bidi.event_row_id(case["started"])] = entry
+                closed = bidi.fetch_error_kwargs(case["failure"], pending, started)
+                self.assertEqual(
+                    {
+                        "status": closed["status"],
+                        "statusText": closed["status_text"],
+                        "error": closed["error"],
+                        "responseHeaders": closed.get("response_headers"),
+                    },
                     case["expect"],
                 )
 

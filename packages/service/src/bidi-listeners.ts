@@ -5,7 +5,7 @@ const log = logger('@wdio/devtools-service:bidi-listeners')
 
 /**
  * Subscribe a SessionCapturer to the BiDi event stream coming off a
- * WebdriverIO browser — network request lifecycle (3 events) + browser
+ * WebdriverIO browser — network request lifecycle (4 events) + browser
  * console (`log.entryAdded`). Idempotent only in the sense that the caller
  * should gate it (e.g. with a one-shot flag); this function will register a
  * fresh listener on each call.
@@ -33,6 +33,9 @@ export function attachBidiListeners(
 
   browser.on('network.beforeRequestSent', (event) => {
     capturer.handleNetworkRequestStarted(event as unknown as BidiRequestSent)
+  })
+  browser.on('network.responseStarted', (event) => {
+    capturer.handleNetworkResponseStarted(event)
   })
   browser.on('network.responseCompleted', (event) => {
     capturer.handleNetworkResponseCompleted(
