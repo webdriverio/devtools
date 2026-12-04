@@ -9,7 +9,7 @@ import {
   RESPONSE_BYTES,
   WINDOW_HANDLE
 } from './constants.js'
-import type { BidiCommandHandler } from './types.js'
+import type { BidiAnswer, BidiCommandHandler } from './types.js'
 
 interface Command {
   id: number
@@ -140,12 +140,14 @@ export function networkEvents(
   id: number,
   url: string,
   mime: string,
-  at: number
+  at: number,
+  /** The navigation a page load belongs to; a subresource or fetch names none. */
+  navigation: string | null = null
 ): Array<[string, Record<string, unknown>]> {
   const request = bidiRequest(id, url, at)
   const shared = {
     context: WINDOW_HANDLE,
-    navigation: null,
+    navigation,
     redirectCount: 0,
     isBlocked: false,
     timestamp: at
@@ -179,4 +181,25 @@ export function networkEvents(
       }
     ]
   ]
+}
+
+/** The HTML the fake browser answers a page load with, unique per document. */
+export const documentHtml = (url: string) =>
+  `<!doctype html><title>${url}</title>`
+
+/** Page loads' HTML a BiDi data collector keeps, read once by `network.getData` (which disowns it). */
+export class FakePageBodies {
+  #html = new Map<string, string>()
+
+  keep(request: string, url: string): void {
+    this.#html.set(request, documentHtml(url))
+  }
+
+  read(request: string): BidiAnswer {
+    const html = this.#html.get(request)
+    this.#html.delete(request)
+    return html === undefined
+      ? { error: 'no such network data', message: request }
+      : { result: { bytes: { type: 'string', value: html } } }
+  }
 }

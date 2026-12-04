@@ -49,6 +49,7 @@ export function checkConformance(
     ...requestsListed(stream, truth),
     ...requestSourceServed(stream, truth),
     ...requestBodyKept(stream, truth),
+    ...pageHtmlKept(stream, truth),
     ...checkCallSites(stream, truth.scenarioFile),
     ...checkTestRows(stream),
     ...checkPageLevelAssertions(stream),
@@ -174,6 +175,22 @@ function requestBodyKept(stream: Stream, truth: GroundTruth): Violation[] {
       {
         rule: RULES.requestBodyKept,
         message: `${request.url}: the page read a ${body.length}-character body, the row carries ${request.responseBody === undefined ? 'none' : 'a different one'}`
+      }
+    ]
+  })
+}
+
+function pageHtmlKept(stream: Stream, truth: GroundTruth): Violation[] {
+  const pages = truth.requests.flatMap((r) => (r.html === undefined ? [] : [r]))
+  return pages.flatMap(({ url, html }) => {
+    const rows = stream.requests.filter((request) => request.url === url)
+    if (rows.some((row) => row.responseBody === html)) {
+      return []
+    }
+    return [
+      {
+        rule: RULES.pageHtmlKept,
+        message: `${url}: the browser kept the page's HTML, ${rows.length === 0 ? 'but the load is not listed' : 'its row carries none'}`
       }
     ]
   })

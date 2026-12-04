@@ -791,8 +791,10 @@ export class SessionCapturer extends SessionCapturerBase {
         size: response.bytesReceived
       }
       this.recordNetworkRequests([networkRequest])
+      return networkRequest
     } catch (err) {
       log.error(`handleNetworkResponseCompleted error: ${err}`)
+      return undefined
     }
   }
 
