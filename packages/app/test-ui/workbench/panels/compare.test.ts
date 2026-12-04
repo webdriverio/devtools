@@ -1,6 +1,7 @@
 import { BASELINE_API } from '@wdio/devtools-shared'
 import type {
   CommandLog,
+  NetworkRequest,
   PreservedAttempt,
   PreservedStep
 } from '@wdio/devtools-shared'
@@ -8,6 +9,7 @@ import type {
 import {
   baselineContext,
   commandContext,
+  networkRequestContext,
   selectedTestUidContext,
   suiteContext
 } from '@/controller/context.js'
@@ -74,6 +76,11 @@ const COMMAND_MARKER = '.marker.command'
 const DETAIL_PANEL = '.detail-panel'
 const DETAIL_BLOCK = '.detail-block'
 const DETAIL_HEADING = '.detail-block h4'
+const NETWORK_SECTION = '.net-section'
+const NETWORK_SUMMARY = '.net-summary'
+const NETWORK_ROW = '.net-row'
+const NETWORK_CELL = '.net-cell'
+const NETWORK_POSITION = 'button.net-position'
 
 /** WebDriver-level failure used by the focused marker fixtures. */
 const CLICK_ERROR = 'element click intercepted'
@@ -107,6 +114,7 @@ interface CompareInput {
   baselines?: Map<string, PreservedAttempt>
   selectedTestUid?: string
   liveCommands?: CommandLog[]
+  liveRequests?: NetworkRequest[]
   liveSuites?: Record<string, SuiteStatsFragment>[]
 }
 
@@ -190,6 +198,9 @@ async function mountCompare(input: CompareInput): Promise<DevtoolsCompare> {
   }
   if (input.liveCommands) {
     contexts.push({ context: commandContext, value: input.liveCommands })
+  }
+  if (input.liveRequests) {
+    contexts.push({ context: networkRequestContext, value: input.liveRequests })
   }
   if (input.liveSuites) {
     contexts.push({ context: suiteContext, value: input.liveSuites })
@@ -1370,6 +1381,128 @@ describe('wdio-devtools-compare', () => {
       })
 
       expect(scrolled).toHaveLength(0)
+    })
+  })
+
+  describe('network', () => {
+    const at = (ms: number) => RUN_START + ms
+    const raceCommands = [
+      commandLog({
+        command: 'url',
+        args: ['/'],
+        startTime: at(0),
+        timestamp: at(50)
+      }),
+      commandLog({
+        command: 'click',
+        args: ['#btn'],
+        startTime: at(300),
+        timestamp: at(320)
+      }),
+      commandLog({
+        command: 'getText',
+        args: ['#out'],
+        startTime: at(600),
+        timestamp: at(620)
+      })
+    ]
+    const request = (
+      url: string,
+      start: number,
+      duration: number,
+      extra: Partial<NetworkRequest> = {}
+    ): NetworkRequest => ({
+      id: `${url}-${start}-${duration}`,
+      url,
+      method: 'GET',
+      type: 'fetch',
+      status: 200,
+      timestamp: at(start),
+      startTime: start,
+      endTime: start + duration,
+      ...extra
+    })
+
+    function mountRace(
+      baselineRequests: NetworkRequest[],
+      liveRequests: NetworkRequest[]
+    ): Promise<DevtoolsCompare> {
+      return mountCompare({
+        baselines: baselineMap(
+          preservedAttempt({
+            commands: raceCommands,
+            steps: [],
+            networkRequests: baselineRequests,
+            test: { state: 'failed' }
+          })
+        ),
+        selectedTestUid: SELECTED_UID,
+        liveCommands: raceCommands,
+        liveRequests
+      })
+    }
+
+    const networkRows = (panel: DevtoolsCompare) =>
+      shadowAll(panel, NETWORK_ROW)
+    const cellsOf = (row: Element) => texts(row, NETWORK_CELL)
+
+    it('names a response that finished before the click in one run and after it in the other', async () => {
+      const panel = await mountRace(
+        [request('/api/user', 20, 100), request('/app.css', 10, 10)],
+        [request('/api/user', 20, 400), request('/app.css', 10, 10)]
+      )
+
+      expect(text(shadow(panel, NETWORK_SUMMARY))).toBe('1 differ · 1 match')
+      const [row] = networkRows(panel)
+      expect(text(shadow(row, 'code'))).toBe('GET /api/user')
+      expect(texts(row, MARKER)).toEqual(['order'])
+      expect(cellsOf(row)).toEqual([
+        '200 before 2. click',
+        '200 before 3. getText'
+      ])
+    })
+
+    it('lists a request only one run made', async () => {
+      const panel = await mountRace([request('/api/retry', 400, 20)], [])
+
+      const [row] = networkRows(panel)
+      expect(texts(row, MARKER)).toEqual(['one run only'])
+      expect(cellsOf(row)).toEqual(['200 before 3. getText', 'not requested'])
+    })
+
+    it('renders no network section when neither run made a request', async () => {
+      const panel = await mountRace([], [])
+
+      expect(shadowAll(panel, NETWORK_SECTION)).toHaveLength(0)
+    })
+
+    it('swaps the network columns with the command columns', async () => {
+      const panel = await mountRace([request('/api/retry', 400, 20)], [])
+      await clickAction(panel, SWAP_BUTTON)
+
+      expect(cellsOf(networkRows(panel)[0])).toEqual([
+        'not requested',
+        '200 before 3. getText'
+      ])
+    })
+
+    it('expands the command a response finished before when its position is clicked', async () => {
+      const scrolled = recordScrolls()
+      const panel = await mountRace(
+        [request('/api/user', 20, 100)],
+        [request('/api/user', 20, 400)]
+      )
+      const position = shadow<HTMLButtonElement>(
+        networkRows(panel)[0],
+        NETWORK_POSITION
+      )
+      position?.click()
+      await settle(panel)
+
+      expect(shadowAll(panel, DETAIL_PANEL)).toHaveLength(1)
+      expect(
+        scrolled[scrolled.length - 1]?.getAttribute('data-row-index')
+      ).toBe('1')
     })
   })
 })
