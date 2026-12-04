@@ -170,7 +170,9 @@ function addTestEvents(
         {
           [attr.ATTR_URL_PATH]: urlPath(request.url),
           [attr.ATTR_HTTP_METHOD]: request.method,
-          [attr.ATTR_NETWORK_STATUS]: request.status ?? -1
+          ...(request.status
+            ? { [attr.ATTR_HTTP_RESPONSE_STATUS_CODE]: request.status }
+            : {})
         },
         new Date(request.startTime)
       )

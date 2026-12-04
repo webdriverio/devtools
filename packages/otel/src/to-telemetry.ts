@@ -131,7 +131,7 @@ function cappedFailure(
   )
 }
 
-function status(state: string): string {
+function status(state: string | undefined): string | undefined {
   if (state === STATE_PASSED) {
     return attr.TEST_CASE_RESULT_STATUS_PASS
   }
@@ -161,14 +161,15 @@ function testAttributes(
   attempt: number,
   extra: Record<string, string | number>
 ): Record<string, string | number> {
+  const resultStatus = status(state)
   return {
     [attr.ATTR_TEST_CASE_NAME]: test.title,
     [attr.ATTR_TEST_SUITE_NAME]: test.specFile,
     [attr.ATTR_SESSION_ID]: run.sessionId,
     [attr.ATTR_DEVTOOLS_TEST_UID]: test.uid,
     ...browserAttributes(run),
-    ...(state !== undefined
-      ? { [attr.ATTR_TEST_CASE_RESULT_STATUS]: status(state) }
+    ...(resultStatus !== undefined
+      ? { [attr.ATTR_TEST_CASE_RESULT_STATUS]: resultStatus }
       : {}),
     [attr.ATTR_TEST_ATTEMPT]: attempt,
     [attr.ATTR_RUN_ID]: run.runId,
@@ -287,9 +288,6 @@ function prepareRoot(
   const errorMessage = errorMessageOf(view, facts)
   const attributes = testAttributes(test, run, view.state, view.attempt, {
     ...timingAttributes(test, view, span),
-    ...(errorMessage !== undefined
-      ? { [attr.ATTR_ERROR_MESSAGE]: errorMessage }
-      : {}),
     ...(view.final ? finalExtra : {})
   })
   return {
