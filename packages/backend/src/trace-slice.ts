@@ -14,6 +14,8 @@
  * overlap, which one driver in one process cannot do.
  */
 
+import { networkRequestWindow } from '@wdio/devtools-shared'
+
 import type { ActiveRun, TimeWindowNode } from './baseline/types.js'
 
 /** One test's own view of the run. */
@@ -65,7 +67,7 @@ export function sliceRunByTest(run: Readonly<ActiveRun>): RunSlice[] {
           within(e.timestamp, start, end)
         ),
         networkRequests: run.networkRequests.filter((e) =>
-          within(e.startTime ?? e.timestamp, start, end)
+          within(networkRequestWindow(e).start, start, end)
         ),
         mutations: run.mutations.filter((e) => within(e.timestamp, start, end)),
         actionSnapshots: run.actionSnapshots.filter((e) =>

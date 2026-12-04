@@ -340,7 +340,9 @@ export interface NetworkRequest {
   cookies?: unknown[]
   status?: number
   statusText?: string
+  /** Epoch ms for every source; a driver row may stamp when its response arrived. */
   timestamp: number
+  /** Per-source clock (epoch, Node's or the page's `performance.now()`, CDP monotonic); compare via `networkRequestWindow`. */
   startTime: number
   endTime?: number
   time?: number
