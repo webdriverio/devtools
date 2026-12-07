@@ -314,8 +314,8 @@ export class SessionCapturer extends SessionCapturerBase {
     this.#retryTracker.recordCapture(sig, id)
   }
 
-  /** Closes a wait left open when its test or step ended, with that test's failure or as passed; an assertion failure stays on its own row. */
-  closeOpenWait(id: number, testError: unknown, endedAt: number): void {
+  /** Closes a wait or page load left running when its test or step ended, with that test's failure or as passed; an assertion failure stays on its own row. */
+  closeOpenRow(id: number, testError: unknown, endedAt: number): void {
     this.#restoreWaitSelector(id)
     this.#waitRows.closeOpen(id, toCommandError(testError), endedAt)
     this.#retryTracker.reset()

@@ -630,6 +630,22 @@ describe('a wait whose afterCommand WDIO skipped is closed when its test ends (#
     expect(closes.indexOf(inner.id)).toBeLessThan(closes.lastIndexOf(outer.id))
   })
 
+  it('closes a page load still running when its test ends, with the test error, and ignores its late afterCommand', async () => {
+    await before('url', ['https://example.com'])
+    const [running] = rows()
+    expect(running.running).toBe(true)
+
+    await endTest(TIMEOUT)
+    const [ended] = rows()
+    expect(ended).toMatchObject({ command: 'url', id: running.id })
+    expect(ended.running).toBeUndefined()
+    expect(ended.error?.message).toBe(TIMEOUT.message)
+    expect(closed(running.id!)).toBe(true)
+
+    await after('url', ['https://example.com'])
+    expect(rows().filter((r) => r.command === 'url')).toEqual([ended])
+  })
+
   it('closes a wait as passed when its afterCommand was skipped and its test passed', async () => {
     const gated = wdioHookGate()
     const release = heldScreenshot()

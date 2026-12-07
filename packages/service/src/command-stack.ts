@@ -203,11 +203,17 @@ export class CommandStack {
     }
   }
 
-  /** The waits still open, innermost first, forgetting them and every frame: WDIO skips a wait's afterCommand when its timer fires while another hook runs. */
-  takeOpenWaits(): number[] {
-    const ids = this.#waits.map((wait) => wait.id).reverse()
+  /**
+   * The running rows still open, innermost wait first, then a page command still loading, forgetting every frame: WDIO
+   * skips a wait's afterCommand when its timer fires while another hook runs, and a page load can outlast its test.
+   */
+  takeOpenRows(): number[] {
+    const waits = this.#waits.map((wait) => wait.id).reverse()
+    const pageCommands = this.#topLevel.flatMap((frame) =>
+      frame.rowId === undefined ? [] : [frame.rowId]
+    )
     this.reset()
-    return ids
+    return [...waits, ...pageCommands]
   }
 
   reset(): void {

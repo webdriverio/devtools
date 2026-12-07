@@ -532,7 +532,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     scenario?: { steps?: readonly { id?: string }[] },
     result?: { error?: unknown; passed?: boolean }
   ) {
-    await this.#closeOpenWaits(result?.error, Date.now())
+    await this.#closeOpenRows(result?.error, Date.now())
     this.#currentStepUid = undefined
     this.#assertionTracker.handleOutcome(result?.error)
     // Cucumber runs AfterStep hooks before the user's After hooks, which can end
@@ -574,7 +574,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
   ) {
     // Read before the hook settle below, which is the service's teardown, not the scenario's.
     const endTime = Date.now()
-    await this.#closeOpenWaits(result?.error, endTime)
+    await this.#closeOpenRows(result?.error, endTime)
     const { uri, name, astNodeIds } = world?.pickle ?? {}
     const uid =
       uri && name ? cucumberScenarioUid(uri, name, astNodeIds) : undefined
@@ -597,7 +597,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     result?: TestOutcomeResult
   ) {
     const endTime = Date.now()
-    await this.#closeOpenWaits(result?.error, endTime)
+    await this.#closeOpenRows(result?.error, endTime)
     this.#assertionTracker.handleOutcome(result?.error)
     const testTitle = test?.fullTitle || test?.title
     const uid = testTitle ? testMetadataUid(test?.file, testTitle) : undefined
@@ -798,15 +798,15 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     return undefined
   }
 
-  /** Before the outcome marks a row and the slice is flushed, so the wait carries the failure rather than its last poll. */
-  async #closeOpenWaits(error: unknown, endedAt: number) {
+  /** Before the outcome marks a row and the slice is flushed, so a wait or page load carries the failure rather than its last poll. */
+  async #closeOpenRows(error: unknown, endedAt: number) {
     if (!(await this.#hooksInFlight.settled(HOOKS_SETTLE_TIMEOUT_MS))) {
       log.warn(
         `a command hook was still running ${HOOKS_SETTLE_TIMEOUT_MS} ms after its test ended`
       )
     }
-    for (const id of this.#commandStack.takeOpenWaits()) {
-      this.#sessionCapturer.closeOpenWait(id, error, endedAt)
+    for (const id of this.#commandStack.takeOpenRows()) {
+      this.#sessionCapturer.closeOpenRow(id, error, endedAt)
     }
   }
 
