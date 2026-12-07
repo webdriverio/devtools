@@ -75,6 +75,22 @@ afterAll(() => {
   }
 })
 
+/** What a failed `expect(text).toContain('never')` throws: the bundled Jest matcher's error, called from a spec. */
+function plainMatcherError(): Error {
+  const error = Object.assign(
+    new Error(
+      'expect(received).toContain(expected) // indexOf\n\nExpected substring: "never"\nReceived string:    "some text"'
+    ),
+    { matcherResult: { pass: false } }
+  )
+  error.stack = [
+    'Error: expect(received).toContain(expected)',
+    '    at Object.toContain (/project/node_modules/expect/build/index.js:1:1)',
+    '    at Context.<anonymous> (/project/specs/scroll.e2e.ts:9:19)'
+  ].join('\n')
+  return error
+}
+
 describe('DevtoolsService — expect.* assertion rows', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -258,6 +274,52 @@ describe('DevtoolsService — expect.* assertion rows', () => {
     const entry = capturer.captureMatcherCommand.mock.calls[0]![0]
     expect(entry.command).toBe('expect.toBeDisplayed')
     expect(entry.error.message).toContain('element not found')
+  })
+
+  it('gives a failed expect on a plain value, which fires no hook, its own row at the expect call', async () => {
+    const service = new DevToolsHookService({ mode: 'live' })
+    await service.before({} as never, [], mockBrowser)
+
+    await service.afterTest({ file: '/s.ts' } as never, undefined, {
+      error: plainMatcherError()
+    } as never)
+
+    const entry = capturer.captureMatcherCommand.mock.calls[0]![0]
+    expect(entry.command).toBe('expect.toContain')
+    expect(entry.args).toEqual([])
+    expect(entry.error.message).toContain('Expected substring: "never"')
+    expect(entry.callSource).toBe('/project/specs/scroll.e2e.ts:9')
+    expect(entry.screenshot).toBe('SHOT')
+    expect(capturer.failLastAction).not.toHaveBeenCalled()
+  })
+
+  it('records a plain-value failure in the next test after an earlier test recorded its own', async () => {
+    capturer.coalesceAssertionIntoLastRead.mockReturnValue(true)
+    const service = new DevToolsHookService({ mode: 'live' })
+    await service.before({} as never, [], mockBrowser)
+
+    service.beforeAssertion({ matcherName: 'toHaveText', expectedValue: 'Hi' })
+    await service.afterAssertion({
+      matcherName: 'toHaveText',
+      expectedValue: 'Hi',
+      result: { pass: false, message: () => 'nope' }
+    })
+    await service.afterTest({ file: '/s.ts' } as never, undefined, {
+      error: Object.assign(new Error('nope'), {
+        matcherResult: { pass: false }
+      })
+    } as never)
+    expect(capturer.captureMatcherCommand).not.toHaveBeenCalled()
+
+    service.beforeTest({ file: '/s.ts', title: 'next', fullTitle: 'next' })
+    await service.afterTest({ file: '/s.ts' } as never, undefined, {
+      error: plainMatcherError()
+    } as never)
+
+    expect(capturer.captureMatcherCommand).toHaveBeenCalledTimes(1)
+    expect(capturer.captureMatcherCommand.mock.calls[0]![0].command).toBe(
+      'expect.toContain'
+    )
   })
 
   it('nested matcher aliases fold once (toBeChecked→toBeSelected)', async () => {

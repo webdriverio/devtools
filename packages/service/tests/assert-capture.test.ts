@@ -10,7 +10,9 @@ import {
   expectAssertionToCommandLog,
   toCommandError,
   wireAssertCapture,
-  assertionWasNegated
+  assertionWasNegated,
+  matcherNameOf,
+  plainMatcherFailureToCommandLog
 } from '../src/assert-capture.js'
 import type { SessionCapturer } from '../src/session.js'
 
@@ -304,5 +306,86 @@ Received: "foo"`
 
   it('answers false for an empty message', () => {
     expect(assertionWasNegated(undefined, false)).toBe(false)
+  })
+})
+
+describe('matcherNameOf', () => {
+  it('reads the matcher from the hint line, its modifiers included', () => {
+    expect(
+      matcherNameOf(
+        'expect(received).toContain(expected) // indexOf',
+        undefined
+      )
+    ).toBe('toContain')
+    expect(
+      matcherNameOf('expect(received).not.toBe(expected) // Object.is', 'toBe')
+    ).toBe('not.toBe')
+    expect(
+      matcherNameOf('expect(received).resolves.toEqual(expected)', undefined)
+    ).toBe('resolves.toEqual')
+    expect(matcherNameOf('expect(received).toBeFalsy()', undefined)).toBe(
+      'toBeFalsy'
+    )
+  })
+
+  it('reads through the colours of a terminal message', () => {
+    expect(
+      matcherNameOf(
+        '\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m',
+        undefined
+      )
+    ).toBe('toBe')
+  })
+
+  it("falls back to the result's name, then to none", () => {
+    expect(matcherNameOf('values differ', 'toEqual')).toBe('toEqual')
+    expect(matcherNameOf('values differ', undefined)).toBeUndefined()
+  })
+})
+
+describe('plainMatcherFailureToCommandLog', () => {
+  const failure = (matcherResult: object, message: string) =>
+    Object.assign(new Error(message), {
+      matcherResult,
+      stack: `Error: ${message}\n    at Context.<anonymous> (/project/specs/a.e2e.ts:12:7)`
+    })
+
+  it("is a failing expect row with the matcher's expected value, at the expect call", () => {
+    const entry = plainMatcherFailureToCommandLog(
+      failure(
+        { pass: false, name: 'toBe', expected: 2, actual: 1 },
+        'expect(received).toBe(expected) // Object.is equality'
+      ),
+      'test-1'
+    )
+
+    expect(entry).toMatchObject({
+      command: 'expect.toBe',
+      args: [2],
+      callSource: '/project/specs/a.e2e.ts:12',
+      testUid: 'test-1'
+    })
+    expect(entry?.error?.message).toBe(
+      'expect(received).toBe(expected) // Object.is equality'
+    )
+  })
+
+  it('names an unrecognised matcher message an assertion', () => {
+    expect(
+      plainMatcherFailureToCommandLog(
+        failure({ pass: false }, 'values differ'),
+        undefined
+      )?.command
+    ).toBe('expect.assertion')
+  })
+
+  it('is undefined for an error that is not a matcher failure', () => {
+    expect(
+      plainMatcherFailureToCommandLog(new Error('boom'), undefined)
+    ).toBeUndefined()
+    expect(plainMatcherFailureToCommandLog('boom', undefined)).toBeUndefined()
+    expect(
+      plainMatcherFailureToCommandLog(undefined, undefined)
+    ).toBeUndefined()
   })
 })

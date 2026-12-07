@@ -7,12 +7,14 @@ import { errorMessage } from '@wdio/devtools-core'
 import {
   capturesTrace,
   observesPage,
-  type ActionSnapshot
+  type ActionSnapshot,
+  type CommandLog
 } from '@wdio/devtools-shared'
 import {
   captureExpectFailure,
   expectAssertionToCommandLog,
   isMatcherReadCommand,
+  plainMatcherFailureToCommandLog,
   type ExpectAssertion
 } from './assert-capture.js'
 import { pushActionSnapshotAt } from './action-snapshot.js'
@@ -56,6 +58,9 @@ export class AssertionTracker {
    *  a failing expect.<matcher> row instead of leaving a raw read. */
   #pendingAssertion?: PendingAssertion
 
+  /** A failing matcher row was recorded for the current test, so its error needs no other row. */
+  #failureRecorded = false
+
   constructor(ctx: AssertionTrackerContext) {
     this.#ctx = ctx
   }
@@ -77,6 +82,7 @@ export class AssertionTracker {
   reset(): void {
     this.#assertionDepth = 0
     this.#pendingAssertion = undefined
+    this.#failureRecorded = false
   }
 
   /**
@@ -137,11 +143,17 @@ export class AssertionTracker {
     entry.stepUid = this.#ctx.getStepUid()
     // The row spans the matcher from its start, its retries included.
     entry.startTime = startedAt ?? entry.startTime
+    this.#failureRecorded ||= entry.error !== undefined
     if (capturer.coalesceAssertionIntoLastRead(entry, isMatcherReadCommand)) {
       return
     }
     // No matcher read to fold into (a value matcher like toBe(x), or the read
     // hard-threw): emit a fresh row with its own screenshot + trace snapshot.
+    await this.#recordFreshRow(entry)
+  }
+
+  /** Records an assertion row of its own, with the screenshot and trace snapshot an action row gets. */
+  async #recordFreshRow(entry: CommandLog): Promise<void> {
     const browser = this.#ctx.getBrowser()
     if (browser && !isAppiumSession(browser)) {
       try {
@@ -162,19 +174,29 @@ export class AssertionTracker {
         this.#ctx.actionSnapshots
       )
     }
-    capturer.captureMatcherCommand(entry)
+    this.#ctx.getCapturer().captureMatcherCommand(entry)
   }
 
   /** Route a test/step failure to assertion capture. A matcher that hard-threw
    *  (element never resolved) left an armed pendingAssertion because
-   *  afterAssertion never fired — synthesize its failing expect row. Any other
-   *  failure just marks the last action with the error. */
-  handleOutcome(error: unknown): void {
+   *  afterAssertion never fired — synthesize its failing expect row. A failed
+   *  `expect` on a plain value fires no hook at all, so its row is made from the
+   *  error. Any other failure just marks the last action with the error. */
+  async handleOutcome(error: unknown): Promise<void> {
     if (!this.#capturing()) {
       return
     }
     if (this.#pendingAssertion) {
       this.#finalizePendingAssertion(error)
+      return
+    }
+    const plainMatcher = this.#failureRecorded
+      ? undefined
+      : plainMatcherFailureToCommandLog(error, this.#ctx.getTestUid())
+    if (plainMatcher) {
+      plainMatcher.stepUid = this.#ctx.getStepUid()
+      this.#failureRecorded = true
+      await this.#recordFreshRow(plainMatcher)
       return
     }
     this.#captureExpectFailure(error)
@@ -214,6 +236,7 @@ export class AssertionTracker {
     )
     entry.stepUid = pending.stepUid
     entry.startTime = pending.startedAt
+    this.#failureRecorded = true
     const capturer = this.#ctx.getCapturer()
     if (
       capturer.coalesceAssertionIntoLastRead(entry, isMatcherReadCommand, true)

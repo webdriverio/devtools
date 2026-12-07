@@ -1,9 +1,10 @@
-// Assertion capture wiring for the WDIO worker: node:assert patching plus
-// marking the failing action when an expect-webdriverio matcher throws.
+// Assertion capture wiring for the WDIO worker: node:assert patching, the row of
+// a failed `expect` on a plain value, and marking the failing action otherwise.
 
 import logger from '@wdio/logger'
 import {
   capturedAssertToCommandLog,
+  getCallSourceFromStack,
   matcherAssertionToCommandLog,
   patchNodeAssert,
   resolveAssertTargetFromArgs,
@@ -237,6 +238,57 @@ export function expectAssertionToCommandLog(
       // Inverted for `.not`, so a passing negated matcher is a passing row.
       passed: negated ? !rawPass : rawPass,
       message: result.message
+    },
+    testUid
+  )
+}
+
+/** The hint line a Jest-style matcher message starts with: `expect(received).not.toBe(expected)`. */
+const MATCHER_HINT =
+  /^expect\([^)]*\)((?:\.(?:not|resolves|rejects))*)\.(\w+)\(/
+
+/** The matcher a failed `expect` names in its message, its `.not` included (`not.toBe`), or the one its result carries. */
+export function matcherNameOf(
+  message: string,
+  resultName: unknown
+): string | undefined {
+  const hint = MATCHER_HINT.exec(stripAnsi(message).trimStart())
+  if (hint) {
+    return `${hint[1].slice(1)}${hint[1] ? '.' : ''}${hint[2]}`
+  }
+  return typeof resultName === 'string' ? resultName : undefined
+}
+
+/**
+ * The failing `expect.<matcher>` row for an `expect` on a plain value
+ * (`expect(text).toContain('x')`). Such a matcher is the bundled Jest one, not
+ * an expect-webdriverio matcher, so no assertion hook fires and nothing else
+ * records it. Its row is placed at the `expect` call, read from the error's
+ * stack. Undefined for an error that is not a matcher's.
+ */
+export function plainMatcherFailureToCommandLog(
+  error: unknown,
+  testUid: string | undefined
+): CommandLog | undefined {
+  if (!error || typeof error !== 'object') {
+    return undefined
+  }
+  const { matcherResult, message, stack } = error as {
+    matcherResult?: { expected?: unknown; name?: unknown }
+    message?: string
+    stack?: string
+  }
+  if (!matcherResult || typeof matcherResult !== 'object') {
+    return undefined
+  }
+  const text = stripAnsi(message ?? '')
+  return matcherAssertionToCommandLog(
+    {
+      method: matcherNameOf(text, matcherResult.name) ?? 'assertion',
+      args: 'expected' in matcherResult ? [matcherResult.expected] : [],
+      passed: false,
+      message: text,
+      callSource: getCallSourceFromStack(stack).callSource
     },
     testUid
   )
