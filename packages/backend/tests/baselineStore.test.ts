@@ -524,6 +524,25 @@ describe('baselineStore', () => {
     const snap = baselineStore.snapshot(SUITE_UID, 'suite')!
     expect(snap.test.state).toBe('running')
   })
+  it('keeps the browser a test ran on once it ends, whatever session starts next', () => {
+    const metadata = (browserName: string) =>
+      baselineStore.recordEvent('metadata', { capabilities: { browserName } })
+    metadata('firefox')
+    baselineStore.recordEvent('suites', suite({ start: 100 }))
+    baselineStore.recordEvent('suites', suite({ start: 100, end: 200 }))
+    metadata('chrome')
+    baselineStore.recordEvent('suites', suite({ start: 100, end: 200 }))
+    baselineStore.recordEvent('commands', [
+      { timestamp: 150, command: 'click', args: [], testUid: TEST_UID }
+    ])
+
+    expect(baselineStore.snapshot(TEST_UID, 'test')?.browserName).toBe(
+      'firefox'
+    )
+    // A rerun of the test starts a new attempt, which takes the session it runs on.
+    baselineStore.recordEvent('suites', suite({ start: 300, end: 400 }))
+    expect(baselineStore.snapshot(TEST_UID, 'test')?.browserName).toBe('chrome')
+  })
 })
 
 // Preserve & Rerun never needed either of these, so both were dropped on the

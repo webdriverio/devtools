@@ -1405,7 +1405,7 @@ describe('wdio-devtools-compare', () => {
     it('shows what the latest run met but offers no rerun inside a popout window', async () => {
       const panel = await mountInPopoutWindow()
 
-      expect(text(shadow(panel, NETWORK_BADGE))).toBe('Live network')
+      expect(text(shadow(panel, NETWORK_BADGE))).toBe('Rerun live')
       expect(shadowAll(panel, REPLAY_BUTTON)).toHaveLength(0)
       expect(shadowAll(panel, RERUN_LIVE_BUTTON)).toHaveLength(0)
     })
