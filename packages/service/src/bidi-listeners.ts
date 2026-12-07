@@ -52,6 +52,19 @@ export async function attachBidiListeners(
     capturer.handleLogEntryAdded(event as unknown as BidiLogEntry)
   })
 
+  await subscribeResponseStarted(browser)
+
+  log.info('✓ BiDi network + log event listeners registered')
+}
+
+/**
+ * Subscribe the one network event WDIO leaves unsubscribed. A subscription
+ * belongs to its session, so this runs again after `reloadSession`; WDIO then
+ * re-subscribes only its own events.
+ */
+export async function subscribeResponseStarted(
+  browser: WebdriverIO.Browser
+): Promise<void> {
   try {
     await browser.sessionSubscribe({ events: ['network.responseStarted'] })
   } catch (err) {
@@ -59,6 +72,4 @@ export async function attachBidiListeners(
       `BiDi network.responseStarted unavailable; a request the browser answers and then cancels reads as status 0: ${errorMessage(err)}`
     )
   }
-
-  log.info('✓ BiDi network + log event listeners registered')
 }

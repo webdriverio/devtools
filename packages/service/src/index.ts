@@ -65,7 +65,10 @@ import {
   isUserSpecFile
 } from './utils.js'
 import { ScreencastLifecycle } from './screencast-lifecycle.js'
-import { attachBidiListeners } from './bidi-listeners.js'
+import {
+  attachBidiListeners,
+  subscribeResponseStarted
+} from './bidi-listeners.js'
 import { type ServiceOptions, TraceType } from './types.js'
 import type { GetSnapshotOptions, GetSnapshotResult } from '@wdio/elements'
 import {
@@ -1191,6 +1194,9 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     this.#sessionCapturer.resetScriptInjection()
     this.#forgetFinalFrame()
     await this.#ensureInjected('reloadSession')
+    if (this.#browser?.isBidi && observesPage(this.#options.mode)) {
+      await subscribeResponseStarted(this.#browser)
+    }
     await this.#nativeNetwork?.start(this.#browser)
 
     await this.#screencast.handleReload(oldSessionId)

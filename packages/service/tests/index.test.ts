@@ -12,7 +12,10 @@ import {
   selectorForReadValue
 } from '@wdio/devtools-core'
 import DevToolsHookService from '../src/index.js'
-import { attachBidiListeners } from '../src/bidi-listeners.js'
+import {
+  attachBidiListeners,
+  subscribeResponseStarted
+} from '../src/bidi-listeners.js'
 import { specFrameBelow } from '../src/call-source.js'
 import type * as CallSource from '../src/call-source.js'
 
@@ -66,7 +69,8 @@ const mockSessionCapturerInstance = {
 }
 
 vi.mock('../src/bidi-listeners.js', () => ({
-  attachBidiListeners: vi.fn()
+  attachBidiListeners: vi.fn(),
+  subscribeResponseStarted: vi.fn()
 }))
 
 vi.mock('../src/session.js', () => ({
@@ -706,6 +710,15 @@ describe('DevtoolsService - Screencast Integration', () => {
     expect(mockScreencastRecorder.stop).toHaveBeenCalled()
     expect(ScreencastRecorder).toHaveBeenCalled()
     expect(mockScreencastRecorder.start).toHaveBeenCalledWith(mockBrowser)
+  })
+
+  // A BiDi subscription belongs to its session; WDIO re-subscribes only its own events.
+  it('onReload subscribes network.responseStarted on the new session', async () => {
+    service = new DevToolsHookService({ mode: 'live' })
+    await service.before({} as any, [], mockBrowser)
+    vi.clearAllMocks()
+    await service.onReload('old-session', 'new-session')
+    expect(subscribeResponseStarted).toHaveBeenCalledWith(mockBrowser)
   })
 
   // #352 mapped `addValue` into ACTION_MAP. It was excluded because WDIO fires it

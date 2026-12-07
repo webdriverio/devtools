@@ -1,5 +1,8 @@
 import { describe, it, expect, vi } from 'vitest'
-import { attachBidiListeners } from '../src/bidi-listeners.js'
+import {
+  attachBidiListeners,
+  subscribeResponseStarted
+} from '../src/bidi-listeners.js'
 import type { SessionCapturer } from '../src/session.js'
 
 function fakeBrowser(subscribe: () => Promise<void>) {
@@ -51,5 +54,22 @@ describe('attachBidiListeners', () => {
       'network.fetchError',
       'log.entryAdded'
     ])
+  })
+})
+
+describe('subscribeResponseStarted', () => {
+  it('subscribes the event on the browser’s current session', async () => {
+    const { browser } = fakeBrowser(async () => {})
+    await subscribeResponseStarted(browser)
+    expect(browser.sessionSubscribe).toHaveBeenCalledWith({
+      events: ['network.responseStarted']
+    })
+  })
+
+  it('resolves when the browser refuses it', async () => {
+    const { browser } = fakeBrowser(async () => {
+      throw new Error('unknown event')
+    })
+    await expect(subscribeResponseStarted(browser)).resolves.toBeUndefined()
   })
 })
