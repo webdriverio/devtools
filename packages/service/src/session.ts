@@ -351,6 +351,7 @@ export class SessionCapturer extends SessionCapturerBase {
 
   /** Sends a wait as a running row (no result, no error) carrying a fresh `id`, so what it issues can name it while it runs. */
   openWait(entry: CommandLog): number {
+    entry.running = true
     entry.callSource ??= this.#resolveUserStackFrame().absolutePath
     decorateSelector(
       entry,
@@ -361,6 +362,19 @@ export class SessionCapturer extends SessionCapturerBase {
     const id = this.#waitRows.send(entry)
     this.#waitSelectors.set(id, this.#lastSelector)
     return id
+  }
+
+  /** Sends a page-changing command as a running row while the page loads, so a slow navigation shows at once; its finished row replaces it by id. */
+  openCommand(entry: CommandLog): number {
+    entry.running = true
+    entry.callSource ??= this.#resolveUserStackFrame().absolutePath
+    decorateSelector(
+      entry,
+      String(entry.command),
+      entry.args,
+      selectorForCommand(entry.args, this.#lastSelector)
+    )
+    return this.#waitRows.send(entry)
   }
 
   /** Ingest a node:assert row through the same retry-collapsing path driver

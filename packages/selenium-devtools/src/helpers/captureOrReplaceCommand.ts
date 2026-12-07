@@ -11,6 +11,12 @@ function applyCapturedFields(
   attempt: number | undefined
 ): void {
   entry.startTime = cmd.startTime
+  // A replacement rewrites the running row in place, so the flag is cleared, not just left unset.
+  if (cmd.running) {
+    entry.running = true
+  } else {
+    delete entry.running
+  }
   if (cmd.selector) {
     entry.selector = cmd.selector
   }

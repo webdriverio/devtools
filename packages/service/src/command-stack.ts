@@ -7,6 +7,8 @@ export type CommandFrame = {
   command: string
   callSource?: string
   startTimestamp: number
+  /** The running row sent when it started, which its finished row replaces. */
+  rowId?: number
 }
 
 /** Where a captured row sits: `id` is the wait it closes, `parentId` the wait that issued it. */
@@ -167,9 +169,14 @@ export class CommandStack {
     const wait = this.#waits.at(-1)
     if (!wait) {
       const frame = this.#topLevel.at(-1)
-      return frame?.command === command
-        ? { frame: this.#topLevel.pop()!, nesting: {} }
-        : undefined
+      if (frame?.command !== command) {
+        return undefined
+      }
+      this.#topLevel.pop()
+      return {
+        frame,
+        nesting: frame.rowId === undefined ? {} : { id: frame.rowId }
+      }
     }
     if (issuedByService) {
       return undefined

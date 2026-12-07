@@ -236,6 +236,8 @@ export interface CommandLog {
   selector?: string
   /** The trace action's `callId` this row was read from; set by the trace reader, and what a player deep link names. */
   callId?: string
+  /** Sent while the command is still executing (a wait, or a page load in WebdriverIO); the row that replaces it when it ends carries none. */
+  running?: boolean
 }
 
 /**

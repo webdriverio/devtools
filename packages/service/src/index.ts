@@ -843,6 +843,26 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     this.#commandStack.open(frame, id, frames, args)
   }
 
+  /** Shows a page-changing command in the live dashboard as soon as it starts: it waits on the page, which can take seconds. */
+  #openIfPageChange(frame: CommandFrame, args: unknown[]) {
+    if (
+      !startsBackend(this.#options.mode) ||
+      !PAGE_TRANSITION_COMMANDS.includes(frame.command) ||
+      isWaitCommand(frame.command)
+    ) {
+      return
+    }
+    frame.rowId = this.#sessionCapturer.openCommand({
+      command: frame.command,
+      args,
+      timestamp: frame.startTimestamp,
+      startTime: frame.startTimestamp,
+      callSource: frame.callSource,
+      testUid: this.#currentTestUid,
+      stepUid: this.#currentStepUid
+    })
+  }
+
   /** Pushes the frame of a command that will be a row, opening it when it is a wait; true for a top-level user command. */
   #enterCommand(
     command: string,
@@ -868,6 +888,9 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     )
     if (entered) {
       this.#openIfWait(entered.frame, args, entered.frames)
+      if (parentId === undefined) {
+        this.#openIfPageChange(entered.frame, args)
+      }
     }
     return Boolean(entered) && parentId === undefined
   }
