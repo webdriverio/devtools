@@ -35,6 +35,6 @@ Three sources: driver-side (BiDi, Nightwatch's Chrome performance log), the coll
 
 - Without BiDi, a failed patched call reads as `unknown`, not failed.
 - Chrome: the log also lists patched fetch/XHR calls, and the ledger can spend on another request to the same URL; the cost is a row's shape, not a request.
-- Python and selenium-devtools withhold the page batch once BiDi serves (bodies lost); the service keeps patched rows beside BiDi's.
+- Python and selenium-devtools withhold the page batch once BiDi serves (bodies lost). The service, and Nightwatch with BiDi on, keep patched rows beside BiDi's (`skipResourceTimingRequests` only), so each fetch/XHR is listed twice: BiDi's row with the request headers, the patched row with the body.
 - A drain before a page's first BiDi event can pass that page's rows once; Nightwatch clears its flags at session rotation, so loads before re-attach can be listed twice.
 - Native: no timing (stamped at first read); launch traffic before the listener starts is not listed.
