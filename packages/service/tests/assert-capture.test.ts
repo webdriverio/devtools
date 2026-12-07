@@ -12,6 +12,7 @@ import {
   wireAssertCapture,
   assertionWasNegated,
   matcherNameOf,
+  failureMessageOf,
   plainMatcherFailureToCommandLog
 } from '../src/assert-capture.js'
 import type { SessionCapturer } from '../src/session.js'
@@ -343,6 +344,33 @@ describe('matcherNameOf', () => {
   })
 })
 
+/** What WDIO's Cucumber adapter hands afterStep for a failed `expect(text).toContain('never')`: Cucumber's formatted error, message then frames. */
+const CUCUMBER_MATCHER_FAILURE = [
+  'Error: expect(received).toContain(expected) // indexOf',
+  '',
+  'Expected substring: "never"',
+  'Received string:    "some text"',
+  '    at World.<anonymous> (/project/features/steps.ts:14:7)'
+].join('\n')
+
+describe('failureMessageOf', () => {
+  it("is an error's message", () => {
+    expect(failureMessageOf(new Error('values differ'))).toBe('values differ')
+  })
+
+  it("is the message part of Cucumber's formatted string, without its name or frames", () => {
+    expect(failureMessageOf(CUCUMBER_MATCHER_FAILURE)).toBe(
+      'expect(received).toContain(expected) // indexOf\n\nExpected substring: "never"\nReceived string:    "some text"'
+    )
+  })
+
+  it('is undefined when there is no message', () => {
+    expect(failureMessageOf(undefined)).toBeUndefined()
+    expect(failureMessageOf('')).toBeUndefined()
+    expect(failureMessageOf({})).toBeUndefined()
+  })
+})
+
 describe('plainMatcherFailureToCommandLog', () => {
   const failure = (matcherResult: object, message: string) =>
     Object.assign(new Error(message), {
@@ -377,6 +405,32 @@ describe('plainMatcherFailureToCommandLog', () => {
         undefined
       )?.command
     ).toBe('expect.assertion')
+  })
+
+  it("reads Cucumber's string form of a matcher failure, which carries no matcherResult", () => {
+    const entry = plainMatcherFailureToCommandLog(
+      CUCUMBER_MATCHER_FAILURE,
+      'test-1'
+    )
+
+    expect(entry).toMatchObject({
+      command: 'expect.toContain',
+      args: [],
+      callSource: '/project/features/steps.ts:14',
+      testUid: 'test-1'
+    })
+    expect(entry?.error?.message).toBe(
+      'expect(received).toContain(expected) // indexOf\n\nExpected substring: "never"\nReceived string:    "some text"'
+    )
+  })
+
+  it('takes no string without the matcher hint as a matcher failure', () => {
+    expect(
+      plainMatcherFailureToCommandLog(
+        'Error: Expect $(`h1`) to have text\n    at World.<anonymous> (/project/features/steps.ts:14:7)',
+        undefined
+      )
+    ).toBeUndefined()
   })
 
   it('is undefined for an error that is not a matcher failure', () => {

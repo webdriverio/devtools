@@ -47,6 +47,8 @@ vi.mock('../src/action-snapshot.js', () => ({
 }))
 
 import DevToolsHookService from '../src/index.js'
+import { AssertionTracker } from '../src/assertion-tracker.js'
+import type { SessionCapturer } from '../src/session.js'
 
 const mockBrowser = {
   isBidi: true,
@@ -322,6 +324,73 @@ describe('DevtoolsService — expect.* assertion rows', () => {
     )
   })
 
+  it("gives a failed Cucumber step's plain-value expect its own row in that step, from the string the step hands over", async () => {
+    const service = new DevToolsHookService({ mode: 'live' })
+    await service.before({} as never, [], mockBrowser)
+    service.beforeScenario({
+      pickle: { uri: 'features/hello.feature', name: 'says hello' }
+    })
+    service.beforeStep({ text: 'the page says hello' })
+
+    await service.afterStep({ id: 'step-1' }, undefined, {
+      passed: false,
+      error: [
+        'Error: expect(received).toContain(expected) // indexOf',
+        '',
+        'Expected substring: "never"',
+        '    at World.<anonymous> (/project/features/steps.ts:14:7)'
+      ].join('\n')
+    })
+
+    const entry = capturer.captureMatcherCommand.mock.calls[0]![0]
+    expect(entry.command).toBe('expect.toContain')
+    expect(entry.callSource).toBe('/project/features/steps.ts:14')
+    expect(entry.stepUid).toBeDefined()
+    expect(capturer.failLastAction).not.toHaveBeenCalled()
+  })
+
+  it('records a plain-value failure that ends a test after the test caught an earlier matcher failure', async () => {
+    capturer.coalesceAssertionIntoLastRead.mockReturnValue(true)
+    const service = new DevToolsHookService({ mode: 'live' })
+    await service.before({} as never, [], mockBrowser)
+
+    service.beforeAssertion({ matcherName: 'toHaveText', expectedValue: 'Hi' })
+    await service.afterAssertion({
+      matcherName: 'toHaveText',
+      expectedValue: 'Hi',
+      result: { pass: false, message: () => 'nope' }
+    })
+    await service.afterTest({ file: '/s.ts' } as never, undefined, {
+      error: plainMatcherError()
+    } as never)
+
+    expect(capturer.captureMatcherCommand).toHaveBeenCalledTimes(1)
+    expect(capturer.captureMatcherCommand.mock.calls[0]![0].command).toBe(
+      'expect.toContain'
+    )
+  })
+
+  it("gives a Cucumber step's recorded matcher failure no second mark", async () => {
+    capturer.coalesceAssertionIntoLastRead.mockReturnValue(true)
+    const service = new DevToolsHookService({ mode: 'live' })
+    await service.before({} as never, [], mockBrowser)
+
+    service.beforeAssertion({ matcherName: 'toHaveText', expectedValue: 'Hi' })
+    await service.afterAssertion({
+      matcherName: 'toHaveText',
+      expectedValue: 'Hi',
+      result: { pass: false, message: () => 'Expect $(`h1`) to have text' }
+    })
+    await service.afterStep({ id: 'step-1' }, undefined, {
+      passed: false,
+      error:
+        'Error: Expect $(`h1`) to have text\n    at World.<anonymous> (/project/features/steps.ts:14:7)'
+    })
+
+    expect(capturer.captureMatcherCommand).not.toHaveBeenCalled()
+    expect(capturer.failLastAction).not.toHaveBeenCalled()
+  })
+
   it('nested matcher aliases fold once (toBeChecked→toBeSelected)', async () => {
     capturer.coalesceAssertionIntoLastRead.mockReturnValue(true)
     const service = new DevToolsHookService({ mode: 'live' })
@@ -344,5 +413,30 @@ describe('DevtoolsService — expect.* assertion rows', () => {
     expect(
       capturer.coalesceAssertionIntoLastRead.mock.calls[0]![0].command
     ).toBe('expect.toBeChecked')
+  })
+})
+
+describe('AssertionTracker — a plain-value failure after the session was replaced', () => {
+  it('records the row without a screenshot or snapshot of the replacement session', async () => {
+    const takeScreenshot = vi.fn().mockResolvedValue('SHOT')
+    const tracker = new AssertionTracker({
+      getCapturer: () => capturer as unknown as SessionCapturer,
+      getBrowser: () =>
+        ({ ...mockBrowser, takeScreenshot }) as unknown as WebdriverIO.Browser,
+      getTestUid: () => 'test-1',
+      getStepUid: () => undefined,
+      sessionReplaced: () => true,
+      options: { mode: 'trace' },
+      actionSnapshots: []
+    })
+    vi.clearAllMocks()
+
+    await tracker.handleOutcome(plainMatcherError())
+
+    const entry = capturer.captureMatcherCommand.mock.calls[0]![0]
+    expect(entry.command).toBe('expect.toContain')
+    expect(entry.screenshot).toBeUndefined()
+    expect(takeScreenshot).not.toHaveBeenCalled()
+    expect(pushActionSnapshotAt).not.toHaveBeenCalled()
   })
 })

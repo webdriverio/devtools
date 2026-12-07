@@ -260,28 +260,60 @@ export function matcherNameOf(
 }
 
 /**
+ * A failure's message without its stack: an Error's `message`, or the message
+ * part of the string Cucumber hands a failed step (`Error: <message>` followed
+ * by the stack frames). Undefined when there is none.
+ */
+export function failureMessageOf(error: unknown): string | undefined {
+  if (typeof error === 'string') {
+    const text = stripAnsi(error).replace(/^\w*Error:\s*/, '')
+    const frames = text.search(/\n\s+at\s/)
+    return (frames === -1 ? text : text.slice(0, frames)).trim() || undefined
+  }
+  const message = (error as { message?: unknown } | null | undefined)?.message
+  return typeof message === 'string'
+    ? stripAnsi(message).trim() || undefined
+    : undefined
+}
+
+/**
  * The failing `expect.<matcher>` row for an `expect` on a plain value
  * (`expect(text).toContain('x')`). Such a matcher is the bundled Jest one, not
  * an expect-webdriverio matcher, so no assertion hook fires and nothing else
  * records it. Its row is placed at the `expect` call, read from the error's
- * stack. Undefined for an error that is not a matcher's.
+ * stack. Mocha and Jasmine hand the error, carrying `matcherResult`; Cucumber
+ * hands it formatted as a string, which counts only when its message starts
+ * with the matcher's `expect(received).<matcher>(` hint. Undefined for an error
+ * that is not a matcher's.
  */
 export function plainMatcherFailureToCommandLog(
   error: unknown,
   testUid: string | undefined
 ): CommandLog | undefined {
-  if (!error || typeof error !== 'object') {
-    return undefined
+  const message = failureMessageOf(error)
+  if (typeof error === 'string') {
+    const method = message && matcherNameOf(message, undefined)
+    return method
+      ? matcherAssertionToCommandLog(
+          {
+            method,
+            args: [],
+            passed: false,
+            message,
+            callSource: getCallSourceFromStack(error).callSource
+          },
+          testUid
+        )
+      : undefined
   }
-  const { matcherResult, message, stack } = error as {
+  const { matcherResult, stack } = (error ?? {}) as {
     matcherResult?: { expected?: unknown; name?: unknown }
-    message?: string
     stack?: string
   }
   if (!matcherResult || typeof matcherResult !== 'object') {
     return undefined
   }
-  const text = stripAnsi(message ?? '')
+  const text = message ?? ''
   return matcherAssertionToCommandLog(
     {
       method: matcherNameOf(text, matcherResult.name) ?? 'assertion',

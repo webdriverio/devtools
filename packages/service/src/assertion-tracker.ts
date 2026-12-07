@@ -13,6 +13,7 @@ import {
 import {
   captureExpectFailure,
   expectAssertionToCommandLog,
+  failureMessageOf,
   isMatcherReadCommand,
   plainMatcherFailureToCommandLog,
   type ExpectAssertion
@@ -32,6 +33,8 @@ export interface AssertionTrackerContext {
   getBrowser: () => WebdriverIO.Browser | undefined
   getTestUid: () => string | undefined
   getStepUid: () => string | undefined
+  /** Whether the session the test's last action ran on was replaced since (a hook's `reloadSession`), so its page is gone. */
+  sessionReplaced: () => boolean
   options: ServiceOptions
   actionSnapshots: ActionSnapshot[]
 }
@@ -58,8 +61,8 @@ export class AssertionTracker {
    *  a failing expect.<matcher> row instead of leaving a raw read. */
   #pendingAssertion?: PendingAssertion
 
-  /** A failing matcher row was recorded for the current test, so its error needs no other row. */
-  #failureRecorded = false
+  /** Messages of the failing matcher rows recorded for the current test: the error that ends it gets no second row when it is one of them. */
+  #recordedFailures = new Set<string>()
 
   constructor(ctx: AssertionTrackerContext) {
     this.#ctx = ctx
@@ -82,7 +85,7 @@ export class AssertionTracker {
   reset(): void {
     this.#assertionDepth = 0
     this.#pendingAssertion = undefined
-    this.#failureRecorded = false
+    this.#recordedFailures.clear()
   }
 
   /**
@@ -143,7 +146,7 @@ export class AssertionTracker {
     entry.stepUid = this.#ctx.getStepUid()
     // The row spans the matcher from its start, its retries included.
     entry.startTime = startedAt ?? entry.startTime
-    this.#failureRecorded ||= entry.error !== undefined
+    this.#noteFailure(entry)
     if (capturer.coalesceAssertionIntoLastRead(entry, isMatcherReadCommand)) {
       return
     }
@@ -152,9 +155,16 @@ export class AssertionTracker {
     await this.#recordFreshRow(entry)
   }
 
-  /** Records an assertion row of its own, with the screenshot and trace snapshot an action row gets. */
-  async #recordFreshRow(entry: CommandLog): Promise<void> {
-    const browser = this.#ctx.getBrowser()
+  #noteFailure(entry: CommandLog): void {
+    const message = entry.error && failureMessageOf(entry.error)
+    if (message) {
+      this.#recordedFailures.add(message)
+    }
+  }
+
+  /** Records an assertion row of its own, with the screenshot and trace snapshot an action row gets, unless its session's page is gone. */
+  async #recordFreshRow(entry: CommandLog, capturePage = true): Promise<void> {
+    const browser = capturePage ? this.#ctx.getBrowser() : undefined
     if (browser && !isAppiumSession(browser)) {
       try {
         entry.screenshot = await screenshotWithin(
@@ -190,13 +200,20 @@ export class AssertionTracker {
       this.#finalizePendingAssertion(error)
       return
     }
-    const plainMatcher = this.#failureRecorded
-      ? undefined
-      : plainMatcherFailureToCommandLog(error, this.#ctx.getTestUid())
+    const message = failureMessageOf(error)
+    if (message !== undefined && this.#recordedFailures.has(message)) {
+      // The matcher that ended the test already has its failing row.
+      return
+    }
+    const plainMatcher = plainMatcherFailureToCommandLog(
+      error,
+      this.#ctx.getTestUid()
+    )
     if (plainMatcher) {
       plainMatcher.stepUid = this.#ctx.getStepUid()
-      this.#failureRecorded = true
-      await this.#recordFreshRow(plainMatcher)
+      this.#noteFailure(plainMatcher)
+      // Mocha runs afterEach hooks first: one that reloaded the session left a page this assertion never saw.
+      await this.#recordFreshRow(plainMatcher, !this.#ctx.sessionReplaced())
       return
     }
     this.#captureExpectFailure(error)
@@ -236,7 +253,7 @@ export class AssertionTracker {
     )
     entry.stepUid = pending.stepUid
     entry.startTime = pending.startedAt
-    this.#failureRecorded = true
+    this.#noteFailure(entry)
     const capturer = this.#ctx.getCapturer()
     if (
       capturer.coalesceAssertionIntoLastRead(entry, isMatcherReadCommand, true)

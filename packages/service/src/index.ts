@@ -140,6 +140,9 @@ export default class DevToolsHookService implements Services.ServiceInstance {
       getBrowser: () => this.#browser,
       getTestUid: () => this.#currentTestUid,
       getStepUid: () => this.#currentStepUid,
+      sessionReplaced: () =>
+        this.#lastActionSessionId !== undefined &&
+        this.#browser?.sessionId !== this.#lastActionSessionId,
       options: this.#options,
       actionSnapshots: this.#actionSnapshots
     })
