@@ -28,6 +28,10 @@ import {
 } from './runnerCapabilities.js'
 import { RUN_ALL_UID } from './constants.js'
 import {
+  COMPARE_TAB,
+  OPEN_DOCK_TAB_EVENT
+} from '../../controller/constants.js'
+import {
   findEntry,
   runDetailOf,
   runPayload,
@@ -239,6 +243,7 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
     if (!(await preserveRun(detail))) {
       return
     }
+    this.#showComparison(detail.uid)
     // Rerun the failure as it happened: with its recorded network, or live when this browser can be served none of it.
     this.#rerunAgainstBaseline(detail, true, true)
   }
@@ -258,6 +263,24 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
       return
     }
     this.#rerunAgainstBaseline(detail, replay)
+  }
+
+  /** Selects the preserved test, the one Compare renders, and opens Compare as soon as its baseline shows it. */
+  #showComparison(uid: string): void {
+    this.dispatchEvent(
+      new CustomEvent('app-test-select', {
+        detail: uid,
+        bubbles: true,
+        composed: true
+      })
+    )
+    // A select toggles the row's full name, and this one must leave it open.
+    this.#revealedUid = uid
+    window.dispatchEvent(
+      new CustomEvent(OPEN_DOCK_TAB_EVENT, {
+        detail: { label: COMPARE_TAB, whenMounted: true }
+      })
+    )
   }
 
   // Flag the rerun so #handleTestRun doesn't wipe the baseline it is compared with.

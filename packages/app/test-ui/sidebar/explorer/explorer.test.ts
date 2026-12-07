@@ -15,6 +15,7 @@ import type {
   TestStatus
 } from '@components/sidebar/types.js'
 import { requestBaselineRerun } from '@/controller/baseline-api.js'
+import { OPEN_DOCK_TAB_EVENT } from '@/controller/constants.js'
 import { metadataContext, suiteContext } from '@/controller/context.js'
 import type { SuiteStatsFragment } from '@/controller/types.js'
 
@@ -1028,6 +1029,55 @@ describe('wdio-devtools-sidebar-explorer', () => {
       })
       expect(requests[1]?.body.preserveBaseline).toBe(true)
       expect(requests[1]?.body.replayFrom).toBe(mixedStateRun.failing.uid)
+    })
+
+    it('selects the preserved test and asks for Compare once it is preserved', async () => {
+      recordBackend()
+      const explorer = await mountExplorer(
+        mixedStateRun.registry,
+        mochaMetadata
+      )
+      const selected: string[] = []
+      const onSelect = (event: Event) =>
+        selected.push((event as CustomEvent<string>).detail)
+      document.addEventListener('app-test-select', onSelect)
+
+      try {
+        const opened = await capture<{ label: string; whenMounted: boolean }>(
+          window,
+          OPEN_DOCK_TAB_EVENT,
+          () =>
+            shadow(
+              rowByUid(explorer, mixedStateRun.failing.uid),
+              RERUN_BUTTON
+            )?.click()
+        )
+
+        expect(selected).toEqual([mixedStateRun.failing.uid])
+        expect(opened.map((event) => event.detail)).toEqual([
+          { label: 'Compare', whenMounted: true }
+        ])
+      } finally {
+        document.removeEventListener('app-test-select', onSelect)
+      }
+    })
+
+    it('opens no Compare when the preserve fails', async () => {
+      recordBackend({ failing: true })
+      const explorer = await mountExplorer(
+        mixedStateRun.registry,
+        mochaMetadata
+      )
+
+      await capture<string>(window, 'app-logs', () =>
+        shadow(
+          rowByUid(explorer, mixedStateRun.failing.uid),
+          RERUN_BUTTON
+        )?.click()
+      )
+      const opened = await capture(window, OPEN_DOCK_TAB_EVENT, () => {})
+
+      expect(opened).toEqual([])
     })
 
     it('reruns live, and says why, when the failure recorded nothing this browser can replay', async () => {

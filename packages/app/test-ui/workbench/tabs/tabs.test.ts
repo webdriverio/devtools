@@ -175,6 +175,59 @@ describe('wdio-devtools-tabs', () => {
       expect(activePanels(el)).toEqual(['Source'])
     })
 
+    it('opens a tab asked for before it mounted, once it mounts', async () => {
+      // Preserve & Rerun asks for Compare before its baseline has arrived to mount it.
+      const el = await mountTabs([{ label: 'Source' }])
+      window.dispatchEvent(
+        new CustomEvent(OPEN_DOCK_TAB_EVENT, {
+          detail: { label: 'Compare', whenMounted: true }
+        })
+      )
+      await settle(el)
+      expect(activePanels(el)).toEqual(['Source'])
+
+      const compare = document.createElement('wdio-devtools-tab')
+      compare.setAttribute('label', 'Compare')
+      el.append(compare)
+      await nextTask()
+      await settle(el)
+
+      expect(activePanels(el)).toEqual(['Compare'])
+    })
+
+    it('drops a tab asked for once mounted when the user opens another first', async () => {
+      const el = await mountTabs(DOCK)
+      window.dispatchEvent(
+        new CustomEvent(OPEN_DOCK_TAB_EVENT, {
+          detail: { label: 'Compare', whenMounted: true }
+        })
+      )
+      tabButton(el, 'Console').click()
+      await settle(el)
+
+      const compare = document.createElement('wdio-devtools-tab')
+      compare.setAttribute('label', 'Compare')
+      el.append(compare)
+      await nextTask()
+      await settle(el)
+
+      expect(activePanels(el)).toEqual(['Console'])
+    })
+
+    it('waits for no tab it was asked to open without whenMounted', async () => {
+      const el = await mountTabs([{ label: 'Source' }])
+      openTab('Compare')
+      await settle(el)
+
+      const compare = document.createElement('wdio-devtools-tab')
+      compare.setAttribute('label', 'Compare')
+      el.append(compare)
+      await nextTask()
+      await settle(el)
+
+      expect(activePanels(el)).toEqual(['Source'])
+    })
+
     it('opens the first tab when the open one unmounts', async () => {
       // The workbench drops the Compare tab as soon as its baseline goes; the
       // strip would otherwise keep pointing at a tab that no longer exists.

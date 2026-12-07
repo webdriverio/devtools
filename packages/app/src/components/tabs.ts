@@ -15,18 +15,26 @@ const TABS_COMPONENT = 'wdio-devtools-tabs'
 @customElement(TABS_COMPONENT)
 export class DevtoolsTabs extends Element {
   #activeTab: string | undefined
+  /** A tab asked for before it was shown (Compare appears once its baseline arrives), opened when it is. */
+  #pendingTab: string | undefined
   #tabList: string[] = []
   #badgeCheckInterval?: number
 
   // Programmatic tab open (e.g. clicking an element overlay box jumps to A11y).
   // Guarded by activateTab, so only the tabs instance that owns the label reacts.
   #onOpenTab = (e: Event) => {
-    const { label, linked } =
-      (e as CustomEvent<{ label?: string; linked?: boolean }>).detail ?? {}
+    const { label, linked, whenMounted } =
+      (
+        e as CustomEvent<{
+          label?: string
+          linked?: boolean
+          whenMounted?: boolean
+        }>
+      ).detail ?? {}
     if (label && linked) {
       this.#openLinkedTab(label)
-    } else if (label) {
-      this.activateTab(label)
+    } else if (label && !this.activateTab(label) && whenMounted) {
+      this.#pendingTab = label
     }
   }
 
@@ -145,6 +153,7 @@ export class DevtoolsTabs extends Element {
     if (!activeTab) {
       return false
     }
+    this.#pendingTab = undefined
     this.#openTab(activeTab, tabId)
 
     /**
@@ -200,6 +209,9 @@ export class DevtoolsTabs extends Element {
     this.#tabList = this.tabs
       .map((el) => el.getAttribute('label') as string)
       .filter(Boolean)
+    if (this.#pendingTab && this.#tabList.includes(this.#pendingTab)) {
+      this.activateTab(this.#pendingTab)
+    }
     this.#openFallbackTabWhenActiveIsGone()
     this.requestUpdate()
   }

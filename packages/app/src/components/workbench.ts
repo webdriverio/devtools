@@ -58,7 +58,8 @@ import {
   PLAYER_SNAPSHOT_WIDTH_RATIO,
   RERENDER_TIMEOUT,
   TRACE_TIMELINE_MIN_HEIGHT,
-  TRACE_TIMELINE_DEFAULT_HEIGHT
+  TRACE_TIMELINE_DEFAULT_HEIGHT,
+  COMPARE_TAB
 } from '../controller/constants.js'
 
 const COMPONENT = 'wdio-devtools-workbench'
@@ -479,7 +480,7 @@ export class DevtoolsWorkbench extends Element {
       return nothing
     }
     return html`
-      <wdio-devtools-tab label="Compare">
+      <wdio-devtools-tab label="${COMPARE_TAB}">
         <wdio-devtools-compare></wdio-devtools-compare>
       </wdio-devtools-tab>
     `
