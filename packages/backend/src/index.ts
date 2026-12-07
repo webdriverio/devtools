@@ -162,7 +162,9 @@ function replayRefusal(
   const served = replayResponses(baseline).some(
     (response) => !response.pageLoad || replaysPageLoads(capabilities)
   )
-  return served ? undefined : { code: NOTHING_TO_REPLAY_STATUS, error: NOTHING_TO_REPLAY }
+  return served
+    ? undefined
+    : { code: NOTHING_TO_REPLAY_STATUS, error: NOTHING_TO_REPLAY }
 }
 
 async function handleTestRun(

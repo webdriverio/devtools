@@ -27,12 +27,7 @@ import {
   isRunDisabledDetail
 } from './runnerCapabilities.js'
 import { RUN_ALL_UID } from './constants.js'
-import {
-  findEntry,
-  runDetailOf,
-  runPayload,
-  specFileOf
-} from './run-detail.js'
+import { findEntry, runDetailOf, runPayload, specFileOf } from './run-detail.js'
 import { TESTS_API, type RunnerRequestBody } from '@wdio/devtools-shared'
 import {
   BASELINE_RERUN_EVENT,
