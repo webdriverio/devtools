@@ -70,6 +70,8 @@ const RERUN_LIVE_BUTTON =
   'button[title^="Rerun this test against the live server"]'
 const REPLAY_BUTTON =
   'button[title^="Rerun this test with this baseline\'s recorded network"]'
+const RERUN_BAR = '.rerun-bar'
+const NETWORK_BADGE = '.network-badge'
 const ERROR_BANNER = '.error-banner'
 const ERROR_BANNER_TITLE = '.error-banner-title'
 const ERROR_BANNER_MESSAGE = '.error-banner-message'
@@ -406,14 +408,36 @@ describe('wdio-devtools-compare', () => {
       expect(text(shadow(panel, SCOPE))).toBe('suite scope')
     })
 
-    it('says whether the latest run reached the live server or was served the recorded network', async () => {
-      const live = await mountLogin()
-      expect(texts(live, SCOPE)).toContain('live network')
+    it('highlights the rerun the latest run came from', async () => {
+      const activeIn = (panel: Element) =>
+        [...(shadow(panel, RERUN_BAR)?.querySelectorAll('button') ?? [])].map(
+          (button) => [
+            button.textContent?.trim(),
+            button.classList.contains('active'),
+            button.getAttribute('aria-pressed')
+          ]
+        )
 
+      expect(activeIn(await mountLogin())).toEqual([
+        ['Replay network', false, 'false'],
+        ['Rerun live', true, 'true']
+      ])
       const replayed = await mountLogin({
         baselines: baselineMap(preservedAttempt({ networkReplayed: true }))
       })
-      expect(texts(replayed, SCOPE)).toContain('network replayed')
+      expect(activeIn(replayed)).toEqual([
+        ['Replay network', true, 'true'],
+        ['Rerun live', false, 'false']
+      ])
+    })
+
+    it('puts the reruns in their own row, so the toolbar keeps its pills', async () => {
+      const panel = await mountLogin()
+
+      expect(
+        shadow(panel, TOPBAR)?.querySelectorAll('button[title^="Rerun this test"]')
+      ).toHaveLength(0)
+      expect(shadow(panel, RERUN_BAR)?.querySelectorAll('button')).toHaveLength(2)
     })
 
     it('reruns the test against this baseline, live or with its recorded network', async () => {
@@ -1372,6 +1396,14 @@ describe('wdio-devtools-compare', () => {
       expect(shadowAll(panel, POPOUT_BUTTON)).toHaveLength(0)
       expect(shadowAll(panel, SWAP_BUTTON)).toHaveLength(1)
       expect(shadowAll(panel, CLEAR_BUTTON)).toHaveLength(1)
+    })
+
+    it('shows what the latest run met but offers no rerun inside a popout window', async () => {
+      const panel = await mountInPopoutWindow()
+
+      expect(text(shadow(panel, NETWORK_BADGE))).toBe('Live network')
+      expect(shadowAll(panel, REPLAY_BUTTON)).toHaveLength(0)
+      expect(shadowAll(panel, RERUN_LIVE_BUTTON)).toHaveLength(0)
     })
   })
 

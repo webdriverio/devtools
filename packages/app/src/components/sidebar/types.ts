@@ -55,3 +55,9 @@ export const TestState = {
 } as const satisfies Record<string, TestStatus>
 
 export type { TestStatus } from '@wdio/devtools-shared'
+
+/** The `app-test-run` event's detail: what to launch, and how a replay the browser can be served nothing of is handled. */
+export interface TestRunRequest extends TestRunDetail {
+  /** Rerun live, with a notice, instead of refusing such a replay. */
+  liveIfNothingToReplay?: boolean
+}

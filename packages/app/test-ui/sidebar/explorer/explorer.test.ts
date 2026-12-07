@@ -1,4 +1,9 @@
-import { BASELINE_API, TESTS_API } from '@wdio/devtools-shared'
+import {
+  BASELINE_API,
+  NOTHING_TO_REPLAY,
+  NOTHING_TO_REPLAY_STATUS,
+  TESTS_API
+} from '@wdio/devtools-shared'
 import type { Metadata } from '@wdio/devtools-shared'
 
 import '@components/sidebar/explorer.js'
@@ -9,6 +14,7 @@ import type {
   TestRunDetail,
   TestStatus
 } from '@components/sidebar/types.js'
+import { requestBaselineRerun } from '@/controller/baseline-api.js'
 import { metadataContext, suiteContext } from '@/controller/context.js'
 import type { SuiteStatsFragment } from '@/controller/types.js'
 
@@ -78,23 +84,38 @@ afterEach(() => {
 
 /** The explorer reaches the runner over `fetch`; a component test starts no
  *  backend, so the requests are recorded rather than sent. */
-function recordBackend(options: { failing?: boolean } = {}): RecordedRequest[] {
+function recordBackend(
+  options: {
+    failing?: boolean
+    respond?: (request: RecordedRequest) => Response | undefined
+  } = {}
+): RecordedRequest[] {
   const requests: RecordedRequest[] = []
   globalThis.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
-    requests.push({
+    const request: RecordedRequest = {
       url: String(input),
       body: init?.body
         ? (JSON.parse(String(init.body)) as Record<string, unknown>)
         : {}
-    })
+    }
+    requests.push(request)
     return Promise.resolve(
-      options.failing
-        ? new Response('runner unavailable', { status: 500 })
-        : new Response('{}', { status: 200 })
+      options.respond?.(request) ??
+        (options.failing
+          ? new Response('runner unavailable', { status: 500 })
+          : new Response('{}', { status: 200 }))
     )
   }
   return requests
 }
+
+/** A backend that refuses a replay because the baseline recorded nothing this browser can be served. */
+const refuseReplays = (request: RecordedRequest) =>
+  request.url === TESTS_API.run && request.body.replayFrom
+    ? new Response(JSON.stringify({ error: NOTHING_TO_REPLAY }), {
+        status: NOTHING_TO_REPLAY_STATUS
+      })
+    : undefined
 
 /** Let the awaited fetch inside the explorer's handlers settle. */
 const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
@@ -1006,6 +1027,50 @@ describe('wdio-devtools-sidebar-explorer', () => {
         scope: 'test'
       })
       expect(requests[1]?.body.preserveBaseline).toBe(true)
+      expect(requests[1]?.body.replayFrom).toBe(mixedStateRun.failing.uid)
+    })
+
+    it('reruns live, and says why, when the failure recorded nothing this browser can replay', async () => {
+      const requests = recordBackend({ respond: refuseReplays })
+      const explorer = await mountExplorer(
+        mixedStateRun.registry,
+        mochaMetadata
+      )
+
+      const logs = await capture<string>(window, 'app-logs', () =>
+        shadow(
+          rowByUid(explorer, mixedStateRun.failing.uid),
+          RERUN_BUTTON
+        )?.click()
+      )
+      await flush()
+
+      expect(requests.map((request) => request.url)).toEqual([
+        BASELINE_API.preserve,
+        TESTS_API.run,
+        TESTS_API.run
+      ])
+      expect(requests[2]?.body.replayFrom).toBeUndefined()
+      expect(requests[2]?.body.preserveBaseline).toBe(true)
+      expect(logs[0]?.detail).toBe(
+        `${NOTHING_TO_REPLAY} This rerun reaches the live server instead.`
+      )
+    })
+
+    it('does not turn an asked-for replay into a live rerun', async () => {
+      const requests = recordBackend({ respond: refuseReplays })
+      await mountExplorer(mixedStateRun.registry, mochaMetadata)
+
+      const logs = await capture<string>(window, 'app-logs', () =>
+        requestBaselineRerun({
+          testUid: mixedStateRun.failing.uid,
+          replay: true
+        })
+      )
+      await flush()
+
+      expect(requests.map((request) => request.url)).toEqual([TESTS_API.run])
+      expect(logs[0]?.detail).toBe(`Test runner error: ${NOTHING_TO_REPLAY}`)
     })
 
     it('skips the rerun when preserving the baseline fails', async () => {

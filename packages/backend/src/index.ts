@@ -28,6 +28,7 @@ import {
   ELEMENT_SCRIPTS_API,
   ELEMENT_SCRIPTS_CONTENT_TYPE,
   NOTHING_TO_REPLAY,
+  NOTHING_TO_REPLAY_STATUS,
   replaysPageLoads,
   buildElementScripts,
   buildPageScripts,
@@ -161,7 +162,7 @@ function replayRefusal(
   const served = replayResponses(baseline).some(
     (response) => !response.pageLoad || replaysPageLoads(capabilities)
   )
-  return served ? undefined : { code: 422, error: NOTHING_TO_REPLAY }
+  return served ? undefined : { code: NOTHING_TO_REPLAY_STATUS, error: NOTHING_TO_REPLAY }
 }
 
 async function handleTestRun(
