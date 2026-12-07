@@ -187,19 +187,38 @@ export function networkEvents(
 export const documentHtml = (url: string) =>
   `<!doctype html><title>${url}</title>`
 
-/** Page loads' HTML a BiDi data collector keeps, read once by `network.getData` (which disowns it). */
+/** Page loads' HTML the BiDi data collectors keep, as a browser holds it for `network.getData`. */
 export class FakePageBodies {
   #html = new Map<string, string>()
+  #collectors = new Set<string>()
 
-  keep(request: string, url: string): void {
-    this.#html.set(request, documentHtml(url))
+  /** `network.addDataCollector`: from now on each response is kept for the collector it returns. */
+  addCollector(): BidiAnswer {
+    const collector = `collector-${this.#collectors.size + 1}`
+    this.#collectors.add(collector)
+    return { result: { collector } }
   }
 
-  read(request: string): BidiAnswer {
-    const html = this.#html.get(request)
-    this.#html.delete(request)
-    return html === undefined
-      ? { error: 'no such network data', message: request }
-      : { result: { bytes: { type: 'string', value: html } } }
+  /** A browser keeps a response only when a collector was registered before it arrived. */
+  keep(request: string, url: string): void {
+    if (this.#collectors.size > 0) {
+      this.#html.set(request, documentHtml(url))
+    }
+  }
+
+  /** `network.getData`: refused for a collector this browser never handed out; released only when the read disowns it. */
+  read(params: Record<string, unknown>): BidiAnswer {
+    const { collector, request } = params
+    if (typeof collector !== 'string' || !this.#collectors.has(collector)) {
+      return { error: 'no such collector', message: String(collector) }
+    }
+    const html = this.#html.get(String(request))
+    if (html === undefined) {
+      return { error: 'no such network data', message: String(request) }
+    }
+    if (params.disown === true) {
+      this.#html.delete(String(request))
+    }
+    return { result: { bytes: { type: 'string', value: html } } }
   }
 }

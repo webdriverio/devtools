@@ -544,8 +544,11 @@ export class FakeWebDriver {
     if (method === 'browsingContext.captureScreenshot') {
       return { result: { data: BLANK_PNG } }
     }
+    if (method === 'network.addDataCollector') {
+      return this.#pageBodies.addCollector()
+    }
     if (method === 'network.getData') {
-      return this.#pageBodies.read(String(params.request))
+      return this.#pageBodies.read(params)
     }
     return { result: BIDI_RESULTS[method] ?? {} }
   }

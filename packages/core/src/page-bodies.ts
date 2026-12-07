@@ -148,19 +148,27 @@ export class PageBodies {
           disown: true
         }),
         PAGE_BODY_TIMEOUT_MS,
-        undefined
+        undefined,
+        () =>
+          this.#warnOnce(
+            `the browser did not answer within ${PAGE_BODY_TIMEOUT_MS} ms`
+          )
       )
       return bytesText(bytes)
     } catch (err) {
-      // Once: a page with no body to give (a 204, a body over the cap) fails the same way every time.
-      if (!this.#warned) {
-        this.#warned = true
-        this.#log(
-          'info',
-          `page bodies: a page load's HTML could not be read (${errorMessage(err)})`
-        )
-      }
+      this.#warnOnce(errorMessage(err))
       return undefined
+    }
+  }
+
+  // Once: a page with no body to give (a 204, a body over the cap) fails the same way every time.
+  #warnOnce(reason: string): void {
+    if (!this.#warned) {
+      this.#warned = true
+      this.#log(
+        'info',
+        `page bodies: a page load's HTML could not be read (${reason})`
+      )
     }
   }
 }

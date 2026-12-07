@@ -95,13 +95,21 @@ def _body_of(recorder: Dict[str, Any], request_id: str) -> Optional[str]:
     params = {"dataType": "response", "collector": recorder["collector"], "request": request_id, "disown": True}
     try:
         result = call_within(PAGE_BODY_TIMEOUT_S, lambda: _execute(recorder["network"], "network.getData", params))
-        return bytes_text((result or {}).get("bytes"))
     except Exception as exc:  # noqa: BLE001, the row stays as it was
-        # Once: a page with no body to give (a 204, a body over the cap) fails the same way every time.
-        if not recorder["warned"]:
-            recorder["warned"] = True
-            _log.info("page bodies: a page load's HTML could not be read (%s)", exc)
+        _warn_once(recorder, str(exc))
         return None
+    if result is None:
+        # call_within gives None only when the browser has not answered in time; a reply is a dict.
+        _warn_once(recorder, f"the browser did not answer within {int(PAGE_BODY_TIMEOUT_S * 1000)} ms")
+        return None
+    return bytes_text(result.get("bytes"))
+
+
+def _warn_once(recorder: Dict[str, Any], reason: str) -> None:
+    # Once: a page with no body to give (a 204, a body over the cap) fails the same way every time.
+    if not recorder["warned"]:
+        recorder["warned"] = True
+        _log.info("page bodies: a page load's HTML could not be read (%s)", reason)
 
 
 def send_page_body(

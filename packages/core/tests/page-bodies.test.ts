@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
-import { PAGE_BODY_MAX_BYTES, type NetworkRequest } from '@wdio/devtools-shared'
+import {
+  PAGE_BODY_MAX_BYTES,
+  PAGE_BODY_TIMEOUT_MS,
+  type NetworkRequest
+} from '@wdio/devtools-shared'
 
 import {
   bytesText,
@@ -139,6 +143,27 @@ describe('PageBodies', () => {
     await settle()
     expect(relist).not.toHaveBeenCalled()
     expect(logs).toHaveLength(1)
+  })
+
+  it('says once that a body read timed out', async () => {
+    vi.useFakeTimers()
+    try {
+      const logs: string[] = []
+      const cmds = commands()
+      cmds.getData.mockReturnValue(new Promise(() => {}))
+      const bodies = new PageBodies()
+      await bodies.start(cmds, (_, m) => logs.push(m))
+      const relist = vi.fn()
+      bodies.attach(pageLoad, 'R1', () => row, relist)
+      bodies.attach(pageLoad, 'R2', () => row, relist)
+      await vi.advanceTimersByTimeAsync(PAGE_BODY_TIMEOUT_MS)
+      expect(relist).not.toHaveBeenCalled()
+      expect(logs).toEqual([
+        `page bodies: a page load's HTML could not be read (the browser did not answer within ${PAGE_BODY_TIMEOUT_MS} ms)`
+      ])
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('finds a redirect hop by its row id in core-kept rows', async () => {

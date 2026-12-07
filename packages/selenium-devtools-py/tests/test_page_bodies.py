@@ -1,6 +1,7 @@
 import base64
 import threading
 import unittest
+from unittest import mock
 from typing import Any, Dict, List
 
 from selenium_devtools import page_bodies
@@ -156,6 +157,16 @@ class SendPageBodyTest(unittest.TestCase):
             page_bodies.send_page_body(stats, self.capturer, self.order, "nav-1", "R1", "R1")
         self.assertEqual(self.capturer.frames, [])
         self.assertEqual(len(logs.output), 1)
+
+    def test_says_once_that_a_body_read_timed_out(self):
+        stats = self._stats({"network.getData": HTML}, _finalized())
+        with mock.patch.object(page_bodies, "call_within", return_value=None):
+            with self.assertLogs("selenium_devtools", level="INFO") as logs:
+                page_bodies.send_page_body(stats, self.capturer, self.order, "nav-1", "R1", "R1")
+                page_bodies.send_page_body(stats, self.capturer, self.order, "nav-1", "R1", "R1")
+        self.assertEqual(self.capturer.frames, [])
+        self.assertEqual(len(logs.output), 1)
+        self.assertIn("did not answer within 5000 ms", logs.output[0])
 
     def test_does_nothing_without_a_collector(self):
         page_bodies.send_page_body({"recent": {"R1": _finalized()}}, self.capturer, self.order, "nav-1", "R1", "R1")
