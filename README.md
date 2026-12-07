@@ -58,6 +58,7 @@ Want a portable artifact instead of a live UI (CI / agent diffing)? Switch to **
 | Failed command in the Errors tab, with the browser's message | ✓ | ✓ | ✓ | ✓ |
 | Run, Rerun and Run all from the dashboard | ◐ ² | ◐ ² | ◐ ² | ✓ |
 | Preserve & Rerun (compare a failed run with its rerun) | ✓ | ✓ | ✓ | ✓ |
+| Replay a failed run with its recorded network responses (WebDriver BiDi) | ✓ | ✓ | ✓ | ✓ |
 | Dashboard window opens by itself in live mode, and can be turned off | ◐ ³ | ✓ ⁴ | ◐ ⁵ | ✓ ⁶ |
 | Turn off per-command screenshots (`captureScreenshots`) | ✕ ⁷ | ✓ | ✕ ⁸ | ✕ ⁹ |
 | Force the test browser headless (`headless`) | ✕ ¹⁰ | ◐ ¹¹ | ✕ ¹⁰ | ✕ ¹⁰ |
@@ -129,6 +130,7 @@ Want a portable artifact instead of a live UI (CI / agent diffing)? Switch to **
 - **Side-by-side diff**: Click the bug-play icon on a failed test to snapshot the failing run and rerun in one action and the Compare tab shows the two runs aligned by command, with the failure point and assertion error (Expected vs Received) called out
 - **Diagnose flaky tests**: See exactly which command differed between a pass and a fail without re-reading logs
 - **Pop out**: Open the comparison in a separate, themed window for a roomier view
+- **Rerun live or with recorded network**: Once a baseline is preserved, the Compare tab reruns the test against that same baseline, either **Rerun live** (the server answers) or **Replay network** (each `fetch` / `XMLHttpRequest` call is answered from the baseline's recording, matched by method, URL and how many times the test had called it; in Firefox page loads too). Compare labels the latest run "live network" or "network replayed". Read the two together: fails only when replayed, the recorded data caused it; fails only live, it was not the data; passes both ways, a timing race; fails both ways, the test or app is broken. Replay needs WebDriver BiDi (Chrome, Edge or Firefox); in Chrome and Edge page loads always reach the server, and a baseline with nothing the browser can be served is not rerun, with a notice saying why
 
 > Available across **WebdriverIO, Selenium WebDriver, and Nightwatch.js**. The rerun mechanism differs per framework (WDIO uses `--spec` + grep, Selenium substitutes a runner-specific filter flag like `--grep`/`--testNamePattern`, Nightwatch reads `DEVTOOLS_RERUN_LABEL`); the dashboard contract is identical.
 

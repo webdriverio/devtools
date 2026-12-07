@@ -754,6 +754,8 @@ export interface PreservedAttempt {
   /** See note on TraceLog.mutations. */
   mutations: unknown[]
   sources: Record<string, string>
+  /** Whether the rerun compared with this baseline was served the baseline's recorded responses (true) or the live server (false). */
+  networkReplayed?: boolean
 }
 
 // ─── Test reporter stats (nightwatch + selenium adapters) ───────────────────

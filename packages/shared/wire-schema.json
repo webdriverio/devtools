@@ -986,6 +986,9 @@
           "additionalProperties": {
             "type": "string"
           }
+        },
+        "networkReplayed": {
+          "type": "boolean"
         }
       },
       "required": [

@@ -539,6 +539,20 @@ class BaselineStore {
     return this.#baselines.get(uid)
   }
 
+  /** Records whether the rerun compared with this baseline replayed its network; undefined when none is preserved or nothing changed. */
+  setNetworkReplayed(
+    uid: string,
+    replayed: boolean
+  ): PreservedAttempt | undefined {
+    const baseline = this.#baselines.get(uid)
+    if (!baseline || Boolean(baseline.networkReplayed) === replayed) {
+      return undefined
+    }
+    const marked = { ...baseline, networkReplayed: replayed }
+    this.#baselines.set(uid, marked)
+    return marked
+  }
+
   getPair(uid: string, scope: 'test' | 'suite' = 'test') {
     const baseline = this.#baselines.get(uid)
     const latest = baseline

@@ -268,6 +268,7 @@ class _PreservedAttemptRequired(TypedDict):
 
 class PreservedAttempt(_PreservedAttemptRequired, total=False):
     steps: List[PreservedStep]
+    networkReplayed: bool
 
 
 class PreservedAttemptTest(TypedDict, total=False):

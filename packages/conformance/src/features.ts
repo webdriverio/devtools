@@ -330,6 +330,17 @@ export const FEATURES = [
     cells: allCovered('packages/backend/tests/preserve-across-rerun.test.ts')
   },
   {
+    id: 'replay-network',
+    name: 'Replay a failed run with its recorded network responses (WebDriver BiDi)',
+    tables: ['readme-dashboard', 'cross-framework'],
+    cells: {
+      'devtools-service': covered(`${WDIO}network-replay.test.ts`),
+      'selenium-devtools': covered(`${SELENIUM}network-replay.test.ts`),
+      'nightwatch-devtools': covered(`${NIGHTWATCH}sessionRearm.test.ts`),
+      'selenium-devtools-py': covered(`${PYTHON}test_network_replay.py`)
+    }
+  },
+  {
     id: 'dashboard-window',
     name: 'Dashboard window opens by itself in live mode, and can be turned off',
     tables: ['readme-dashboard', 'cross-framework'],

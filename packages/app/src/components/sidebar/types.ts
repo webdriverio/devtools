@@ -12,21 +12,26 @@ export interface TestEntry {
   suiteType?: string
 }
 
+import type { RunnerRequestBody } from '@wdio/devtools-shared'
+
 export type { RunCapabilities, RunnerOptions } from '@wdio/devtools-shared'
 
-export interface TestRunDetail {
-  uid: string
-  entryType: 'suite' | 'test'
-  specFile?: string
-  fullTitle?: string
-  label?: string
-  callSource?: string
-  configFile?: string
-  featureFile?: string
-  featureLine?: number
-  suiteType?: string
-  preserveBaseline?: boolean
-}
+/** What a sidebar row hands the explorer to launch: the run body's entry fields. */
+export type TestRunDetail = Pick<
+  RunnerRequestBody,
+  | 'uid'
+  | 'entryType'
+  | 'specFile'
+  | 'fullTitle'
+  | 'label'
+  | 'callSource'
+  | 'configFile'
+  | 'featureFile'
+  | 'featureLine'
+  | 'suiteType'
+  | 'preserveBaseline'
+  | 'replayFrom'
+>
 
 import type { TestStatus } from '@wdio/devtools-shared'
 

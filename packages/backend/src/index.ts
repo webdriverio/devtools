@@ -27,6 +27,8 @@ import {
   COLLECTOR_CONTENT_TYPE,
   ELEMENT_SCRIPTS_API,
   ELEMENT_SCRIPTS_CONTENT_TYPE,
+  NOTHING_TO_REPLAY,
+  replaysPageLoads,
   buildElementScripts,
   buildPageScripts,
   isTestRunnerId,
@@ -42,6 +44,7 @@ import {
   type BaselineResponsesResponse,
   type BaselineSavedWsPayload,
   type BaselineClearedWsPayload,
+  type PreservedAttempt,
   type RunnerRequestBody,
   type SocketMessage,
   dashboardSocketSource,
@@ -139,6 +142,28 @@ function serveVideo(
     .send(fs.createReadStream(videoPath, { start, end }))
 }
 
+/** Why a replayed rerun cannot start: no preserved run, or nothing in it this browser will be served. */
+function replayRefusal(
+  replayFrom: string | undefined
+): { code: number; error: string } | undefined {
+  if (!replayFrom) {
+    return undefined
+  }
+  const baseline = baselineStore.get(replayFrom)
+  if (!baseline) {
+    return {
+      code: 409,
+      error: 'No preserved run to replay for the requested uid'
+    }
+  }
+  // A ChromeDriver rerun never holds a page load, so only what this browser will be served counts.
+  const capabilities = baselineStore.activeRun().metadata?.capabilities
+  const served = replayResponses(baseline).some(
+    (response) => !response.pageLoad || replaysPageLoads(capabilities)
+  )
+  return served ? undefined : { code: 422, error: NOTHING_TO_REPLAY }
+}
+
 async function handleTestRun(
   body: RunnerRequestBody,
   host: string,
@@ -148,10 +173,9 @@ async function handleTestRun(
   if (!body?.uid || !body.entryType) {
     return reply.code(400).send({ error: 'Invalid run payload' })
   }
-  if (body.replayFrom && !baselineStore.get(body.replayFrom)) {
-    return reply
-      .code(409)
-      .send({ error: 'No preserved run to replay for the requested uid' })
+  const refusal = replayRefusal(body.replayFrom)
+  if (refusal) {
+    return reply.code(refusal.code).send({ error: refusal.error })
   }
   // Logged through fastify so it survives a config `logLevel` that silences
   // @wdio/logger: a rerun that filters to nothing reports only "spec skipped",
@@ -182,6 +206,7 @@ async function handleTestRun(
   }
   try {
     await testRunner.run({ ...body, devtoolsHost: host, devtoolsPort: port })
+    markRerunKind(body)
     return reply.send({ ok: true })
   } catch (error) {
     log.error(`Failed to start test run: ${(error as Error).message}`)
@@ -237,11 +262,32 @@ async function handleBaselinePreserve(
       .code(409)
       .send({ error: 'No captured data for the requested uid' })
   }
-  const payload: BaselineSavedWsPayload = { testUid, attempt }
+  broadcastBaselineSaved(attempt)
+  return reply.send({ ok: true, attempt })
+}
+
+/** Once a rerun of a preserved test has started, its baseline says on every dashboard whether that rerun replayed the network. */
+function markRerunKind(body: RunnerRequestBody): void {
+  if (!body.preserveBaseline && !body.replayFrom) {
+    return
+  }
+  const marked = baselineStore.setNetworkReplayed(
+    body.uid,
+    Boolean(body.replayFrom)
+  )
+  if (marked) {
+    broadcastBaselineSaved(marked)
+  }
+}
+
+function broadcastBaselineSaved(attempt: PreservedAttempt): void {
+  const payload: BaselineSavedWsPayload = {
+    testUid: attempt.testUid,
+    attempt
+  }
   broadcastToClients(
     JSON.stringify({ scope: BASELINE_WS_SCOPE.saved, data: payload })
   )
-  return reply.send({ ok: true, attempt })
 }
 
 async function handleBaselineClear(

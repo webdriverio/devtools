@@ -25,7 +25,10 @@ import {
   type ComparePairedStep,
   type DivergenceKind
 } from './compare/compareUtils.js'
-import { BASELINE_API, type BaselineClearRequest } from '@wdio/devtools-shared'
+import {
+  clearBaseline,
+  requestBaselineRerun
+} from '../../controller/baseline-api.js'
 import { POPOUT_QUERY, buildPopoutFeatures } from './compare/constants.js'
 import { renderMarker } from './compare/markers.js'
 import { compareStyles } from './compare/styles.js'
@@ -163,16 +166,7 @@ export class DevtoolsCompare extends Element {
     if (!this.selectedTestUid) {
       return
     }
-    try {
-      const body: BaselineClearRequest = { testUid: this.selectedTestUid }
-      await fetch(BASELINE_API.clear, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(body)
-      })
-    } catch {
-      // best-effort; the server broadcast updates the context.
-    }
+    await clearBaseline(this.selectedTestUid)
   }
 
   #popOut() {
@@ -218,6 +212,42 @@ export class DevtoolsCompare extends Element {
     `
   }
 
+  #renderLatestKind(baseline: PreservedAttempt) {
+    return baseline.networkReplayed
+      ? html`<span
+          class="scope"
+          title="The latest run was served the baseline's recorded responses, so a difference here did not come from them"
+          >network replayed</span
+        >`
+      : html`<span class="scope" title="The latest run reached the live server"
+          >live network</span
+        >`
+  }
+
+  // Both rerun against this baseline, so a live rerun and a replay can be read side by side. The pop-out has no sidebar to launch from.
+  #renderRerunButtons() {
+    const testUid = this.selectedTestUid
+    if (this.#isPopout || !testUid) {
+      return nothing
+    }
+    return html`
+      <button
+        class="action"
+        @click="${() => requestBaselineRerun({ testUid, replay: false })}"
+        title="Rerun this test against the live server and compare it with this baseline"
+      >
+        Rerun live
+      </button>
+      <button
+        class="action"
+        @click="${() => requestBaselineRerun({ testUid, replay: true })}"
+        title="Rerun this test with this baseline's recorded network responses, so a difference cannot come from them"
+      >
+        Replay network
+      </button>
+    `
+  }
+
   #renderTopbar(baseline: PreservedAttempt, latestCount: number) {
     const baselineCount = (baseline.commands as CommandLog[]).length
     return html`
@@ -234,7 +264,9 @@ export class DevtoolsCompare extends Element {
         <span class="scope">
           ${baseline.scope === 'suite' ? 'suite scope' : 'test scope'}
         </span>
+        ${this.#renderLatestKind(baseline)}
         <div class="actions-group">
+          ${this.#renderRerunButtons()}
           <label class="toggle-label">
             <input
               type="checkbox"
