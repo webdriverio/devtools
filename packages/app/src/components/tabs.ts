@@ -15,26 +15,27 @@ const TABS_COMPONENT = 'wdio-devtools-tabs'
 @customElement(TABS_COMPONENT)
 export class DevtoolsTabs extends Element {
   #activeTab: string | undefined
-  /** A tab asked for before it was shown (Compare appears once its baseline arrives), opened when it is. */
-  #pendingTab: string | undefined
+  /** A tab asked for before it was shown (Compare appears once its baseline arrives), opened when it is; `key` names whose tab it must be. */
+  #pendingTab: { label: string; key?: string } | undefined
   #tabList: string[] = []
   #badgeCheckInterval?: number
 
   // Programmatic tab open (e.g. clicking an element overlay box jumps to A11y).
   // Guarded by activateTab, so only the tabs instance that owns the label reacts.
   #onOpenTab = (e: Event) => {
-    const { label, linked, whenMounted } =
+    const { label, linked, whenMounted, key } =
       (
         e as CustomEvent<{
           label?: string
           linked?: boolean
           whenMounted?: boolean
+          key?: string
         }>
       ).detail ?? {}
     if (label && linked) {
       this.#openLinkedTab(label)
-    } else if (label && !this.activateTab(label) && whenMounted) {
-      this.#pendingTab = label
+    } else if (label && !this.activateTab(label, key) && whenMounted) {
+      this.#pendingTab = { label, key }
     }
   }
 
@@ -147,9 +148,13 @@ export class DevtoolsTabs extends Element {
     })
   }
 
-  /** Opens the tab labelled `tabId`; false when this strip has none. */
-  activateTab(tabId: string): boolean {
-    const activeTab = this.tabs.find((el) => el.getAttribute('label') === tabId)
+  /** Opens the tab labelled `tabId`, and with `key` only the one rendered for it (`data-key`); false when this strip has none. */
+  activateTab(tabId: string, key?: string): boolean {
+    const activeTab = this.tabs.find(
+      (el) =>
+        el.getAttribute('label') === tabId &&
+        (key === undefined || el.getAttribute('data-key') === key)
+    )
     if (!activeTab) {
       return false
     }
@@ -193,8 +198,15 @@ export class DevtoolsTabs extends Element {
   // A conditional tab (Compare) can unmount while it is the open one, and a
   // remembered label can name a tab this mount never renders — both would leave
   // the strip with no panel open. The cached choice is left as the user set it.
+  // A tab rendered again as a new element (Compare for another test) stays open.
   #openFallbackTabWhenActiveIsGone() {
-    if (this.#activeTab && this.#tabList.includes(this.#activeTab)) {
+    const open = this.tabs.find(
+      (el) => el.getAttribute('label') === this.#activeTab
+    )
+    if (open && this.#activeTab) {
+      if (!open.hasAttribute('active')) {
+        this.#openTab(open, this.#activeTab)
+      }
       return
     }
     const fallback =
@@ -209,8 +221,8 @@ export class DevtoolsTabs extends Element {
     this.#tabList = this.tabs
       .map((el) => el.getAttribute('label') as string)
       .filter(Boolean)
-    if (this.#pendingTab && this.#tabList.includes(this.#pendingTab)) {
-      this.activateTab(this.#pendingTab)
+    if (this.#pendingTab) {
+      this.activateTab(this.#pendingTab.label, this.#pendingTab.key)
     }
     this.#openFallbackTabWhenActiveIsGone()
     this.requestUpdate()

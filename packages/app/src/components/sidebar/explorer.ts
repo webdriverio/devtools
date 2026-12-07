@@ -270,7 +270,8 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
     this.#revealedUid = uid
     window.dispatchEvent(
       new CustomEvent(OPEN_DOCK_TAB_EVENT, {
-        detail: { label: COMPARE_TAB, whenMounted: true }
+        // Keyed to this test: another test's Compare may still be shown until the selection renders.
+        detail: { label: COMPARE_TAB, whenMounted: true, key: uid }
       })
     )
   }

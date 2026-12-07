@@ -84,6 +84,14 @@ async function nextBadgePoll(el: DevtoolsTabs): Promise<void> {
   await settle(el)
 }
 
+/** A tab the workbench renders for one test, as it renders Compare. */
+function keyedTab(label: string, key: string): HTMLElement {
+  const tab = document.createElement('wdio-devtools-tab')
+  tab.setAttribute('label', label)
+  tab.setAttribute('data-key', key)
+  return tab
+}
+
 const panels = (el: DevtoolsTabs) =>
   Array.from(el.querySelectorAll<DevtoolsTab>('wdio-devtools-tab'))
 
@@ -189,6 +197,48 @@ describe('wdio-devtools-tabs', () => {
       const compare = document.createElement('wdio-devtools-tab')
       compare.setAttribute('label', 'Compare')
       el.append(compare)
+      await nextTask()
+      await settle(el)
+
+      expect(activePanels(el)).toEqual(['Compare'])
+    })
+
+    it("waits for the keyed tab asked for while another key's tab is shown", async () => {
+      // Preserve & Rerun on one test while another test's Compare is still mounted.
+      const el = await mountTabs([{ label: 'Source' }])
+      el.append(keyedTab('Compare', 'test-a'))
+      await nextTask()
+      await settle(el)
+
+      window.dispatchEvent(
+        new CustomEvent(OPEN_DOCK_TAB_EVENT, {
+          detail: { label: 'Compare', whenMounted: true, key: 'test-b' }
+        })
+      )
+      await settle(el)
+      expect(activePanels(el)).toEqual(['Source'])
+
+      el.querySelector('[data-key="test-a"]')?.remove()
+      el.append(keyedTab('Compare', 'test-b'))
+      await nextTask()
+      await settle(el)
+
+      expect(activePanels(el)).toEqual(['Compare'])
+      expect(el.querySelector('[active]')?.getAttribute('data-key')).toBe(
+        'test-b'
+      )
+    })
+
+    it('keeps the open tab open when it is rendered again as a new element', async () => {
+      // Compare follows the selection: another test's comparison replaces the element.
+      const el = await mountTabs([{ label: 'Source' }])
+      el.append(keyedTab('Compare', 'test-a'))
+      await nextTask()
+      tabButton(el, 'Compare').click()
+      await settle(el)
+
+      el.querySelector('[data-key="test-a"]')?.remove()
+      el.append(keyedTab('Compare', 'test-b'))
       await nextTask()
       await settle(el)
 

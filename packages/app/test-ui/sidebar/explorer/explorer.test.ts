@@ -1043,19 +1043,24 @@ describe('wdio-devtools-sidebar-explorer', () => {
       document.addEventListener('app-test-select', onSelect)
 
       try {
-        const opened = await capture<{ label: string; whenMounted: boolean }>(
-          window,
-          OPEN_DOCK_TAB_EVENT,
-          () =>
-            shadow(
-              rowByUid(explorer, mixedStateRun.failing.uid),
-              RERUN_BUTTON
-            )?.click()
+        const opened = await capture<{
+          label: string
+          whenMounted: boolean
+          key: string
+        }>(window, OPEN_DOCK_TAB_EVENT, () =>
+          shadow(
+            rowByUid(explorer, mixedStateRun.failing.uid),
+            RERUN_BUTTON
+          )?.click()
         )
 
         expect(selected).toEqual([mixedStateRun.failing.uid])
         expect(opened.map((event) => event.detail)).toEqual([
-          { label: 'Compare', whenMounted: true }
+          {
+            label: 'Compare',
+            whenMounted: true,
+            key: mixedStateRun.failing.uid
+          }
         ])
       } finally {
         document.removeEventListener('app-test-select', onSelect)
@@ -1069,15 +1074,24 @@ describe('wdio-devtools-sidebar-explorer', () => {
         mochaMetadata
       )
 
-      await capture<string>(window, 'app-logs', () =>
-        shadow(
-          rowByUid(explorer, mixedStateRun.failing.uid),
-          RERUN_BUTTON
-        )?.click()
-      )
-      const opened = await capture(window, OPEN_DOCK_TAB_EVENT, () => {})
+      // Listening from before the click, so a request at any point of the failed preserve counts.
+      const opened: Event[] = []
+      const onOpen = (event: Event) => opened.push(event)
+      window.addEventListener(OPEN_DOCK_TAB_EVENT, onOpen)
+      try {
+        const logs = await capture<string>(window, 'app-logs', () =>
+          shadow(
+            rowByUid(explorer, mixedStateRun.failing.uid),
+            RERUN_BUTTON
+          )?.click()
+        )
+        await flush()
 
-      expect(opened).toEqual([])
+        expect(logs).toHaveLength(1)
+        expect(opened).toEqual([])
+      } finally {
+        window.removeEventListener(OPEN_DOCK_TAB_EVENT, onOpen)
+      }
     })
 
     it('reruns live, and says why, when the failure recorded nothing this browser can replay', async () => {
