@@ -45,7 +45,6 @@ import {
   capturesTrace,
   ignoredOptionsWarning,
   isWaitCommand,
-  RUNNER_ENV,
   sessionHasDocument,
   skipsCapture,
   startsBackend,
@@ -82,7 +81,7 @@ import { stampRunnerMetadata } from './wdio-runner-id.js'
 import { publishConfigFile } from './standalone.js'
 import { InterceptedNetwork } from './intercepted-network.js'
 import { dashboardAddress } from './dashboard-address.js'
-import { resetReusedSession } from './reused-session.js'
+import { resetReusedSession, resetsReusedSession } from './reused-session.js'
 import {
   CommandStack,
   HooksInFlight,
@@ -128,22 +127,12 @@ export default class DevToolsHookService implements Services.ServiceInstance {
   constructor(
     serviceOptions: ServiceOptions = {},
     _capabilities?: unknown,
-    config?: { sessionId?: string }
+    config?: unknown
   ) {
     assertDevToolsMode(serviceOptions.mode)
     this.#options = serviceOptions
-    // A warm rerun attaches to its spec's kept session, whose id WebdriverIO hands the run here; a plain watch-mode
-    // run attaches too, and is left as the user's tests left it.
-    this.#resetsReusedSession =
-      Boolean(config?.sessionId) && process.env[RUNNER_ENV.WARM_RERUN] === '1'
-    configureInputMasking(serviceOptions)
-    for (const warning of configureSecretRedaction(
-      serviceOptions,
-      process.env,
-      (message) => log.warn(message)
-    )) {
-      log.warn(warning)
-    }
+    this.#resetsReusedSession = resetsReusedSession(config)
+    this.#applyOptions(serviceOptions)
     this.#sessionCapturer = new SessionCapturer({
       captureOutput: observesPage(serviceOptions.mode)
     })
@@ -155,13 +144,6 @@ export default class DevToolsHookService implements Services.ServiceInstance {
       options: this.#options,
       actionSnapshots: this.#actionSnapshots
     })
-    const policyWarning = ignoredOptionsWarning(
-      serviceOptions,
-      serviceOptions.mode
-    )
-    if (policyWarning) {
-      log.warn(policyWarning)
-    }
     this.#screencast = new ScreencastLifecycle({
       options: this.#options,
       getBrowser: () => this.#browser,
@@ -179,6 +161,22 @@ export default class DevToolsHookService implements Services.ServiceInstance {
       getAttemptBase: () => this.#attemptTracker.base,
       buildExportContext: (browser) => this.#traceContext(browser)
     })
+  }
+
+  /** Applies the masking and redaction options, and warns about any the run's mode ignores. */
+  #applyOptions(options: ServiceOptions) {
+    configureInputMasking(options)
+    for (const warning of configureSecretRedaction(
+      options,
+      process.env,
+      (message) => log.warn(message)
+    )) {
+      log.warn(warning)
+    }
+    const policyWarning = ignoredOptionsWarning(options, options.mode)
+    if (policyWarning) {
+      log.warn(policyWarning)
+    }
   }
 
   /** Which commands are rows: top-level user commands, and the commands an open wait issued. */

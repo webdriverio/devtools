@@ -26,14 +26,16 @@ function browserWith(handles: string[]) {
 }
 
 describe('resetReusedSession', () => {
-  it("closes the last run's extra windows, clears its storage and cookies, and leaves one blank page", async () => {
+  it("clears every window's storage, closes the extra ones, deletes cookies and leaves one blank page", async () => {
     const { browser, calls } = browserWith(['main', 'popup'])
 
     await resetReusedSession(browser)
 
+    // A popup's storage is cleared from its own page before it closes.
     expect(calls).toEqual([
       'getWindowHandles',
       'switchToWindow(popup)',
+      'execute',
       'closeWindow',
       'switchToWindow(main)',
       'execute',

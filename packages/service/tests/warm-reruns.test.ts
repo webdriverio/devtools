@@ -236,6 +236,51 @@ describe('WarmReruns', () => {
     )
   })
 
+  it('does not start a rerun stopped while its runner was still loading', async () => {
+    const worker = fakeWorker('s')
+    const runner: Runner = {
+      initialize: vi.fn(async () => undefined),
+      run: vi.fn(async () => worker)
+    }
+    let loaded: (runner: Runner) => void = () => {}
+    const warm = new WarmReruns(
+      {},
+      CONFIG_FILE,
+      CAPABILITY,
+      () => new Promise((resolve) => (loaded = resolve))
+    )
+
+    const started = warm.run(request(), onEarlyExit)
+    warm.stop()
+    loaded(runner)
+
+    expect(await started).toBe(true)
+    expect(runner.run).not.toHaveBeenCalled()
+  })
+
+  it("kills a rerun's worker when a stop came while it was forking, and keeps no session for it", async () => {
+    const worker = fakeWorker('s')
+    let forked: (worker: RunnerWorker) => void = () => {}
+    const runner: Runner = {
+      initialize: vi.fn(async () => undefined),
+      run: vi.fn(
+        () => new Promise<RunnerWorker>((resolve) => (forked = resolve))
+      )
+    }
+    const warm = new WarmReruns({}, CONFIG_FILE, CAPABILITY, async () => runner)
+
+    const started = warm.run(request(), onEarlyExit)
+    await vi.waitFor(() => expect(runner.run).toHaveBeenCalled())
+    warm.stop()
+    forked(worker)
+    await started
+
+    expect(worker.kill).toHaveBeenCalled()
+    vi.mocked(runner.run).mockResolvedValue(fakeWorker('s2'))
+    await warm.run(request(), onEarlyExit)
+    expect(runner.run).toHaveBeenCalledTimes(2)
+  })
+
   it('ends every kept session on shutdown', async () => {
     const { warm } = setup()
     await warm.run(request(), onEarlyExit)
@@ -278,6 +323,40 @@ describe('endKeptSession', () => {
       'http://grid.example.com:4444/wd/hub/session/s-1',
       expect.objectContaining({ method: 'DELETE' })
     )
+  })
+
+  it("sends the grid's credentials and configured headers with the delete", async () => {
+    await endKeptSession(
+      {
+        hostname: 'hub.example.com',
+        port: 443,
+        protocol: 'https',
+        path: '/wd/hub',
+        user: 'me',
+        key: 'secret',
+        headers: { 'x-team': 'qa' }
+      },
+      's-1'
+    )
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://hub.example.com:443/wd/hub/session/s-1',
+      expect.objectContaining({
+        method: 'DELETE',
+        headers: {
+          'x-team': 'qa',
+          Authorization: `Basic ${Buffer.from('me:secret').toString('base64')}`
+        }
+      })
+    )
+  })
+
+  it('resolves when the driver refuses the delete, without stopping the run', async () => {
+    fetchMock.mockResolvedValue(new Response(null, { status: 401 }))
+
+    await expect(
+      endKeptSession({ hostname: 'hub.example.com', port: 4444 }, 's-1')
+    ).resolves.toBeUndefined()
   })
 
   it('swallows a driver that has already gone', async () => {

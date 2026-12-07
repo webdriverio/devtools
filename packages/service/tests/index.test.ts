@@ -17,6 +17,7 @@ import { resetReusedSession } from '../src/reused-session.js'
 import { attachBidiListeners } from '../src/bidi-listeners.js'
 import { specFrameBelow } from '../src/call-source.js'
 import type * as CallSource from '../src/call-source.js'
+import type * as ReusedSession from '../src/reused-session.js'
 
 // Controllable stack: `frames` defaults to a single user-spec frame (commands
 // read as top-level). A test can splice in `matcherFrame` to simulate a command
@@ -119,7 +120,8 @@ vi.mock('../src/call-source.js', async (importOriginal) => {
   const actual = await importOriginal<typeof CallSource>()
   return { ...actual, specFrameBelow: vi.fn(actual.specFrameBelow) }
 })
-vi.mock('../src/reused-session.js', () => ({
+vi.mock('../src/reused-session.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof ReusedSession>()),
   resetReusedSession: vi.fn(async () => undefined)
 }))
 vi.mock('../src/intercepted-network.js', () => ({

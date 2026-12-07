@@ -121,6 +121,27 @@ function attachArgs(worker: RunnerWorker): Record<string, unknown> {
 
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '::1'])
 
+/** The headers the session's own requests carried: the config's `headers`, and a grid's `user` / `key`. */
+function driverHeaders(
+  connection: Record<string, unknown>
+): Record<string, string> {
+  const { user, key, headers } = connection
+  const configured =
+    headers && typeof headers === 'object'
+      ? Object.fromEntries(
+          Object.entries(headers).filter(
+            (entry): entry is [string, string] => typeof entry[1] === 'string'
+          )
+        )
+      : {}
+  return typeof user === 'string' && typeof key === 'string'
+    ? {
+        ...configured,
+        Authorization: `Basic ${Buffer.from(`${user}:${key}`).toString('base64')}`
+      }
+    : configured
+}
+
 /**
  * Ends a kept session on its driver with WebDriver's Delete Session, then stops a local driver: it outlives the worker
  * that started it, which is what kept the session open. ChromeDriver and EdgeDriver answer `/shutdown`; a remote
@@ -134,15 +155,23 @@ export async function endKeptSession(
   if (typeof hostname !== 'string' || !port) {
     return
   }
+  const headers = driverHeaders(connection)
   const host = hostname.includes(':') ? `[${hostname}]` : hostname
   const base =
     typeof basePath === 'string' ? basePath.replace(/\/?$/, '/') : '/'
   const root = `${typeof protocol === 'string' ? protocol : 'http'}://${host}:${String(port)}${base}`
   try {
-    await fetch(`${root}session/${sessionId}`, {
+    const response = await fetch(`${root}session/${sessionId}`, {
       method: 'DELETE',
+      headers,
       signal: AbortSignal.timeout(5000)
     })
+    // 404: the session had already gone.
+    if (!response.ok && response.status !== 404) {
+      log.warn(
+        `kept session ${sessionId} may still be open: its driver answered ${response.status}`
+      )
+    }
     if (LOCAL_HOSTS.has(hostname)) {
       await fetch(`${root}shutdown`, { signal: AbortSignal.timeout(2000) })
     }
@@ -166,6 +195,8 @@ export class WarmReruns implements WarmRerunHandler {
   #runner?: Promise<Runner>
   #slots = new Map<string, Slot>()
   #started = 0
+  /** Counts stops and shutdowns, so a rerun still starting when one came does not start after it. */
+  #stops = 0
 
   constructor(
     config: RunnerConfig,
@@ -195,22 +226,46 @@ export class WarmReruns implements WarmRerunHandler {
     }
     const runArgs = { ...args, watch: true }
     if (slot) {
-      slot.reruns++
-      // Read from the worker's own config when it forks, which every rerun does (the runner replaced the shared
-      // config with a copy when the session started): this rerun's variables reach this rerun only, marked as one
-      // that attaches, which the service resets first.
-      slot.worker.config.runnerEnv = {
-        ...this.#baseEnv,
-        ...env,
-        [RUNNER_ENV.WARM_RERUN]: '1'
-      }
-      this.#watchRun(specFile, slot.worker, onEarlyExit)
-      await slot.worker.postMessage('run', {
-        ...runArgs,
-        ...attachArgs(slot.worker)
-      })
-      return true
+      await this.#attach(specFile, slot, runArgs, env, onEarlyExit)
+    } else {
+      await this.#start(specFile, runArgs, env, onEarlyExit)
     }
+    // Taken even when a stop came while it started: a stopped rerun must not be spawned cold either.
+    return true
+  }
+
+  /** Runs a rerun in a worker that attaches to the spec's kept session. */
+  async #attach(
+    specFile: string,
+    slot: Slot,
+    runArgs: Record<string, unknown>,
+    env: Record<string, string>,
+    onEarlyExit: (reason: string) => void
+  ): Promise<void> {
+    slot.reruns++
+    // Read from the worker's own config when it forks, which every rerun does (the runner replaced the shared config
+    // with a copy when the session started): this rerun's variables reach this rerun only, marked as one that
+    // attaches, which the service resets first.
+    slot.worker.config.runnerEnv = {
+      ...this.#baseEnv,
+      ...env,
+      [RUNNER_ENV.WARM_RERUN]: '1'
+    }
+    this.#watchRun(specFile, slot.worker, onEarlyExit)
+    await slot.worker.postMessage('run', {
+      ...runArgs,
+      ...attachArgs(slot.worker)
+    })
+  }
+
+  /** Runs a spec's first rerun in a worker of its own, whose session is kept for the reruns after it. */
+  async #start(
+    specFile: string,
+    runArgs: Record<string, unknown>,
+    env: Record<string, string>,
+    onEarlyExit: (reason: string) => void
+  ): Promise<void> {
+    const stops = this.#stops
     this.#config.runnerEnv = { ...this.#baseEnv, ...env }
     // A runner that failed to load is tried again on the next rerun rather than failing every one after it.
     this.#runner ??= this.#load(this.#configFile, this.#config).catch(
@@ -219,9 +274,11 @@ export class WarmReruns implements WarmRerunHandler {
         throw error
       }
     )
-    const worker = await (
-      await this.#runner
-    ).run({
+    const runner = await this.#runner
+    if (this.#stops !== stops) {
+      return
+    }
+    const worker = await runner.run({
       cid: `0-warm-${this.#started++}`,
       command: 'run',
       configFile: this.#configFile,
@@ -231,9 +288,12 @@ export class WarmReruns implements WarmRerunHandler {
       execArgv: this.#config.execArgv ?? [],
       retries: 0
     })
+    if (this.#stops !== stops) {
+      worker.kill()
+      return
+    }
     this.#slots.set(specFile, { worker, reruns: 1 })
     this.#watchRun(specFile, worker, onEarlyExit)
-    return true
   }
 
   /**
@@ -262,6 +322,7 @@ export class WarmReruns implements WarmRerunHandler {
   }
 
   stop(): void {
+    this.#stops++
     for (const [specFile, slot] of this.#slots) {
       if (slot.worker.isBusy) {
         slot.worker.kill()
@@ -272,6 +333,7 @@ export class WarmReruns implements WarmRerunHandler {
 
   /** Ends every kept session, for when the dashboard closes. */
   async shutdown(): Promise<void> {
+    this.#stops++
     const ended = [...this.#slots].map(([specFile, slot]) =>
       this.#end(specFile, slot)
     )
