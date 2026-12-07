@@ -55,10 +55,16 @@ export const REUSE_ENV = {
  * vars (DEVTOOLS_WDIO_BIN, DEVTOOLS_NIGHTWATCH_BIN) live here too — they're
  * test-rig overrides that backend's bin-resolver respects. RUN_ID is stamped
  * before any worker forks so every worker of one run inherits it and reports
- * the same run identity (see `WORKER_WS_QUERY.runId`).
+ * the same run identity (see `WORKER_WS_QUERY.runId`). DASHBOARD_HOST/PORT
+ * name the dashboard the launcher started or reused, for a worker whose
+ * capabilities lack it: in watch mode every run forks a new worker that
+ * attaches to the last run's session, and its capabilities carry no
+ * `wdio:devtoolsOptions`.
  */
 export const RUNNER_ENV = {
   RUN_ID: 'DEVTOOLS_RUN_ID',
+  DASHBOARD_HOST: 'DEVTOOLS_DASHBOARD_HOST',
+  DASHBOARD_PORT: 'DEVTOOLS_DASHBOARD_PORT',
   WDIO_CONFIG: 'DEVTOOLS_WDIO_CONFIG',
   NIGHTWATCH_CONFIG: 'DEVTOOLS_NIGHTWATCH_CONFIG',
   WDIO_INITIAL_SPECS: 'DEVTOOLS_WDIO_INITIAL_SPECS',

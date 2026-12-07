@@ -12,6 +12,7 @@ import {
   selectorForReadValue
 } from '@wdio/devtools-core'
 import DevToolsHookService from '../src/index.js'
+import { SessionCapturer } from '../src/session.js'
 import { attachBidiListeners } from '../src/bidi-listeners.js'
 import { specFrameBelow } from '../src/call-source.js'
 import type * as CallSource from '../src/call-source.js'
@@ -260,6 +261,23 @@ describe('DevtoolsService - Internal Command Filtering', () => {
     it('drains the proxy when a scenario ends', async () => {
       await service.afterScenario({ pickle: { uri: 'a.feature', name: 's' } })
       expect(mockNativeNetwork.forward).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  describe('dashboard address', () => {
+    it("reports to the launcher's dashboard when a watch-mode run's capabilities name none", async () => {
+      process.env.DEVTOOLS_DASHBOARD_HOST = 'localhost'
+      process.env.DEVTOOLS_DASHBOARD_PORT = '4123'
+      try {
+        await service.before({} as any, [], mockBrowser)
+      } finally {
+        delete process.env.DEVTOOLS_DASHBOARD_HOST
+        delete process.env.DEVTOOLS_DASHBOARD_PORT
+      }
+
+      expect(vi.mocked(SessionCapturer)).toHaveBeenLastCalledWith(
+        expect.objectContaining({ hostname: 'localhost', port: 4123 })
+      )
     })
   })
 
