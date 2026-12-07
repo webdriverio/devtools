@@ -28,7 +28,10 @@ import {
   pickMax,
   withValidNativeSource
 } from './baseline/utils.js'
-import { commandsForNode } from './baseline/command-attribution.js'
+import {
+  commandsForNode,
+  previousAttemptCommands
+} from './baseline/command-attribution.js'
 
 export type { PreservedAttempt, PreservedStep } from './baseline/types.js'
 
@@ -247,6 +250,18 @@ class BaselineStore {
     this.#updateNode(uid, 'test', n, [])
   }
 
+  #previousAttemptCommands(previous: TimeWindowNode): Set<CommandLogLike> {
+    if (previous.start === undefined || previous.end === undefined) {
+      return new Set()
+    }
+    return previousAttemptCommands(
+      previous,
+      this.#activeRun.nodes,
+      this.#activeRun.commands,
+      { start: previous.start, end: previous.end }
+    )
+  }
+
   #updateNode(
     uid: string,
     kind: 'suite' | 'test',
@@ -267,10 +282,12 @@ class BaselineStore {
     // A test re-executing (rerun, or a framework retry of a failed test) starts
     // a new attempt. Drop its previous attempt's commands so a preserve keeps
     // only the latest run — other tests' commands (accumulated across session
-    // changes within one run) are left intact.
+    // changes within one run) are left intact. By tag and by the previous
+    // attempt's window, since an adapter's tag is not always the row's uid.
     if (isNewRun && kind === 'test') {
+      const stale = this.#previousAttemptCommands(existing)
       this.#activeRun.commands = this.#activeRun.commands.filter(
-        (c) => c.testUid !== uid
+        (c) => c.testUid !== uid && !stale.has(c)
       )
     }
 

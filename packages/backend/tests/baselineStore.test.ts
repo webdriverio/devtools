@@ -238,6 +238,100 @@ describe('baselineStore', () => {
     expect(snap.test.error).toBeUndefined()
   })
 
+  it('keeps only the latest attempt when the commands carry another uid than the test row', () => {
+    // The WebdriverIO service tags a test's commands with its own uid, not the
+    // reporter's; Nightwatch's per-file hooks tag them with the first test's.
+    const file = '/spec.ts'
+    const attempt = (start: number, end: number) => [
+      {
+        [SUITE_UID]: {
+          uid: SUITE_UID,
+          title: 'Suite',
+          file,
+          start,
+          end,
+          tests: [
+            {
+              uid: TEST_UID,
+              title: 'scrolls',
+              fullTitle: 'Suite scrolls',
+              file,
+              callSource: `${file}:2`,
+              start,
+              end,
+              state: 'failed'
+            }
+          ],
+          suites: []
+        }
+      }
+    ]
+    const call = (timestamp: number, command: string) => ({
+      timestamp,
+      command,
+      args: [],
+      testUid: 'tagged-by-the-adapter',
+      callSource: `${file}:3:5`
+    })
+    baselineStore.recordEvent('suites', attempt(100, 200))
+    baselineStore.recordEvent('commands', [call(150, 'first-attempt')])
+    baselineStore.recordEvent('suites', attempt(500, 600))
+    baselineStore.recordEvent('commands', [call(550, 'second-attempt')])
+
+    const snap = baselineStore.snapshot(TEST_UID, 'test')!
+    expect(snap.commands.map((c) => c.command)).toEqual(['second-attempt'])
+  })
+
+  it("leaves a parallel sibling's commands that ran inside the re-run test's previous attempt", () => {
+    const file = '/spec.ts'
+    const tests = (start: number) => [
+      {
+        uid: TEST_UID,
+        title: 'a',
+        fullTitle: 'Suite a',
+        file,
+        callSource: `${file}:2`,
+        start,
+        end: start + 100
+      },
+      {
+        uid: 'sibling',
+        title: 'b',
+        fullTitle: 'Suite b',
+        file,
+        callSource: `${file}:10`,
+        start: 100,
+        end: 200
+      }
+    ]
+    const frame = (start: number) => [
+      {
+        [SUITE_UID]: {
+          uid: SUITE_UID,
+          title: 'Suite',
+          file,
+          start: 100,
+          end: start + 100,
+          tests: tests(start),
+          suites: []
+        }
+      }
+    ]
+    const call = (timestamp: number, line: number) => ({
+      timestamp,
+      command: `line-${line}@${timestamp}`,
+      args: [],
+      testUid: 'tagged-by-the-adapter',
+      callSource: `${file}:${line}:5`
+    })
+    baselineStore.recordEvent('suites', frame(100))
+    baselineStore.recordEvent('commands', [call(150, 3), call(160, 11)])
+    baselineStore.recordEvent('suites', frame(500))
+
+    const sibling = baselineStore.snapshot('sibling', 'test')!
+    expect(sibling.commands.map((c) => c.command)).toEqual(['line-11@160'])
+  })
+
   it("rolls a failing descendant's state + error up to a suite-scope snapshot", () => {
     baselineStore.recordEvent('commands', [
       { timestamp: 150, command: 'click', args: [] }
