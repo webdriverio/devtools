@@ -45,6 +45,7 @@ import {
   capturesTrace,
   ignoredOptionsWarning,
   isWaitCommand,
+  RUNNER_ENV,
   sessionHasDocument,
   skipsCapture,
   startsBackend,
@@ -81,6 +82,7 @@ import { stampRunnerMetadata } from './wdio-runner-id.js'
 import { publishConfigFile } from './standalone.js'
 import { InterceptedNetwork } from './intercepted-network.js'
 import { dashboardAddress } from './dashboard-address.js'
+import { resetReusedSession } from './reused-session.js'
 import {
   CommandStack,
   HooksInFlight,
@@ -109,6 +111,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
   #sessionCapturer: SessionCapturer
   #browser?: WebdriverIO.Browser
   #options: ServiceOptions
+  #resetsReusedSession = false
   #actionSnapshots: ActionSnapshot[] = []
   /** The slot `#finalizePerScenario` last captured, so `after()`'s second pass
    *  does not pay for it again. Tracked rather than scanned from
@@ -122,9 +125,17 @@ export default class DevToolsHookService implements Services.ServiceInstance {
   #screencast: ScreencastLifecycle
   #slices: TraceSliceTracker
 
-  constructor(serviceOptions: ServiceOptions = {}) {
+  constructor(
+    serviceOptions: ServiceOptions = {},
+    _capabilities?: unknown,
+    config?: { sessionId?: string }
+  ) {
     assertDevToolsMode(serviceOptions.mode)
     this.#options = serviceOptions
+    // A warm rerun attaches to its spec's kept session, whose id WebdriverIO hands the run here; a plain watch-mode
+    // run attaches too, and is left as the user's tests left it.
+    this.#resetsReusedSession =
+      Boolean(config?.sessionId) && process.env[RUNNER_ENV.WARM_RERUN] === '1'
     configureInputMasking(serviceOptions)
     for (const warning of configureSecretRedaction(
       serviceOptions,
@@ -269,6 +280,9 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     __: string[],
     browser: WebdriverIO.Browser
   ) {
+    if (this.#resetsReusedSession) {
+      await runAsServiceWork(() => resetReusedSession(browser))
+    }
     this.#browser = browser
 
     const versionWarning = chrome150InputRegressionWarning(browser.capabilities)

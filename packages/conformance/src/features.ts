@@ -330,6 +330,20 @@ export const FEATURES = [
     cells: allCovered('packages/backend/tests/preserve-across-rerun.test.ts')
   },
   {
+    id: 'warm-reruns',
+    name: 'Reruns reuse an open browser session',
+    tables: ['readme-dashboard', 'cross-framework'],
+    cells: {
+      'devtools-service': partial(
+        REASONS.WARM_RERUNS_SCOPE,
+        'Mocha and Jasmine'
+      ),
+      'selenium-devtools': unsupported(REASONS.COLD_RERUNS),
+      'nightwatch-devtools': unsupported(REASONS.COLD_RERUNS),
+      'selenium-devtools-py': unsupported(REASONS.COLD_RERUNS)
+    }
+  },
+  {
     id: 'dashboard-window',
     name: 'Dashboard window opens by itself in live mode, and can be turned off',
     tables: ['readme-dashboard', 'cross-framework'],

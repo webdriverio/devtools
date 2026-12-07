@@ -9,7 +9,8 @@ import * as backend from '@wdio/devtools-backend'
 import { remote } from 'webdriverio'
 
 vi.mock('@wdio/devtools-backend', () => ({
-  start: vi.fn()
+  start: vi.fn(),
+  setWarmRerunHandler: vi.fn()
 }))
 
 vi.mock('webdriverio', () => ({
@@ -255,6 +256,51 @@ describe('DevToolsAppLauncher', () => {
           })
         })
       )
+    })
+  })
+
+  describe('warm reruns', () => {
+    const configFile = '/project/wdio.conf.ts'
+    const prepare = async (
+      options: Record<string, unknown>,
+      config: Record<string, unknown>,
+      caps: unknown[]
+    ) => {
+      process.env.DEVTOOLS_WDIO_CONFIG = configFile
+      vi.mocked(backend.start).mockResolvedValue({
+        server: mockServer,
+        port: 3000
+      } as any)
+      vi.mocked(remote).mockResolvedValue(mockBrowser as any)
+      await new DevToolsAppLauncher(options as never).onPrepare(
+        config as never,
+        caps as never
+      )
+    }
+    afterEach(() => {
+      delete process.env.DEVTOOLS_WDIO_CONFIG
+    })
+
+    it('hands the backend a warm rerun handler for a run of one capability on the local runner', async () => {
+      await prepare({}, { runner: 'local' }, [{ browserName: 'chrome' }])
+
+      expect(backend.setWarmRerunHandler).toHaveBeenCalledWith(
+        expect.objectContaining({ run: expect.any(Function) })
+      )
+    })
+
+    it.each([
+      ['warmReruns: false', { warmReruns: false }, { runner: 'local' }, 1],
+      ['several capabilities', {}, { runner: 'local' }, 2],
+      ['another runner', {}, { runner: ['browser', {}] }, 1]
+    ])('leaves every rerun cold with %s', async (_, options, config, count) => {
+      await prepare(
+        options,
+        config,
+        Array.from({ length: count }, () => ({ browserName: 'chrome' }))
+      )
+
+      expect(backend.setWarmRerunHandler).not.toHaveBeenCalled()
     })
   })
 
