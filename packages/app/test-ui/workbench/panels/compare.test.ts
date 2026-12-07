@@ -435,9 +435,13 @@ describe('wdio-devtools-compare', () => {
       const panel = await mountLogin()
 
       expect(
-        shadow(panel, TOPBAR)?.querySelectorAll('button[title^="Rerun this test"]')
+        shadow(panel, TOPBAR)?.querySelectorAll(
+          'button[title^="Rerun this test"]'
+        )
       ).toHaveLength(0)
-      expect(shadow(panel, RERUN_BAR)?.querySelectorAll('button')).toHaveLength(2)
+      expect(shadow(panel, RERUN_BAR)?.querySelectorAll('button')).toHaveLength(
+        2
+      )
     })
 
     it('reruns the test against this baseline, live or with its recorded network', async () => {
