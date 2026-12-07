@@ -302,7 +302,11 @@ def fetch_error_kwargs(
     merged = dict(prev)
     merged.update(
         status=answered["status"] if answered else 0,
-        status_text=(answered and answered["status_text"]) or reason,
+        status_text=(
+            answered["status_text"]
+            if answered and answered["status_text"] is not None
+            else reason
+        ),
         error=reason,
         timestamp=now_ms(),
         end_time=end_time,
