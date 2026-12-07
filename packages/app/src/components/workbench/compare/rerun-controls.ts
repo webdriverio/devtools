@@ -2,18 +2,18 @@ import { html } from 'lit'
 import type { PreservedAttempt } from '@wdio/devtools-shared'
 import { requestBaselineRerun } from '../../../controller/baseline-api.js'
 
-/** Which network the latest run met, where it cannot be rerun from (the pop-out). */
+/** Which rerun the latest run was launched as, where it cannot be rerun from (the pop-out). */
 function renderLatestKind(replayed: boolean) {
   return replayed
     ? html`<span
         class="network-badge replayed"
-        title="The latest run was served the baseline's recorded responses, so a difference here did not come from them"
-        >Replayed network</span
+        title="The latest run was launched to replay the baseline's recorded responses. A browser without WebDriver BiDi, or one that refused the intercept, reaches the live server instead, and the run's log says so"
+        >Replay network</span
       >`
     : html`<span
         class="network-badge"
-        title="The latest run reached the live server"
-        >Live network</span
+        title="The latest run was launched against the live server"
+        >Rerun live</span
       >`
 }
 
@@ -61,8 +61,8 @@ function renderRerunButtons(testUid: string, replayed: boolean) {
 }
 
 /**
- * The row under the toolbar for rerunning against this baseline: which network
- * the latest run met, highlighted on the rerun that produced it where a run can
+ * The row under the toolbar for rerunning against this baseline: which rerun
+ * the latest run was launched as, highlighted on the rerun that produced it where a run can
  * be launched, so a replay and a live rerun can be read side by side. Its own
  * row keeps the toolbar's pills readable.
  */

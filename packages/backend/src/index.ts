@@ -157,8 +157,10 @@ function replayRefusal(
       error: 'No preserved run to replay for the requested uid'
     }
   }
-  // A ChromeDriver rerun never holds a page load, so only what this browser will be served counts.
-  const capabilities = baselineStore.activeRun().metadata?.capabilities
+  // A ChromeDriver rerun never holds a page load, so only what the preserved test's browser will be served counts.
+  const capabilities = baseline.browserName
+    ? { browserName: baseline.browserName }
+    : baselineStore.activeRun().metadata?.capabilities
   const served = replayResponses(baseline).some(
     (response) => !response.pageLoad || replaysPageLoads(capabilities)
   )
@@ -269,7 +271,7 @@ async function handleBaselinePreserve(
   return reply.send({ ok: true, attempt })
 }
 
-/** Once a rerun of a preserved test has started, its baseline says on every dashboard whether that rerun replayed the network. */
+/** Once a rerun of a preserved test has started, its baseline says on every dashboard whether that rerun was launched to replay the network (requested, not confirmed: the worker falls back to the server without telling the backend). */
 function markRerunKind(body: RunnerRequestBody): void {
   if (!body.preserveBaseline && !body.replayFrom) {
     return

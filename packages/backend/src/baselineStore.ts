@@ -22,6 +22,7 @@ import type {
   TimeWindowNode
 } from './baseline/types.js'
 import {
+  browserNameOf,
   freshRun,
   toMs,
   pickMin,
@@ -298,6 +299,11 @@ class BaselineStore {
       end: nextEnd,
       state: nextState,
       error: nextError,
+      // Kept once the node ends, so a later session does not relabel it.
+      browserName:
+        existing?.end !== undefined && !isNewRun
+          ? existing.browserName
+          : (browserNameOf(this.#activeRun.metadata) ?? existing?.browserName),
       childUids: childUids.length > 0 ? childUids : (existing?.childUids ?? [])
     })
   }
@@ -480,7 +486,8 @@ class BaselineStore {
         inWindowSpan(r.startTime ?? r.timestamp, r.endTime)
       ),
       mutations: this.#activeRun.mutations.filter((m) => inWindow(m.timestamp)),
-      sources: { ...this.#activeRun.sources }
+      sources: { ...this.#activeRun.sources },
+      browserName: node.browserName
     }
   }
 

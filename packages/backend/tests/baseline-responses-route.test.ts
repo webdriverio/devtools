@@ -201,6 +201,31 @@ describe('POST /api/tests/run with replayFrom', () => {
     expect((await run({ replayFrom: UID })).status).toBe(200)
   })
 
+  it('judges a page load by the browser the preserved test ran on, not the session that came after it', async () => {
+    vi.spyOn(testRunner, 'run').mockResolvedValue(undefined)
+    baselineStore.recordEvent('metadata', {
+      capabilities: { browserName: 'firefox' }
+    })
+    recordRun([PAGE_LOAD])
+    baselineStore.recordEvent('metadata', {
+      capabilities: { browserName: 'chrome' }
+    })
+    expect(baselineStore.get(UID)?.browserName).toBe('firefox')
+    expect((await run({ replayFrom: UID })).status).toBe(200)
+  })
+
+  it('refuses a page-load-only replay of a test that ran in Chrome, whatever session came after it', async () => {
+    vi.spyOn(testRunner, 'run').mockResolvedValue(undefined)
+    baselineStore.recordEvent('metadata', {
+      capabilities: { browserName: 'chrome' }
+    })
+    recordRun([PAGE_LOAD])
+    baselineStore.recordEvent('metadata', {
+      capabilities: { browserName: 'firefox' }
+    })
+    expect((await run({ replayFrom: UID })).status).toBe(422)
+  })
+
   it('keeps the preserved run it replays and hands its uid to the rerun', async () => {
     preserveRun()
     const spawn = vi.spyOn(testRunner, 'run').mockResolvedValue(undefined)
@@ -212,7 +237,7 @@ describe('POST /api/tests/run with replayFrom', () => {
     expect(baselineStore.get(UID)).toBeDefined()
   })
 
-  it('marks the preserved run as replayed and tells every dashboard, so Compare says the network was held', async () => {
+  it('marks the preserved run as launched to replay and tells every dashboard, so Compare highlights Replay network', async () => {
     preserveRun()
     vi.spyOn(testRunner, 'run').mockResolvedValue(undefined)
     const dashboard = new WebSocket(`ws://localhost:${port}${WS_PATHS.client}`)

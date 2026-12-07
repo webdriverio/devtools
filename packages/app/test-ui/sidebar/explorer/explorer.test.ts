@@ -1073,6 +1073,73 @@ describe('wdio-devtools-sidebar-explorer', () => {
       expect(logs[0]?.detail).toBe(`Test runner error: ${NOTHING_TO_REPLAY}`)
     })
 
+    it('launches the test Compare asked for with its run fields, keeping its baseline', async () => {
+      const requests = recordBackend()
+      await mountExplorer(mixedStateRun.registry, mochaMetadata)
+
+      requestBaselineRerun({ testUid: mixedStateRun.failing.uid, replay: true })
+      await flush()
+      requestBaselineRerun({
+        testUid: mixedStateRun.failing.uid,
+        replay: false
+      })
+      await flush()
+
+      expect(requests.map((request) => request.url)).toEqual([
+        TESTS_API.run,
+        TESTS_API.run
+      ])
+      for (const { body } of requests) {
+        expect(body.uid).toBe(mixedStateRun.failing.uid)
+        expect(body.entryType).toBe('test')
+        expect(body.specFile).toBe(SPEC_FILE)
+        expect(body.runAll).toBe(false)
+        expect(body.framework).toBe(mochaRunnerOptions.framework)
+        expect(body.preserveBaseline).toBe(true)
+      }
+      expect(requests[0]?.body.replayFrom).toBe(mixedStateRun.failing.uid)
+      expect(requests[1]?.body.replayFrom).toBeUndefined()
+    })
+
+    it('leaves the execution data alone when a replay Compare asked for is refused', async () => {
+      recordBackend({ respond: refuseReplays })
+      const explorer = await mountExplorer(
+        mixedStateRun.registry,
+        mochaMetadata
+      )
+
+      const cleared = await capture(explorer, 'clear-execution-data', () =>
+        requestBaselineRerun({
+          testUid: mixedStateRun.failing.uid,
+          replay: true
+        })
+      )
+
+      expect(cleared).toHaveLength(0)
+    })
+
+    it('clears the execution data when Compare asks for a live rerun', async () => {
+      recordBackend()
+      const explorer = await mountExplorer(
+        mixedStateRun.registry,
+        mochaMetadata
+      )
+
+      const cleared = await capture<{ uid?: string }>(
+        explorer,
+        'clear-execution-data',
+        () =>
+          requestBaselineRerun({
+            testUid: mixedStateRun.failing.uid,
+            replay: false
+          })
+      )
+
+      expect(cleared.map((event) => event.detail.uid)).toEqual([
+        mixedStateRun.failing.uid
+      ])
+    })
+
     it('skips the rerun when preserving the baseline fails', async () => {
       const requests = recordBackend({ failing: true })
       const explorer = await mountExplorer(

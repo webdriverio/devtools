@@ -754,7 +754,9 @@ export interface PreservedAttempt {
   /** See note on TraceLog.mutations. */
   mutations: unknown[]
   sources: Record<string, string>
-  /** Whether the rerun compared with this baseline was served the baseline's recorded responses (true) or the live server (false). */
+  /** The browser the preserved test ran on, which decides whether a replayed rerun may hold its page loads. */
+  browserName?: string
+  /** Whether the rerun compared with this baseline was launched to replay the baseline's recorded responses (true) or against the live server (false). A replay the browser cannot intercept (no WebDriver BiDi) reaches the server; the adapter logs that, the backend cannot see it. */
   networkReplayed?: boolean
 }
 
