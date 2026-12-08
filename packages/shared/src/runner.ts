@@ -44,7 +44,9 @@ export const REUSE_ENV = {
   PORT: 'DEVTOOLS_APP_PORT',
   RERUN_LABEL: 'DEVTOOLS_RERUN_LABEL',
   RERUN_ENTRY_TYPE: 'DEVTOOLS_RERUN_ENTRY_TYPE',
-  LAUNCH_COMMAND: 'DEVTOOLS_RERUN_LAUNCH_COMMAND'
+  LAUNCH_COMMAND: 'DEVTOOLS_RERUN_LAUNCH_COMMAND',
+  /** The preserved test whose recorded responses the rerun serves (`BASELINE_API.responses`). */
+  REPLAY_FROM: 'DEVTOOLS_REPLAY_FROM'
 } as const
 
 /**
@@ -139,6 +141,8 @@ export interface RunnerRequestBody {
   rerunCommand?: string
   launchCommand?: string
   preserveBaseline?: boolean
+  /** Rerun serving this preserved test's recorded responses; implies `preserveBaseline`. */
+  replayFrom?: string
 }
 
 /** 200 response from /api/tests/run and /api/tests/stop. */

@@ -41,6 +41,8 @@ import sys
 import threading
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from . import network_replay
+from . import network_twins, page_bodies
 from .capture_calls import (
     BIDI_SETUP_TIMEOUT_S,
     NEVER_CANCELLED,
@@ -643,6 +645,7 @@ def _attach_network(
 
     # selenium runs every event callback on a thread of its own, so a request's events race each other.
     order = threading.Lock()
+    stats["order"] = order
     early: Dict[str, Tuple[Dict[str, Any], CloseBuilder, str]] = {}
     stats["early"] = early
     stats["early_dropped"] = 0
@@ -658,8 +661,16 @@ def _attach_network(
                     stats["early_dropped"] += 1
             return
         pending.pop(kwargs["request_id"], None)
-        capturer.capture_network(**kwargs)
+        moved = network_twins.pass_response_body(stats, kwargs)
+        for row in [kwargs, *moved[1:]]:
+            capturer.capture_network(**row)
+        network_twins.remember_finalized(stats, kwargs)
         stats["captured"] += 1
+
+    def read_page_body(params: Dict[str, Any]) -> None:
+        guarded("page body", lambda: page_bodies.send_page_body(
+            stats, capturer, order, params.get("navigation"), event_row_id(params), event_request_id(params)
+        ))
 
     def guarded(label: str, step: Callable[[], None]) -> None:
         try:
@@ -668,6 +679,8 @@ def _attach_network(
             _warn(f"{label} handler threw: {exc}")
 
     def on_request_sent(event: Any) -> None:
+        # A request this rerun's intercept holds waits for an answer whatever the capture's state.
+        guarded("replay", lambda: network_replay.handle_request_sent(stats, event_params(event)))
         if not active["ok"] or cancelled.is_set():
             return
         try:
@@ -684,9 +697,12 @@ def _attach_network(
             held = early.pop(kwargs["request_id"], None)
             stats["observed"] = True
             pending[kwargs["request_id"]] = kwargs
-            guarded(BIDI_NET_BEFORE_REQUEST, lambda: capturer.capture_network(**kwargs))
+            guarded(BIDI_NET_BEFORE_REQUEST, lambda: network_twins.send_request_sent(stats, capturer, kwargs))
             if held is not None:
                 guarded(held[2], lambda: close_request(*held))
+        # A response that arrived first was closed just now, under the lock; its page body is read outside it.
+        if held is not None and held[2] == BIDI_NET_RESPONSE_COMPLETED:
+            read_page_body(held[0])
 
     def closing_handler(
         label: str, build: CloseBuilder, gates: List[Dict[str, bool]]
@@ -699,6 +715,8 @@ def _attach_network(
                 return
             with order:
                 guarded(label, lambda: close_request(params, build, label))
+            if label == BIDI_NET_RESPONSE_COMPLETED:
+                read_page_body(params)
 
         return on_event
 
@@ -848,7 +866,7 @@ def attach(
         if stats is not None:
             stats.pop("attached", None)
 
-    return call_with_timeout(
+    attached = call_with_timeout(
         driver,
         subscribe,
         BIDI_SETUP_TIMEOUT_S,
@@ -856,3 +874,7 @@ def attach(
         "BiDi console and network subscription",
         undo,
     )
+    # Outside the subscriptions' ceiling, so a slow collector costs only page bodies.
+    if attached and stats is not None and stats.get("attached"):
+        page_bodies.start(driver, stats)
+    return attached

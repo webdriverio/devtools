@@ -16,6 +16,6 @@ Selenium adapter (`packages/selenium-devtools/src`): selenium-webdriver patching
 
 Caps are eslint `warn`, not a CI gate.
 
-- **`packages/selenium-devtools/src/index.ts` is over the file cap (684 lines by eslint's max-lines, 184 over 500).** Session and test-artifact seams are extracted (`test-artifacts.ts`). Remaining: the `PluginInternals` accessor bag and onCommand/onDriverCreated wiring, the next extraction if it grows.
-- `packages/selenium-devtools/src/session-lifecycle.ts` is 517 lines by eslint's max-lines, 17 over 500.
+- **`packages/selenium-devtools/src/index.ts` is over the file cap (686 lines by eslint's max-lines, 186 over 500).** Session and test-artifact seams are extracted (`test-artifacts.ts`). Remaining: the `PluginInternals` accessor bag and onCommand/onDriverCreated wiring, the next extraction if it grows.
+- `packages/selenium-devtools/src/session-lifecycle.ts` is 524 lines by eslint's max-lines, 24 over 500.
 - `packages/selenium-devtools/src/driverPatcher.ts` is 516 lines by eslint's max-lines, 16 over 500.

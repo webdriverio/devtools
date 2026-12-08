@@ -25,14 +25,14 @@ Accepted residual: a navigation that has not committed when the anchor is read s
   The policy types and capture/slice logic (`core/screenshot-artifact.ts`, `core/video-slice.ts`) are shared, and Selenium and Nightwatch wire them on their own options. Gated to `traceGranularity:'test'`. Non-Chrome polling floods `@wdio/allure-reporter`: pair it with `disableWebdriverStepsReporting`.
 - **expect-webdriverio matchers fold into the value read.** `beforeAssertion` arms a depth-counted pending matcher; `afterAssertion` coalesces the synthesized `expect.<matcher>` row into the read's row, replaced by timestamp, because a top-level read carries no `id`. A matcher that hard-throws is synthesized at `afterTest`/`afterStep` from the throwing read.
   Don't fold a matcher into a read that a wait issued.
-  Where: `src/assert-capture.ts` `MATCHER_READ_COMMANDS`, a hand-maintained allowlist. Why unfixed: an unlisted read stays visible beside the `expect.*` row. A synthesized row carries the read's error (`Can't call getText on …`), not an assertion message. Plain jest `expect(x).toBe(y)` fires no hooks, so it has no row.
+  Where: `src/assert-capture.ts` `MATCHER_READ_COMMANDS`, a hand-maintained allowlist. Why unfixed: an unlisted read stays visible beside the `expect.*` row. A synthesized row carries the read's error (`Can't call getText on …`), not an assertion message. Plain jest `expect(x).toBe(y)` fires no hooks: a failing one gets its row from the test's error at `afterTest`/`afterStep` (`plainMatcherFailureToCommandLog`), and a passing one has none.
 
 ## File size
 
 Caps are eslint `warn`, not a CI gate.
 
 - `packages/service/src/index.ts` is over the cap. The command-hook family (`beforeCommand`/`afterCommand`/`#commandStack`/`#drainAfterLiveCommand`) is the next extraction; `before()` is also over the function cap.
-- `packages/service/src/session.ts` is over the cap (625 lines by eslint's max-lines, 125 over 500).
+- `packages/service/src/session.ts` is over the cap (630 lines by eslint's max-lines, 130 over 500).
 
 ## Test coverage gaps
 
