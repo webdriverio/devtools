@@ -1727,6 +1727,155 @@
         {"name": "an unreadable version", "capabilities": {"browserName": "chrome", "browserVersion": "stable"}, "expect": {"major": null, "affected": false, "ceilings": false}}
       ]
     },
+    "replaysPageLoads": {
+      "mirrors": {"ts": "shared/baseline.ts replaysPageLoads", "py": "network_replay.py replays_page_loads"},
+      "notes": "Whether a replayed rerun may hold a session's page loads: false for the browsers ChromeDriver or EdgeDriver drive (browserName chrome, chromium, chrome-headless-shell, msedge, MicrosoftEdge, Microsoft Edge, any case), which run a BiDi command only after a running classic one returns, so a page load held while a click waits for it could never be answered. capabilities null means the session named none.",
+      "cases": [
+        {"name": "Chrome", "capabilities": {"browserName": "chrome"}, "expect": false},
+        {"name": "Edge as WebdriverIO names it", "capabilities": {"browserName": "MicrosoftEdge"}, "expect": false},
+        {"name": "Edge as Selenium names it", "capabilities": {"browserName": "msedge"}, "expect": false},
+        {"name": "Chrome's headless shell", "capabilities": {"browserName": "chrome-headless-shell"}, "expect": false},
+        {"name": "Firefox", "capabilities": {"browserName": "firefox"}, "expect": true},
+        {"name": "Safari", "capabilities": {"browserName": "Safari"}, "expect": true},
+        {"name": "no capabilities", "capabilities": null, "expect": true}
+      ]
+    },
+    "replayUrls": {
+      "mirrors": {"ts": "core/network-replay.ts ReplayResponder.urls", "py": "network_replay.py ReplayResponder.urls"},
+      "notes": "The URLs a replayed rerun intercepts: each recorded URL once, in recorded order; with pageLoads false (a ChromeDriver session), a URL any page-load response (pageLoad true) was recorded for is left out.",
+      "cases": [
+        {"name": "everything, where page loads can be held", "pageLoads": true, "responses": [{"method": "GET", "url": "https://site.test/login", "occurrence": 0, "status": 200, "headers": {}, "body": "<p>login</p>", "pageLoad": true}, {"method": "GET", "url": "https://site.test/api/user", "occurrence": 0, "status": 200, "headers": {}, "body": "{}"}], "expect": ["https://site.test/login", "https://site.test/api/user"]},
+        {"name": "only the API call under ChromeDriver", "pageLoads": false, "responses": [{"method": "GET", "url": "https://site.test/login", "occurrence": 0, "status": 200, "headers": {}, "body": "<p>login</p>", "pageLoad": true}, {"method": "GET", "url": "https://site.test/api/user", "occurrence": 0, "status": 200, "headers": {}, "body": "{}"}], "expect": ["https://site.test/api/user"]},
+        {"name": "nothing when every response was a page load", "pageLoads": false, "responses": [{"method": "GET", "url": "https://site.test/login", "occurrence": 0, "status": 200, "headers": {}, "body": "<p>login</p>", "pageLoad": true}], "expect": []}
+      ]
+    },
+    "replayAnswers": {
+      "mirrors": {
+        "ts": "core/network-replay.ts ReplayResponder",
+        "py": "network_replay.py ReplayResponder"
+      },
+      "notes": "Which recorded response a replayed rerun serves each request. steps run in order: [\"start\"] is a test starting, [\"request\", method, url] a held request; expect lists, per request step, the served response's body or null for a request let through to the server. Calls are counted per method (upper-cased) and URL from the first test start.",
+      "cases": [
+        {"name": "nothing is answered before the test starts", "responses": [{"method": "GET", "url": "https://site.test/api/user", "occurrence": 0, "status": 200, "headers": {}, "body": "a"}], "steps": [["request", "GET", "https://site.test/api/user"], ["start"], ["request", "GET", "https://site.test/api/user"]], "expect": [null, "a"]},
+        {"name": "each call to a URL gets its own occurrence", "responses": [{"method": "GET", "url": "https://site.test/api/user", "occurrence": 0, "status": 200, "headers": {}, "body": "a"}, {"method": "GET", "url": "https://site.test/api/user", "occurrence": 1, "status": 200, "headers": {}, "body": "b"}], "steps": [["start"], ["request", "GET", "https://site.test/api/user"], ["request", "GET", "https://site.test/api/user"], ["request", "GET", "https://site.test/api/user"]], "expect": ["a", "b", null]},
+        {"name": "an occurrence the recording did not serve is let through, and later ones still match", "responses": [{"method": "GET", "url": "https://site.test/api/user", "occurrence": 1, "status": 200, "headers": {}, "body": "b"}], "steps": [["start"], ["request", "GET", "https://site.test/api/user"], ["request", "GET", "https://site.test/api/user"]], "expect": [null, "b"]},
+        {"name": "the method is part of the key, in any case", "responses": [{"method": "POST", "url": "https://site.test/api/user", "occurrence": 0, "status": 200, "headers": {}, "body": "post"}], "steps": [["start"], ["request", "get", "https://site.test/api/user"], ["request", "post", "https://site.test/api/user"]], "expect": [null, "post"]},
+        {"name": "another URL is let through", "responses": [{"method": "GET", "url": "https://site.test/api/user", "occurrence": 0, "status": 200, "headers": {}, "body": "a"}], "steps": [["start"], ["request", "GET", "https://site.test/api/user?x=1"]], "expect": [null]},
+        {"name": "a second test start does not reset the count", "responses": [{"method": "GET", "url": "https://site.test/api/user", "occurrence": 0, "status": 200, "headers": {}, "body": "a"}, {"method": "GET", "url": "https://site.test/api/user", "occurrence": 1, "status": 200, "headers": {}, "body": "b"}], "steps": [["start"], ["request", "GET", "https://site.test/api/user"], ["start"], ["request", "GET", "https://site.test/api/user"]], "expect": ["a", "b"]}
+      ]
+    },
+    "baselineResponsesPath": {
+      "mirrors": {
+        "ts": "shared/baseline.ts baselineResponsesPath",
+        "py": "network_replay.py responses_path"
+      },
+      "notes": "The route a replayed rerun reads its responses from: the uid encoded as encodeURIComponent does. Python's quote() escapes !*'() unless told otherwise, so the cases pin those.",
+      "cases": [
+        {"name": "a plain uid", "testUid": "spec.ts", "expect": "/api/baseline/spec.ts/responses"},
+        {"name": "pytest node id with spaces and a slash", "testUid": "tests/test_a.py::Test::test a/b", "expect": "/api/baseline/tests%2Ftest_a.py%3A%3ATest%3A%3Atest%20a%2Fb/responses"},
+        {"name": "encodeURIComponent leaves !*'() and -_.~ unescaped", "testUid": "a!*'()-_.~b", "expect": "/api/baseline/a!*'()-_.~b/responses"},
+        {"name": "reserved characters are escaped", "testUid": "a?b#c&d=e+f", "expect": "/api/baseline/a%3Fb%23c%26d%3De%2Bf/responses"},
+        {"name": "non-ASCII is escaped as UTF-8", "testUid": "café", "expect": "/api/baseline/caf%C3%A9/responses"}
+      ]
+    },
+    "replayBidiParams": {
+      "mirrors": {
+        "ts": "core/network-replay.ts addInterceptParams, provideResponseParams, blockedRequestOf",
+        "py": "network_replay.py add_intercept_params, provide_response_params, blocked_request_of"
+      },
+      "notes": "The BiDi parameters a replayed rerun sends and reads. fn names the function; for provideResponseParams, input is {request, response}. A pattern backslash-escapes \\, *, (, ), { and } because BiDi's string pattern unescapes \\ and refuses the others unescaped.",
+      "cases": [
+        {"name": "intercept params escape a pattern's special characters", "fn": "addInterceptParams", "input": ["https://site.test/api/user", "https://api.test/items?f=(id,name)&q=*", "https://a.test/x{1}\\y"], "expect": {"phases": ["beforeRequestSent"], "urlPatterns": [{"type": "string", "pattern": "https://site.test/api/user"}, {"type": "string", "pattern": "https://api.test/items?f=\\(id,name\\)&q=\\*"}, {"type": "string", "pattern": "https://a.test/x\\{1\\}\\\\y"}]}},
+        {"name": "a recorded response with its reason phrase", "fn": "provideResponseParams", "input": {"request": "r1", "response": {"method": "GET", "url": "https://site.test/api/user", "occurrence": 0, "status": 201, "statusText": "Created", "headers": {"content-type": "application/json", "x-a": "1"}, "body": "{}"}}, "expect": {"request": "r1", "statusCode": 201, "reasonPhrase": "Created", "headers": [{"name": "content-type", "value": {"type": "string", "value": "application/json"}}, {"name": "x-a", "value": {"type": "string", "value": "1"}}], "body": {"type": "string", "value": "{}"}}},
+        {"name": "an empty reason phrase is left out", "fn": "provideResponseParams", "input": {"request": "r1", "response": {"method": "GET", "url": "https://site.test/api/user", "occurrence": 0, "status": 200, "statusText": "", "headers": {}, "body": ""}}, "expect": {"request": "r1", "statusCode": 200, "headers": [], "body": {"type": "string", "value": ""}}},
+        {"name": "a held request", "fn": "blockedRequestOf", "input": {"isBlocked": true, "intercepts": ["i1"], "request": {"request": "r1", "method": "POST", "url": "https://site.test/api/user"}}, "expect": {"request": "r1", "method": "POST", "url": "https://site.test/api/user", "intercepts": ["i1"]}},
+        {"name": "a held request with no method reads as GET", "fn": "blockedRequestOf", "input": {"isBlocked": true, "request": {"request": "r1", "method": "", "url": "https://site.test/api/user"}}, "expect": {"request": "r1", "method": "GET", "url": "https://site.test/api/user", "intercepts": []}},
+        {"name": "a request no intercept holds", "fn": "blockedRequestOf", "input": {"isBlocked": false, "request": {"request": "r1", "method": "GET", "url": "https://site.test/api/user"}}, "expect": null},
+        {"name": "an event without a request id", "fn": "blockedRequestOf", "input": {"isBlocked": true, "request": {}}, "expect": null}
+      ]
+    },
+    "networkRowId": {
+      "mirrors": {"ts": "core/network-row-id.ts networkRowId", "py": "frames.py network_row_id"},
+      "notes": "The id of the network row a BiDi event belongs to: the request id for a request's first hop, and the request id with the hop's redirectCount for each redirect after it, so a redirect chain lists every hop. redirectCount null means the event carried none.",
+      "cases": [
+        {"name": "the request itself, with no redirectCount", "requestId": "R1", "redirectCount": null, "expect": "R1"},
+        {"name": "the request itself, redirectCount 0", "requestId": "R1", "redirectCount": 0, "expect": "R1"},
+        {"name": "the first redirect", "requestId": "R1", "redirectCount": 1, "expect": "R1#1"},
+        {"name": "a later redirect", "requestId": "R1", "redirectCount": 3, "expect": "R1#3"},
+        {"name": "a whole number JSON gives Python as a float", "requestId": "R1", "redirectCount": 1.0, "expect": "R1#1"},
+        {"name": "a fraction reads as the first hop", "requestId": "R1", "redirectCount": 1.5, "expect": "R1"},
+        {"name": "a negative count reads as the first hop", "requestId": "R1", "redirectCount": -1, "expect": "R1"},
+        {"name": "a count sent as text reads as the first hop", "requestId": "R1", "redirectCount": "2", "expect": "R1"},
+        {"name": "a boolean reads as the first hop", "requestId": "R1", "redirectCount": true, "expect": "R1"}
+      ]
+    },
+    "drainRounds": {
+      "mirrors": {
+        "ts": "shared/collector.ts heldTraceItems, mergeDrainPayloads; core/script-loader.ts drainHeldTraceData",
+        "py": "drain_rounds.py held_trace_items, merge_drain_payloads, drain_held"
+      },
+      "notes": "A collector reply that reached its byte budget says how many trace items it still holds (pendingTraceData), and the adapter drains again while the latest reply holds items, up to MAX_TRACE_DRAIN_ROUNDS times, joining the replies: lists in order, any other field from the latest reply. A held case reads one payload; a merge case folds two replies; a rounds case starts from a first reply and answers each further drain from replies in order (null is a drain that found no collector), expecting the joined payload and how many further drains were made. repeatReply answers every further drain with the same reply, and its expect gives the joined mutation count instead of the list.",
+      "cases": [
+        {"name": "a reply with nothing held", "held": {"mutations": [], "pendingTraceData": 0}, "expect": 0},
+        {"name": "a reply holding items", "held": {"pendingTraceData": 3}, "expect": 3},
+        {"name": "a reply from an older collector says nothing", "held": {"mutations": []}, "expect": 0},
+        {"name": "a negative count is none", "held": {"pendingTraceData": -2}, "expect": 0},
+        {"name": "a fraction is none", "held": {"pendingTraceData": 2.5}, "expect": 0},
+        {"name": "a count sent as text is none", "held": {"pendingTraceData": "4"}, "expect": 0},
+        {"name": "a boolean is none", "held": {"pendingTraceData": true}, "expect": 0},
+        {"name": "a missing payload is none", "held": null, "expect": 0},
+        {
+          "name": "lists join in order and other fields take the latest",
+          "merge": [
+            {"mutations": [1, 2], "metadata": {"url": "a"}, "pendingTraceData": 2, "pendingResources": 1},
+            {"mutations": [3], "consoleLogs": ["x"], "metadata": {"url": "b"}, "pendingTraceData": 0}
+          ],
+          "expect": {"mutations": [1, 2, 3], "consoleLogs": ["x"], "metadata": {"url": "b"}, "pendingTraceData": 0, "pendingResources": 1}
+        },
+        {
+          "name": "a list replaces a field that was not a list",
+          "merge": [{"traceLogs": null}, {"traceLogs": ["a"]}],
+          "expect": {"traceLogs": ["a"]}
+        },
+        {
+          "name": "a reply with nothing held is not drained again",
+          "rounds": {"first": {"mutations": [1], "pendingTraceData": 0}, "replies": [{"mutations": [2]}]},
+          "expect": {"mutations": [1], "pendingTraceData": 0},
+          "drains": 0
+        },
+        {
+          "name": "drains until nothing is held",
+          "rounds": {
+            "first": {"mutations": [1], "pendingTraceData": 2},
+            "replies": [
+              {"mutations": [2], "pendingTraceData": 1},
+              {"mutations": [3], "networkRequests": ["r"], "pendingTraceData": 0},
+              {"mutations": [4], "pendingTraceData": 0}
+            ]
+          },
+          "expect": {"mutations": [1, 2, 3], "networkRequests": ["r"], "pendingTraceData": 0},
+          "drains": 2
+        },
+        {
+          "name": "a drain that finds no collector ends the rounds",
+          "rounds": {"first": {"mutations": [1], "pendingTraceData": 5}, "replies": [null, {"mutations": [2]}]},
+          "expect": {"mutations": [1], "pendingTraceData": 5},
+          "drains": 1
+        },
+        {
+          "name": "a later reply without a count ends the rounds",
+          "rounds": {"first": {"mutations": [1], "pendingTraceData": 2}, "replies": [{"mutations": [2]}, {"mutations": [3]}]},
+          "expect": {"mutations": [1, 2], "pendingTraceData": 2},
+          "drains": 1
+        },
+        {
+          "name": "a collector that keeps holding is drained at most MAX_TRACE_DRAIN_ROUNDS times",
+          "rounds": {"first": {"mutations": [0], "pendingTraceData": 1}, "repeatReply": {"mutations": [1], "pendingTraceData": 1}},
+          "expect": {"mutationCount": 17, "pendingTraceData": 1},
+          "drains": 16
+        }
+      ]
+    },
     "networkTwin": {
       "mirrors": {
         "ts": "shared/network-twins.ts isNetworkTwin",
@@ -1872,88 +2021,6 @@
         {"name": "base64 with multi-byte UTF-8", "bytes": {"type": "base64", "value": "PHA+Y2Fmw6kg4pyTPC9wPg=="}, "expect": "<p>caf\u00e9 \u2713</p>"},
         {"name": "an empty body", "bytes": {"type": "string", "value": ""}, "expect": ""},
         {"name": "no bytes", "bytes": null, "expect": null}
-      ]
-    },
-    "networkRowId": {
-      "mirrors": {"ts": "core/network-row-id.ts networkRowId", "py": "frames.py network_row_id"},
-      "notes": "The id of the network row a BiDi event belongs to: the request id for a request's first hop, and the request id with the hop's redirectCount for each redirect after it, so a redirect chain lists every hop. redirectCount null means the event carried none.",
-      "cases": [
-        {"name": "the request itself, with no redirectCount", "requestId": "R1", "redirectCount": null, "expect": "R1"},
-        {"name": "the request itself, redirectCount 0", "requestId": "R1", "redirectCount": 0, "expect": "R1"},
-        {"name": "the first redirect", "requestId": "R1", "redirectCount": 1, "expect": "R1#1"},
-        {"name": "a later redirect", "requestId": "R1", "redirectCount": 3, "expect": "R1#3"},
-        {"name": "a whole number JSON gives Python as a float", "requestId": "R1", "redirectCount": 1.0, "expect": "R1#1"},
-        {"name": "a fraction reads as the first hop", "requestId": "R1", "redirectCount": 1.5, "expect": "R1"},
-        {"name": "a negative count reads as the first hop", "requestId": "R1", "redirectCount": -1, "expect": "R1"},
-        {"name": "a count sent as text reads as the first hop", "requestId": "R1", "redirectCount": "2", "expect": "R1"},
-        {"name": "a boolean reads as the first hop", "requestId": "R1", "redirectCount": true, "expect": "R1"}
-      ]
-    },
-    "drainRounds": {
-      "mirrors": {
-        "ts": "shared/collector.ts heldTraceItems, mergeDrainPayloads; core/script-loader.ts drainHeldTraceData",
-        "py": "drain_rounds.py held_trace_items, merge_drain_payloads, drain_held"
-      },
-      "notes": "A collector reply that reached its byte budget says how many trace items it still holds (pendingTraceData), and the adapter drains again while the latest reply holds items, up to MAX_TRACE_DRAIN_ROUNDS times, joining the replies: lists in order, any other field from the latest reply. A held case reads one payload; a merge case folds two replies; a rounds case starts from a first reply and answers each further drain from replies in order (null is a drain that found no collector), expecting the joined payload and how many further drains were made. repeatReply answers every further drain with the same reply, and its expect gives the joined mutation count instead of the list.",
-      "cases": [
-        {"name": "a reply with nothing held", "held": {"mutations": [], "pendingTraceData": 0}, "expect": 0},
-        {"name": "a reply holding items", "held": {"pendingTraceData": 3}, "expect": 3},
-        {"name": "a reply from an older collector says nothing", "held": {"mutations": []}, "expect": 0},
-        {"name": "a negative count is none", "held": {"pendingTraceData": -2}, "expect": 0},
-        {"name": "a fraction is none", "held": {"pendingTraceData": 2.5}, "expect": 0},
-        {"name": "a count sent as text is none", "held": {"pendingTraceData": "4"}, "expect": 0},
-        {"name": "a boolean is none", "held": {"pendingTraceData": true}, "expect": 0},
-        {"name": "a missing payload is none", "held": null, "expect": 0},
-        {
-          "name": "lists join in order and other fields take the latest",
-          "merge": [
-            {"mutations": [1, 2], "metadata": {"url": "a"}, "pendingTraceData": 2, "pendingResources": 1},
-            {"mutations": [3], "consoleLogs": ["x"], "metadata": {"url": "b"}, "pendingTraceData": 0}
-          ],
-          "expect": {"mutations": [1, 2, 3], "consoleLogs": ["x"], "metadata": {"url": "b"}, "pendingTraceData": 0, "pendingResources": 1}
-        },
-        {
-          "name": "a list replaces a field that was not a list",
-          "merge": [{"traceLogs": null}, {"traceLogs": ["a"]}],
-          "expect": {"traceLogs": ["a"]}
-        },
-        {
-          "name": "a reply with nothing held is not drained again",
-          "rounds": {"first": {"mutations": [1], "pendingTraceData": 0}, "replies": [{"mutations": [2]}]},
-          "expect": {"mutations": [1], "pendingTraceData": 0},
-          "drains": 0
-        },
-        {
-          "name": "drains until nothing is held",
-          "rounds": {
-            "first": {"mutations": [1], "pendingTraceData": 2},
-            "replies": [
-              {"mutations": [2], "pendingTraceData": 1},
-              {"mutations": [3], "networkRequests": ["r"], "pendingTraceData": 0},
-              {"mutations": [4], "pendingTraceData": 0}
-            ]
-          },
-          "expect": {"mutations": [1, 2, 3], "networkRequests": ["r"], "pendingTraceData": 0},
-          "drains": 2
-        },
-        {
-          "name": "a drain that finds no collector ends the rounds",
-          "rounds": {"first": {"mutations": [1], "pendingTraceData": 5}, "replies": [null, {"mutations": [2]}]},
-          "expect": {"mutations": [1], "pendingTraceData": 5},
-          "drains": 1
-        },
-        {
-          "name": "a later reply without a count ends the rounds",
-          "rounds": {"first": {"mutations": [1], "pendingTraceData": 2}, "replies": [{"mutations": [2]}, {"mutations": [3]}]},
-          "expect": {"mutations": [1, 2], "pendingTraceData": 2},
-          "drains": 1
-        },
-        {
-          "name": "a collector that keeps holding is drained at most MAX_TRACE_DRAIN_ROUNDS times",
-          "rounds": {"first": {"mutations": [0], "pendingTraceData": 1}, "repeatReply": {"mutations": [1], "pendingTraceData": 1}},
-          "expect": {"mutationCount": 17, "pendingTraceData": 1},
-          "drains": 16
-        }
       ]
     }
   }

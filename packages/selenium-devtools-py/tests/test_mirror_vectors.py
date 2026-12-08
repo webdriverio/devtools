@@ -27,6 +27,7 @@ from selenium_devtools import (
     frames,
     input_masking,
     instrumentation,
+    network_replay,
     network_twins,
     output_dir,
     page_bodies,
@@ -69,6 +70,11 @@ RUNNERS = {
     "secretRedaction",
     "typedSecret",
     "popupBidiHang",
+    "replayAnswers",
+    "replaysPageLoads",
+    "replayUrls",
+    "baselineResponsesPath",
+    "replayBidiParams",
     "networkTwin",
     "networkTwinPairing",
     "redirectTarget",
@@ -525,6 +531,53 @@ class TestResourceUrlKey(unittest.TestCase):
                 self.assertEqual(page_resources.url_key(case["url"]), case["expect"])
 
 
+class TestReplaysPageLoads(unittest.TestCase):
+    def test_cases(self):
+        for case in _cases("replaysPageLoads"):
+            with self.subTest(case["name"]):
+                self.assertEqual(network_replay.replays_page_loads(case["capabilities"]), case["expect"])
+
+
+class TestReplayUrls(unittest.TestCase):
+    def test_cases(self):
+        for case in _cases("replayUrls"):
+            with self.subTest(case["name"]):
+                self.assertEqual(network_replay.ReplayResponder(case["responses"]).urls(case["pageLoads"]), case["expect"])
+
+
+class TestReplayAnswers(unittest.TestCase):
+    def test_cases(self):
+        for case in _cases("replayAnswers"):
+            with self.subTest(case["name"]):
+                responder = network_replay.ReplayResponder(case["responses"])
+                served = []
+                for step in case["steps"]:
+                    if step[0] == "start":
+                        responder.start_test()
+                    else:
+                        answer = responder.answer(step[1], step[2])
+                        served.append(answer["body"] if answer else None)
+                self.assertEqual(served, case["expect"])
+
+
+class TestReplayBidiParams(unittest.TestCase):
+    def test_cases(self):
+        for case in _cases("replayBidiParams"):
+            with self.subTest(case["name"]):
+                if case["fn"] == "addInterceptParams":
+                    got = network_replay.add_intercept_params(case["input"])
+                elif case["fn"] == "provideResponseParams":
+                    got = network_replay.provide_response_params(case["input"]["request"], case["input"]["response"])
+                else:
+                    got = network_replay.blocked_request_of(case["input"])
+                self.assertEqual(got, case["expect"])
+
+
+class TestBaselineResponsesPath(unittest.TestCase):
+    def test_cases(self):
+        for case in _cases("baselineResponsesPath"):
+            with self.subTest(case["name"]):
+                self.assertEqual(network_replay.responses_path(case["testUid"]), case["expect"])
 class TestNetworkTwin(unittest.TestCase):
     def test_cases(self):
         for case in _cases("networkTwin"):

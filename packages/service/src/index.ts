@@ -13,6 +13,8 @@ import {
   lastRenderedScreenshot,
   mapCommandToAction,
   resolveAdapterOutputDir,
+  startNetworkReplay,
+  stopNetworkReplay,
   stepMetadataUid,
   TestAttemptTracker,
   upsertRichestSnapshot,
@@ -45,6 +47,7 @@ import {
   capturesTrace,
   ignoredOptionsWarning,
   isWaitCommand,
+  replaysPageLoads,
   sessionHasDocument,
   skipsCapture,
   startsBackend,
@@ -66,6 +69,7 @@ import {
 } from './utils.js'
 import { ScreencastLifecycle } from './screencast-lifecycle.js'
 import { attachBidiListeners, restartPageBodies } from './bidi-listeners.js'
+import { wdioInterceptTransport } from './network-replay.js'
 import { type ServiceOptions, TraceType } from './types.js'
 import type { GetSnapshotOptions, GetSnapshotResult } from '@wdio/elements'
 import {
@@ -327,11 +331,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
       }
     }
 
-    // WDIO has already subscribed the BiDi events by now, so attaching here
-    // issues no mid-run protocol traffic and misses no early events.
-    if (browser.isBidi && observesPage(this.#options.mode)) {
-      await attachBidiListeners(browser, this.#sessionCapturer)
-    }
+    await this.#attachBidi(browser, this.#sessionCapturer)
 
     await this.#screencast.start(browser)
     if (observesPage(this.#options.mode)) {
@@ -440,12 +440,36 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     }
   }
 
+  // The listeners add no protocol traffic (WDIO subscribed already); a replayed rerun also adds its intercept.
+  async #attachBidi(browser: WebdriverIO.Browser, capturer: SessionCapturer) {
+    if (!browser.isBidi) {
+      return
+    }
+    if (observesPage(this.#options.mode)) {
+      await attachBidiListeners(browser, capturer)
+    }
+    await this.#armReplay(browser, capturer)
+  }
+
+  // A reloaded session needs its own intercept; the count lives on the process's one responder.
+  async #armReplay(browser: WebdriverIO.Browser, capturer: SessionCapturer) {
+    if (browser.isBidi) {
+      capturer.networkReplay = await startNetworkReplay(
+        async () => wdioInterceptTransport(browser),
+        (level, message) => log[level](message),
+        false,
+        replaysPageLoads(browser.capabilities)
+      )
+    }
+  }
+
   /** Cucumber hook: records feature-file boundaries and tags commands with a stable testUid. */
   beforeScenario(world?: {
     pickle?: { uri?: string; name?: string; astNodeIds?: readonly string[] }
   }) {
     this.resetStack()
     this.#currentTestStartWallTime = Date.now()
+    this.#sessionCapturer?.networkReplay?.startTest()
     this.#awaitingInitialCapture = true
     this.#initialCaptureAttempts = 0
     this.#currentStepIndex = 0
@@ -482,6 +506,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
   beforeTest(test?: { file?: string; title?: string; fullTitle?: string }) {
     this.resetStack()
     this.#currentTestStartWallTime = Date.now()
+    this.#sessionCapturer?.networkReplay?.startTest()
     this.#awaitingInitialCapture = true
     this.#initialCaptureAttempts = 0
 
@@ -1185,6 +1210,8 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     await this.#screencast.finalize(this.#browser.sessionId)
 
     await finalizeTraceExport(this.#traceContext(this.#browser))
+    // A kept session (watch mode, warm reruns) outlives this worker; an intercept left on it would hold the next run's requests.
+    await stopNetworkReplay((level, message) => log[level](message))
 
     // Clean up console patching
     this.#sessionCapturer.cleanup()
@@ -1216,6 +1243,9 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     await this.#ensureInjected('reloadSession')
     await this.#nativeNetwork?.start(this.#browser)
     await restartPageBodies(this.#browser)
+    if (this.#browser) {
+      await this.#armReplay(this.#browser, this.#sessionCapturer)
+    }
 
     await this.#screencast.handleReload(oldSessionId)
   }

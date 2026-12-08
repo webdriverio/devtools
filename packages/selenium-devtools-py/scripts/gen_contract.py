@@ -370,6 +370,11 @@ def main() -> int:
     if not drain_rounds:
         raise SystemExit("could not find `MAX_TRACE_DRAIN_ROUNDS` in shared/collector.ts")
     baseline_responses_path = route("baseline.ts", "BASELINE_API", "responses")
+    responses_timeout = re.search(
+        r"export const BASELINE_RESPONSES_TIMEOUT_MS = ([0-9_]+)", (shared / "src" / "baseline.ts").read_text()
+    )
+    if not responses_timeout:
+        raise SystemExit("could not find `BASELINE_RESPONSES_TIMEOUT_MS` in shared/baseline.ts")
     element_scripts_path = route("element-scripts.ts", "ELEMENT_SCRIPTS_API", "get")
     page_scripts_path = route("page-scripts.ts", "PAGE_SCRIPTS_API", "get")
     trace_export = _trace_export_scopes(
@@ -494,6 +499,7 @@ def main() -> int:
         f'ENV_LAUNCH_COMMAND = "{reuse_env["LAUNCH_COMMAND"]}"',
         f'ENV_REPLAY_FROM = "{reuse_env["REPLAY_FROM"]}"',
         f'BASELINE_RESPONSES_PATH = "{baseline_responses_path}"',
+        f"BASELINE_RESPONSES_TIMEOUT_S = {int(responses_timeout.group(1).replace('_', '')) / 1000}",
         "",
         f"TRACE_RESOURCES_MODES = {tuple(page_resources['modes'])!r}",
         f'DEFAULT_TRACE_RESOURCES = "{page_resources["default"]}"',

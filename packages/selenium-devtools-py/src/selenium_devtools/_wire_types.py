@@ -317,6 +317,7 @@ class _ReplayResponseRequired(TypedDict):
 
 class ReplayResponse(_ReplayResponseRequired, total=False):
     statusText: str
+    pageLoad: bool
 
 
 class ResourceReRead(TypedDict):
