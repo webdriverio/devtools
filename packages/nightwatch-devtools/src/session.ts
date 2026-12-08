@@ -365,7 +365,8 @@ export class SessionCapturer extends SessionCapturerBase {
       callSource: meta.callSource,
       testUid: meta.testUid,
       selector: meta.selector,
-      parentId: meta.parentId
+      parentId: meta.parentId,
+      running: true
     }
     this.commandsLog.push(entry)
     this.#openRows.add(entry)
@@ -389,6 +390,7 @@ export class SessionCapturer extends SessionCapturerBase {
       this.commandsLog.push(entry)
     }
     const oldTimestamp = entry.timestamp
+    delete entry.running
     entry.result = result
     entry.error = serializeError(error)
     entry.timestamp = timestamp
