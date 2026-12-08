@@ -327,6 +327,8 @@ export async function armNetworkReplay(
 /** One responder per process, since the backend numbers a suite's calls across tests whichever driver made them. */
 export class NetworkReplaySession {
   #responder: Promise<ReplayResponder | undefined> | undefined
+  /** Every intercept this process added. An intercept belongs to the browser session, not the connection that added it, so one left behind holds the requests of whatever runs next in that session. */
+  #intercepts: { transport: InterceptTransport; id: string }[] = []
 
   async start(
     transportOf: () => Promise<InterceptTransport | undefined>,
@@ -358,7 +360,12 @@ export class NetworkReplaySession {
       return undefined
     })
     if (transport) {
-      await armNetworkReplay(transport, responder, log, pageLoads)
+      await armNetworkReplay(
+        this.#tracked(transport),
+        responder,
+        log,
+        pageLoads
+      )
     } else {
       log(
         'warn',
@@ -366,6 +373,37 @@ export class NetworkReplaySession {
       )
     }
     return responder
+  }
+
+  #tracked(transport: InterceptTransport): InterceptTransport {
+    return {
+      ...transport,
+      addIntercept: async (params) => {
+        const id = await transport.addIntercept(params)
+        this.#intercepts.push({ transport, id })
+        return id
+      }
+    }
+  }
+
+  /** Removes every intercept this process added, so a browser session that outlives it (a kept session) serves the next run from the server. */
+  async stop(log: CaptureCallLog): Promise<void> {
+    const intercepts = this.#intercepts.splice(0)
+    await Promise.all(
+      intercepts.map(({ transport, id }) =>
+        withTimeout(
+          transport.removeIntercept(id),
+          BIDI_SETUP_TIMEOUT_MS,
+          undefined
+        ).catch((err) =>
+          // An intercept removed already (abandoned late) or a session that has gone needs nothing more.
+          log(
+            'info',
+            `replay: intercept ${id} not removed (${errorMessage(err)})`
+          )
+        )
+      )
+    )
   }
 }
 
@@ -379,4 +417,9 @@ export function startNetworkReplay(
   pageLoads = true
 ): Promise<ReplayResponder | undefined> {
   return processReplay.start(transportOf, log, testRunning, pageLoads)
+}
+
+/** At the end of a replayed run: removes the intercepts it added, which would otherwise outlive the run in a session kept open. */
+export function stopNetworkReplay(log: CaptureCallLog): Promise<void> {
+  return processReplay.stop(log)
 }

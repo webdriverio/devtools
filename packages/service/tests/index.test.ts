@@ -95,6 +95,7 @@ vi.mock('@wdio/devtools-core', async (importOriginal) => {
   return {
     ...actual,
     startNetworkReplay: vi.fn().mockResolvedValue(undefined),
+    stopNetworkReplay: vi.fn().mockResolvedValue(undefined),
     encodeToVideo: vi.fn().mockResolvedValue(undefined),
     finalizeScreencast: vi.fn(async (opts: any) => {
       await opts.recorder.stop()
@@ -719,6 +720,18 @@ describe('DevtoolsService - Screencast Integration', () => {
     await service.onReload('old-session', 'new-session')
 
     expect(startNetworkReplay).toHaveBeenCalledTimes(1)
+  })
+
+  // A kept session (watch mode, warm reruns) outlives the worker; its next run must not inherit the replay's intercept.
+  it('removes the replay intercepts when the worker run ends', async () => {
+    const { stopNetworkReplay } = await import('@wdio/devtools-core')
+    service = new DevToolsHookService({})
+    await service.before({} as any, [], mockBrowser)
+    vi.mocked(stopNetworkReplay).mockClear()
+
+    await service.after()
+
+    expect(stopNetworkReplay).toHaveBeenCalledTimes(1)
   })
 
   // ChromeDriver runs a BiDi command only after a running classic one returns, so a held page load would hang a click.
