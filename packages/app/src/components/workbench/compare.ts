@@ -5,15 +5,18 @@ import { consume } from '@lit/context'
 
 import '~icons/mdi/open-in-new.js'
 
-import type {
-  CommandLog,
-  PreservedAttempt,
-  PreservedStep
+import {
+  networkRequestOverlaps,
+  type CommandLog,
+  type NetworkRequest,
+  type PreservedAttempt,
+  type PreservedStep
 } from '@wdio/devtools-shared'
 import {
   baselineContext,
   selectedTestUidContext,
   commandContext,
+  networkRequestContext,
   suiteContext
 } from '../../controller/context.js'
 import type { SuiteStatsFragment } from '../../controller/types.js'
@@ -31,10 +34,14 @@ import { renderMarker } from './compare/markers.js'
 import { compareStyles } from './compare/styles.js'
 import {
   liveStepsForUid,
+  liveWindowFor,
   findStepFor,
   isFailureSite
 } from './compare/stepResolution.js'
 import { renderDetailBlock } from './compare/renderDetailBlock.js'
+import { compareNetwork } from './compare/network-diff.js'
+import { renderNetworkSection } from './compare/render-network.js'
+import type { CompareSide } from './compare/types.js'
 
 const COMPONENT = 'wdio-devtools-compare'
 
@@ -64,6 +71,10 @@ export class DevtoolsCompare extends Element {
   @consume({ context: commandContext, subscribe: true })
   @state()
   liveCommands: CommandLog[] | undefined = undefined
+
+  @consume({ context: networkRequestContext, subscribe: true })
+  @state()
+  liveRequests: NetworkRequest[] | undefined = undefined
 
   @consume({ context: suiteContext, subscribe: true })
   @state()
@@ -116,7 +127,7 @@ export class DevtoolsCompare extends Element {
 
   #findStepFor(
     cmd: CommandLog | undefined,
-    side: 'baseline' | 'latest'
+    side: CompareSide
   ): PreservedStep | undefined {
     return findStepFor(
       cmd,
@@ -130,33 +141,39 @@ export class DevtoolsCompare extends Element {
    *  test's step time windows (mirrors the backend's snapshot filter). */
   #liveCommandsForSelectedUid(): CommandLog[] {
     const all = this.liveCommands || []
-    // A step the runner reported with neither bound windows nothing, and must
-    // not widen the window of a step that does carry one.
-    const steps = this.#liveStepsForSelectedUid().filter(
-      (s) => typeof s.start === 'number' || typeof s.end === 'number'
-    )
-    if (steps.length === 0) {
+    const window = liveWindowFor(this.#liveStepsForSelectedUid())
+    if (!window) {
       return all
     }
-    let start = Number.POSITIVE_INFINITY
-    let end = 0
-    for (const s of steps) {
-      if (typeof s.start === 'number' && s.start < start) {
-        start = s.start
-      }
-      const candidateEnd = s.end ?? Date.now()
-      if (candidateEnd > end) {
-        end = candidateEnd
-      }
-    }
-    // An unreported start is unknown, not unbounded: keep filtering by the end
-    // rather than re-admitting the commands of whichever test ran next.
-    if (!Number.isFinite(start)) {
-      start = 0
-    }
     return all.filter(
-      (c) => c.timestamp !== null && c.timestamp >= start && c.timestamp <= end
+      (c) =>
+        c.timestamp !== null &&
+        c.timestamp >= window.start &&
+        c.timestamp <= window.end
     )
+  }
+
+  #columns(): [CompareSide, CompareSide] {
+    return this.swapped ? ['latest', 'baseline'] : ['baseline', 'latest']
+  }
+
+  #liveRequestsForSelectedUid(): NetworkRequest[] {
+    const all = this.liveRequests || []
+    const window = liveWindowFor(this.#liveStepsForSelectedUid())
+    return window ? all.filter((r) => networkRequestOverlaps(r, window)) : all
+  }
+
+  /** Shows every row when the differences-only filter hides the target. */
+  async #selectCommand(index: number) {
+    this.expandedIndex = index
+    await this.updateComplete
+    let row = this.renderRoot.querySelector(`[data-row-index="${index}"]`)
+    if (!row && this.differencesOnly) {
+      this.differencesOnly = false
+      await this.updateComplete
+      row = this.renderRoot.querySelector(`[data-row-index="${index}"]`)
+    }
+    row?.scrollIntoView({ block: 'center', behavior: 'smooth' })
   }
 
   async #clearBaseline() {
@@ -304,8 +321,29 @@ export class DevtoolsCompare extends Element {
             this.#renderPair(pair, leftCommands, rightCommands, firstDivergent)
           )}
         </div>
+        ${this.#renderNetwork(baseline, baselineCommands, latestCommands)}
       </div>
     `
+  }
+
+  #renderNetwork(
+    baseline: PreservedAttempt,
+    baselineCommands: CommandLog[],
+    latestCommands: CommandLog[]
+  ) {
+    return renderNetworkSection({
+      comparisons: compareNetwork(
+        { commands: baselineCommands, requests: baseline.networkRequests },
+        {
+          commands: latestCommands,
+          requests: this.#liveRequestsForSelectedUid()
+        }
+      ),
+      columns: this.#columns(),
+      commands: { baseline: baselineCommands, latest: latestCommands },
+      onSelectCommand: (index) => void this.#selectCommand(index),
+      differencesOnly: this.differencesOnly
+    })
   }
 
   #renderPair(
@@ -333,11 +371,9 @@ export class DevtoolsCompare extends Element {
       expanded,
       isFirstDivergent
     }
-    type Side = 'baseline' | 'latest'
-    const leftSide: Side = this.swapped ? 'latest' : 'baseline'
-    const rightSide: Side = this.swapped ? 'baseline' : 'latest'
+    const [leftSide, rightSide] = this.#columns()
     return html`
-      <div class="step-row">
+      <div class="step-row" data-row-index="${pair.index}">
         ${this.#renderPairCell(left, leftSide, ctx)}
         ${this.#renderPairCell(right, rightSide, ctx)}
         ${
@@ -366,7 +402,7 @@ export class DevtoolsCompare extends Element {
 
   #cellIsDivergent(
     cmd: CommandLog | undefined,
-    side: 'baseline' | 'latest',
+    side: CompareSide,
     ctx: RenderPairCtx
   ): boolean {
     if (!ctx.pair.divergent || ctx.isTruncation || !cmd) {
@@ -397,7 +433,7 @@ export class DevtoolsCompare extends Element {
 
   #renderPairCell(
     cmd: CommandLog | undefined,
-    side: 'baseline' | 'latest',
+    side: CompareSide,
     ctx: RenderPairCtx
   ) {
     const cls = ['step-cell']
@@ -443,7 +479,7 @@ export class DevtoolsCompare extends Element {
   #renderDetailBlock(
     label: string,
     cmd: CommandLog | undefined,
-    side: 'baseline' | 'latest'
+    side: CompareSide
   ) {
     return renderDetailBlock(label, cmd, side, {
       baseline: this.#getBaseline(),

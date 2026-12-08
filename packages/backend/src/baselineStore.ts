@@ -6,6 +6,7 @@ import logger from '@wdio/logger'
 import {
   isPageResource,
   isResourceReRead,
+  networkRequestOverlaps,
   replaceCommandIndex,
   type ActionSnapshot,
   type Metadata
@@ -458,11 +459,6 @@ class BaselineStore {
     }
     const inWindow = (t: number | undefined) =>
       t !== undefined && t >= window.start && t <= window.end
-    const inWindowSpan = (start?: number, end?: number) => {
-      const s = start ?? end ?? 0
-      const e = end ?? start ?? Date.now()
-      return e >= window.start && s <= window.end
-    }
     const steps: PreservedStep[] = []
     this.#collectStepsRecursive(node, steps)
     return {
@@ -477,7 +473,7 @@ class BaselineStore {
         inWindow(c.timestamp)
       ),
       networkRequests: this.#activeRun.networkRequests.filter((r) =>
-        inWindowSpan(r.startTime ?? r.timestamp, r.endTime)
+        networkRequestOverlaps(r, window)
       ),
       mutations: this.#activeRun.mutations.filter((m) => inWindow(m.timestamp)),
       sources: { ...this.#activeRun.sources }
