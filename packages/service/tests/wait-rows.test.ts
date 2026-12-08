@@ -207,7 +207,33 @@ describe('a wait is one row holding what it issued', () => {
       startTime: wait.startTime
     })
     expect(firstSend(wait.id!)?.result).toBeUndefined()
+    expect(firstSend(wait.id!)?.running).toBe(true)
+    expect(wait.running).toBeUndefined()
     expect(wait.timestamp).toBeGreaterThanOrEqual(issued.at(-1)!.timestamp)
+  })
+
+  it('sends a page load as a running row the moment it starts, replaced by its finished row', async () => {
+    await before('url', ['https://example.com'])
+    const [running] = rows()
+    expect(running).toMatchObject({
+      command: 'url',
+      args: ['https://example.com'],
+      running: true
+    })
+
+    await after('url', ['https://example.com'])
+    const [finished, ...rest] = rows()
+    expect(rest).toEqual([])
+    expect(finished).toMatchObject({ command: 'url', id: running.id })
+    expect(finished.running).toBeUndefined()
+    expect(finished.startTime).toBe(running.startTime)
+  })
+
+  it('sends a read only once it has ended', async () => {
+    await before('getTitle')
+    expect(rows()).toEqual([])
+    await after('getTitle', [], 'Home')
+    expect(rows()).toMatchObject([{ command: 'getTitle', result: 'Home' }])
   })
 
   // WDIO's element wrapper fires the first hook with no arguments and the second with the spec's; the spec frame is
@@ -602,6 +628,22 @@ describe('a wait whose afterCommand WDIO skipped is closed when its test ends (#
       .filter(([scope]) => scope === 'replaceCommand')
       .map(([, data]) => (data as { command: CommandLog }).command.id)
     expect(closes.indexOf(inner.id)).toBeLessThan(closes.lastIndexOf(outer.id))
+  })
+
+  it('closes a page load still running when its test ends, with the test error, and ignores its late afterCommand', async () => {
+    await before('url', ['https://example.com'])
+    const [running] = rows()
+    expect(running.running).toBe(true)
+
+    await endTest(TIMEOUT)
+    const [ended] = rows()
+    expect(ended).toMatchObject({ command: 'url', id: running.id })
+    expect(ended.running).toBeUndefined()
+    expect(ended.error?.message).toBe(TIMEOUT.message)
+    expect(closed(running.id!)).toBe(true)
+
+    await after('url', ['https://example.com'])
+    expect(rows().filter((r) => r.command === 'url')).toEqual([ended])
   })
 
   it('closes a wait as passed when its afterCommand was skipped and its test passed', async () => {

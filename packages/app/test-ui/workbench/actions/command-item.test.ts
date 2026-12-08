@@ -311,6 +311,32 @@ describe('wdio-devtools-command-item', () => {
       expect(shadowAll(el, BADGE).length).toBe(0)
     })
 
+    it('reads "running" instead of a duration while the command is still executing', async () => {
+      const el = await mount<CommandItem>(TAG, {
+        entry: commandLog({ command: 'url', running: true }),
+        duration: 0
+      })
+
+      expect(text(shadow(el, BADGE))).toBe('running')
+      expect(shadow(el, BADGE)?.classList.contains('text-chartsBlue')).toBe(
+        true
+      )
+      expect(el.hasAttribute('running')).toBe(true)
+    })
+
+    it('shows the duration again once the finished row replaces the running one', async () => {
+      const el = await mount<CommandItem>(TAG, {
+        entry: commandLog({ command: 'url', running: true }),
+        duration: 0
+      })
+      el.entry = commandLog({ command: 'url' })
+      el.duration = 3540
+      await settle(el)
+
+      expect(text(shadow(el, BADGE))).toBe('3.54s')
+      expect(el.hasAttribute('running')).toBe(false)
+    })
+
     it('renders a zero-length step as 0ms in the fast bucket', async () => {
       const el = await mount<CommandItem>(TAG, {
         entry: commandLog({ command: 'click' }),

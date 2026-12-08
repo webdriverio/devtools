@@ -2,7 +2,7 @@
 paths:
   - "packages/shared/mirror-vectors.json"
   - "packages/shared/src/{device,input-mask,page-resources,secret-redaction,redaction-walk,trace-actions,typed-secrets}.ts"
-  - "packages/core/src/{capture-call-guard,capture-timing,final-frame,network-replay,output-dir,performance-capture,run-id,session-capturer,read-value-locators}.ts"
+  - "packages/core/src/{capture-call-guard,capture-timing,final-frame,network-replay,network-row-id,output-dir,performance-capture,read-value-locators,run-id,session-capturer}.ts"
   - "packages/selenium-devtools/src/wait-tracking.ts"
   - "packages/selenium-devtools/src/helpers/element-locators.ts"
   - "packages/selenium-devtools-py/src/**"

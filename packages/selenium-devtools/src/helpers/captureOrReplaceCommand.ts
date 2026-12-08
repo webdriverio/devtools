@@ -1,4 +1,4 @@
-import { RetryTracker, toError } from '@wdio/devtools-core'
+import { foldedStartTime, RetryTracker, toError } from '@wdio/devtools-core'
 import type { SessionCapturer } from '../session.js'
 import type { CapturedCommand, CommandLog, TestStats } from '../types.js'
 
@@ -11,6 +11,12 @@ function applyCapturedFields(
   attempt: number | undefined
 ): void {
   entry.startTime = cmd.startTime
+  // A replacement rewrites the running row in place, so the flag is cleared, not just left unset.
+  if (cmd.running) {
+    entry.running = true
+  } else {
+    delete entry.running
+  }
   if (cmd.selector) {
     entry.selector = cmd.selector
   }
@@ -114,6 +120,8 @@ function replaceRow(
   const previous = capturer.commandsLog.find(
     (row) => (row as CommandLog & { _id?: number })._id === targetId
   )
+  // Read before the replacement rewrites the row in place.
+  const firstStart = previous?.startTime
   const replaced = capturer.replaceCommand(
     targetId,
     cmd.command,
@@ -126,6 +134,8 @@ function replaceRow(
   )
   const entry = replaced.entry as CommandLog & { _id?: number }
   applyCapturedFields(entry, cmd, test.retries)
+  // A retry keeps its first attempt's start, so the time spent retrying stays on the row.
+  entry.startTime = foldedStartTime(firstStart, cmd.startTime)
   capturer.sendReplaceCommand(replaced.oldTimestamp, entry)
   return entry
 }

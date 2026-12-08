@@ -44,6 +44,7 @@ const mockSessionCapturerInstance = {
   },
   afterCommand: vi.fn(),
   openWait: vi.fn(() => 42),
+  openCommand: vi.fn(() => 43),
   sendUpstream: vi.fn(),
   mergeMetadata: vi.fn(),
   injectScript: vi.fn().mockResolvedValue(undefined),
