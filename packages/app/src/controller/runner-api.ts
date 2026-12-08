@@ -33,9 +33,13 @@ export async function postToRunner(
   }
 }
 
-/** Shows a runner refusal in the dashboard's notice. */
+/** Shows a runner refusal in the dashboard's notice: a replay with nothing to serve is a choice to make, not an error. */
 export function notifyRefusal(refusal: RunnerRefusal): void {
-  notifyApp(`Test runner error: ${refusal.reason}`)
+  notifyApp(
+    refusal.status === NOTHING_TO_REPLAY_STATUS
+      ? `${refusal.reason} Nothing was rerun; Rerun live runs it against the server.`
+      : `Test runner error: ${refusal.reason}`
+  )
 }
 
 /** Whether a replay was refused only because the baseline recorded nothing this browser can be served. */

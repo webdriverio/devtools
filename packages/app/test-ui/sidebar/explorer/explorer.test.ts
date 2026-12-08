@@ -4,7 +4,7 @@ import {
   NOTHING_TO_REPLAY_STATUS,
   TESTS_API
 } from '@wdio/devtools-shared'
-import type { Metadata } from '@wdio/devtools-shared'
+import type { Metadata, PreservedAttempt } from '@wdio/devtools-shared'
 
 import '@components/sidebar/explorer.js'
 import type { DevtoolsSidebarExplorer } from '@components/sidebar/explorer.js'
@@ -15,7 +15,11 @@ import type {
   TestStatus
 } from '@components/sidebar/types.js'
 import { requestBaselineRerun } from '@/controller/baseline-api.js'
-import { metadataContext, suiteContext } from '@/controller/context.js'
+import {
+  baselineContext,
+  metadataContext,
+  suiteContext
+} from '@/controller/context.js'
 import type { SuiteStatsFragment } from '@/controller/types.js'
 
 import { mount, mountWithContext, settle } from '../../support/mount.js'
@@ -122,11 +126,15 @@ const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
 
 async function mountExplorer(
   registry: Record<string, SuiteStatsFragment>[],
-  metadata?: Metadata
+  metadata?: Metadata,
+  baselines?: Map<string, PreservedAttempt>
 ): Promise<DevtoolsSidebarExplorer> {
   const contexts: ContextValue[] = [{ context: suiteContext, value: registry }]
   if (metadata) {
     contexts.push({ context: metadataContext, value: metadata })
+  }
+  if (baselines) {
+    contexts.push({ context: baselineContext, value: baselines })
   }
   const explorer = await mountWithContext<DevtoolsSidebarExplorer>(
     EXPLORER,
@@ -1030,6 +1038,34 @@ describe('wdio-devtools-sidebar-explorer', () => {
       expect(requests[1]?.body.replayFrom).toBe(mixedStateRun.failing.uid)
     })
 
+    it("reruns live when the test's last rerun against its baseline was Compare's Rerun live", async () => {
+      const requests = recordBackend()
+      const lastRerunLive = new Map([
+        [
+          mixedStateRun.failing.uid,
+          { networkReplayed: false } as unknown as PreservedAttempt
+        ]
+      ])
+      const explorer = await mountExplorer(
+        mixedStateRun.registry,
+        mochaMetadata,
+        lastRerunLive
+      )
+
+      shadow(
+        rowByUid(explorer, mixedStateRun.failing.uid),
+        RERUN_BUTTON
+      )?.click()
+      await flush()
+
+      expect(requests.map((request) => request.url)).toEqual([
+        BASELINE_API.preserve,
+        TESTS_API.run
+      ])
+      expect(requests[1]?.body.preserveBaseline).toBe(true)
+      expect(requests[1]?.body.replayFrom).toBeUndefined()
+    })
+
     it('reruns live, and says why, when the failure recorded nothing this browser can replay', async () => {
       const requests = recordBackend({ respond: refuseReplays })
       const explorer = await mountExplorer(
@@ -1070,7 +1106,9 @@ describe('wdio-devtools-sidebar-explorer', () => {
       await flush()
 
       expect(requests.map((request) => request.url)).toEqual([TESTS_API.run])
-      expect(logs[0]?.detail).toBe(`Test runner error: ${NOTHING_TO_REPLAY}`)
+      expect(logs[0]?.detail).toBe(
+        `${NOTHING_TO_REPLAY} Nothing was rerun; Rerun live runs it against the server.`
+      )
     })
 
     it('launches the test Compare asked for with its run fields, keeping its baseline', async () => {
