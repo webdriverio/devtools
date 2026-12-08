@@ -181,6 +181,11 @@ def _remember(store: Dict[str, Any], key: str, value: Any) -> None:
         store.pop(next(iter(store)))
 
 
+def finalized_frame(stats: Dict[str, Any], row_id: str) -> Optional[Dict[str, Any]]:
+    """A finalized BiDi row's kwargs, as ``remember_finalized`` kept them."""
+    return stats.get("recent", {}).get(row_id)
+
+
 def remember_finalized(stats: Dict[str, Any], kwargs: Dict[str, Any]) -> None:
     """Keep a finalized BiDi row's kwargs, so a drain after its response can still fold into it."""
     _remember(stats.setdefault("recent", {}), kwargs["request_id"], kwargs)

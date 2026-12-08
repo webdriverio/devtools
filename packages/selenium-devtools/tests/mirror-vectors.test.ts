@@ -22,6 +22,8 @@ import {
   isNativeAppSession,
   isNetworkTwin,
   isRedirectHop,
+  keepsPageBody,
+  navigationIdOf,
   redirectKeepsBody,
   redirectTarget,
   resolveCaptureMask,
@@ -42,6 +44,7 @@ import {
   finalFrameStamp,
   hasPopupBidiHang,
   formatCaptureTimingSummary,
+  bytesText,
   NetworkTwinLinker,
   networkRowId,
   resolveAdapterOutputDir,
@@ -120,6 +123,9 @@ const RUNNERS = [
   'redirectTarget',
   'redirectHop',
   'redirectKeepsBody',
+  'keepsPageBody',
+  'pageBodyText',
+  'pageLoadNavigation',
   'networkRowId',
   'drainRounds'
 ]
@@ -714,6 +720,43 @@ describe('redirectKeepsBody', () => {
   >('redirectKeepsBody').cases) {
     it(c.name, () => {
       expect(redirectKeepsBody(c.row)).toBe(c.expect)
+    })
+  }
+})
+
+describe('keepsPageBody', () => {
+  for (const c of section<
+    Named & {
+      navigation: unknown
+      row: Parameters<typeof keepsPageBody>[1]
+      expect: boolean
+    }
+  >('keepsPageBody').cases) {
+    it(c.name, () => {
+      expect(keepsPageBody(c.navigation, c.row)).toBe(c.expect)
+    })
+  }
+})
+
+describe('pageLoadNavigation', () => {
+  for (const c of section<Named & { navigation: unknown; expect: string }>(
+    'pageLoadNavigation'
+  ).cases) {
+    it(c.name, () => {
+      expect(navigationIdOf(c.navigation)).toBe(c.expect)
+    })
+  }
+})
+
+describe('pageBodyText', () => {
+  for (const c of section<
+    Named & {
+      bytes: Parameters<typeof bytesText>[0] | null
+      expect: string | null
+    }
+  >('pageBodyText').cases) {
+    it(c.name, () => {
+      expect(bytesText(c.bytes ?? undefined) ?? null).toBe(c.expect)
     })
   }
 })

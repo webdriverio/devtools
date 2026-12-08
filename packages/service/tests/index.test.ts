@@ -12,7 +12,10 @@ import {
   selectorForReadValue
 } from '@wdio/devtools-core'
 import DevToolsHookService from '../src/index.js'
-import { attachBidiListeners } from '../src/bidi-listeners.js'
+import {
+  attachBidiListeners,
+  restartPageBodies
+} from '../src/bidi-listeners.js'
 import { specFrameBelow } from '../src/call-source.js'
 import type * as CallSource from '../src/call-source.js'
 
@@ -67,7 +70,8 @@ const mockSessionCapturerInstance = {
 }
 
 vi.mock('../src/bidi-listeners.js', () => ({
-  attachBidiListeners: vi.fn()
+  attachBidiListeners: vi.fn(),
+  restartPageBodies: vi.fn()
 }))
 
 vi.mock('../src/session.js', () => ({
@@ -690,6 +694,14 @@ describe('DevtoolsService - Screencast Integration', () => {
     service = new DevToolsHookService({ mode: 'trace', filmstrip: false })
     await service.before({} as any, [], mockBrowser)
     expect(mockScreencastRecorder.start).not.toHaveBeenCalled()
+  })
+
+  // A data collector belongs to the session that registered it.
+  it('registers a page-body collector again for a reloaded session', async () => {
+    service = new DevToolsHookService({ mode: 'live' })
+    await service.before({} as any, [], mockBrowser)
+    await service.onReload('old-session', 'new-session')
+    expect(restartPageBodies).toHaveBeenCalledWith(mockBrowser)
   })
 
   it('onReload finalizes old session and starts fresh recorder', async () => {

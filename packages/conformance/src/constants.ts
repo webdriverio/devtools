@@ -33,6 +33,7 @@ export const RULES = {
   requestListedOnce: 'one-row-per-browser-request',
   requestSourceServed: 'request-row-carries-what-the-browser-served',
   requestBodyKept: 'fetch-row-carries-its-body',
+  pageHtmlKept: 'page-row-carries-its-html',
   agreeOnRequests: 'adapters-agree-on-requests',
   completionStamp: 'row-stamped-at-completion',
   anchorBirthTime: 'anchor-carries-birth-time',

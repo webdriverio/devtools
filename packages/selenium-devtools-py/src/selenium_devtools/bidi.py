@@ -41,7 +41,7 @@ import sys
 import threading
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from . import network_twins
+from . import network_twins, page_bodies
 from .capture_calls import (
     BIDI_SETUP_TIMEOUT_S,
     NEVER_CANCELLED,
@@ -666,6 +666,11 @@ def _attach_network(
         network_twins.remember_finalized(stats, kwargs)
         stats["captured"] += 1
 
+    def read_page_body(params: Dict[str, Any]) -> None:
+        guarded("page body", lambda: page_bodies.send_page_body(
+            stats, capturer, order, params.get("navigation"), event_row_id(params), event_request_id(params)
+        ))
+
     def guarded(label: str, step: Callable[[], None]) -> None:
         try:
             step()
@@ -692,6 +697,9 @@ def _attach_network(
             guarded(BIDI_NET_BEFORE_REQUEST, lambda: network_twins.send_request_sent(stats, capturer, kwargs))
             if held is not None:
                 guarded(held[2], lambda: close_request(*held))
+        # A response that arrived first was closed just now, under the lock; its page body is read outside it.
+        if held is not None and held[2] == BIDI_NET_RESPONSE_COMPLETED:
+            read_page_body(held[0])
 
     def closing_handler(
         label: str, build: CloseBuilder, gates: List[Dict[str, bool]]
@@ -704,6 +712,8 @@ def _attach_network(
                 return
             with order:
                 guarded(label, lambda: close_request(params, build, label))
+            if label == BIDI_NET_RESPONSE_COMPLETED:
+                read_page_body(params)
 
         return on_event
 
@@ -853,7 +863,7 @@ def attach(
         if stats is not None:
             stats.pop("attached", None)
 
-    return call_with_timeout(
+    attached = call_with_timeout(
         driver,
         subscribe,
         BIDI_SETUP_TIMEOUT_S,
@@ -861,3 +871,7 @@ def attach(
         "BiDi console and network subscription",
         undo,
     )
+    # Outside the subscriptions' ceiling, so a slow collector costs only page bodies.
+    if attached and stats is not None and stats.get("attached"):
+        page_bodies.start(driver, stats)
+    return attached

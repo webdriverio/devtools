@@ -142,6 +142,7 @@ def network_request(
     wall_time: Optional[int] = None,
     request_body: Optional[str] = None,
     response_body: Optional[str] = None,
+    navigation: Optional[str] = None,
 ) -> NetworkRequest:
     entry: NetworkRequest = {
         "id": request_id,
@@ -175,6 +176,8 @@ def network_request(
         entry["requestBody"] = request_body
     if response_body is not None:
         entry["responseBody"] = response_body
+    if navigation is not None:
+        entry["navigation"] = navigation
     return entry
 
 

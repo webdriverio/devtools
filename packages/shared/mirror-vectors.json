@@ -1832,6 +1832,48 @@
         {"name": "a 200 is no redirect", "row": {"status": 200, "method": "PUT"}, "expect": false}
       ]
     },
+    "keepsPageBody": {
+      "mirrors": {"ts": "shared/page-bodies.ts keepsPageBody", "py": "page_bodies.py keeps_page_body"},
+      "notes": "Whether a response's HTML is read over a BiDi data collector: the event names a navigation (a non-empty string, or selenium-webdriver's object for it), the row has a status above 0, it is not a followed redirect (redirectTarget), and its Content-Type (any header case) is text/html or application/xhtml+xml with no charset or a UTF-8 one. navigation null means the event named none.",
+      "cases": [
+        {"name": "a page load", "navigation": "nav-1", "row": {"url": "https://site.test/login", "status": 200, "responseHeaders": {"content-type": "text/html; charset=utf-8"}}, "expect": true},
+        {"name": "a form submit answered with a page", "navigation": "nav-2", "row": {"url": "https://site.test/authenticate", "status": 200, "responseHeaders": {"Content-Type": "text/html"}}, "expect": true},
+        {"name": "an error page is still a page", "navigation": "nav-1", "row": {"url": "https://site.test/missing", "status": 404, "responseHeaders": {"content-type": "text/html;charset=UTF-8"}}, "expect": true},
+        {"name": "XHTML", "navigation": "nav-1", "row": {"url": "https://site.test/x", "status": 200, "responseHeaders": {"content-type": "application/xhtml+xml"}}, "expect": true},
+        {"name": "a quoted utf8 charset", "navigation": "nav-1", "row": {"url": "https://site.test/q", "status": 200, "responseHeaders": {"content-type": "text/html; charset=\"utf8\""}}, "expect": true},
+        {"name": "selenium-webdriver's navigation object", "navigation": {"navigation": "nav-1"}, "row": {"url": "https://site.test/login", "status": 200, "responseHeaders": {"content-type": "text/html"}}, "expect": true},
+        {"name": "a page in another charset would be stored garbled", "navigation": "nav-1", "row": {"url": "https://site.test/legacy", "status": 200, "responseHeaders": {"content-type": "text/html; charset=ISO-8859-1"}}, "expect": false},
+        {"name": "a PDF opened directly", "navigation": "nav-1", "row": {"url": "https://site.test/report.pdf", "status": 200, "responseHeaders": {"content-type": "application/pdf"}}, "expect": false},
+        {"name": "a type that only starts like HTML", "navigation": "nav-1", "row": {"url": "https://site.test/t", "status": 200, "responseHeaders": {"content-type": "text/htmlx"}}, "expect": false},
+        {"name": "no Content-Type", "navigation": "nav-1", "row": {"url": "https://site.test/login", "status": 200}, "expect": false},
+        {"name": "a subresource names no navigation", "navigation": null, "row": {"url": "https://site.test/app.css", "status": 200, "responseHeaders": {"content-type": "text/html"}}, "expect": false},
+        {"name": "an empty navigation", "navigation": "", "row": {"url": "https://site.test/login", "status": 200, "responseHeaders": {"content-type": "text/html"}}, "expect": false},
+        {"name": "a redirect the browser followed", "navigation": "nav-2", "row": {"url": "https://site.test/authenticate", "status": 303, "responseHeaders": {"Location": "/secure", "content-type": "text/html"}}, "expect": false},
+        {"name": "a 3xx with no Location is answered, so its page is read", "navigation": "nav-1", "row": {"url": "https://site.test/cached", "status": 300, "responseHeaders": {"content-type": "text/html"}}, "expect": true},
+        {"name": "a request that failed", "navigation": "nav-1", "row": {"url": "https://site.test/login", "status": 0, "responseHeaders": {"content-type": "text/html"}}, "expect": false},
+        {"name": "a response not answered yet", "navigation": "nav-1", "row": {"url": "https://site.test/login"}, "expect": false}
+      ]
+    },
+    "pageLoadNavigation": {
+      "mirrors": {"ts": "shared/page-bodies.ts navigationIdOf", "py": "page_bodies.py navigation_id_of"},
+      "notes": "What a page load's row is marked with once its HTML is read: BiDi's navigation id when the event carries it as a string, the navigationId a client's wrapper object kept, or '' (a page load whose id the client did not pass on). A replay reads the mark to tell page loads from fetch/XHR calls.",
+      "cases": [
+        {"name": "BiDi's navigation id", "navigation": "nav-1", "expect": "nav-1"},
+        {"name": "a wrapper object with the id", "navigation": {"navigationId": "nav-2"}, "expect": "nav-2"},
+        {"name": "selenium-webdriver's wrapper, which drops the id", "navigation": {"browsingContextId": null, "navigationId": null}, "expect": ""}
+      ]
+    },
+    "pageBodyText": {
+      "mirrors": {"ts": "core/page-bodies.ts bytesText", "py": "page_bodies.py bytes_text"},
+      "notes": "A body network.getData returned, as text: a string value as is, a base64 one decoded as UTF-8. null when there is no value.",
+      "cases": [
+        {"name": "text", "bytes": {"type": "string", "value": "<h1>Login</h1>"}, "expect": "<h1>Login</h1>"},
+        {"name": "base64", "bytes": {"type": "base64", "value": "PGgxPkxvZ2luPC9oMT4="}, "expect": "<h1>Login</h1>"},
+        {"name": "base64 with multi-byte UTF-8", "bytes": {"type": "base64", "value": "PHA+Y2Fmw6kg4pyTPC9wPg=="}, "expect": "<p>caf\u00e9 \u2713</p>"},
+        {"name": "an empty body", "bytes": {"type": "string", "value": ""}, "expect": ""},
+        {"name": "no bytes", "bytes": null, "expect": null}
+      ]
+    },
     "networkRowId": {
       "mirrors": {"ts": "core/network-row-id.ts networkRowId", "py": "frames.py network_row_id"},
       "notes": "The id of the network row a BiDi event belongs to: the request id for a request's first hop, and the request id with the hop's redirectCount for each redirect after it, so a redirect chain lists every hop. redirectCount null means the event carried none.",

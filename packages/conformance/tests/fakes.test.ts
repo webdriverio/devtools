@@ -13,6 +13,7 @@ import {
   RULES,
   SESSION_TIMEOUTS
 } from '../src/constants.js'
+import { documentHtml, FakePageBodies } from '../src/fake-bidi.js'
 import { FakeWebDriver } from '../src/fake-webdriver.js'
 import { runAdapter, runScenario } from '../src/harness.js'
 import type { BidiMode, WireFrame } from '../src/types.js'
@@ -173,6 +174,58 @@ describe('the fake BiDi endpoint', () => {
     ])
     expect(truth.actions.navigate).toHaveLength(2)
     expect(truth.failedNavigations).toHaveLength(1)
+  })
+})
+
+describe('the fake page bodies', () => {
+  const read = (bodies: FakePageBodies, params: Record<string, unknown>) =>
+    bodies.read({ request: 'request-1', ...params })
+
+  it('keeps nothing that arrived before a collector was registered', () => {
+    const bodies = new FakePageBodies()
+    bodies.keep('request-1', 'https://site.test/')
+    const { result } = bodies.addCollector() as {
+      result: { collector: string }
+    }
+
+    expect(read(bodies, { collector: result.collector, disown: true })).toEqual(
+      { error: 'no such network data', message: 'request-1' }
+    )
+  })
+
+  it('refuses a read naming a collector it never handed out', () => {
+    const bodies = new FakePageBodies()
+    bodies.addCollector()
+    bodies.keep('request-1', 'https://site.test/')
+
+    expect(read(bodies, { collector: 'stale', disown: true })).toEqual({
+      error: 'no such collector',
+      message: 'stale'
+    })
+    expect(read(bodies, { disown: true })).toMatchObject({
+      error: 'no such collector'
+    })
+  })
+
+  it('releases the body only on a read that disowns it', () => {
+    const bodies = new FakePageBodies()
+    const { result } = bodies.addCollector() as {
+      result: { collector: string }
+    }
+    bodies.keep('request-1', 'https://site.test/')
+    const html = {
+      result: {
+        bytes: { type: 'string', value: documentHtml('https://site.test/') }
+      }
+    }
+
+    expect(read(bodies, { collector: result.collector })).toEqual(html)
+    expect(read(bodies, { collector: result.collector, disown: true })).toEqual(
+      html
+    )
+    expect(read(bodies, { collector: result.collector })).toMatchObject({
+      error: 'no such network data'
+    })
   })
 })
 

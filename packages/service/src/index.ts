@@ -65,7 +65,7 @@ import {
   isUserSpecFile
 } from './utils.js'
 import { ScreencastLifecycle } from './screencast-lifecycle.js'
-import { attachBidiListeners } from './bidi-listeners.js'
+import { attachBidiListeners, restartPageBodies } from './bidi-listeners.js'
 import { type ServiceOptions, TraceType } from './types.js'
 import type { GetSnapshotOptions, GetSnapshotResult } from '@wdio/elements'
 import {
@@ -330,7 +330,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     // WDIO has already subscribed the BiDi events by now, so attaching here
     // issues no mid-run protocol traffic and misses no early events.
     if (browser.isBidi && observesPage(this.#options.mode)) {
-      attachBidiListeners(browser, this.#sessionCapturer)
+      await attachBidiListeners(browser, this.#sessionCapturer)
     }
 
     await this.#screencast.start(browser)
@@ -1215,6 +1215,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     this.#forgetFinalFrame()
     await this.#ensureInjected('reloadSession')
     await this.#nativeNetwork?.start(this.#browser)
+    await restartPageBodies(this.#browser)
 
     await this.#screencast.handleReload(oldSessionId)
   }

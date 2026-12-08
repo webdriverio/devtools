@@ -9,7 +9,7 @@ import {
   RESPONSE_BYTES,
   WINDOW_HANDLE
 } from './constants.js'
-import type { BidiCommandHandler } from './types.js'
+import type { BidiAnswer, BidiCommandHandler } from './types.js'
 
 interface Command {
   id: number
@@ -140,12 +140,14 @@ export function networkEvents(
   id: number,
   url: string,
   mime: string,
-  at: number
+  at: number,
+  /** The navigation a page load belongs to; a subresource or fetch names none. */
+  navigation: string | null = null
 ): Array<[string, Record<string, unknown>]> {
   const request = bidiRequest(id, url, at)
   const shared = {
     context: WINDOW_HANDLE,
-    navigation: null,
+    navigation,
     redirectCount: 0,
     isBlocked: false,
     timestamp: at
@@ -179,4 +181,44 @@ export function networkEvents(
       }
     ]
   ]
+}
+
+/** The HTML the fake browser answers a page load with, unique per document. */
+export const documentHtml = (url: string) =>
+  `<!doctype html><title>${url}</title>`
+
+/** Page loads' HTML the BiDi data collectors keep, as a browser holds it for `network.getData`. */
+export class FakePageBodies {
+  #html = new Map<string, string>()
+  #collectors = new Set<string>()
+
+  /** `network.addDataCollector`: from now on each response is kept for the collector it returns. */
+  addCollector(): BidiAnswer {
+    const collector = `collector-${this.#collectors.size + 1}`
+    this.#collectors.add(collector)
+    return { result: { collector } }
+  }
+
+  /** A browser keeps a response only when a collector was registered before it arrived. */
+  keep(request: string, url: string): void {
+    if (this.#collectors.size > 0) {
+      this.#html.set(request, documentHtml(url))
+    }
+  }
+
+  /** `network.getData`: refused for a collector this browser never handed out; released only when the read disowns it. */
+  read(params: Record<string, unknown>): BidiAnswer {
+    const { collector, request } = params
+    if (typeof collector !== 'string' || !this.#collectors.has(collector)) {
+      return { error: 'no such collector', message: String(collector) }
+    }
+    const html = this.#html.get(String(request))
+    if (html === undefined) {
+      return { error: 'no such network data', message: String(request) }
+    }
+    if (params.disown === true) {
+      this.#html.delete(String(request))
+    }
+    return { result: { bytes: { type: 'string', value: html } } }
+  }
 }

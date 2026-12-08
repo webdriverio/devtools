@@ -9,14 +9,11 @@ import {
   chromeLogLevelToLogLevel,
   type LogSource
 } from '@wdio/devtools-shared'
-import {
-  BIDI_SETUP_TIMEOUT_MS,
-  NEVER_ABORTED,
-  type CaptureCallGuard
-} from './capture-call-guard.js'
+import { NEVER_ABORTED } from './capture-call-guard.js'
 import { errorMessage } from './error.js'
 import { getRequestType } from './net.js'
 import { networkRowId } from './network-row-id.js'
+import { PageBodies } from './page-bodies.js'
 
 /** Generic sinks the BiDi handlers push into; {@link buildBidiSinks} wires them to a capturer. */
 export interface BidiHandlerSinks {
@@ -79,8 +76,8 @@ export function loadSeleniumSubmodule<T = unknown>(subpath: string): T | null {
   }
 }
 
-type BidiLogger = (level: 'info' | 'warn', message: string) => void
-type InspectorFactory = (driver: unknown) => Promise<unknown>
+export type BidiLogger = (level: 'info' | 'warn', message: string) => void
+export type InspectorFactory = (driver: unknown) => Promise<unknown>
 
 interface LogInspector {
   onConsoleEntry: (cb: (entry: unknown) => void) => Promise<void>
@@ -168,7 +165,7 @@ function whileServing<E>(
   }
 }
 
-async function attachLogInspector(
+export async function attachLogInspector(
   driver: unknown,
   factory: InspectorFactory,
   sinks: BidiHandlerSinks,
@@ -369,6 +366,19 @@ export function handleBidiResponseCompleted(
   }
 }
 
+/** Closes a response's row, then reads a page load's HTML onto it. */
+const onResponseCompleted =
+  (
+    rows: Map<string, NetworkRequest>,
+    sinks: BidiHandlerSinks,
+    log: BidiLogger,
+    pageBodies: PageBodies
+  ) =>
+  (event: unknown) => {
+    handleBidiResponseCompleted(event, rows, sinks, log)
+    pageBodies.attachToRows(event, rows, sinks.replaceNetworkRequest)
+  }
+
 interface FetchErrorEvent {
   redirectCount?: number
   request?: { request?: string; timings?: FetchTimings }
@@ -447,26 +457,36 @@ async function subscribeFetchErrors(
   })
 }
 
+/** Sinks that pass events on only once every subscription is in place, and never after an abandoned setup. */
+function servingSinks(
+  gate: SetupGate,
+  signal: AbortSignal,
+  sinks: BidiHandlerSinks
+): BidiHandlerSinks {
+  return {
+    pushConsoleLog: whileServing(gate, signal, sinks.pushConsoleLog),
+    pushNetworkRequest: whileServing(gate, signal, sinks.pushNetworkRequest),
+    replaceNetworkRequest: (id, entry) => {
+      if (gate.open && !signal.aborted) {
+        sinks.replaceNetworkRequest(id, entry)
+      }
+    }
+  }
+}
+
 export async function attachNetworkInspector(
   driver: unknown,
   factory: InspectorFactory,
   sinks: BidiHandlerSinks,
   log: BidiLogger,
-  signal: AbortSignal = NEVER_ABORTED
+  signal: AbortSignal = NEVER_ABORTED,
+  pageBodies: PageBodies = new PageBodies()
 ): Promise<boolean> {
   try {
     const inspector = (await factory(driver)) as NetworkInspector
     const rows = new Map<string, NetworkRequest>()
     const gate: SetupGate = { open: false }
-    const guarded: BidiHandlerSinks = {
-      pushConsoleLog: whileServing(gate, signal, sinks.pushConsoleLog),
-      pushNetworkRequest: whileServing(gate, signal, sinks.pushNetworkRequest),
-      replaceNetworkRequest: (id, entry) => {
-        if (gate.open && !signal.aborted) {
-          sinks.replaceNetworkRequest(id, entry)
-        }
-      }
-    }
+    const guarded = servingSinks(gate, signal, sinks)
     if (signal.aborted) {
       return false
     }
@@ -476,8 +496,8 @@ export async function attachNetworkInspector(
     if (signal.aborted) {
       return false
     }
-    await inspector.responseCompleted((e) =>
-      handleBidiResponseCompleted(e, rows, guarded, log)
+    await inspector.responseCompleted(
+      onResponseCompleted(rows, guarded, log, pageBodies)
     )
     if (signal.aborted) {
       return false
@@ -498,70 +518,6 @@ export async function attachNetworkInspector(
     log('warn', `BiDi NetworkInspector attach failed: ${errorMessage(err)}`)
     return false
   }
-}
-
-/**
- * Attach the selenium-webdriver BiDi LogInspector + NetworkInspector to a
- * driver and route their events into the given sinks. Returns `true` when at
- * least one inspector connected — caller can disable the equivalent
- * script-injection collectors to avoid duplicates.
- *
- * Tolerant of older / non-BiDi runtimes: if either submodule fails to load
- * or the inspector factory throws (driver session doesn't have webSocketUrl
- * capability set, etc.), the corresponding stream is silently skipped and
- * the function returns false.
- *
- * @param onLog Optional callback for adapter-side logging. Receives ('info' |
- * 'warn', message) on lifecycle events. Default: silent — adapters wire their
- * own logger when they want visibility into BiDi attach state.
- */
-export async function attachBidiHandlers(
-  driver: unknown,
-  sinks: BidiHandlerSinks,
-  onLog: ((level: 'info' | 'warn', message: string) => void) | undefined,
-  guard: CaptureCallGuard
-): Promise<boolean> {
-  const log: BidiLogger = (level, message) => onLog?.(level, message)
-  const logFactory =
-    loadSeleniumSubmodule<InspectorFactory>('bidi/logInspector')
-  const networkFactory = loadSeleniumSubmodule<InspectorFactory>(
-    'bidi/networkInspector'
-  )
-
-  let attached = 0
-  if (typeof logFactory === 'function') {
-    if (
-      await guard.setup(
-        (signal) => attachLogInspector(driver, logFactory, sinks, log, signal),
-        BIDI_SETUP_TIMEOUT_MS,
-        false,
-        'BiDi console subscription'
-      )
-    ) {
-      attached++
-    }
-  } else {
-    log('info', 'selenium-webdriver/bidi/logInspector not available — skipping')
-  }
-  if (typeof networkFactory === 'function') {
-    if (
-      await guard.setup(
-        (signal) =>
-          attachNetworkInspector(driver, networkFactory, sinks, log, signal),
-        BIDI_SETUP_TIMEOUT_MS,
-        false,
-        'BiDi network subscription'
-      )
-    ) {
-      attached++
-    }
-  } else {
-    log(
-      'info',
-      'selenium-webdriver/bidi/networkInspector not available — skipping'
-    )
-  }
-  return attached > 0
 }
 
 /**

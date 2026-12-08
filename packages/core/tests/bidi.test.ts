@@ -1,7 +1,6 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import {
   arrayHeadersToObject,
-  attachBidiHandlers,
   buildBidiSinks,
   type BidiSinkTarget,
   loadSeleniumSubmodule,
@@ -13,8 +12,10 @@ import {
   handleBidiResponseCompleted,
   type BidiHandlerSinks
 } from '../src/bidi.js'
+import { attachBidiHandlers } from '../src/bidi-attach.js'
 import type { NetworkRequest } from '@wdio/devtools-shared'
 import { CaptureCallGuard } from '../src/capture-call-guard.js'
+import { PageBodies } from '../src/page-bodies.js'
 
 function makeSinks() {
   const consoleLogs: any[] = []
@@ -839,5 +840,67 @@ describe('buildBidiSinks', () => {
     )
     expect(target.bidiNetworkObserved).toBe(true)
     expect(recorded).toEqual([[request('a', 'https://done/')]])
+  })
+})
+
+describe('attachNetworkInspector with page bodies', () => {
+  it("lists a page load's row again with the HTML the browser kept, and a subresource's never", async () => {
+    const { sinks, replacements } = makeSinks()
+    const callbacks: Record<string, (e: unknown) => void> = {}
+    const inspector = {
+      beforeRequestSent: async (cb: (e: unknown) => void) => {
+        callbacks.request = cb
+      },
+      responseCompleted: async (cb: (e: unknown) => void) => {
+        callbacks.response = cb
+      },
+      fetchError: async () => {}
+    }
+    const getData = vi.fn(async () => ({
+      type: 'string' as const,
+      value: '<h1>Login</h1>'
+    }))
+    const pageBodies = new PageBodies()
+    await pageBodies.start(
+      { addDataCollector: async () => 'c1', getData },
+      silentLog
+    )
+    await attachNetworkInspector(
+      {},
+      async () => inspector,
+      sinks,
+      silentLog,
+      undefined,
+      pageBodies
+    )
+    const sent = (id: string, url: string, navigation: string | null) => ({
+      request: { request: id, url, method: 'GET' },
+      navigation,
+      timestamp: 1
+    })
+    const answered = (id: string, navigation: string | null) => ({
+      request: { request: id },
+      navigation,
+      timestamp: 2,
+      response: {
+        status: 200,
+        mimeType: 'text/html',
+        headers: [{ name: 'Content-Type', value: 'text/html' }]
+      }
+    })
+    callbacks.request(sent('R1', 'https://site.test/login', 'nav-1'))
+    callbacks.request(sent('R2', 'https://site.test/app.css', null))
+    callbacks.response(answered('R1', 'nav-1'))
+    callbacks.response(answered('R2', null))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    expect(getData).toHaveBeenCalledTimes(1)
+    expect(
+      replacements.map(({ id, entry }) => [id, entry.responseBody])
+    ).toEqual([
+      ['R1', undefined],
+      ['R2', undefined],
+      ['R1', '<h1>Login</h1>']
+    ])
   })
 })

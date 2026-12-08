@@ -1,8 +1,9 @@
 ---
 paths:
-  - "packages/core/src/{bidi,appium-interceptor,request-type,net,network-row-id,network-twins}.ts"
-  - "packages/shared/src/network-twins.ts"
-  - "packages/selenium-devtools-py/src/selenium_devtools/network_twins.py"
+  - "packages/core/src/{bidi,bidi-attach,appium-interceptor,request-type,net,network-row-id,network-twins,page-bodies,selenium-bidi}.ts"
+  - "packages/shared/src/{network-twins,page-bodies}.ts"
+  - "packages/selenium-devtools-py/src/selenium_devtools/{network_twins,page_bodies}.py"
+  - "packages/service/src/{bidi-listeners,page-bodies}.ts"
   - "packages/script/src/{collector,index}.ts"
   - "packages/script/src/collectors/**"
   - "packages/trace/src/{trace-network,trace-har}.ts"
@@ -33,11 +34,14 @@ Three sources: driver-side (BiDi, Nightwatch's Chrome performance log), the coll
 - Read native app traffic only through `NativeNetworkCapture` (`core/appium-interceptor.ts`), throttling per-command drains to `NATIVE_NETWORK_DRAIN_INTERVAL_MS`; test-end and session-end drains are never throttled. Why: every read returns the whole history, bodies included.
 - Keep the page's patched fetch/XHR rows when BiDi serves, and fold each into its driver row (core `NetworkTwinLinker` through `processTracePayload` and `recordNetworkRequests`; Python `network_twins.fold_page_bodies`), matched by `isNetworkTwin` in `shared/src/network-twins.ts`. While a driver serves (`driverServesNetwork`), hold a page row with no driver row yet rather than list it. Why: BiDi rows carry no body, so Selenium and Python, which dropped the page batch, kept none; the service and Nightwatch, which kept it, listed each fetch twice (conformance `one-row-per-browser-request` and `fetch-row-carries-its-body`).
 - Fold a redirected call's bodies into two hops: the request body into the hop it was sent as, the response body into the hop that answered it, found by following the `Location` of each followed redirect (301, 302, 303, 307, 308) (`redirectTarget`, `isRedirectHop` in `shared/src/network-twins.ts`; Python `network_twins.pass_response_body`). A hop is the `Location` URL sent within `NETWORK_TWIN_TOLERANCE_MS` of the redirect's answer, and of several redirects waiting on one URL the one answered nearest it takes it. A redirect that re-sends the request body also passes it on (`redirectKeepsBody`: fetch drops it only for a `POST` answered 301 or 302, and for anything answered 303). A redirect passes on once, and stops waiting once the tolerance after its answer has passed. Pass the response body on whichever order the hops arrive in, re-sending the hop that loses it. Python serializes the target as the browser does (`browser_url`), held equal to `new URL` by the `redirectTarget` vectors. Why: the page records one row under the URL it called, so it matched the first hop and listed the landed page's body on the 3xx row, and a replayed rerun then served the final hop with no body. The service names hop rows with a timestamp prefix, so hops are linked by `Location`, not by id.
+- Read a page load or form submit's HTML from the browser with a WebDriver BiDi data collector, registered once BiDi capture attaches (core `PageBodies`, service `startPageBodies`, again after `reloadSession`; Python `page_bodies.start`). Keep it to responses whose event names a navigation and that are not a followed redirect (`keepsPageBody` in `shared/src/page-bodies.ts`), read each with `network.getData` and `disown: true`, and list the row again with it. Why: BiDi events never carry a body, so a replayed rerun had nothing to serve a server-rendered page with (conformance `page-row-carries-its-html`). Only page loads are read: a collector keeps every response's data up to `PAGE_BODY_MAX_BYTES` each, and the browser holds what nobody disowns until its own limit evicts it.
 - Route every BiDi row through `recordNetworkRequests`, never into `networkRequests` directly. Why: BiDi rebuilds a row from its own map on the response, and a write that skips the linker drops the bodies folded into it. Nightwatch's performance-log rows are written in place, but only without BiDi.
 - Read browser-own schemes (`chrome-native:` included) only from `shared/src/browser-schemes.ts`. Why: core's injection gate and the collector's request filter drifted when they kept separate lists.
 
 ## Accepted residuals (not regressions)
 
+- A page loaded before the collector registers (the first BiDi attach takes a moment) is listed without its HTML, as is one whose body exceeds `PAGE_BODY_MAX_BYTES` or that a browser without data collectors served.
+- A page's HTML arrives a moment after its row closes, so a trace flushed in that window keeps the row without it.
 - Without BiDi, a failed patched call reads as `unknown`, not failed.
 - Chrome: the log also lists patched fetch/XHR calls, and the ledger can spend on another request to the same URL; the cost is a row's shape, not a request.
 - While a driver serves, a page fetch/XHR row whose driver row never matches (a `../` URL, a start more than `NETWORK_TWIN_TOLERANCE_MS` apart) is dropped, so its body is lost.

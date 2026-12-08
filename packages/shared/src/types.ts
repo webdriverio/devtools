@@ -352,6 +352,7 @@ export interface NetworkRequest {
   initiator?: string
   requestHeaders?: Record<string, string>
   responseHeaders?: Record<string, string>
+  /** Set on a page load whose HTML was read: BiDi's navigation id, or '' where the client did not pass the id on. */
   navigation?: string
   redirectChain?: unknown[]
   children?: NetworkRequest[]
