@@ -14,6 +14,7 @@ import {
   mapCommandToAction,
   resolveAdapterOutputDir,
   startNetworkReplay,
+  stopNetworkReplay,
   stepMetadataUid,
   TestAttemptTracker,
   upsertRichestSnapshot,
@@ -1079,6 +1080,8 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     await this.#screencast.finalize(this.#browser.sessionId)
 
     await finalizeTraceExport(this.#traceContext(this.#browser))
+    // A kept session (watch mode, warm reruns) outlives this worker; an intercept left on it would hold the next run's requests.
+    await stopNetworkReplay((level, message) => log[level](message))
 
     // Clean up console patching
     this.#sessionCapturer.cleanup()
