@@ -2,9 +2,13 @@ import { Element } from '@core/element'
 import { html, css, nothing, type TemplateResult } from 'lit'
 import { customElement, property } from 'lit/decorators.js'
 import { consume } from '@lit/context'
-import type { Metadata } from '@wdio/devtools-shared'
+import type { Metadata, PreservedAttempt } from '@wdio/devtools-shared'
 import { repeat } from 'lit/directives/repeat.js'
-import { suiteContext, metadataContext } from '../../controller/context.js'
+import {
+  baselineContext,
+  suiteContext,
+  metadataContext
+} from '../../controller/context.js'
 import type {
   SuiteStatsFragment,
   TestStatsFragment
@@ -100,6 +104,10 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
 
   @consume({ context: metadataContext, subscribe: true })
   metadata: Metadata | undefined = undefined
+
+  /** The preserved runs, whose last rerun kind (Compare's Replay network / Rerun live) Preserve & Rerun follows. */
+  @consume({ context: baselineContext, subscribe: true })
+  baselines: Map<string, PreservedAttempt> | undefined = undefined
 
   updated(changedProperties: Map<string | number | symbol, unknown>) {
     super.updated(changedProperties)
@@ -231,13 +239,15 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
       this.#surfaceCapabilityWarning(detail)
       return
     }
+    // Read before the preserve replaces it: Compare's Rerun live, chosen last, keeps this test's reruns live.
+    const replay = this.baselines?.get(detail.uid)?.networkReplayed !== false
     // Snapshot the current run BEFORE the rerun clears live data.
     if (!(await preserveRun(detail))) {
       return
     }
     this.#showComparison(detail.uid)
     // Rerun the failure as it happened: with its recorded network, or live when this browser can be served none of it.
-    this.#rerunAgainstBaseline(detail, true, true)
+    this.#rerunAgainstBaseline(detail, replay, replay)
   }
 
   /** From Compare: rerun a preserved test against its existing baseline, live or with its recorded network. */

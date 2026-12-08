@@ -260,10 +260,11 @@ describe('NetworkReplaySession', () => {
     [REUSE_ENV.HOST]: 'localhost',
     [REUSE_ENV.PORT]: '3000'
   }
-  const served = Response.json({
+  const recording = {
     testUid: 'spec::test',
     responses: [response(0, 'first'), response(1, 'second')]
-  })
+  }
+  const served = Response.json(recording)
 
   it('does nothing outside a replayed rerun, never asking for a transport', async () => {
     vi.stubEnv(REUSE_ENV.REPLAY_FROM, '')
@@ -298,6 +299,55 @@ describe('NetworkReplaySession', () => {
       expect.objectContaining({ body: { type: 'string', value: 'second' } })
     )
     fetchSpy.mockRestore()
+    vi.unstubAllEnvs()
+  })
+
+  // A kept browser session outlives the worker, and its next run would find its requests held with nothing to answer them.
+  it('removes every intercept it added when stopped, on each session it armed', async () => {
+    for (const [name, value] of Object.entries(env)) {
+      vi.stubEnv(name, value)
+    }
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async () => Response.json(recording))
+    const session = new NetworkReplaySession()
+    const first = fakeTransport('i1')
+    const second = fakeTransport('i2')
+    await session.start(async () => first.transport, log)
+    await session.start(async () => second.transport, log)
+
+    await session.stop(log)
+
+    expect(first.transport.removeIntercept).toHaveBeenCalledWith('i1')
+    expect(second.transport.removeIntercept).toHaveBeenCalledWith('i2')
+    await session.stop(log)
+    expect(first.transport.removeIntercept).toHaveBeenCalledTimes(1)
+    fetchSpy.mockRestore()
+    vi.unstubAllEnvs()
+  })
+
+  it('stops without throwing when a session has already gone', async () => {
+    for (const [name, value] of Object.entries(env)) {
+      vi.stubEnv(name, value)
+    }
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async () => Response.json(recording))
+    const session = new NetworkReplaySession()
+    const gone = fakeTransport('i1')
+    gone.transport.removeIntercept.mockRejectedValue(
+      new Error('no such session')
+    )
+    await session.start(async () => gone.transport, log)
+
+    await expect(session.stop(log)).resolves.toBeUndefined()
+    fetchSpy.mockRestore()
+    vi.unstubAllEnvs()
+  })
+
+  it('has nothing to remove outside a replayed rerun', async () => {
+    vi.stubEnv(REUSE_ENV.REPLAY_FROM, '')
+    await expect(new NetworkReplaySession().stop(log)).resolves.toBeUndefined()
     vi.unstubAllEnvs()
   })
 })
