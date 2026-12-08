@@ -163,8 +163,11 @@ export const compareStyles = css`
   }
 
   /* ── Error banner ── */
+  /* Capped so a long assertion message cannot take the steps' height; it scrolls in its own box. */
   .error-banner {
     flex: none;
+    max-height: 40%;
+    overflow: auto;
     margin: 12px 14px 0;
     padding: 10px 14px;
     border-radius: 10px;

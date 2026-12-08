@@ -77,6 +77,7 @@ const NETWORK_BADGE = '.network-badge'
 const ERROR_BANNER = '.error-banner'
 const ERROR_BANNER_TITLE = '.error-banner-title'
 const ERROR_BANNER_MESSAGE = '.error-banner-message'
+const STEPS_BODY = '.cmp-body'
 const STEP_ROW = '.step-row'
 const STEP_CELL = '.step-cell'
 const FIRST_DIVERGENT_CELL = '.step-cell.divergent.first'
@@ -507,6 +508,29 @@ describe('wdio-devtools-compare', () => {
       expect(text(banner)).toContain(`Expected: "${EXPECTED_FLASH}"`)
       expect(controlChars(banner)).toEqual([])
       expect(text(banner)).not.toMatch(/\[\d+m/)
+    })
+
+    // A long assertion message filled a short panel and left the steps no height to scroll in.
+    it('keeps room for the steps under a long failure, which scrolls in its own box', async () => {
+      const message = Array.from(
+        { length: 80 },
+        (_, line) => `received line ${line} of a long assertion message`
+      ).join('\n')
+      const panel = await mountLogin({
+        baselines: baselineMap(
+          preservedAttempt({
+            test: { state: 'failed', error: { message } }
+          })
+        )
+      })
+      panel.parentElement!.style.height = '320px'
+      await settle(panel)
+
+      const banner = shadow(panel, ERROR_BANNER) as HTMLElement
+      const steps = shadow(panel, STEPS_BODY) as HTMLElement
+      expect(banner.clientHeight).toBeLessThanOrEqual(320 * 0.4)
+      expect(banner.scrollHeight).toBeGreaterThan(banner.clientHeight)
+      expect(steps.clientHeight).toBeGreaterThan(0)
     })
 
     it('renders no banner for a baseline that carried no error', async () => {
