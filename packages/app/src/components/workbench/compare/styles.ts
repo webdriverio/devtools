@@ -284,6 +284,92 @@ export const compareStyles = css`
     border: 1px solid var(--vscode-panel-border);
   }
 
+  /* ── Network differences ── */
+  .net-section {
+    margin-top: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .net-head {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--vscode-panel-border);
+  }
+  .net-title {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.4px;
+    color: var(--vscode-foreground);
+  }
+  .net-summary {
+    font-size: 11px;
+    color: var(--vscode-descriptionForeground);
+  }
+  .net-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px 12px;
+  }
+  .net-key {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    font-family: var(--vscode-editor-font-family, monospace);
+    font-size: 12px;
+  }
+  .net-key code {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .net-key .marker {
+    margin-left: 0;
+  }
+  .net-occurrence {
+    font-size: 10px;
+    color: var(--vscode-descriptionForeground);
+  }
+  .net-cell {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 12px;
+    border-radius: 8px;
+    font-family: var(--vscode-editor-font-family, monospace);
+    font-size: 12px;
+    background: var(--vscode-editorWidget-background);
+    border: 1px solid var(--vscode-panel-border);
+  }
+  .net-cell.missing {
+    justify-content: center;
+    font-style: italic;
+    color: var(--vscode-editorLineNumber-foreground);
+    background: transparent;
+    border-style: dashed;
+  }
+  .net-status {
+    font-weight: 700;
+  }
+  .net-position {
+    color: var(--vscode-descriptionForeground);
+  }
+  .net-position.link {
+    padding: 0;
+    border: none;
+    background: none;
+    font: inherit;
+    cursor: pointer;
+    text-decoration: underline dotted;
+  }
+  .net-position.link:hover {
+    color: var(--vscode-textLink-foreground);
+  }
+
   .empty-state {
     flex: 1;
     display: flex;
