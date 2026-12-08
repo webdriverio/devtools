@@ -374,6 +374,9 @@
         },
         "callId": {
           "type": "string"
+        },
+        "running": {
+          "type": "boolean"
         }
       },
       "required": [

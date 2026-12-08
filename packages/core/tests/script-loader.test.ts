@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
+import { CAPTURE_CALL_TIMED_OUT } from '../src/capture-call-guard.js'
 import { configureInputMasking } from '../src/capture-mask.js'
 import {
   collectorSourceCandidates,
@@ -59,6 +60,71 @@ describe('drainCollectorWithRecovery', () => {
     })
     expect(payload).toEqual({ mutations: [] })
     expect(injectIntoCurrentDocument).not.toHaveBeenCalled()
+  })
+
+  // Regression (#667): a 25 MB reply exceeded Appium's 20 MB Web Inspector frame.
+  it('drains again while the collector holds what a full reply could not carry', async () => {
+    const drained = [
+      { mutations: [1], pendingTraceData: 2 },
+      { mutations: [2], pendingTraceData: 1 },
+      { mutations: [3], consoleLogs: ['x'], pendingTraceData: 0 }
+    ]
+    const drain = vi.fn(async () => drained.shift() ?? null)
+    const payload = await drainCollectorWithRecovery({
+      drain,
+      injectIntoCurrentDocument: async () => {}
+    })
+    expect(drain).toHaveBeenCalledTimes(3)
+    expect(payload).toEqual({
+      mutations: [1, 2, 3],
+      consoleLogs: ['x'],
+      pendingTraceData: 0
+    })
+  })
+
+  it('keeps what earlier rounds read when a follow-up drain throws', async () => {
+    const drain = vi
+      .fn()
+      .mockResolvedValueOnce({ mutations: [1], pendingTraceData: 3 })
+      .mockRejectedValueOnce(new Error('Inspected target navigated or closed'))
+    const log = vi.fn()
+    const payload = await drainCollectorWithRecovery({
+      drain,
+      injectIntoCurrentDocument: async () => {},
+      log
+    })
+    expect(payload).toEqual({ mutations: [1], pendingTraceData: 3 })
+    expect(log).toHaveBeenCalledWith(
+      'warn',
+      expect.stringContaining('Inspected target navigated or closed')
+    )
+  })
+
+  it('warns when the page still holds trace data after the last round', async () => {
+    const log = vi.fn()
+    await drainCollectorWithRecovery({
+      drain: async () => ({ mutations: [1], pendingTraceData: 1 }),
+      injectIntoCurrentDocument: async () => {},
+      log
+    })
+    expect(log).toHaveBeenCalledWith(
+      'warn',
+      expect.stringContaining('still holds 1 trace items')
+    )
+  })
+
+  it('stops draining when a follow-up drain is cut off by its ceiling', async () => {
+    const drained: unknown[] = [
+      { mutations: [1], pendingTraceData: 4 },
+      CAPTURE_CALL_TIMED_OUT
+    ]
+    const drain = vi.fn(async () => drained.shift() ?? null)
+    const payload = await drainCollectorWithRecovery({
+      drain,
+      injectIntoCurrentDocument: async () => {}
+    })
+    expect(drain).toHaveBeenCalledTimes(2)
+    expect(payload).toEqual({ mutations: [1], pendingTraceData: 4 })
   })
 
   // Regression: a document that loads while no preload script is registered

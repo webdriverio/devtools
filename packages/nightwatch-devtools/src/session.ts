@@ -6,6 +6,7 @@ import {
   collectorDrainExpression,
   drainCollectorWithRecovery,
   errorMessage,
+  foldedStartTime,
   loadInjectableScript,
   NativeNetworkCapture,
   pollUntilReady,
@@ -289,13 +290,17 @@ export class SessionCapturer extends SessionCapturerBase {
     // Allow the slot to be re-used by a new entry
     this.sentCommandIds.delete(oldId)
 
-    // The retry keeps the row's public `id`, so the dashboard updates the row it already shows.
+    // The retry keeps the row's public `id`, so the dashboard updates the row
+    // it already shows, and its first attempt's start, so the retrying shows.
     const entry = this.#commandEntry(
       command,
       args,
       result,
       error,
-      meta,
+      {
+        ...meta,
+        startTime: foldedStartTime(previous?.startTime, meta.startTime)
+      },
       previous?.id
     )
     this.commandsLog.push(entry)
@@ -360,7 +365,8 @@ export class SessionCapturer extends SessionCapturerBase {
       callSource: meta.callSource,
       testUid: meta.testUid,
       selector: meta.selector,
-      parentId: meta.parentId
+      parentId: meta.parentId,
+      running: true
     }
     this.commandsLog.push(entry)
     this.#openRows.add(entry)
@@ -384,6 +390,7 @@ export class SessionCapturer extends SessionCapturerBase {
       this.commandsLog.push(entry)
     }
     const oldTimestamp = entry.timestamp
+    delete entry.running
     entry.result = result
     entry.error = serializeError(error)
     entry.timestamp = timestamp

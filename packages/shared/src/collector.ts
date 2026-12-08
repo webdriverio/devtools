@@ -30,4 +30,42 @@ export interface CollectorDrainPayload {
   pageResources?: unknown
   resourceReReads?: unknown
   pendingResources?: unknown
+  /** Trace items the collector still holds because this reply reached `TRACE_DRAIN_MAX_BYTES`. */
+  pendingTraceData?: unknown
+}
+
+/** UTF-8 bytes of trace data one drain returns, page resources aside; the rest waits for the next drain. Appium's Web Inspector drops a reply over 20 MB, and an older XCUITest driver exits with it (appium/appium-xcuitest-driver#3171). */
+export const TRACE_DRAIN_MAX_BYTES = 6 * 1024 * 1024
+
+/** UTF-8 bytes one trace item may have before it is shrunk: a network row loses its large bodies, a console entry its arguments, a string is cut. A DOM change is never shrunk; one over `TRACE_DRAIN_MAX_BYTES` goes in a drain of its own. */
+export const TRACE_ITEM_MAX_BYTES = 16 * 1024 * 1024
+
+/** Further drains an adapter makes while the collector reports held trace data, so a capped reply reaches the run before the page goes. */
+export const MAX_TRACE_DRAIN_ROUNDS = 16
+
+/** How many trace items a drain reports still held; anything but a positive count means none. */
+export function heldTraceItems(payload: unknown): number {
+  if (typeof payload !== 'object' || payload === null) {
+    return 0
+  }
+  const held = (payload as CollectorDrainPayload).pendingTraceData
+  return typeof held === 'number' && Number.isInteger(held) && held > 0
+    ? held
+    : 0
+}
+
+/** A follow-up drain folded into the replies before it: lists are joined in order, any other field is the latest reply's. */
+export function mergeDrainPayloads(
+  earlier: Record<string, unknown>,
+  later: Record<string, unknown>
+): Record<string, unknown> {
+  const merged: Record<string, unknown> = { ...earlier }
+  for (const [key, value] of Object.entries(later)) {
+    const before = merged[key]
+    merged[key] =
+      Array.isArray(before) && Array.isArray(value)
+        ? [...before, ...value]
+        : value
+  }
+  return merged
 }

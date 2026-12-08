@@ -27,6 +27,7 @@ import os
 from typing import Any, Callable, Dict, List, NamedTuple, Optional
 
 from . import page_resources
+from .drain_rounds import drain_held
 from .collector_source import fetch_collector_source
 from .input_masking import capture_mask_prelude
 from .constants import LOGGER_NAME
@@ -283,6 +284,7 @@ class SnapshotCapturer:
             data = self._drain()
             if data is _UNREADABLE:
                 return TracePayload([], [])
+        data = drain_held(data, self._drain)
         resources, re_reads = page_resources.take(data)
         return TracePayload(
             normalize_mutations(data),

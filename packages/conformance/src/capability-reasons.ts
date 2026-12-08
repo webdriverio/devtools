@@ -46,3 +46,5 @@ export const SERVICE_SCREENSHOT_ALWAYS =
   'No option: every command row takes a screenshot, except on Appium, where only native sessions in live mode do.'
 export const SELENIUM_SCREENSHOT_SWITCH_BY_HAND =
   'No unit test asserts that `captureScreenshots: false` skips the row screenshot; check on the Selenium example.'
+export const RUNNING_WAITS_ONLY =
+  'A wait shows as running from the moment it starts; a page load or click shows once it has finished.'
