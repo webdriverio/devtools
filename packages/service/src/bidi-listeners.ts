@@ -1,4 +1,5 @@
 import logger from '@wdio/logger'
+import { errorMessage } from '@wdio/devtools-core'
 import { PageBodies } from '@wdio/devtools-core'
 import { startPageBodies } from './page-bodies.js'
 import type { SessionCapturer } from './session.js'
@@ -20,13 +21,15 @@ export async function restartPageBodies(
 
 /**
  * Subscribe a SessionCapturer to the BiDi event stream coming off a
- * WebdriverIO browser — network request lifecycle (3 events) + browser
+ * WebdriverIO browser — network request lifecycle (4 events) + browser
  * console (`log.entryAdded`). Idempotent only in the sense that the caller
  * should gate it (e.g. with a one-shot flag); this function will register a
  * fresh listener on each call.
  *
- * Registration only — WDIO subscribes both the network and log events itself,
- * so no session.subscribe is issued here.
+ * WDIO subscribes the log events and every network event but
+ * `network.responseStarted` itself (only `browser.mock()` adds that one), so
+ * that one is subscribed here. Without it a request the browser answers and
+ * then cancels, such as a 404 script, closes as status 0.
  */
 export async function attachBidiListeners(
   browser: WebdriverIO.Browser,
@@ -51,6 +54,9 @@ export async function attachBidiListeners(
   browser.on('network.beforeRequestSent', (event) => {
     capturer.handleNetworkRequestStarted(event as unknown as BidiRequestSent)
   })
+  browser.on('network.responseStarted', (event) => {
+    capturer.handleNetworkResponseStarted(event)
+  })
   browser.on('network.responseCompleted', (event) => {
     const response = event as unknown as BidiResponseCompleted
     const row = capturer.handleNetworkResponseCompleted(response)
@@ -70,6 +76,25 @@ export async function attachBidiListeners(
     capturer.handleLogEntryAdded(event as unknown as BidiLogEntry)
   })
 
+  await subscribeResponseStarted(browser)
+
   log.info('✓ BiDi network + log event listeners registered')
   await startPageBodies(browser, pageBodies)
+}
+
+/**
+ * Subscribe the one network event WDIO leaves unsubscribed. A subscription
+ * belongs to its session, so this runs again after `reloadSession`; WDIO then
+ * re-subscribes only its own events.
+ */
+export async function subscribeResponseStarted(
+  browser: WebdriverIO.Browser
+): Promise<void> {
+  try {
+    await browser.sessionSubscribe({ events: ['network.responseStarted'] })
+  } catch (err) {
+    log.warn(
+      `BiDi network.responseStarted unavailable; a request the browser answers and then cancels reads as status 0: ${errorMessage(err)}`
+    )
+  }
 }

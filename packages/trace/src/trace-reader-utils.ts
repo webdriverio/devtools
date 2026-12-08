@@ -230,6 +230,7 @@ export function harToNetworkRequest(
     requestHeaders: headerArrayToRecord(snapshot.request.headers),
     responseHeaders,
     size: content?.size ?? 0,
+    ...(response?._failureText ? { error: response._failureText } : {}),
     ...(responseBody !== undefined ? { responseBody } : {}),
     response: {
       fromCache: false,

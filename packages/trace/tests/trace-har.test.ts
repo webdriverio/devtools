@@ -83,3 +83,18 @@ describe('networkRequestToHar: a Resource Timing entry', () => {
     })
   })
 })
+
+describe('networkRequestToHar: a request the browser gave up on', () => {
+  it('keeps the answered status and the browser’s error beside it', () => {
+    const { snapshot } = networkRequestToHar(
+      entry({ status: 404, statusText: 'Not Found', error: 'net::ERR_ABORTED' })
+    )
+    expect(snapshot.response.status).toBe(404)
+    expect(snapshot.response._failureText).toBe('net::ERR_ABORTED')
+  })
+
+  it('writes no failure text for a request that completed', () => {
+    const { snapshot } = networkRequestToHar(entry())
+    expect('_failureText' in snapshot.response).toBe(false)
+  })
+})

@@ -10,10 +10,23 @@ import {
   type LogSource
 } from '@wdio/devtools-shared'
 import { NEVER_ABORTED } from './capture-call-guard.js'
+import { arrayHeadersToObject } from './bidi-headers.js'
+import {
+  bidiResponseTiming,
+  wallTimeOf,
+  type FetchTimings
+} from './bidi-timing.js'
+import {
+  failedRowFields,
+  handleBidiResponseStarted,
+  type StartedResponse
+} from './bidi-started-response.js'
 import { errorMessage } from './error.js'
 import { getRequestType } from './net.js'
 import { networkRowId } from './network-row-id.js'
 import { PageBodies } from './page-bodies.js'
+
+export { arrayHeadersToObject }
 
 /** Generic sinks the BiDi handlers push into; {@link buildBidiSinks} wires them to a capturer. */
 export interface BidiHandlerSinks {
@@ -199,17 +212,6 @@ export async function attachLogInspector(
   }
 }
 
-/** Subset of WebDriver BiDi `FetchTimingInfo` (selenium exposes these via
- *  getters). Values are ms offsets from the request baseline `requestTime`
- *  (usually 0), so `responseEnd - requestTime` is the request duration. */
-interface FetchTimings {
-  requestTime?: number
-  responseEnd?: number
-}
-
-const isFiniteNumber = (value: unknown): value is number =>
-  typeof value === 'number' && Number.isFinite(value)
-
 interface BeforeRequestSentEvent {
   /** How many redirects led to this hop; 0 or absent for the request itself. */
   redirectCount?: number
@@ -236,34 +238,6 @@ interface ResponseCompletedEvent {
     mimeType?: string
     bytesReceived?: number
   }
-}
-
-/** Request duration (ms) from the browser's FetchTimingInfo, plus a derived
- *  endTime anchored to `startTime`. The browser timings are immune to BiDi
- *  events arriving batched in one tick (which collapses the event-level
- *  `timestamp`/`Date.now()` to a single value and yields 0-duration requests).
- *  Falls back to the timestamp diff only when timings are unavailable. */
-function bidiResponseTiming(
-  timings: FetchTimings | undefined,
-  startTime: number,
-  timestamp?: number
-): { endTime: number; time: number } {
-  if (
-    timings &&
-    isFiniteNumber(timings.requestTime) &&
-    isFiniteNumber(timings.responseEnd) &&
-    timings.responseEnd > timings.requestTime
-  ) {
-    const time = Math.round(timings.responseEnd - timings.requestTime)
-    return { endTime: startTime + time, time }
-  }
-  const endTime = Number(timestamp ?? Date.now())
-  return { endTime, time: Math.max(0, endTime - startTime) }
-}
-
-/** The browser-clock start, only when the event carried one. */
-function wallTimeOf(value: unknown): { wallTime?: number } {
-  return isFiniteNumber(value) ? { wallTime: Number(value) } : {}
 }
 
 /** Rows a session has seen, by row id (`networkRowId`): an answer or failure
@@ -388,17 +362,20 @@ interface FetchErrorEvent {
 }
 
 /** A request the browser gave up on: closed as a failure, as the WDIO service
- *  closes its own, so it never sits in the Network tab as pending. */
+ *  closes its own, so it never sits in the Network tab as pending. A hop the
+ *  browser had already answered keeps that answer's status beside the error. */
 export function handleBidiFetchError(
   rawEvent: unknown,
   rows: Map<string, NetworkRequest>,
   sinks: BidiHandlerSinks,
-  log: BidiLogger
+  log: BidiLogger,
+  started: Map<string, StartedResponse> = new Map()
 ): void {
   const event = rawEvent as FetchErrorEvent
   try {
     const requestId = String(event?.request?.request ?? event?.id ?? '')
-    const previous = rows.get(networkRowId(requestId, event?.redirectCount))
+    const rowId = networkRowId(requestId, event?.redirectCount)
+    const previous = rows.get(rowId)
     // The inspector delivers every network event here too; only a failure
     // carries `errorText`.
     if (!previous || typeof event?.errorText !== 'string') {
@@ -409,12 +386,11 @@ export function handleBidiFetchError(
       previous.startTime,
       event?.timestamp
     )
-    const errorText = event?.errorText ?? 'Failed'
+    const answered = started.get(rowId)
+    started.delete(rowId)
     const finalized: NetworkRequest = {
       ...previous,
-      status: 0,
-      statusText: errorText,
-      error: errorText,
+      ...failedRowFields(previous.url, event.errorText, answered),
       endTime,
       time
     }
@@ -425,36 +401,83 @@ export function handleBidiFetchError(
   }
 }
 
+/** Subscribe to one BiDi event and read it off the inspector's socket by its
+ *  method; the inspector's own callbacks lose the method, so a `responseStarted`
+ *  reaches them looking like a `responseCompleted`. False when the inspector
+ *  exposes no connection to subscribe on. */
+async function onSocketEvent(
+  inspector: NetworkInspector,
+  method: string,
+  handle: (params: unknown) => void
+): Promise<boolean> {
+  const bidi = inspector.bidi
+  if (typeof bidi?.subscribe !== 'function' || !bidi.socket?.on) {
+    return false
+  }
+  await bidi.subscribe(method)
+  bidi.socket.on('message', (raw) => {
+    try {
+      const frame = JSON.parse(String(raw)) as {
+        method?: string
+        params?: unknown
+      }
+      if (frame.method === method) {
+        handle(frame.params)
+      }
+    } catch {
+      /* a frame that is not JSON is not an event */
+    }
+  })
+  return true
+}
+
 /** A failed fetch closes its row, or it would stay pending forever: through
  *  the inspector's own hook, or off the socket for an inspector without one. */
 async function subscribeFetchErrors(
   inspector: NetworkInspector,
   rows: Map<string, NetworkRequest>,
   sinks: BidiHandlerSinks,
-  log: BidiLogger
+  log: BidiLogger,
+  started: Map<string, StartedResponse>
 ): Promise<void> {
+  const handle = (e: unknown) =>
+    handleBidiFetchError(e, rows, sinks, log, started)
   if (typeof inspector.fetchError === 'function') {
-    await inspector.fetchError((e) => handleBidiFetchError(e, rows, sinks, log))
+    await inspector.fetchError(handle)
     return
   }
-  const bidi = inspector.bidi
-  if (typeof bidi?.subscribe !== 'function' || !bidi.socket?.on) {
+  await onSocketEvent(inspector, 'network.fetchError', handle)
+}
+
+/** The two failure subscriptions, each optional: the inspector is attached
+ *  either way. Without `responseStarted` a request the browser answers and then
+ *  cancels reads as status 0; without `fetchError` it stays pending. */
+async function subscribeFailures(
+  inspector: NetworkInspector,
+  rows: Map<string, NetworkRequest>,
+  sinks: BidiHandlerSinks,
+  log: BidiLogger,
+  signal: AbortSignal
+): Promise<void> {
+  const started = new Map<string, StartedResponse>()
+  try {
+    await onSocketEvent(inspector, 'network.responseStarted', (e) =>
+      handleBidiResponseStarted(e, started, log)
+    )
+  } catch (err) {
+    log(
+      'warn',
+      `BiDi network.responseStarted unavailable: ${errorMessage(err)}`
+    )
+  }
+  if (signal.aborted) {
     return
   }
-  await bidi.subscribe('network.fetchError')
-  bidi.socket.on('message', (raw) => {
-    try {
-      const { method, params } = JSON.parse(String(raw)) as {
-        method?: string
-        params?: unknown
-      }
-      if (method === 'network.fetchError') {
-        handleBidiFetchError(params, rows, sinks, log)
-      }
-    } catch {
-      /* a frame that is not JSON is not an event */
-    }
-  })
+  try {
+    await subscribeFetchErrors(inspector, rows, sinks, log, started)
+  } catch (err) {
+    log('warn', `BiDi network.fetchError unavailable: ${errorMessage(err)}`)
+  }
 }
 
 /** Sinks that pass events on only once every subscription is in place, and never after an abandoned setup. */
@@ -502,12 +525,7 @@ export async function attachNetworkInspector(
     if (signal.aborted) {
       return false
     }
-    try {
-      await subscribeFetchErrors(inspector, rows, guarded, log)
-    } catch (err) {
-      // The inspector is attached either way; only failed requests stay pending.
-      log('warn', `BiDi network.fetchError unavailable: ${errorMessage(err)}`)
-    }
+    await subscribeFailures(inspector, rows, guarded, log, signal)
     if (signal.aborted) {
       return false
     }
@@ -518,35 +536,4 @@ export async function attachNetworkInspector(
     log('warn', `BiDi NetworkInspector attach failed: ${errorMessage(err)}`)
     return false
   }
-}
-
-/**
- * Flatten BiDi's `Array<{name, value:{value|type}}>` header shape to a
- * lowercased `Record<string, string>`. Exported so adapter-side helpers can
- * reuse it for their own header normalization.
- */
-export function arrayHeadersToObject(
-  headers: unknown
-): Record<string, string> | undefined {
-  if (!Array.isArray(headers)) {
-    return undefined
-  }
-  const out: Record<string, string> = {}
-  for (const h of headers as Array<{
-    name?: string
-    value?: string | { value?: string; type?: string }
-  }>) {
-    const name = String(h?.name ?? '').toLowerCase()
-    if (!name) {
-      continue
-    }
-    const v = h?.value
-    out[name] =
-      typeof v === 'string'
-        ? v
-        : typeof (v as { value?: string })?.value === 'string'
-          ? (v as { value: string }).value
-          : JSON.stringify(v ?? '')
-  }
-  return out
 }

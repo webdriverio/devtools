@@ -25,8 +25,10 @@ import {
   collectorDrainExpression,
   drainCollectorWithRecovery,
   errorMessage,
+  failedRowFields,
   foldedStartTime,
   getRequestType,
+  handleBidiResponseStarted,
   isSessionGoneError,
   loadCollectorSource,
   loadInjectableScript,
@@ -35,7 +37,8 @@ import {
   rememberReadValue,
   RetryTracker,
   SessionCapturerBase,
-  type SessionCapturerOptions
+  type SessionCapturerOptions,
+  type StartedResponse
 } from '@wdio/devtools-core'
 import { startsBackend } from '@wdio/devtools-shared'
 import type { DevToolsMode, TraceMutation } from '@wdio/devtools-shared'
@@ -104,6 +107,7 @@ export class SessionCapturer extends SessionCapturerBase {
       requestHeaders?: Record<string, string>
     }
   >()
+  #startedResponses = new Map<string, StartedResponse>()
 
   constructor(devtoolsOptions: SessionCapturerOptions = {}) {
     super(devtoolsOptions)
@@ -812,25 +816,32 @@ export class SessionCapturer extends SessionCapturerBase {
     }
   }
 
+  handleNetworkResponseStarted(event: unknown) {
+    handleBidiResponseStarted(event, this.#startedResponses, (level, message) =>
+      log[level](message)
+    )
+  }
+
   handleNetworkFetchError(event: {
     request: { request: string }
     redirectCount?: number
     errorText?: string
   }) {
     const requestId = event.request.request
+    const rowId = networkRowId(requestId, event.redirectCount)
+    const answered = this.#startedResponses.get(rowId)
+    this.#startedResponses.delete(rowId)
     const pending = this.#pendingNetworkRequests.get(requestId)
     if (pending) {
-      // Emit a HAR resource-snapshot with status 0 and failure text so the
-      // trace viewer shows the failed request rather than silently dropping it.
+      // Closed rather than dropped, so the trace viewer shows the failed request.
       this.#pendingNetworkRequests.delete(requestId)
       const endTime = performance.now()
       const networkRequest: NetworkRequest = {
-        id: `${Date.now()}-${networkRowId(requestId, event.redirectCount)}`,
+        id: `${Date.now()}-${rowId}`,
         url: pending.url,
         method: pending.method,
-        status: 0,
-        statusText: event.errorText ?? 'Failed',
         type: 'other',
+        ...failedRowFields(pending.url, event.errorText ?? 'Failed', answered),
         timestamp: pending.timestamp,
         startTime: pending.startTime,
         wallTime: pending.timestamp,

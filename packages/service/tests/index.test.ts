@@ -19,7 +19,8 @@ import {
 } from '../src/reused-session.js'
 import {
   attachBidiListeners,
-  restartPageBodies
+  restartPageBodies,
+  subscribeResponseStarted
 } from '../src/bidi-listeners.js'
 import { specFrameBelow } from '../src/call-source.js'
 import type * as CallSource from '../src/call-source.js'
@@ -77,6 +78,7 @@ const mockSessionCapturerInstance = {
 
 vi.mock('../src/bidi-listeners.js', () => ({
   attachBidiListeners: vi.fn(),
+  subscribeResponseStarted: vi.fn(),
   restartPageBodies: vi.fn()
 }))
 
@@ -786,6 +788,15 @@ describe('DevtoolsService - Screencast Integration', () => {
     expect(mockScreencastRecorder.stop).toHaveBeenCalled()
     expect(ScreencastRecorder).toHaveBeenCalled()
     expect(mockScreencastRecorder.start).toHaveBeenCalledWith(mockBrowser)
+  })
+
+  // A BiDi subscription belongs to its session; WDIO re-subscribes only its own events.
+  it('onReload subscribes network.responseStarted on the new session', async () => {
+    service = new DevToolsHookService({ mode: 'live' })
+    await service.before({} as any, [], mockBrowser)
+    vi.clearAllMocks()
+    await service.onReload('old-session', 'new-session')
+    expect(subscribeResponseStarted).toHaveBeenCalledWith(mockBrowser)
   })
 
   it('re-arms replay on the reloaded session, whose intercept the old one took with it', async () => {

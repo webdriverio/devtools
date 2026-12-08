@@ -57,6 +57,8 @@ from .constants import (
     BIDI_NET_BEFORE_REQUEST,
     BIDI_NET_FETCH_ERROR,
     BIDI_NET_RESPONSE_COMPLETED,
+    BIDI_NET_RESPONSE_STARTED,
+    BIDI_STARTED_RESPONSE_LIMIT,
     LOGGER_NAME,
     PYTHON_MINIMUM_VERSION,
     SELENIUM_MINIMUM_VERSION,
@@ -258,20 +260,42 @@ def response_completed_kwargs(
     return merged
 
 
+def response_started_entry(params: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """What ``network.responseStarted`` reported for a hop, kept until a fetch
+    error closes it: Chrome cancels a script body once its status is an error,
+    and BiDi then sends ``fetchError``, not ``responseCompleted``. None when the
+    event carries no status. Mirrors core ``handleBidiResponseStarted``."""
+    response = params.get("response") or {}
+    status = _int_or(response.get("status"), 0)
+    if not status:
+        return None
+    return {
+        "status": status,
+        "status_text": response.get("statusText"),
+        "response_headers": headers_to_object(response.get("headers")),
+        "mime_type": response.get("mimeType"),
+    }
+
+
 def fetch_error_kwargs(
-    params: Dict[str, Any], pending: Dict[str, Dict[str, Any]]
+    params: Dict[str, Any],
+    pending: Dict[str, Dict[str, Any]],
+    started: Optional[Dict[str, Dict[str, Any]]] = None,
 ) -> Optional[Dict[str, Any]]:
     """kwargs closing a pending request the browser gave up on, as the JS
-    adapters close theirs: status 0 and the browser's own reason as the error,
-    so a blocked beacon reads as failed rather than sitting pending for the
-    rest of the session.
+    adapters close theirs: the browser's own reason as the error, so a blocked
+    beacon reads as failed rather than sitting pending for the rest of the
+    session. A hop whose response had started keeps that response's status and
+    headers (taken from ``started``); any other closes as status 0.
 
     Returns None when the matching request wasn't seen yet.
     """
     request = params.get("request") or {}
-    prev = pending.get(event_row_id(params))
+    row_id = event_row_id(params)
+    prev = pending.get(row_id)
     if prev is None:
         return None
+    answered = (started if started is not None else {}).pop(row_id, None)
     start_time = int(prev.get("start_time") or now_ms())
     end_time, time = _response_timing(
         request.get("timings"), start_time, params.get("timestamp")
@@ -279,13 +303,23 @@ def fetch_error_kwargs(
     reason = str(params.get("errorText") or "Failed")
     merged = dict(prev)
     merged.update(
-        status=0,
-        status_text=reason,
+        status=answered["status"] if answered else 0,
+        status_text=(
+            answered["status_text"]
+            if answered and answered["status_text"] is not None
+            else reason
+        ),
         error=reason,
         timestamp=now_ms(),
         end_time=end_time,
         time=time,
     )
+    if answered:
+        if answered["response_headers"] is not None:
+            merged["response_headers"] = answered["response_headers"]
+        merged["request_type"] = request_type_for(
+            prev.get("url") or "", answered["mime_type"]
+        )
     return merged
 
 
@@ -723,11 +757,29 @@ def _attach_network(
     on_response_completed = closing_handler(
         BIDI_NET_RESPONSE_COMPLETED, response_completed_kwargs, [active]
     )
+    started: Dict[str, Dict[str, Any]] = {}
+
+    def on_response_started(event: Any) -> None:
+        if not active["ok"] or cancelled.is_set():
+            return
+        params = event_params(event)
+        if _incomplete_event(params, BIDI_NET_RESPONSE_STARTED):
+            return
+        with order:
+            entry = response_started_entry(params)
+            if entry is None or not event_request_id(params):
+                return
+            started[event_row_id(params)] = entry
+            if len(started) > BIDI_STARTED_RESPONSE_LIMIT:
+                started.pop(next(iter(started)))
+
     # Subscribed on its own, after the pair: a driver that refuses this one
     # event should lose only the failure rows, not every network event.
     failures = {"ok": False}
     on_fetch_error = closing_handler(
-        BIDI_NET_FETCH_ERROR, fetch_error_kwargs, [active, failures]
+        BIDI_NET_FETCH_ERROR,
+        lambda params, rows: fetch_error_kwargs(params, rows, started),
+        [active, failures],
     )
 
     if cancelled.is_set():
@@ -744,6 +796,13 @@ def _attach_network(
     if cancelled.is_set():
         return False
     stats["attached"] = attached
+    if attached and not _subscribe_via_event_manager(
+        driver,
+        {BIDI_NET_RESPONSE_STARTED: on_response_started},
+        {"ok": False},
+        optional=True,
+    ):
+        _warn(f"{BIDI_NET_RESPONSE_STARTED} unavailable; a request the browser answers and then cancels reads as status 0")
     if attached and not _subscribe_via_event_manager(
         driver, {BIDI_NET_FETCH_ERROR: on_fetch_error}, failures, optional=True
     ):

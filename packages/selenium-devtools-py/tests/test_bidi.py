@@ -232,6 +232,38 @@ class TestNetworkMapping(unittest.TestCase):
         self.assertEqual(failed["time"], 250)
         self.assertEqual(failed["url"], "https://x/beacon")
 
+    def test_fetch_error_keeps_a_started_response_404(self):
+        pending = {}
+        req = bidi.request_sent_kwargs(
+            {"request": {"request": "S1", "url": "https://x/app.v2.js",
+                         "method": "GET"}, "timestamp": 1000}
+        )
+        pending[req["request_id"]] = req
+        # Chrome 158 sends responseStarted 404, then fetchError, for a 404 script.
+        started = {"S1": bidi.response_started_entry({
+            "request": {"request": "S1"},
+            "response": {
+                "status": 404, "statusText": "Not Found", "mimeType": "text/plain",
+                "headers": [{"name": "Content-Type",
+                             "value": {"type": "string", "value": "text/plain"}}],
+            },
+        })}
+        failed = bidi.fetch_error_kwargs(
+            {"request": {"request": "S1"}, "timestamp": 1010,
+             "errorText": "net::ERR_ABORTED"},
+            pending, started,
+        )
+        self.assertEqual(failed["status"], 404)
+        self.assertEqual(failed["status_text"], "Not Found")
+        self.assertEqual(failed["error"], "net::ERR_ABORTED")
+        self.assertEqual(failed["response_headers"], {"content-type": "text/plain"})
+        self.assertEqual(started, {})
+
+    def test_a_started_response_without_a_status_is_not_kept(self):
+        self.assertIsNone(
+            bidi.response_started_entry({"request": {"request": "S1"}, "response": {}})
+        )
+
     def test_fetch_error_none_when_unmatched(self):
         self.assertIsNone(
             bidi.fetch_error_kwargs({"request": {"request": "ghost"}}, {})
@@ -691,6 +723,25 @@ class TestTheEventManagerPath(unittest.TestCase):
         self.assertEqual([f.get("status") for f in frames], [None, 0])
         self.assertEqual(frames[1]["error"], "net::ERR_BLOCKED_BY_CLIENT")
 
+    def test_a_404_script_the_browser_stopped_loading_reads_as_404(self):
+        network, capturer = self._attached_capturer()
+        self._dispatch(network, "network.responseStarted", {
+            "request": {"request": "S1"}, "timestamp": 1010,
+            "response": {"status": 404, "statusText": "Not Found", "headers": []},
+        })
+        self._dispatch(network, "network.beforeRequestSent", {
+            "request": {"request": "S1", "url": "https://x/app.v2.js", "method": "GET"},
+            "timestamp": 1000,
+        })
+        self._dispatch(network, "network.fetchError", {
+            "request": {"request": "S1"}, "timestamp": 1020,
+            "errorText": "net::ERR_ABORTED",
+        })
+
+        frames = [b[0] for s, b in capturer._tx.sent if s == "networkRequests"]
+        self.assertEqual([f.get("status") for f in frames], [None, 404])
+        self.assertEqual(frames[1]["error"], "net::ERR_ABORTED")
+
     def test_a_held_completion_closes_only_its_own_redirect_hop(self):
         network, capturer = self._attached_capturer()
         self._dispatch(network, "network.responseCompleted", {
@@ -934,7 +985,11 @@ class TestTheEventManagerPath(unittest.TestCase):
         self.assertTrue(attached)
         self.assertEqual(
             sorted(manager.subscribed),
-            ["network.beforeRequestSent", "network.responseCompleted"],
+            [
+                "network.beforeRequestSent",
+                "network.responseCompleted",
+                "network.responseStarted",
+            ],
         )
         self.assertTrue(any("fetchError" in line for line in logs.output))
         self._dispatch(network, "network.beforeRequestSent", {
@@ -1009,6 +1064,7 @@ class TestTheEventManagerPath(unittest.TestCase):
             "network.beforeRequestSent",
             "network.fetchError",
             "network.responseCompleted",
+            "network.responseStarted",
         ]
         self.assertEqual(sorted(manager.subscribed), expected)
         self.assertEqual(sorted(event for event, _ in manager.tracked), expected)
