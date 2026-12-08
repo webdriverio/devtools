@@ -546,13 +546,13 @@ class BaselineStore {
     return this.#baselines.get(uid)
   }
 
-  /** Records whether the rerun compared with this baseline replayed its network; undefined when none is preserved or nothing changed. */
+  /** Records whether the rerun compared with this baseline replayed its network; undefined when none is preserved or nothing changed. A fresh baseline has no kind yet, so its first rerun, live or replayed, is recorded: Preserve & Rerun reads it. */
   setNetworkReplayed(
     uid: string,
     replayed: boolean
   ): PreservedAttempt | undefined {
     const baseline = this.#baselines.get(uid)
-    if (!baseline || Boolean(baseline.networkReplayed) === replayed) {
+    if (!baseline || baseline.networkReplayed === replayed) {
       return undefined
     }
     const marked = { ...baseline, networkReplayed: replayed }

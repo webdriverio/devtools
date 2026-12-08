@@ -46,6 +46,8 @@ if (process.env[REUSE_ENV.REUSE] === '1') {
 export class DevToolsAppLauncher {
   #options: ServiceOptions
   #browser?: WebdriverIO.Browser
+  /** The dashboard window opening; the run does not wait for it. */
+  #windowOpening?: Promise<void>
 
   constructor(options: ServiceOptions) {
     assertDevToolsMode(options.mode)
@@ -107,6 +109,15 @@ export class DevToolsAppLauncher {
         port,
         hostname: this.#options.hostname || 'localhost'
       })
+      // The backend keeps what the workers send until the window connects, so the tests start without waiting for Chrome.
+      this.#windowOpening = this.#openWindow(port)
+    } catch (err) {
+      console.error(err)
+    }
+  }
+
+  async #openWindow(port: number): Promise<void> {
+    try {
       this.#browser = await remote({
         capabilities: {
           ...DEFAULT_LAUNCH_CAPS,
@@ -120,6 +131,7 @@ export class DevToolsAppLauncher {
   }
 
   async onComplete() {
+    await this.#windowOpening
     if (this.#browser) {
       logger.setLevel('webdriver', 'warn')
       log.info('Please close the browser window to finish...')

@@ -269,11 +269,11 @@ describe('POST /api/tests/run with replayFrom', () => {
     expect(baselineStore.get(UID)?.networkReplayed).toBeUndefined()
   })
 
-  it('marks a live rerun after a replay, so Compare labels which kind the latest run was', async () => {
+  it("marks every rerun kind, a fresh baseline's first live rerun included, so Compare and Preserve & Rerun read the latest", async () => {
     preserveRun()
     vi.spyOn(testRunner, 'run').mockResolvedValue(undefined)
     await run({ preserveBaseline: true })
-    expect(baselineStore.get(UID)?.networkReplayed).toBeUndefined()
+    expect(baselineStore.get(UID)?.networkReplayed).toBe(false)
     await run({ replayFrom: UID, preserveBaseline: true })
     expect(baselineStore.get(UID)?.networkReplayed).toBe(true)
     await run({ preserveBaseline: true })

@@ -74,7 +74,7 @@ ENV_SECRET_ENVS = "DEVTOOLS_SECRET_ENVS"  # comma-separated names of environment
 # cross-ecosystem resolver, so this constant *is* the version link — bump it in
 # the same change that regenerates _contract.py. 1.10.0 is the first version
 # carrying the `devtools-backend` bin; `npx` cannot start anything older.
-BACKEND_NPM_VERSION = "2.2.0"
+BACKEND_NPM_VERSION = "2.3.0"
 BACKEND_NPM_PACKAGE = "@wdio/devtools-backend"
 BACKEND_SPAWN_TIMEOUT_S = 40.0
 # A cold `npx` has to DOWNLOAD the backend and its dependencies before the
