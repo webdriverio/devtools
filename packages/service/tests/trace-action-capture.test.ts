@@ -62,6 +62,7 @@ const capturer = {
   metadata: {},
   setBrowser: vi.fn(),
   openWait: vi.fn(() => 0),
+  openCommand: vi.fn(() => 0),
   resetScriptInjection: vi.fn(),
   /** Set by a test to stand in for the drain having brought a document the
    *  session had not anchored before. */

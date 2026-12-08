@@ -259,6 +259,37 @@ describe('DevToolsAppLauncher', () => {
     })
   })
 
+  describe('the dashboard window', () => {
+    it('lets the tests start before the window has opened, and waits for it at the end', async () => {
+      vi.mocked(backend.start).mockResolvedValue({
+        server: mockServer,
+        port: 3000
+      } as any)
+      let openWindow: (browser: unknown) => void = () => {}
+      vi.mocked(remote).mockReturnValue(
+        new Promise((resolve) => {
+          openWindow = resolve
+        }) as any
+      )
+      mockBrowser.getTitle.mockRejectedValue(new Error('Browser closed'))
+      const launcher = new DevToolsAppLauncher({ port: 3000 })
+      const caps = [{ browserName: 'chrome' }] as any
+
+      await launcher.onPrepare(undefined as never, caps)
+      expect(caps[0]['wdio:devtoolsOptions']).toEqual({
+        port: 3000,
+        hostname: 'localhost'
+      })
+      expect(mockBrowser.url).not.toHaveBeenCalled()
+
+      const completing = launcher.onComplete()
+      openWindow(mockBrowser)
+      await completing
+      expect(mockBrowser.url).toHaveBeenCalledWith('http://localhost:3000')
+      expect(mockBrowser.deleteSession).toHaveBeenCalled()
+    })
+  })
+
   describe('warm reruns', () => {
     const configFile = '/project/wdio.conf.ts'
     const prepare = async (

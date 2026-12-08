@@ -50,57 +50,61 @@ Want a portable artifact instead of a live UI (CI / agent diffing)? Switch to **
 |---|---|---|---|---|
 | One row per command in the Actions list | ✓ | ✓ | ✓ | ✓ |
 | Waits show as one row with what they issued nested under it | ✓ | ✓ | ◐ ¹ | ✓ |
+| Slow commands show while they run | ✓ | ◐ ² | ◐ ² | ◐ ² |
 | Screenshot on every command row | ✓ | ✓ | ✓ | ✓ |
 | Browser console logs | ✓ | ✓ | ✓ | ✓ |
 | Source tab opens the test line that ran the command | ✓ | ✓ | ✓ | ✓ |
 | Metadata tab (session, capabilities, device) | ✓ | ✓ | ✓ | ✓ |
 | Performance timings on navigation rows | ✓ | ✓ | ✓ | ✓ |
 | Failed command in the Errors tab, with the browser's message | ✓ | ✓ | ✓ | ✓ |
-| Run, Rerun and Run all from the dashboard | ◐ ² | ◐ ² | ◐ ² | ✓ |
+| Run, Rerun and Run all from the dashboard | ◐ ³ | ◐ ³ | ◐ ³ | ✓ |
 | Preserve & Rerun (compare a failed run with its rerun) | ✓ | ✓ | ✓ | ✓ |
-| Reruns reuse an open browser session | ◐ ³ | ✕ ⁴ | ✕ ⁴ | ✕ ⁴ |
-| Dashboard window opens by itself in live mode, and can be turned off | ◐ ⁵ | ✓ ⁶ | ◐ ⁷ | ✓ ⁸ |
-| Turn off per-command screenshots (`captureScreenshots`) | ✕ ⁹ | ✓ | ✕ ¹⁰ | ✕ ¹¹ |
-| Force the test browser headless (`headless`) | ✕ ¹² | ◐ ¹³ | ✕ ¹² | ✕ ¹² |
-| Safari kept frontmost so input lands (live mode) | ◐ ¹⁴ | ✓ ¹⁵ | ◐ ¹⁴ | ◐ ¹⁴ |
+| Reruns reuse an open browser session | ◐ ⁴ | ✕ ⁵ | ✕ ⁵ | ✕ ⁵ |
+| Dashboard window opens by itself in live mode, and can be turned off | ◐ ⁶ | ✓ ⁷ | ◐ ⁸ | ✓ ⁹ |
+| Turn off per-command screenshots (`captureScreenshots`) | ✕ ¹⁰ | ✓ | ✕ ¹¹ | ✕ ¹² |
+| Force the test browser headless (`headless`) | ✕ ¹³ | ◐ ¹⁴ | ✕ ¹³ | ✕ ¹³ |
+| Safari kept frontmost so input lands (live mode) | ◐ ¹⁵ | ✓ ¹⁶ | ◐ ¹⁵ | ◐ ¹⁵ |
 
 ✓ supported. ◐ partial. ✕ not supported. A number points to its note below the table. Each supported cell is backed by the cross-adapter conformance suite, a named test or a manual check, listed in [the feature list](https://github.com/webdriverio/devtools/blob/main/packages/conformance/src/features.ts).
 
 ¹ A `waitUntil` row holds the commands its condition issued; a `waitForElement*` row has nothing under it, because Nightwatch polls for the element through its own transport rather than `browser`.
 
-² Under Cucumber a Gherkin step has no CLI filter of its own, so the dashboard reruns scenarios and features, not single steps.
+² A wait shows as running from the moment it starts; a page load or click shows once it has finished.
 
-³ In live mode with one capability, a rerun of a Mocha or Jasmine test or suite runs in a browser session kept open for its spec file; Run all, Cucumber and multiremote reruns start a new browser. Turn it off with `warmReruns: false`.
+³ Under Cucumber a Gherkin step has no CLI filter of its own, so the dashboard reruns scenarios and features, not single steps.
 
-⁴ Every rerun starts the test command, its driver and a new browser.
+⁴ In live mode with one capability, a rerun of a Mocha or Jasmine test or suite runs in a browser session kept open for its spec file; Run all, Cucumber and multiremote reruns start a new browser. Turn it off with `warmReruns: false`.
 
-⁵ The service always opens the dashboard in live mode; `devtoolsCapabilities` picks its browser but cannot skip it.
+⁵ Every rerun starts the test command, its driver and a new browser.
 
-⁶ Turn it off with `openUi: false`.
+⁶ The service always opens the dashboard in live mode; `devtoolsCapabilities` picks its browser but cannot skip it.
 
-⁷ Nightwatch always opens the dashboard in live mode.
+⁷ Turn it off with `openUi: false`.
 
-⁸ Turn it off with `DEVTOOLS_OPEN=0`.
+⁸ Nightwatch always opens the dashboard in live mode.
 
-⁹ No option: every command row takes a screenshot, except on Appium, where only native sessions in live mode do.
+⁹ Turn it off with `DEVTOOLS_OPEN=0`.
 
-¹⁰ No option: every command row takes a screenshot.
+¹⁰ No option: every command row takes a screenshot, except on Appium, where only native sessions in live mode do.
 
-¹¹ No option: in live mode every command row takes a screenshot; in trace mode every row of a page-changing command does.
+¹¹ No option: every command row takes a screenshot.
 
-¹² No option: set headless in the browser capabilities, as for any run.
+¹² No option: in live mode every command row takes a screenshot; in trace mode every row of a page-changing command does.
 
-¹³ The option adds `--headless=old` to `goog:chromeOptions` only, so other browsers stay headed; set their own headless capability.
+¹³ No option: set headless in the browser capabilities, as for any run.
 
-¹⁴ Brings Safari to the front once after the session starts (live mode, local macOS), so a click issued after another window took the front can still land nowhere.
+¹⁴ The option adds `--headless=old` to `goog:chromeOptions` only, so other browsers stay headed; set their own headless capability.
 
-¹⁵ Brings Safari to the front before each element click, type, clear and submit.
+¹⁵ Brings Safari to the front once after the session starts (live mode, local macOS), so a click issued after another window took the front can still land nowhere.
+
+¹⁶ Brings Safari to the front before each element click, type, clear and submit.
 
 <!-- capability-matrix:readme-dashboard:end -->
 
 ### 📊 Real-Time Visualization
 - **Live Browser Preview**: View the application under test in a scaled iframe with automatic screenshot updates
 - **Actions Timeline**: Command-by-command execution log with timestamps and parameters
+- **Running commands**: A wait, and in WebdriverIO a page load or click, appears in the Actions list as soon as it starts, marked running, and turns into its finished row with its duration when it ends. The WebdriverIO launcher opens the dashboard window alongside the first test rather than before it, so the tests do not wait for the window
 - **Test Hierarchy**: Nested test suite and test case tree view with status indicators
 - **Live Status Updates**: Immediate spinner icons and visual feedback when tests start/stop
 
