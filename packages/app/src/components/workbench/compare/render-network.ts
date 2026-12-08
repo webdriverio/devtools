@@ -13,6 +13,8 @@ export interface NetworkSectionInput {
   columns: readonly [CompareSide, CompareSide]
   commands: Record<CompareSide, readonly CommandLog[]>
   onSelectCommand: (index: number) => void
+  /** The toolbar's Differences only: list only the requests that differ, as the steps do. */
+  differencesOnly: boolean
 }
 
 export function positionLabel(
@@ -116,7 +118,9 @@ export function renderNetworkSection(input: NetworkSectionInput) {
           >${differing.length} differ · ${matching} match</span
         >
       </div>
-      ${differing.map((c) => renderComparison(c, input))}
+      ${(input.differencesOnly ? differing : input.comparisons).map((c) =>
+        renderComparison(c, input)
+      )}
     </section>
   `
 }

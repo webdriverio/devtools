@@ -341,7 +341,8 @@ export class DevtoolsCompare extends Element {
       ),
       columns: this.#columns(),
       commands: { baseline: baselineCommands, latest: latestCommands },
-      onSelectCommand: (index) => void this.#selectCommand(index)
+      onSelectCommand: (index) => void this.#selectCommand(index),
+      differencesOnly: this.differencesOnly
     })
   }
 

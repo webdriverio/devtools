@@ -1453,6 +1453,7 @@ describe('wdio-devtools-compare', () => {
       )
 
       expect(text(shadow(panel, NETWORK_SUMMARY))).toBe('1 differ · 1 match')
+      await showDifferencesOnly(panel)
       const [row] = networkRows(panel)
       expect(text(shadow(row, 'code'))).toBe('GET /api/user')
       expect(texts(row, MARKER)).toEqual(['order'])
@@ -1460,6 +1461,24 @@ describe('wdio-devtools-compare', () => {
         '200 before 2. click',
         '200 before 3. getText'
       ])
+    })
+
+    it('lists every request, matching ones too, until Differences only is on', async () => {
+      const panel = await mountRace(
+        [request('/api/user', 20, 100), request('/app.css', 10, 10)],
+        [request('/api/user', 20, 400), request('/app.css', 10, 10)]
+      )
+
+      const keys = () =>
+        networkRows(panel).map((row) => text(shadow(row, 'code')))
+      expect(keys().sort()).toEqual(['GET /api/user', 'GET /app.css'])
+      const matching = networkRows(panel).find(
+        (row) => text(shadow(row, 'code')) === 'GET /app.css'
+      )
+      expect(texts(matching!, MARKER)).toEqual([])
+
+      await showDifferencesOnly(panel)
+      expect(keys()).toEqual(['GET /api/user'])
     })
 
     it('lists a request only one run made', async () => {
