@@ -1,7 +1,22 @@
 import logger from '@wdio/logger'
+import { PageBodies } from '@wdio/devtools-core'
+import { startPageBodies } from './page-bodies.js'
 import type { SessionCapturer } from './session.js'
 
 const log = logger('@wdio/devtools-service:bidi-listeners')
+
+// reloadSession keeps the browser object, so its listeners and their page-body reader outlive the session they began in.
+const pageBodiesOf = new WeakMap<WebdriverIO.Browser, PageBodies>()
+
+/** A reloaded session registers a collector of its own for the listeners already attached. */
+export async function restartPageBodies(
+  browser: WebdriverIO.Browser | undefined
+): Promise<void> {
+  const pageBodies = browser && pageBodiesOf.get(browser)
+  if (browser && pageBodies) {
+    await startPageBodies(browser, pageBodies)
+  }
+}
 
 /**
  * Subscribe a SessionCapturer to the BiDi event stream coming off a
@@ -13,10 +28,12 @@ const log = logger('@wdio/devtools-service:bidi-listeners')
  * Registration only — WDIO subscribes both the network and log events itself,
  * so no session.subscribe is issued here.
  */
-export function attachBidiListeners(
+export async function attachBidiListeners(
   browser: WebdriverIO.Browser,
   capturer: SessionCapturer
-): void {
+): Promise<void> {
+  const pageBodies = new PageBodies()
+  pageBodiesOf.set(browser, pageBodies)
   log.info('Setting up BiDi network event listeners...')
 
   // WDIO's BiDi event types are a broader union than our handlers'
@@ -35,9 +52,16 @@ export function attachBidiListeners(
     capturer.handleNetworkRequestStarted(event as unknown as BidiRequestSent)
   })
   browser.on('network.responseCompleted', (event) => {
-    capturer.handleNetworkResponseCompleted(
-      event as unknown as BidiResponseCompleted
-    )
+    const response = event as unknown as BidiResponseCompleted
+    const row = capturer.handleNetworkResponseCompleted(response)
+    if (row) {
+      pageBodies.attach(
+        event,
+        response.request.request,
+        () => capturer.networkRequests.find(({ id }) => id === row.id) ?? row,
+        (withBody) => capturer.recordNetworkRequests([withBody])
+      )
+    }
   })
   browser.on('network.fetchError', (event) => {
     capturer.handleNetworkFetchError(event as unknown as BidiFetchError)
@@ -47,4 +71,5 @@ export function attachBidiListeners(
   })
 
   log.info('✓ BiDi network + log event listeners registered')
+  await startPageBodies(browser, pageBodies)
 }

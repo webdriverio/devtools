@@ -28,6 +28,7 @@ from . import (
     frames,
     interceptor_network,
     network_replay,
+    network_twins,
     page_resources,
     performance,
     read_value_locators,
@@ -809,8 +810,13 @@ def _flush_page_collector(capturer: SessionCapturer, entry: dict) -> None:
         # otherwise looks the same whether the collector never loaded or the
         # page simply did not change.
         _log.debug("captured %d DOM mutation(s)", len(payload.mutations))
-    if payload.network_requests and not bidi.network_serving(entry.get("network")):
-        capturer.send_network_requests(payload.network_requests)
+    if payload.network_requests:
+        if bidi.network_serving(entry.get("network")):
+            network_twins.fold_page_bodies(
+                entry.get("network"), capturer, payload.network_requests
+            )
+        else:
+            capturer.send_network_requests(payload.network_requests)
     capturer.send_page_resources(payload.page_resources, payload.resource_re_reads)
 
 
