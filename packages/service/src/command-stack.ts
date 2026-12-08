@@ -7,6 +7,8 @@ export type CommandFrame = {
   command: string
   callSource?: string
   startTimestamp: number
+  /** The running row sent when it started, which its finished row replaces. */
+  rowId?: number
 }
 
 /** Where a captured row sits: `id` is the wait it closes, `parentId` the wait that issued it. */
@@ -167,9 +169,14 @@ export class CommandStack {
     const wait = this.#waits.at(-1)
     if (!wait) {
       const frame = this.#topLevel.at(-1)
-      return frame?.command === command
-        ? { frame: this.#topLevel.pop()!, nesting: {} }
-        : undefined
+      if (frame?.command !== command) {
+        return undefined
+      }
+      this.#topLevel.pop()
+      return {
+        frame,
+        nesting: frame.rowId === undefined ? {} : { id: frame.rowId }
+      }
     }
     if (issuedByService) {
       return undefined
@@ -196,11 +203,17 @@ export class CommandStack {
     }
   }
 
-  /** The waits still open, innermost first, forgetting them and every frame: WDIO skips a wait's afterCommand when its timer fires while another hook runs. */
-  takeOpenWaits(): number[] {
-    const ids = this.#waits.map((wait) => wait.id).reverse()
+  /**
+   * The running rows still open, innermost wait first, then a page command still loading, forgetting every frame: WDIO
+   * skips a wait's afterCommand when its timer fires while another hook runs, and a page load can outlast its test.
+   */
+  takeOpenRows(): number[] {
+    const waits = this.#waits.map((wait) => wait.id).reverse()
+    const pageCommands = this.#topLevel.flatMap((frame) =>
+      frame.rowId === undefined ? [] : [frame.rowId]
+    )
     this.reset()
-    return ids
+    return [...waits, ...pageCommands]
   }
 
   reset(): void {

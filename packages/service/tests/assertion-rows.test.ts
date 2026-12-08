@@ -104,6 +104,25 @@ describe('DevtoolsService — expect.* assertion rows', () => {
     expect(pushActionSnapshotAt).not.toHaveBeenCalled()
   })
 
+  it('starts the expect row when the matcher began, before its retries', async () => {
+    capturer.coalesceAssertionIntoLastRead.mockReturnValue(true)
+    const service = new DevToolsHookService({ mode: 'trace' })
+    await service.before({} as never, [], mockBrowser)
+    vi.spyOn(Date, 'now').mockReturnValue(1_000)
+    service.beforeAssertion({ matcherName: 'toHaveText', expectedValue: 'Hi' })
+    vi.spyOn(Date, 'now').mockReturnValue(11_000)
+
+    await service.afterAssertion({
+      matcherName: 'toHaveText',
+      expectedValue: 'Hi',
+      result: { pass: false, message: () => 'nope' }
+    })
+    vi.restoreAllMocks()
+
+    const [entry] = capturer.coalesceAssertionIntoLastRead.mock.calls[0]!
+    expect(entry.startTime).toBe(1_000)
+  })
+
   it('trace fallback: fresh row + screenshot + DOM snapshot when there is no read to fold', async () => {
     capturer.coalesceAssertionIntoLastRead.mockReturnValue(false)
     const service = new DevToolsHookService({ mode: 'trace' })

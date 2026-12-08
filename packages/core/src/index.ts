@@ -55,6 +55,7 @@ export * from '@wdio/devtools-trace/trace-snapshots'
 export * from '@wdio/devtools-trace/trace-zip-writer'
 export * from './bidi.js'
 export * from './bidi-preload.js'
+export * from './network-row-id.js'
 export {
   ANSI_REGEX,
   CONSOLE_METHODS,
@@ -77,6 +78,7 @@ export * from './stack.js'
 export * from './terminal-throttle.js'
 export * from './error.js'
 export * from './final-frame.js'
+export * from './folded-start.js'
 export * from './finalize-screencast.js'
 export * from './driver-activity.js'
 export * from './capture-mask.js'

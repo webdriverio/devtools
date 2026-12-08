@@ -705,6 +705,50 @@ class TestTheEventManagerPath(unittest.TestCase):
         frames = [b[0] for s, b in capturer._tx.sent if s == "networkRequests"]
         self.assertEqual([f.get("status") for f in frames], [None])
 
+    def _form_submit(self, network, hop_request_first=False):
+        """A login POST answered 303, then the page it names, under one request id."""
+        post_sent = ("network.beforeRequestSent", {
+            "request": {"request": "R1", "url": "https://x/authenticate", "method": "POST"},
+            "redirectCount": 0, "timestamp": 1000,
+        })
+        post_answered = ("network.responseCompleted", {
+            "request": {"request": "R1"}, "redirectCount": 0, "timestamp": 1100,
+            "response": {"status": 303},
+        })
+        get_sent = ("network.beforeRequestSent", {
+            "request": {"request": "R1", "url": "https://x/secure", "method": "GET"},
+            "redirectCount": 1, "timestamp": 1150,
+        })
+        get_answered = ("network.responseCompleted", {
+            "request": {"request": "R1"}, "redirectCount": 1, "timestamp": 1300,
+            "response": {"status": 200, "mimeType": "text/html"},
+        })
+        order = [post_sent, get_sent, post_answered, get_answered] if hop_request_first \
+            else [post_sent, post_answered, get_sent, get_answered]
+        for event, params in order:
+            self._dispatch(network, event, params)
+
+    def test_a_form_post_and_its_redirect_target_are_rows_of_their_own(self):
+        network, capturer = self._attached_capturer()
+        self._form_submit(network)
+
+        frames = [b[0] for s, b in capturer._tx.sent if s == "networkRequests"]
+        closed = [f for f in frames if f.get("status") is not None]
+        self.assertEqual(
+            [(f["id"], f["method"], f["url"], f["status"]) for f in closed],
+            [("R1", "POST", "https://x/authenticate", 303), ("R1#1", "GET", "https://x/secure", 200)],
+        )
+        self.assertEqual(closed[1]["startTime"], 1150)
+
+    def test_the_next_hops_request_handled_first_still_closes_each_hop(self):
+        # selenium runs every callback on a thread of its own, so the browser's order can arrive shuffled.
+        network, capturer = self._attached_capturer()
+        self._form_submit(network, hop_request_first=True)
+
+        frames = [b[0] for s, b in capturer._tx.sent if s == "networkRequests"]
+        closed = {f["id"]: f["status"] for f in frames if f.get("status") is not None}
+        self.assertEqual(closed, {"R1": 303, "R1#1": 200})
+
     def test_a_response_whose_request_never_arrives_is_reported_and_capped(self):
         module = fake_network_module()
         network = module.Network()
@@ -723,7 +767,7 @@ class TestTheEventManagerPath(unittest.TestCase):
                 })
 
         self.assertEqual(capturer._tx.sent, [])
-        self.assertEqual(sorted(key[0] for key in stats["early"]), ["R2", "R3"])
+        self.assertEqual(sorted(stats["early"]), ["R2", "R3"])
         self.assertEqual(stats["early_dropped"], 1)
 
         # The evicted response's request arrives after all: a pending row, and the loss is named as a drop.

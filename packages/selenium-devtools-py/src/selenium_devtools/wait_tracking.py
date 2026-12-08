@@ -296,6 +296,7 @@ def _send_running(
             selector=selector,
             replaces=scope.row,
             parent_id=outer.scope.row["id"] if outer and outer.scope.row else None,
+            running=True,
         )
     except Exception as row_exc:  # noqa: BLE001 - a row must never stop the wait
         _log.debug("could not report a wait: %s", row_exc)

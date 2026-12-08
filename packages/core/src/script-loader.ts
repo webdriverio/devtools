@@ -3,7 +3,10 @@ import path from 'node:path'
 import { createRequire } from 'node:module'
 
 import {
+  heldTraceItems,
   isBrowserInternalUrl,
+  MAX_TRACE_DRAIN_ROUNDS,
+  mergeDrainPayloads,
   schemeOf,
   withCaptureMask
 } from '@wdio/devtools-shared'
@@ -111,7 +114,7 @@ export async function drainCollectorWithRecovery<T>(opts: {
     return null
   }
   if (payload) {
-    return payload
+    return drainHeldTraceData(payload, opts.drain, opts.log)
   }
   if (opts.currentUrl) {
     const url = await opts.currentUrl().catch(() => undefined)
@@ -137,8 +140,44 @@ export async function drainCollectorWithRecovery<T>(opts: {
       'warn',
       'Collector still unreachable after re-injection — DOM capture is stale for this document'
     )
+    return null
   }
-  return recovered
+  return drainHeldTraceData(recovered, opts.drain, opts.log)
+}
+
+/** Drains again while the collector holds trace data a full reply could not carry, and returns the replies as one payload. */
+export async function drainHeldTraceData<T>(
+  payload: T,
+  drain: () => Promise<T | null | typeof CAPTURE_CALL_TIMED_OUT>,
+  log?: (level: 'info' | 'warn', message: string) => void
+): Promise<T> {
+  let merged = payload
+  let held = heldTraceItems(payload)
+  for (let round = 0; round < MAX_TRACE_DRAIN_ROUNDS && held > 0; round++) {
+    let next: T | null | typeof CAPTURE_CALL_TIMED_OUT
+    try {
+      next = await drain()
+    } catch (err) {
+      log?.('warn', `Follow-up trace read failed: ${errorMessage(err)}`)
+      return merged
+    }
+    if (!next || next === CAPTURE_CALL_TIMED_OUT || typeof next !== 'object') {
+      return merged
+    }
+    // Both are collector replies: held > 0 only for an object, and next is checked above.
+    merged = mergeDrainPayloads(
+      merged as Record<string, unknown>,
+      next as Record<string, unknown>
+    ) as T
+    held = heldTraceItems(next)
+  }
+  if (held > 0) {
+    log?.(
+      'warn',
+      `The page still holds ${held} trace items after ${MAX_TRACE_DRAIN_ROUNDS} follow-up reads; they are read with the next drain`
+    )
+  }
+  return merged
 }
 
 /**

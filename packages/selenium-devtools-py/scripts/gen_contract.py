@@ -353,7 +353,11 @@ def main() -> int:
     def route(file_name: str, const_name: str, key: str) -> str:
         return _api_route((shared / "src" / file_name).read_text(), const_name, key, file_name)
 
+    collector_ts = (shared / "src" / "collector.ts").read_text()
     collector_path = route("collector.ts", "COLLECTOR_API", "get")
+    drain_rounds = re.search(r"export const MAX_TRACE_DRAIN_ROUNDS = ([0-9_]+)", collector_ts)
+    if not drain_rounds:
+        raise SystemExit("could not find `MAX_TRACE_DRAIN_ROUNDS` in shared/collector.ts")
     baseline_responses_path = route("baseline.ts", "BASELINE_API", "responses")
     responses_timeout = re.search(
         r"export const BASELINE_RESPONSES_TIMEOUT_MS = ([0-9_]+)", (shared / "src" / "baseline.ts").read_text()
@@ -491,6 +495,7 @@ def main() -> int:
         f"PAGE_RESOURCE_SETTLE_POLL_S = {page_resources['PAGE_RESOURCE_SETTLE_POLL_MS'] / 1000}",
         f"MAX_STORED_RESOURCE_KEYS = {page_resources['MAX_STORED_RESOURCE_KEYS']}",
         f"SCREENCAST_POLL_INTERVAL_MS = {screencast_poll_interval_ms}",
+        f"MAX_TRACE_DRAIN_ROUNDS = {int(drain_rounds.group(1).replace('_', ''))}",
         "",
     ]
     pkg = shared.parent / "selenium-devtools-py" / "src" / "selenium_devtools"
