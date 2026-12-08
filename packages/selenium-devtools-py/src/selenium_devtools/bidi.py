@@ -41,6 +41,7 @@ import sys
 import threading
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from . import network_twins
 from .capture_calls import (
     BIDI_SETUP_TIMEOUT_S,
     NEVER_CANCELLED,
@@ -643,6 +644,7 @@ def _attach_network(
 
     # selenium runs every event callback on a thread of its own, so a request's events race each other.
     order = threading.Lock()
+    stats["order"] = order
     early: Dict[str, Tuple[Dict[str, Any], CloseBuilder, str]] = {}
     stats["early"] = early
     stats["early_dropped"] = 0
@@ -658,7 +660,10 @@ def _attach_network(
                     stats["early_dropped"] += 1
             return
         pending.pop(kwargs["request_id"], None)
-        capturer.capture_network(**kwargs)
+        moved = network_twins.pass_response_body(stats, kwargs)
+        for row in [kwargs, *moved[1:]]:
+            capturer.capture_network(**row)
+        network_twins.remember_finalized(stats, kwargs)
         stats["captured"] += 1
 
     def guarded(label: str, step: Callable[[], None]) -> None:
@@ -684,7 +689,7 @@ def _attach_network(
             held = early.pop(kwargs["request_id"], None)
             stats["observed"] = True
             pending[kwargs["request_id"]] = kwargs
-            guarded(BIDI_NET_BEFORE_REQUEST, lambda: capturer.capture_network(**kwargs))
+            guarded(BIDI_NET_BEFORE_REQUEST, lambda: network_twins.send_request_sent(stats, capturer, kwargs))
             if held is not None:
                 guarded(held[2], lambda: close_request(*held))
 

@@ -19,6 +19,7 @@ import {
   ELEMENT_KEY,
   ELEMENT_TEXT,
   NAVIGATION_HALF_MS,
+  PAGE_FETCH,
   PAGE_TITLES,
   PAGES,
   PERFORMANCE_SIGNATURE,
@@ -35,6 +36,7 @@ import {
 import { FakeMaskPolicy } from './fake-mask-policy.js'
 import {
   anchorOf,
+  pageFetchRow,
   rendered,
   resourceTimingRow,
   runInPage
@@ -313,16 +315,27 @@ export class FakeWebDriver {
       const id = ++this.#requestSeq
       this.#requests.push({ url, document: doc.url, at: doc.bornAt })
       doc.network.push(resourceTimingRow(id, url, mime, doc))
-      if (this.#bidi === 'live') {
-        for (const [event, params] of networkEvents(
-          id,
-          url,
-          mime,
-          doc.bornAt
-        )) {
-          this.#socket?.emit(event, params)
-        }
-      }
+      this.#emitBidi(id, url, mime, doc.bornAt)
+    }
+    // The collector's patch claims the fetch's Resource Timing entry, so the page lists it once, with its body.
+    const id = ++this.#requestSeq
+    const url = this.url(PAGE_FETCH.path)
+    this.#requests.push({
+      url,
+      document: doc.url,
+      at: doc.bornAt,
+      body: PAGE_FETCH.body
+    })
+    doc.network.push(pageFetchRow(id, url, doc))
+    this.#emitBidi(id, url, PAGE_FETCH.mime, doc.bornAt)
+  }
+
+  #emitBidi(id: number, url: string, mime: string, at: number): void {
+    if (this.#bidi !== 'live') {
+      return
+    }
+    for (const [event, params] of networkEvents(id, url, mime, at)) {
+      this.#socket?.emit(event, params)
     }
   }
 

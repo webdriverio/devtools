@@ -21,7 +21,9 @@ import {
   WS_SCOPE
 } from '@wdio/devtools-shared'
 import {
+  isDriverNetworkRow,
   isNativeAppSession,
+  isPageCallRow,
   mapCommandToAction,
   sessionHasDocument
 } from '@wdio/devtools-shared'
@@ -35,6 +37,7 @@ import { reattributeDomAnchors } from '@wdio/devtools-trace/trace-mutations'
 import { TestCapture } from './test-capture.js'
 import { nativeAppOf, type NativeApp } from './action-snapshot.js'
 import { PageResourceStore } from './page-resource-store.js'
+import { NetworkTwinLinker } from './network-twins.js'
 import {
   CONSOLE_METHODS,
   LOG_SOURCES,
@@ -520,19 +523,16 @@ export abstract class SessionCapturerBase {
    * Tags console logs with `source: 'browser'`, pushes each array into the
    * matching local field, and broadcasts via the appropriate WS scopes.
    *
-   * `skipConsoleLogs` / `skipNetworkRequests` opt out when an out-of-band
-   * channel (BiDi) is already delivering those streams — without the gate
-   * the dashboard would see each entry twice. `skipResourceTimingRequests`
-   * drops only the page's Resource Timing entries: a driver-side source
-   * reports the same loads with their headers, while the collector's patched
-   * fetch/XHR rows still carry the bodies nothing else captures.
+   * `skipConsoleLogs` opts out when BiDi already delivers the console, which
+   * would otherwise be listed twice. `driverServesNetwork` drops the page's
+   * Resource Timing entries, which the driver reports with their headers, and
+   * holds a patched fetch/XHR row until its driver row takes its bodies.
    */
   protected processTracePayload(
     payload: CollectorDrainPayload,
     opts: {
       skipConsoleLogs?: boolean
-      skipNetworkRequests?: boolean
-      skipResourceTimingRequests?: boolean
+      driverServesNetwork?: boolean
       /** The command this batch's anchors were CAUSED by, when the caller
        *  observed the document being replaced right after it. Causal knowledge,
        *  so it overrides the timestamp inference below. */
@@ -557,8 +557,12 @@ export abstract class SessionCapturerBase {
       this.sendUpstream('consoleLogs', tagged)
     }
 
-    this.recordNetworkRequests(
-      this.#acceptedNetworkRequests(networkRequests, opts)
+    this.#listNetworkRows(
+      this.#acceptedNetworkRequests(networkRequests, opts).flatMap((req) =>
+        isPageCallRow(req)
+          ? this.#networkTwins.resolvePage(req, !opts.driverServesNetwork)
+          : [req]
+      )
     )
     this.pageResourceStore.ingest(payload)
 
@@ -598,13 +602,23 @@ export abstract class SessionCapturerBase {
 
   /** Lists network rows and sends them in one message; a re-sent id replaces its row, as the dashboard does. */
   recordNetworkRequests(reqs: NetworkRequest[]): void {
-    if (reqs.length === 0) {
+    this.#listNetworkRows(
+      reqs.flatMap((req) =>
+        isDriverNetworkRow(req) ? this.#networkTwins.resolveDriver(req) : [req]
+      )
+    )
+  }
+
+  #networkTwins = new NetworkTwinLinker()
+
+  #listNetworkRows(rows: NetworkRequest[]): void {
+    if (rows.length === 0) {
       return
     }
-    for (const req of reqs) {
-      this.#upsertNetworkRequest(req)
+    for (const row of rows) {
+      this.#upsertNetworkRequest(row)
     }
-    this.sendUpstream('networkRequests', reqs)
+    this.sendUpstream('networkRequests', rows)
   }
 
   /** Row index by request id; checked against the row before use, since adapters also write rows by index. */
@@ -629,17 +643,14 @@ export abstract class SessionCapturerBase {
 
   #acceptedNetworkRequests(
     networkRequests: unknown,
-    opts: {
-      skipNetworkRequests?: boolean
-      skipResourceTimingRequests?: boolean
-    }
+    opts: { driverServesNetwork?: boolean }
   ): NetworkRequest[] {
-    if (opts.skipNetworkRequests || !Array.isArray(networkRequests)) {
+    if (!Array.isArray(networkRequests)) {
       return []
     }
     return (networkRequests as NetworkRequest[]).filter(
       (req) =>
-        !opts.skipResourceTimingRequests ||
+        !opts.driverServesNetwork ||
         req.source !== NETWORK_CAPTURE_SOURCE.RESOURCE_TIMING
     )
   }

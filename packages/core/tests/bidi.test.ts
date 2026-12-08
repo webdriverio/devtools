@@ -782,13 +782,14 @@ describe('attachNetworkInspector with an inspector that has a fetchError hook', 
 describe('buildBidiSinks', () => {
   function makeTarget() {
     const sent: Array<[string, unknown]> = []
+    const recorded: NetworkRequest[][] = []
     const target: BidiSinkTarget = {
       consoleLogs: [],
-      networkRequests: [],
+      recordNetworkRequests: (reqs) => recorded.push(reqs),
       bidiNetworkObserved: false,
       sendUpstream: (event, data) => sent.push([event, data])
     }
-    return { target, sent }
+    return { target, sent, recorded }
   }
   const request = (id: string, url = 'https://x/'): NetworkRequest => ({
     id,
@@ -823,27 +824,20 @@ describe('buildBidiSinks', () => {
     expect(target.consoleLogs).toHaveLength(1)
   })
 
-  it('latches network evidence on a pushed request', () => {
-    const { target, sent } = makeTarget()
+  it('latches network evidence and records a pushed request through the capturer', () => {
+    const { target, recorded } = makeTarget()
     buildBidiSinks(target).pushNetworkRequest(request('a'))
     expect(target.bidiNetworkObserved).toBe(true)
-    expect(target.networkRequests.map((r) => r.id)).toEqual(['a'])
-    expect(sent).toEqual([['networkRequests', [request('a')]]])
+    expect(recorded).toEqual([[request('a')]])
   })
 
-  it('replaces a known request in place and appends an unknown one', () => {
-    const { target } = makeTarget()
-    const sinks = buildBidiSinks(target)
-    sinks.pushNetworkRequest(request('a'))
-    sinks.pushNetworkRequest(request('b'))
-    target.bidiNetworkObserved = false
-    sinks.replaceNetworkRequest('a', request('a', 'https://done/'))
-    sinks.replaceNetworkRequest('c', request('c'))
+  it('records a replacement under the id it replaces', () => {
+    const { target, recorded } = makeTarget()
+    buildBidiSinks(target).replaceNetworkRequest(
+      'a',
+      request('a', 'https://done/')
+    )
     expect(target.bidiNetworkObserved).toBe(true)
-    expect(target.networkRequests.map((r) => [r.id, r.url])).toEqual([
-      ['a', 'https://done/'],
-      ['b', 'https://x/'],
-      ['c', 'https://x/']
-    ])
+    expect(recorded).toEqual([[request('a', 'https://done/')]])
   })
 })

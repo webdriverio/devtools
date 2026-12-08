@@ -27,6 +27,7 @@ from selenium_devtools import (
     frames,
     input_masking,
     instrumentation,
+    network_twins,
     output_dir,
     page_resources,
     performance,
@@ -67,6 +68,11 @@ RUNNERS = {
     "secretRedaction",
     "typedSecret",
     "popupBidiHang",
+    "networkTwin",
+    "networkTwinPairing",
+    "redirectTarget",
+    "redirectHop",
+    "redirectKeepsBody",
     "networkRowId",
     "drainRounds",
 }
@@ -275,6 +281,15 @@ class _Transport:
 
     def close(self) -> None:
         pass
+
+
+class _RecordingSink(_Transport):
+    def __init__(self) -> None:
+        self.sent: List[Any] = []
+
+    def send_json(self, scope: str, data: Any) -> bool:
+        self.sent.append((scope, data))
+        return True
 
 
 class TestCommandRowId(unittest.TestCase):
@@ -504,6 +519,65 @@ class TestResourceUrlKey(unittest.TestCase):
         for case in _cases("resourceUrlKey"):
             with self.subTest(case["name"]):
                 self.assertEqual(page_resources.url_key(case["url"]), case["expect"])
+
+
+class TestNetworkTwin(unittest.TestCase):
+    def test_cases(self):
+        for case in _cases("networkTwin"):
+            with self.subTest(case["name"]):
+                self.assertEqual(network_twins.is_network_twin(case["page"], case["driver"]), case["expect"])
+
+
+class TestNetworkTwinPairing(unittest.TestCase):
+    def test_cases(self):
+        for case in _cases("networkTwinPairing"):
+            with self.subTest(case["name"]):
+                stats: Dict[str, Any] = {"pending": {}}
+                for d in case["drivers"]:
+                    network_twins.remember_finalized(
+                        stats,
+                        {
+                            "request_id": d["id"],
+                            "url": d["url"],
+                            "method": d["method"],
+                            "timestamp": d["wallTime"],
+                            "start_time": d["wallTime"],
+                            "wall_time": d["wallTime"],
+                            "request_type": "fetch",
+                            "end_time": d.get("endTime"),
+                            "status": d.get("status"),
+                            "response_headers": d.get("responseHeaders"),
+                        },
+                    )
+                transport = _RecordingSink()
+                network_twins.fold_page_bodies(stats, capturer.SessionCapturer(transport), case["pages"])
+                folds = [
+                    [row["id"], row.get("requestBody"), row.get("responseBody")]
+                    for _, rows in transport.sent
+                    for row in rows
+                ]
+                self.assertEqual(folds, case["expect"])
+
+
+class TestRedirectHop(unittest.TestCase):
+    def test_cases(self):
+        for case in _cases("redirectHop"):
+            with self.subTest(case["name"]):
+                self.assertEqual(network_twins.is_redirect_hop(case["from"], case["next"]), case["expect"])
+
+
+class TestRedirectKeepsBody(unittest.TestCase):
+    def test_cases(self):
+        for case in _cases("redirectKeepsBody"):
+            with self.subTest(case["name"]):
+                self.assertEqual(network_twins.redirect_keeps_body(case["row"]), case["expect"])
+
+
+class TestRedirectTarget(unittest.TestCase):
+    def test_cases(self):
+        for case in _cases("redirectTarget"):
+            with self.subTest(case["name"]):
+                self.assertEqual(network_twins.redirect_target(case["row"]), case["expect"])
 
 
 class TestCaptureGate(unittest.TestCase):
