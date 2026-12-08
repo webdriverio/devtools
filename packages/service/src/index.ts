@@ -84,6 +84,7 @@ import { resolveSessionMetadata } from './session-metadata.js'
 import { stampRunnerMetadata } from './wdio-runner-id.js'
 import { publishConfigFile } from './standalone.js'
 import { InterceptedNetwork } from './intercepted-network.js'
+import { dashboardAddress } from './dashboard-address.js'
 import {
   CommandStack,
   HooksInFlight,
@@ -289,7 +290,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
       'wdio:devtoolsOptions'?: ServiceOptions
     }
     this.#sessionCapturer = new SessionCapturer({
-      ...wdioCaps['wdio:devtoolsOptions'],
+      ...dashboardAddress(wdioCaps['wdio:devtoolsOptions']),
       captureOutput: observesPage(this.#options.mode)
     })
     this.#forgetFinalFrame()

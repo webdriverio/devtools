@@ -666,6 +666,8 @@ Common options (all optional):
 6. Click stop anytime to terminate running tests
 7. Explore actions, metadata, console logs, and source in the workbench tabs
 
+WebdriverIO's watch mode (`wdio run wdio.conf.ts --watch`) reports every run to the same dashboard: when a spec file changes, its rerun attaches to the browser session the last run left open and shows as a fresh run.
+
 ### Trace mode
 
 With `mode: 'trace'` no UI opens — the run writes a portable `trace.zip` under `test-results/`. Open it in the first-party player (the `show-trace` bin ships with each adapter):

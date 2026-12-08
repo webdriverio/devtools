@@ -159,6 +159,9 @@ export class DevToolsAppLauncher {
     caps: ExtendedCapabilities[],
     devtoolsApp: { port: number; hostname?: string }
   ) {
+    // Inherited by every worker this launcher forks, which is all a watch-mode rerun's worker has to find it by.
+    process.env[RUNNER_ENV.DASHBOARD_HOST] = devtoolsApp.hostname || 'localhost'
+    process.env[RUNNER_ENV.DASHBOARD_PORT] = String(devtoolsApp.port)
     /**
      * we don't support multiremote yet
      */

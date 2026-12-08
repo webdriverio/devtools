@@ -42,6 +42,8 @@ describe('DevToolsAppLauncher', () => {
     delete process.env.DEVTOOLS_APP_REUSE
     delete process.env.DEVTOOLS_APP_PORT
     delete process.env.DEVTOOLS_APP_HOST
+    delete process.env.DEVTOOLS_DASHBOARD_HOST
+    delete process.env.DEVTOOLS_DASHBOARD_PORT
     mockBrowser.url.mockResolvedValue(undefined)
     mockBrowser.getTitle.mockResolvedValue('Test')
     mockBrowser.deleteSession.mockResolvedValue(undefined)
@@ -70,6 +72,9 @@ describe('DevToolsAppLauncher', () => {
       })
       expect(remote).toHaveBeenCalled()
       expect(mockBrowser.url).toHaveBeenCalledWith('http://localhost:3000')
+      // Inherited by every worker, a watch-mode rerun's included.
+      expect(process.env.DEVTOOLS_DASHBOARD_HOST).toBe('localhost')
+      expect(process.env.DEVTOOLS_DASHBOARD_PORT).toBe('3000')
     })
 
     it('skips the backend and the window in telemetry mode', async () => {
@@ -122,6 +127,7 @@ describe('DevToolsAppLauncher', () => {
         port: 5000,
         hostname: 'localhost'
       })
+      expect(process.env.DEVTOOLS_DASHBOARD_PORT).toBe('5000')
     })
 
     it('should handle server start failure', async () => {
