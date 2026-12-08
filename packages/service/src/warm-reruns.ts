@@ -7,6 +7,7 @@ import { pathToFileURL } from 'node:url'
 import logger from '@wdio/logger'
 import { errorMessage } from '@wdio/devtools-core'
 import {
+  KEPT_SESSION_CLEAN,
   RUNNER_ENV,
   type WarmRerunHandler,
   type WarmRerunRequest
@@ -273,7 +274,8 @@ export class WarmReruns implements WarmRerunHandler {
     slot.worker.config.runnerEnv = {
       ...this.#baseEnv,
       ...env,
-      [RUNNER_ENV.WARM_RERUN]: '1'
+      [RUNNER_ENV.WARM_RERUN]: '1',
+      [RUNNER_ENV.KEPT_SESSION]: '1'
     }
     this.#watchRun(specFile, slot.worker, onEarlyExit)
     await slot.worker.postMessage('run', {
@@ -290,7 +292,11 @@ export class WarmReruns implements WarmRerunHandler {
     onEarlyExit: (reason: string) => void
   ): Promise<void> {
     const stops = this.#stops
-    this.#config.runnerEnv = { ...this.#baseEnv, ...env }
+    this.#config.runnerEnv = {
+      ...this.#baseEnv,
+      ...env,
+      [RUNNER_ENV.KEPT_SESSION]: '1'
+    }
     // A runner that failed to load is tried again on the next rerun rather than failing every one after it.
     this.#runner ??= this.#load(this.#configFile, this.#config).catch(
       (error: unknown) => {
@@ -330,19 +336,30 @@ export class WarmReruns implements WarmRerunHandler {
     onEarlyExit: (reason: string) => void
   ): void {
     let started = false
+    let cleaned = false
     const onMessage = (message: { name?: string }) => {
       started ||= message?.name === 'sessionStarted'
+      cleaned ||= message?.name === KEPT_SESSION_CLEAN
     }
     worker.on('message', onMessage)
     worker.once('exit', ({ exitCode }) => {
       worker.off('message', onMessage)
       const slot = this.#slots.get(specFile)
-      if (!started && slot?.worker === worker) {
+      if (slot?.worker !== worker) {
+        return
+      }
+      if (!started) {
         // An attaching rerun that failed still leaves the kept browser open, and nothing would find it after this.
         void this.#end(specFile, slot)
         onEarlyExit(
           `Rerun exited before its browser session started (exit code ${String(exitCode)})`
         )
+      } else if (!cleaned) {
+        // Killed, crashed or failed in its end-of-run hook: the session may still hold what the run set up, such as a network intercept.
+        log.warn(
+          `rerun of ${specFile} ended before cleaning up its browser session, so the next rerun starts a fresh one`
+        )
+        void this.#end(specFile, slot)
       }
     })
   }

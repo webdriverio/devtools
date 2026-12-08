@@ -5,6 +5,8 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { KEPT_SESSION_CLEAN } from '@wdio/devtools-shared'
+
 import {
   RERUNS_PER_SESSION,
   WarmReruns,
@@ -41,9 +43,16 @@ function fakeWorker(sessionId?: string): FakeWorker {
   }) as FakeWorker
 }
 
-const ends = (worker: FakeWorker, { started }: { started: boolean }) => {
+/** A run that started its session reports it clean at the end, as the service's end-of-run hook does, unless `cleaned` is false. */
+const ends = (
+  worker: FakeWorker,
+  { started, cleaned = started }: { started: boolean; cleaned?: boolean }
+) => {
   if (started) {
     worker.emit('message', { name: 'sessionStarted' })
+  }
+  if (cleaned) {
+    worker.emit('message', { name: KEPT_SESSION_CLEAN })
   }
   worker.emit('exit', { exitCode: started ? 1 : 0 })
 }
@@ -108,7 +117,10 @@ describe('WarmReruns', () => {
     await warm.run(request(), onEarlyExit)
     await warm.run(request(), onEarlyExit)
 
-    expect(envs).toEqual([{}, { DEVTOOLS_WARM_RERUN: '1' }])
+    expect(envs).toEqual([
+      { DEVTOOLS_KEPT_SESSION: '1' },
+      { DEVTOOLS_WARM_RERUN: '1', DEVTOOLS_KEPT_SESSION: '1' }
+    ])
   })
 
   it("drops a spec's kept session when a rerun ends before it started, and says so", async () => {
@@ -169,6 +181,26 @@ describe('WarmReruns', () => {
     )
   })
 
+  it('ends a kept session whose run ended without cleaning up, and starts the next rerun in a fresh one', async () => {
+    const { warm, runner, worker } = setup()
+    await warm.run(request(), onEarlyExit)
+    ends(worker, { started: true })
+    await warm.run(request(), onEarlyExit)
+
+    // Killed or crashed after its session started: its end-of-run hook never reported the session clean.
+    ends(worker, { started: true, cleaned: false })
+    await vi.waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        'http://localhost:9515/session/session-1',
+        expect.objectContaining({ method: 'DELETE' })
+      )
+    )
+    await warm.run(request(), onEarlyExit)
+
+    expect(runner.run).toHaveBeenCalledTimes(2)
+    expect(onEarlyExit).not.toHaveBeenCalled()
+  })
+
   it("starts a spec's first rerun in a worker of its own, keeping its session open when it exits", async () => {
     const { warm, runner } = setup()
 
@@ -224,7 +256,11 @@ describe('WarmReruns', () => {
 
     await warm.run(request({ DEVTOOLS_REPLAY_FROM: 'uid-1' }), onEarlyExit)
 
-    expect(envAtFork).toEqual({ BASE: '1', DEVTOOLS_REPLAY_FROM: 'uid-1' })
+    expect(envAtFork).toEqual({
+      BASE: '1',
+      DEVTOOLS_REPLAY_FROM: 'uid-1',
+      DEVTOOLS_KEPT_SESSION: '1'
+    })
   })
 
   it('declines a rerun of a spec whose worker is still running', async () => {

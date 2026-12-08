@@ -81,7 +81,11 @@ import { stampRunnerMetadata } from './wdio-runner-id.js'
 import { publishConfigFile } from './standalone.js'
 import { InterceptedNetwork } from './intercepted-network.js'
 import { dashboardAddress } from './dashboard-address.js'
-import { resetReusedSession, resetsReusedSession } from './reused-session.js'
+import {
+  reportKeptSessionClean,
+  resetReusedSession,
+  resetsReusedSession
+} from './reused-session.js'
 import {
   CommandStack,
   HooksInFlight,
@@ -1202,6 +1206,8 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     // Clean up console patching
     this.#sessionCapturer.cleanup()
     this.#announceTraces()
+    // Last, once everything above has cleaned up: a kept session is reused only after a run that got here.
+    await reportKeptSessionClean()
   }
 
   /** WDIO configs usually run at `logLevel: 'warn'`, hiding core's info line; printed after cleanup so it never lands in a trace's console. */

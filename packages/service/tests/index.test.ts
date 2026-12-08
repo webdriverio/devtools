@@ -13,7 +13,10 @@ import {
 } from '@wdio/devtools-core'
 import DevToolsHookService from '../src/index.js'
 import { SessionCapturer } from '../src/session.js'
-import { resetReusedSession } from '../src/reused-session.js'
+import {
+  reportKeptSessionClean,
+  resetReusedSession
+} from '../src/reused-session.js'
 import { attachBidiListeners } from '../src/bidi-listeners.js'
 import { specFrameBelow } from '../src/call-source.js'
 import type * as CallSource from '../src/call-source.js'
@@ -123,7 +126,8 @@ vi.mock('../src/call-source.js', async (importOriginal) => {
 })
 vi.mock('../src/reused-session.js', async (importOriginal) => ({
   ...(await importOriginal<typeof ReusedSession>()),
-  resetReusedSession: vi.fn(async () => undefined)
+  resetReusedSession: vi.fn(async () => undefined),
+  reportKeptSessionClean: vi.fn(async () => undefined)
 }))
 vi.mock('../src/intercepted-network.js', () => ({
   InterceptedNetwork: vi.fn(function () {
@@ -284,6 +288,17 @@ describe('DevtoolsService - Internal Command Filtering', () => {
       }
 
       expect(resetReusedSession).toHaveBeenCalledWith(mockBrowser)
+    })
+
+    // A kept session is reused only after a run that reached the end of its cleanup.
+    it('reports the session clean as the last step of the run', async () => {
+      const service = new DevToolsHookService({})
+      await service.before({} as any, [], mockBrowser)
+      vi.mocked(reportKeptSessionClean).mockClear()
+
+      await service.after()
+
+      expect(reportKeptSessionClean).toHaveBeenCalledTimes(1)
     })
 
     it('is left as it is for a plain watch-mode run, and a new session needs nothing', async () => {

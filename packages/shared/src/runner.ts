@@ -61,11 +61,14 @@ export const REUSE_ENV = {
  * attaches to the last run's session, and its capabilities carry no
  * `wdio:devtoolsOptions`. WARM_RERUN marks a dashboard rerun the launcher
  * runs in the session an earlier rerun of its spec left open, which the
- * service resets first; a plain watch-mode run is left as it is.
+ * service resets first; a plain watch-mode run is left as it is. KEPT_SESSION
+ * marks every worker whose session the launcher keeps for later reruns: it
+ * reports `KEPT_SESSION_CLEAN` once its run has cleaned up after itself.
  */
 export const RUNNER_ENV = {
   RUN_ID: 'DEVTOOLS_RUN_ID',
   WARM_RERUN: 'DEVTOOLS_WARM_RERUN',
+  KEPT_SESSION: 'DEVTOOLS_KEPT_SESSION',
   DASHBOARD_HOST: 'DEVTOOLS_DASHBOARD_HOST',
   DASHBOARD_PORT: 'DEVTOOLS_DASHBOARD_PORT',
   WDIO_CONFIG: 'DEVTOOLS_WDIO_CONFIG',
@@ -153,6 +156,13 @@ export interface RunnerOkResponse {
 export interface RunnerErrorResponse {
   error: string
 }
+
+/**
+ * The message a kept-session worker sends its launcher once its run has cleaned up the session (the adapter's
+ * end-of-run hook finished). A session whose run ended without it may still hold that run's state, such as a
+ * network intercept, so it is not reused.
+ */
+export const KEPT_SESSION_CLEAN = 'devtoolsKeptSessionClean'
 
 /** A dashboard rerun handed to an adapter's launcher to run in a browser session it keeps open between reruns. */
 export interface WarmRerunRequest {

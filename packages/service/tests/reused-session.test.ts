@@ -1,6 +1,10 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { KEPT_SESSION_CLEAN, RUNNER_ENV } from '@wdio/devtools-shared'
 
-import { resetReusedSession } from '../src/reused-session.js'
+import {
+  reportKeptSessionClean,
+  resetReusedSession
+} from '../src/reused-session.js'
 
 function browserWith(handles: string[]) {
   const calls: string[] = []
@@ -51,5 +55,54 @@ describe('resetReusedSession', () => {
     )
 
     await expect(resetReusedSession(browser)).resolves.toBeUndefined()
+  })
+})
+
+describe('reportKeptSessionClean', () => {
+  const realSend = process.send
+  afterEach(() => {
+    process.send = realSend
+    vi.unstubAllEnvs()
+  })
+
+  it('tells the launcher a kept session is clean, and waits until the message is sent', async () => {
+    vi.stubEnv(RUNNER_ENV.KEPT_SESSION, '1')
+    let sent: unknown
+    let delivered: (() => void) | undefined
+    process.send = vi.fn((message: unknown, callback: () => void) => {
+      sent = message
+      delivered = callback
+      return true
+    }) as unknown as typeof process.send
+
+    let settled = false
+    const reporting = reportKeptSessionClean().then(() => {
+      settled = true
+    })
+    await Promise.resolve()
+    expect(sent).toEqual({ name: KEPT_SESSION_CLEAN })
+    expect(settled).toBe(false)
+
+    delivered?.()
+    await reporting
+    expect(settled).toBe(true)
+  })
+
+  it('sends nothing from a worker whose session is not kept', async () => {
+    vi.stubEnv(RUNNER_ENV.KEPT_SESSION, '')
+    process.send = vi.fn() as unknown as typeof process.send
+
+    await reportKeptSessionClean()
+
+    expect(process.send).not.toHaveBeenCalled()
+  })
+
+  it('carries on when the message cannot be sent', async () => {
+    vi.stubEnv(RUNNER_ENV.KEPT_SESSION, '1')
+    process.send = vi.fn(() => {
+      throw new Error('channel closed')
+    }) as unknown as typeof process.send
+
+    await expect(reportKeptSessionClean()).resolves.toBeUndefined()
   })
 })

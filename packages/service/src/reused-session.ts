@@ -1,6 +1,6 @@
 import logger from '@wdio/logger'
 import { errorMessage } from '@wdio/devtools-core'
-import { RUNNER_ENV } from '@wdio/devtools-shared'
+import { KEPT_SESSION_CLEAN, RUNNER_ENV } from '@wdio/devtools-shared'
 
 const log = logger('@wdio/devtools-service:reused-session')
 
@@ -53,4 +53,20 @@ export async function resetReusedSession(
   } catch (error) {
     log.warn(`could not reset the reused session: ${errorMessage(error)}`)
   }
+}
+
+/** In a worker whose session the launcher keeps: tells it the run cleaned up after itself, so the next rerun may reuse the session. Waits until the message is sent, since the worker exits soon after. */
+export async function reportKeptSessionClean(): Promise<void> {
+  const send = process.send?.bind(process)
+  if (process.env[RUNNER_ENV.KEPT_SESSION] !== '1' || !send) {
+    return
+  }
+  await new Promise<void>((resolve) => {
+    try {
+      send({ name: KEPT_SESSION_CLEAN }, () => resolve())
+    } catch (err) {
+      log.debug(`kept session not reported clean: ${errorMessage(err)}`)
+      resolve()
+    }
+  })
 }
