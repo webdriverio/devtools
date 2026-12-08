@@ -59,10 +59,12 @@ Want a portable artifact instead of a live UI (CI / agent diffing)? Switch to **
 | Failed command in the Errors tab, with the browser's message | ✓ | ✓ | ✓ | ✓ |
 | Run, Rerun and Run all from the dashboard | ◐ ³ | ◐ ³ | ◐ ³ | ✓ |
 | Preserve & Rerun (compare a failed run with its rerun) | ✓ | ✓ | ✓ | ✓ |
-| Dashboard window opens by itself in live mode, and can be turned off | ◐ ⁴ | ✓ ⁵ | ◐ ⁶ | ✓ ⁷ |
-| Turn off per-command screenshots (`captureScreenshots`) | ✕ ⁸ | ✓ | ✕ ⁹ | ✕ ¹⁰ |
-| Force the test browser headless (`headless`) | ✕ ¹¹ | ◐ ¹² | ✕ ¹¹ | ✕ ¹¹ |
-| Safari kept frontmost so input lands (live mode) | ◐ ¹³ | ✓ ¹⁴ | ◐ ¹³ | ◐ ¹³ |
+| Reruns reuse an open browser session | ◐ ⁴ | ✕ ⁵ | ✕ ⁵ | ✕ ⁵ |
+| Replay a failed run with its recorded network responses (WebDriver BiDi) | ✓ | ✓ | ✓ | ✓ |
+| Dashboard window opens by itself in live mode, and can be turned off | ◐ ⁶ | ✓ ⁷ | ◐ ⁸ | ✓ ⁹ |
+| Turn off per-command screenshots (`captureScreenshots`) | ✕ ¹⁰ | ✓ | ✕ ¹¹ | ✕ ¹² |
+| Force the test browser headless (`headless`) | ✕ ¹³ | ◐ ¹⁴ | ✕ ¹³ | ✕ ¹³ |
+| Safari kept frontmost so input lands (live mode) | ◐ ¹⁵ | ✓ ¹⁶ | ◐ ¹⁵ | ◐ ¹⁵ |
 
 ✓ supported. ◐ partial. ✕ not supported. A number points to its note below the table. Each supported cell is backed by the cross-adapter conformance suite, a named test or a manual check, listed in [the feature list](https://github.com/webdriverio/devtools/blob/main/packages/conformance/src/features.ts).
 
@@ -72,27 +74,31 @@ Want a portable artifact instead of a live UI (CI / agent diffing)? Switch to **
 
 ³ Under Cucumber a Gherkin step has no CLI filter of its own, so the dashboard reruns scenarios and features, not single steps.
 
-⁴ The service always opens the dashboard in live mode; `devtoolsCapabilities` picks its browser but cannot skip it.
+⁴ In live mode with one capability, a rerun of a Mocha or Jasmine test or suite runs in a browser session kept open for its spec file; Run all, Cucumber and multiremote reruns start a new browser. Turn it off with `warmReruns: false`.
 
-⁵ Turn it off with `openUi: false`.
+⁵ Every rerun starts the test command, its driver and a new browser.
 
-⁶ Nightwatch always opens the dashboard in live mode.
+⁶ The service always opens the dashboard in live mode; `devtoolsCapabilities` picks its browser but cannot skip it.
 
-⁷ Turn it off with `DEVTOOLS_OPEN=0`.
+⁷ Turn it off with `openUi: false`.
 
-⁸ No option: every command row takes a screenshot, except on Appium, where only native sessions in live mode do.
+⁸ Nightwatch always opens the dashboard in live mode.
 
-⁹ No option: every command row takes a screenshot.
+⁹ Turn it off with `DEVTOOLS_OPEN=0`.
 
-¹⁰ No option: in live mode every command row takes a screenshot; in trace mode every row of a page-changing command does.
+¹⁰ No option: every command row takes a screenshot, except on Appium, where only native sessions in live mode do.
 
-¹¹ No option: set headless in the browser capabilities, as for any run.
+¹¹ No option: every command row takes a screenshot.
 
-¹² The option adds `--headless=old` to `goog:chromeOptions` only, so other browsers stay headed; set their own headless capability.
+¹² No option: in live mode every command row takes a screenshot; in trace mode every row of a page-changing command does.
 
-¹³ Brings Safari to the front once after the session starts (live mode, local macOS), so a click issued after another window took the front can still land nowhere.
+¹³ No option: set headless in the browser capabilities, as for any run.
 
-¹⁴ Brings Safari to the front before each element click, type, clear and submit.
+¹⁴ The option adds `--headless=old` to `goog:chromeOptions` only, so other browsers stay headed; set their own headless capability.
+
+¹⁵ Brings Safari to the front once after the session starts (live mode, local macOS), so a click issued after another window took the front can still land nowhere.
+
+¹⁶ Brings Safari to the front before each element click, type, clear and submit.
 
 <!-- capability-matrix:readme-dashboard:end -->
 
@@ -132,9 +138,13 @@ Want a portable artifact instead of a live UI (CI / agent diffing)? Switch to **
 - **When the bug icon appears**: Only on test/suite rows in a `failed` state and the icon sits next to ▶ on hover, available wherever a plain rerun is supported (e.g. Cucumber scenarios at the scenario row, Mocha tests at the test or suite row)
 - **Side-by-side diff**: Click the bug-play icon on a failed test to snapshot the failing run and rerun in one action and the Compare tab shows the two runs aligned by command, with the failure point and assertion error (Expected vs Received) called out
 - **Diagnose flaky tests**: See exactly which command differed between a pass and a fail without re-reading logs
+- **Network differences**: Below the commands, the Compare tab lists both runs' requests and marks each one whose order, status, response body or presence differs between them; with **Differences only** on, it lists only those. Each request shows the command it finished before, so a response that arrived before a click in one run and after it in the other is marked `order`; click its position to open that command. Requests are matched by method, path and call count, so changing hosts, ports and query strings do not count as differences
 - **Pop out**: Open the comparison in a separate, themed window for a roomier view
+- **Replays the recorded network by default**: Preserve & Rerun reruns the failure with the network it recorded: each `fetch` / `XMLHttpRequest` call is answered from the baseline's recording, matched by method, URL and how many times the test had called it (in Firefox page loads too). The Compare tab then reruns the test against that same baseline as often as needed, with **Replay network** or **Rerun live** (the server answers), and highlights the one the latest run came from; Preserve & Rerun on that test then reruns the same way, so after Rerun live it reruns live. Read the two together: fails only when replayed, the recorded data caused it; fails only live, it was not the data; passes both ways, a timing race; fails both ways, the test or app is broken. Replay needs WebDriver BiDi (Chrome, Edge or Firefox); in Chrome and Edge page loads always reach the server. When the baseline recorded nothing the browser can be served, Preserve & Rerun reruns live instead and Replay network does not rerun, each with a notice saying why
 
 > Available across **WebdriverIO, Selenium WebDriver, and Nightwatch.js**. The rerun mechanism differs per framework (WDIO uses `--spec` + grep, Selenium substitutes a runner-specific filter flag like `--grep`/`--testNamePattern`, Nightwatch reads `DEVTOOLS_RERUN_LABEL`); the dashboard contract is identical.
+
+> Network order and clock skew: a request's position is worked out from the browser's clock and each command's from the test runner's. On a remote grid whose clocks differ, a request can land on the wrong side of a command and show an `order` difference that did not happen.
 
 ### 🌐 BiDi capture (browser console + JS exceptions + network)
 
@@ -146,7 +156,7 @@ Real-time capture of browser-side events through the WebDriver BiDi protocol —
 | **Selenium WebDriver** | `selenium-webdriver/bidi/{logInspector, networkInspector}` | On when available | Automatic; `ensureBidiCapability` sets `webSocketUrl=true` on the Builder |
 | **Nightwatch.js** | Same `selenium-webdriver/bidi` inspectors (Nightwatch ships selenium-webdriver internally) | Opt-in | `globals: nightwatchDevtools({ bidi: true })` + `desiredCapabilities: { webSocketUrl: true }` |
 
-When BiDi is active in Selenium or Nightwatch, the per-command Chrome performance-log network-capture path is gated off so requests don't appear twice in the dashboard. The attach + sink logic lives in `@wdio/devtools-core`'s `bidi.ts` — same module both adapters consume.
+When BiDi is active in Selenium or Nightwatch, the per-command Chrome performance-log network-capture path is gated off so requests don't appear twice in the dashboard. A fetch or XHR the page makes is listed once on every adapter: its BiDi row, with the driver's timing and headers, also carries the request and response bodies the page's own patch read, which BiDi does not report. A redirected call's request body goes on the row it was sent as and its response body on the row of the page it landed on. A page load or form submit's row carries the HTML it was answered with too: BiDi's events never include a body, so each adapter registers a WebDriver BiDi data collector when it attaches and reads each page's response from the browser (Chrome, Edge and Firefox; up to 10 MiB per page). Only HTML pages served as UTF-8 are read; a followed redirect, a PDF opened directly, scripts, stylesheets and images are listed without their content. The attach and sink logic lives in `@wdio/devtools-core` (`bidi-attach.ts`, `bidi.ts` and `page-bodies.ts`), the same modules both adapters consume.
 
 **Without BiDi: Safari, and every session Appium serves.** Neither driver exposes BiDi, so there the Network tab is filled by the page itself, through the same injected collector that records the DOM. It patches `fetch` / `XMLHttpRequest` (method, headers, status and body of each call the page makes) and reads the document's **Resource Timing** buffer: every load the browser made (the document, scripts, styles, images, fonts) with its timing phases and size, plus a status on Chromium. What Resource Timing cannot see are headers and bodies, and on Safari the status; each such row says so in its detail card, and its `trace.network` entry carries `_source: "resource-timing"`. When BiDi is serving the session, meaning it has delivered a network event and not merely accepted a subscription (Appium's BiDi shim accepts one and sends nothing), the Resource Timing rows are dropped at ingest so a request is listed once; Nightwatch's performance log, read after the page is drained, upgrades those rows in place with the headers and status it has. A native app session has no document, so it has no network capture at all. Only a device- or proxy-level capture outside the adapters can see that traffic.
 
@@ -240,6 +250,7 @@ The Python adapter (`selenium-devtools-py`) writes the same archive through the 
 | Cucumber Feature→Scenario→Step nesting | ◐ ¹⁴ | ✓ | ◐ ¹⁵ | ✕ ¹⁶ |
 | Assertion capture (`captureAssertions`) | ✓ | ◐ ¹⁷ | ◐ ¹⁸ | ✓ |
 | BiDi console / network capture | ✓ ¹⁹ | ✓ ¹⁹ | ◐ ²⁰ | ✓ ¹⁹ |
+| Page loads' and form submits' HTML in the Network tab (WebDriver BiDi) | ✓ | ✓ | ◐ ²⁰ | ✓ |
 | A11y tab + pick-locator overlay (trace player) | ✓ | ✓ | ✓ | ✓ |
 | Transcript + Copy-for-LLM (trace player) | ✓ | ✓ | ✓ | ✓ |
 | Typed passwords and credential headers masked and redacted (`maskInputs`, `maskSelectors`, `secrets`) | ✓ | ✓ | ✓ | ✓ |
@@ -391,7 +402,7 @@ The hash names a position in the trace, for a `?trace=` URL, a picked file and `
 | `traceFormat` | `'zip'` \| `'ndjson-directory'` | `'zip'` | Output layout. `'zip'` writes a single archive; `'ndjson-directory'` unpacks into `trace-<id>/`. |
 | `traceGranularity` | `'session'` \| `'spec'` \| `'test'` | `'session'` | `'session'` writes one trace per worker; `'spec'` one per spec file; `'test'` one per test into its own `<spec>-<title>-<browser>[-retryN]/trace.zip` folder — the smallest, most navigable artifacts, and the best pairing for a retention policy. |
 | `tracePolicy` | `'on'` \| `'retain-on-failure'` \| `'retain-on-first-failure'` \| `'on-first-retry'` \| `'on-all-retries'` \| `'retain-on-failure-and-retries'` | `'on'` | Which traces to keep. `'on'` keeps every trace; the rest keep only failing/retried tests — pairs well with `traceGranularity: 'test'`. |
-| `captureAssertions` | `boolean` | `true` | Capture assertions as action rows: `node:assert` (all adapters), WebdriverIO `expect(...)` matchers, and Nightwatch `browser.assert`/`verify`. Set `false` to opt out. |
+| `captureAssertions` | `boolean` | `true` | Capture assertions as action rows: `node:assert` (all adapters), WebdriverIO `expect(...)` matchers (a failing `expect` on a plain value too, such as `expect(text).toContain('x')`), and Nightwatch `browser.assert`/`verify`. Set `false` to opt out. |
 | `filmstrip` | `boolean` | `true` | Record a dense, continuous screencast *into* the trace for smooth scrubbing in the player (not just one frame per action). Dense frames sit alongside the per-action frames; thinned + content-addressed at export. Runs the screencast recorder (CDP push on Chrome, polling elsewhere). The polling recorder skips a tick while a command or a per-action capture holds the driver (once the newest frame is three intervals old it polls anyway, so the longest gap is about three intervals plus one screenshot; never during a click, typing or a capture), and keeps each per-action capture's screenshot as a frame, so its polls do not queue in front of the test. |
 | `maskInputs` | `boolean` | `true` | Mask password fields in the replayed page, and redact what was typed into them and credential header values from rows, network, console and the trace, live and trace mode alike; `false` turns both off. See [Password masking](#-password-masking) and [Secret redaction](#-secret-redaction). |
 | `maskSelectors` | `string[]` | `[]` | Also mask the text and value of every element these CSS selectors match in the replayed page. |
@@ -641,6 +652,7 @@ Common options (all optional):
 | `traceResources` | `'styles'` \| `'none'` | `'styles'` | Store stylesheets and fonts in the trace |
 | `screenshot` | `'off'` \| `'on'` \| `'only-on-failure'` | `'off'` | Per-test; needs `traceGranularity: 'test'` |
 | `video` | `'off'` \| `<tracePolicy>` | `'off'` | Per-test; needs `traceGranularity: 'test'` |
+| `warmReruns` | `boolean` | `true` | WebdriverIO, live mode: run the dashboard's reruns in a browser session kept open for each spec file |
 | `captureAssertions` | `boolean` | `true` | Capture assertions as action rows |
 | `maskInputs` | `boolean` | `true` | Mask password fields in the replayed page and redact typed passwords, credential headers and cookies from what is sent and written; `false` turns both off |
 | `maskSelectors` | `string[]` | `[]` | Also mask text and value under these selectors in the replayed page |
@@ -659,6 +671,10 @@ Common options (all optional):
 5. After the initial run, use the play buttons to rerun individual tests or suites
 6. Click stop anytime to terminate running tests
 7. Explore actions, metadata, console logs, and source in the workbench tabs
+
+WebdriverIO's watch mode (`wdio run wdio.conf.ts --watch`) reports every run to the same dashboard: when a spec file changes, its rerun attaches to the browser session the last run left open and shows as a fresh run.
+
+The dashboard's own reruns work the same way with WebdriverIO (`warmReruns`, on by default). The first rerun of a spec file starts a browser and keeps it open; every later rerun of that file attaches to it, so it starts no launcher, driver or browser and the page loads from the browser's cache. On the-internet.herokuapp.com's infinite-scroll demo a kept-session rerun reached its first command in about 1.5 s and finished in under 3 s, against about 4 s and 10 to 20 s for a rerun that starts everything. Before each such rerun the browser is reset: extra windows closed, cookies deleted, the storage of the origin the last run ended on cleared, and the page left on `about:blank`. The cache is kept. A rerun the kept session cannot serve starts as before: Run all, Cucumber, several capabilities, a runner other than the local one, a spec whose rerun is still running, or `warmReruns: false`. Stop ends the kept session, and closing the dashboard ends them all.
 
 ### Trace mode
 

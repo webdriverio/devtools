@@ -12,6 +12,9 @@ import { pairSteps } from '@components/workbench/compare/compareUtils.js'
 import type { DevtoolsTabs } from '@components/tabs.js'
 import type { DevtoolsWorkbench } from '@components/workbench.js'
 
+import { OPEN_DOCK_TAB_EVENT } from '@/controller/constants.js'
+
+import { settle } from '../support/mount.js'
 import { shadow, shadowAll, text, texts } from '../support/queries.js'
 import {
   DOCK_CACHE_ID,
@@ -355,6 +358,22 @@ describe('wdio-devtools-workbench', () => {
 
       expect([...dock.classList]).toContain('hidden')
       expect(shadowAll(workbench, RESTORE_DOCK)).toHaveLength(1)
+    })
+
+    it('opens a collapsed dock when a tab is asked open', async () => {
+      localStorage.setItem('toolbar', 'true')
+      const { dock, workbench } = await mountWorkbench()
+
+      window.dispatchEvent(
+        new CustomEvent(OPEN_DOCK_TAB_EVENT, {
+          detail: { label: 'Compare', whenMounted: true, key: 'spec-1' }
+        })
+      )
+      await settle(workbench)
+
+      expect([...dock.classList]).not.toContain('hidden')
+      expect(shadowAll(workbench, RESTORE_DOCK)).toHaveLength(0)
+      expect(localStorage.getItem('toolbar')).toBe('false')
     })
 
     it('collapses the actions sidebar to nothing', async () => {

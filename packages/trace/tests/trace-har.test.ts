@@ -30,6 +30,19 @@ describe('networkRequestToHar: what every entry carries', () => {
     expect(snapshot._source).toBeUndefined()
   })
 
+  it('takes the mime type from the content-type header when the row has no response', () => {
+    const { snapshot } = networkRequestToHar(
+      entry({
+        responseHeaders: { 'Content-Type': 'application/json; charset=utf-8' },
+        responseBody: '{"items":[]}'
+      })
+    )
+    expect(snapshot.response.content).toMatchObject({
+      mimeType: 'application/json; charset=utf-8',
+      text: '{"items":[]}'
+    })
+  })
+
   it('reports an unmeasured entry as one wait phase', () => {
     const { snapshot } = networkRequestToHar(entry())
     expect(snapshot.timings).toEqual({ send: 0, wait: 50, receive: 0 })

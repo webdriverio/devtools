@@ -39,7 +39,7 @@ describe.each(ADAPTERS.map((a) => a.id))('%s', (id) => {
         'the checker could not read this stream'
       ).toBeUndefined()
       expect(run?.truth.documents.length).toBe(3)
-      expect(run?.truth.requests.length).toBe(9)
+      expect(run?.truth.requests.length).toBe(12)
       expect(run?.unexplained).toEqual([])
       expect(run?.stale, 'a known gap no longer occurs: remove it').toEqual([])
     }

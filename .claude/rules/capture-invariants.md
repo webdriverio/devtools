@@ -12,7 +12,7 @@ Rules whose violation sites span adapters or sit in an adapter's session file. E
 ## Rules
 
 - Gate Resource Timing dedupe on a delivered BiDi network event (core `buildBidiSinks` sets `bidiNetworkObserved`; service `#bidiNetworkObserved`; Python `stats["observed"]`), never on `bidiActive` or `browser.isBidi`. Why: Appium 3.7 XCUITest attaches BiDi inspectors that deliver nothing, and the subscription gate left zero network rows.
-  Selenium passes the same latch as `skipNetworkRequests`; its console gate is `bidiConsoleObserved`.
+  Selenium passes the same latch as `skipResourceTimingRequests`, as the service and Nightwatch do; its console gate is `bidiConsoleObserved`.
 - Keep the `<script>` injection branches gated on `SessionCapturer.preloadRegistered`, not deleted. Why: they are the only capture without BiDi, and a missing collector is the fallback's only "document replaced" signal, which the preload makes permanently false.
 - On Nightwatch's session re-arm (`session-init.ts` `armCaptureForSession`), register the collector preload with `script.addPreloadScript` before the BiDi attach, sequentially. Why: behind the attach the network subscribe took 6.2 s while the triggering command navigated, so registration landed after its own document was born.
 - Selenium's `initPerDriverCapture` may register the preload inside its `Promise.all` only on selenium-webdriver versions whose `getBidi()` caches the connection before awaiting. Why: 4.52.0 caches the promise; 4.27.0 awaits `getCapabilities` before assigning, so two websockets open and `quit()` closes one.

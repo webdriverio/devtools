@@ -28,7 +28,10 @@ from selenium_devtools import (
     frames,
     input_masking,
     instrumentation,
+    network_replay,
+    network_twins,
     output_dir,
+    page_bodies,
     page_resources,
     performance,
     read_value_locators,
@@ -68,6 +71,19 @@ RUNNERS = {
     "secretRedaction",
     "typedSecret",
     "popupBidiHang",
+    "replayAnswers",
+    "replaysPageLoads",
+    "replayUrls",
+    "baselineResponsesPath",
+    "replayBidiParams",
+    "networkTwin",
+    "networkTwinPairing",
+    "redirectTarget",
+    "redirectHop",
+    "redirectKeepsBody",
+    "keepsPageBody",
+    "pageBodyText",
+    "pageLoadNavigation",
     "networkRowId",
     "failedAfterResponse",
     "drainRounds",
@@ -305,6 +321,15 @@ class _Transport:
         pass
 
 
+class _RecordingSink(_Transport):
+    def __init__(self) -> None:
+        self.sent: List[Any] = []
+
+    def send_json(self, scope: str, data: Any) -> bool:
+        self.sent.append((scope, data))
+        return True
+
+
 class TestCommandRowId(unittest.TestCase):
     def test_cases(self):
         section = SECTIONS["commandRowId"]
@@ -532,6 +557,136 @@ class TestResourceUrlKey(unittest.TestCase):
         for case in _cases("resourceUrlKey"):
             with self.subTest(case["name"]):
                 self.assertEqual(page_resources.url_key(case["url"]), case["expect"])
+
+
+class TestReplaysPageLoads(unittest.TestCase):
+    def test_cases(self):
+        for case in _cases("replaysPageLoads"):
+            with self.subTest(case["name"]):
+                self.assertEqual(network_replay.replays_page_loads(case["capabilities"]), case["expect"])
+
+
+class TestReplayUrls(unittest.TestCase):
+    def test_cases(self):
+        for case in _cases("replayUrls"):
+            with self.subTest(case["name"]):
+                self.assertEqual(network_replay.ReplayResponder(case["responses"]).urls(case["pageLoads"]), case["expect"])
+
+
+class TestReplayAnswers(unittest.TestCase):
+    def test_cases(self):
+        for case in _cases("replayAnswers"):
+            with self.subTest(case["name"]):
+                responder = network_replay.ReplayResponder(case["responses"])
+                served = []
+                for step in case["steps"]:
+                    if step[0] == "start":
+                        responder.start_test()
+                    else:
+                        answer = responder.answer(step[1], step[2])
+                        served.append(answer["body"] if answer else None)
+                self.assertEqual(served, case["expect"])
+
+
+class TestReplayBidiParams(unittest.TestCase):
+    def test_cases(self):
+        for case in _cases("replayBidiParams"):
+            with self.subTest(case["name"]):
+                if case["fn"] == "addInterceptParams":
+                    got = network_replay.add_intercept_params(case["input"])
+                elif case["fn"] == "provideResponseParams":
+                    got = network_replay.provide_response_params(case["input"]["request"], case["input"]["response"])
+                else:
+                    got = network_replay.blocked_request_of(case["input"])
+                self.assertEqual(got, case["expect"])
+
+
+class TestBaselineResponsesPath(unittest.TestCase):
+    def test_cases(self):
+        for case in _cases("baselineResponsesPath"):
+            with self.subTest(case["name"]):
+                self.assertEqual(network_replay.responses_path(case["testUid"]), case["expect"])
+class TestNetworkTwin(unittest.TestCase):
+    def test_cases(self):
+        for case in _cases("networkTwin"):
+            with self.subTest(case["name"]):
+                self.assertEqual(network_twins.is_network_twin(case["page"], case["driver"]), case["expect"])
+
+
+class TestNetworkTwinPairing(unittest.TestCase):
+    def test_cases(self):
+        for case in _cases("networkTwinPairing"):
+            with self.subTest(case["name"]):
+                stats: Dict[str, Any] = {"pending": {}}
+                for d in case["drivers"]:
+                    network_twins.remember_finalized(
+                        stats,
+                        {
+                            "request_id": d["id"],
+                            "url": d["url"],
+                            "method": d["method"],
+                            "timestamp": d["wallTime"],
+                            "start_time": d["wallTime"],
+                            "wall_time": d["wallTime"],
+                            "request_type": "fetch",
+                            "end_time": d.get("endTime"),
+                            "status": d.get("status"),
+                            "response_headers": d.get("responseHeaders"),
+                        },
+                    )
+                transport = _RecordingSink()
+                network_twins.fold_page_bodies(stats, capturer.SessionCapturer(transport), case["pages"])
+                folds = [
+                    [row["id"], row.get("requestBody"), row.get("responseBody")]
+                    for _, rows in transport.sent
+                    for row in rows
+                ]
+                self.assertEqual(folds, case["expect"])
+
+
+class TestRedirectHop(unittest.TestCase):
+    def test_cases(self):
+        for case in _cases("redirectHop"):
+            with self.subTest(case["name"]):
+                self.assertEqual(network_twins.is_redirect_hop(case["from"], case["next"]), case["expect"])
+
+
+class TestKeepsPageBody(unittest.TestCase):
+    def test_cases(self):
+        for case in _cases("keepsPageBody"):
+            with self.subTest(case["name"]):
+                self.assertEqual(page_bodies.keeps_page_body(case["navigation"], case["row"]), case["expect"])
+
+
+class TestPageLoadNavigation(unittest.TestCase):
+    def test_cases(self):
+        for case in _cases("pageLoadNavigation"):
+            with self.subTest(case["name"]):
+                navigation = case["navigation"]
+                if isinstance(navigation, dict):
+                    navigation = type("Wrapper", (), navigation)()
+                self.assertEqual(page_bodies.navigation_id_of(navigation), case["expect"])
+
+
+class TestPageBodyText(unittest.TestCase):
+    def test_cases(self):
+        for case in _cases("pageBodyText"):
+            with self.subTest(case["name"]):
+                self.assertEqual(page_bodies.bytes_text(case["bytes"]), case["expect"])
+
+
+class TestRedirectKeepsBody(unittest.TestCase):
+    def test_cases(self):
+        for case in _cases("redirectKeepsBody"):
+            with self.subTest(case["name"]):
+                self.assertEqual(network_twins.redirect_keeps_body(case["row"]), case["expect"])
+
+
+class TestRedirectTarget(unittest.TestCase):
+    def test_cases(self):
+        for case in _cases("redirectTarget"):
+            with self.subTest(case["name"]):
+                self.assertEqual(network_twins.redirect_target(case["row"]), case["expect"])
 
 
 class TestCaptureGate(unittest.TestCase):

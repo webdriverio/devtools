@@ -6,6 +6,7 @@ import logger from '@wdio/logger'
 import {
   isPageResource,
   isResourceReRead,
+  networkRequestOverlaps,
   replaceCommandIndex,
   type ActionSnapshot,
   type Metadata
@@ -22,13 +23,17 @@ import type {
   TimeWindowNode
 } from './baseline/types.js'
 import {
+  browserNameOf,
   freshRun,
   toMs,
   pickMin,
   pickMax,
   withValidNativeSource
 } from './baseline/utils.js'
-import { commandsForNode } from './baseline/command-attribution.js'
+import {
+  commandsForNode,
+  previousAttemptCommands
+} from './baseline/command-attribution.js'
 
 export type { PreservedAttempt, PreservedStep } from './baseline/types.js'
 
@@ -247,6 +252,18 @@ class BaselineStore {
     this.#updateNode(uid, 'test', n, [])
   }
 
+  #previousAttemptCommands(previous: TimeWindowNode): Set<CommandLogLike> {
+    if (previous.start === undefined || previous.end === undefined) {
+      return new Set()
+    }
+    return previousAttemptCommands(
+      previous,
+      this.#activeRun.nodes,
+      this.#activeRun.commands,
+      { start: previous.start, end: previous.end }
+    )
+  }
+
   #updateNode(
     uid: string,
     kind: 'suite' | 'test',
@@ -267,10 +284,12 @@ class BaselineStore {
     // A test re-executing (rerun, or a framework retry of a failed test) starts
     // a new attempt. Drop its previous attempt's commands so a preserve keeps
     // only the latest run — other tests' commands (accumulated across session
-    // changes within one run) are left intact.
+    // changes within one run) are left intact. By tag and by the previous
+    // attempt's window, since an adapter's tag is not always the row's uid.
     if (isNewRun && kind === 'test') {
+      const stale = this.#previousAttemptCommands(existing)
       this.#activeRun.commands = this.#activeRun.commands.filter(
-        (c) => c.testUid !== uid
+        (c) => c.testUid !== uid && !stale.has(c)
       )
     }
 
@@ -298,6 +317,11 @@ class BaselineStore {
       end: nextEnd,
       state: nextState,
       error: nextError,
+      // Kept once the node ends, so a later session does not relabel it.
+      browserName:
+        existing?.end !== undefined && !isNewRun
+          ? existing.browserName
+          : (browserNameOf(this.#activeRun.metadata) ?? existing?.browserName),
       childUids: childUids.length > 0 ? childUids : (existing?.childUids ?? [])
     })
   }
@@ -458,11 +482,6 @@ class BaselineStore {
     }
     const inWindow = (t: number | undefined) =>
       t !== undefined && t >= window.start && t <= window.end
-    const inWindowSpan = (start?: number, end?: number) => {
-      const s = start ?? end ?? 0
-      const e = end ?? start ?? Date.now()
-      return e >= window.start && s <= window.end
-    }
     const steps: PreservedStep[] = []
     this.#collectStepsRecursive(node, steps)
     return {
@@ -477,10 +496,11 @@ class BaselineStore {
         inWindow(c.timestamp)
       ),
       networkRequests: this.#activeRun.networkRequests.filter((r) =>
-        inWindowSpan(r.startTime ?? r.timestamp, r.endTime)
+        networkRequestOverlaps(r, window)
       ),
       mutations: this.#activeRun.mutations.filter((m) => inWindow(m.timestamp)),
-      sources: { ...this.#activeRun.sources }
+      sources: { ...this.#activeRun.sources },
+      browserName: node.browserName
     }
   }
 
@@ -537,6 +557,20 @@ class BaselineStore {
 
   get(uid: string): PreservedAttempt | undefined {
     return this.#baselines.get(uid)
+  }
+
+  /** Records whether the rerun compared with this baseline replayed its network; undefined when none is preserved or nothing changed. A fresh baseline has no kind yet, so its first rerun, live or replayed, is recorded: Preserve & Rerun reads it. */
+  setNetworkReplayed(
+    uid: string,
+    replayed: boolean
+  ): PreservedAttempt | undefined {
+    const baseline = this.#baselines.get(uid)
+    if (!baseline || baseline.networkReplayed === replayed) {
+      return undefined
+    }
+    const marked = { ...baseline, networkReplayed: replayed }
+    this.#baselines.set(uid, marked)
+    return marked
   }
 
   getPair(uid: string, scope: 'test' | 'suite' = 'test') {
