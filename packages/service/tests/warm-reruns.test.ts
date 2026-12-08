@@ -10,6 +10,7 @@ import {
   WarmReruns,
   endKeptSession,
   resolveModuleEntry,
+  startsOwnDriver,
   type Runner,
   type RunnerWorker
 } from '../src/warm-reruns.js'
@@ -124,6 +125,48 @@ describe('WarmReruns', () => {
       'before its browser session started'
     )
     expect(runner.run).toHaveBeenCalledTimes(2)
+  })
+
+  it('ends the kept session of a rerun that failed to attach, so its browser is not left open', async () => {
+    const { warm, worker } = setup()
+    await warm.run(request(), onEarlyExit)
+    ends(worker, { started: true })
+    await warm.run(request(), onEarlyExit)
+
+    ends(worker, { started: false })
+
+    await vi.waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        'http://localhost:9515/session/session-1',
+        expect.objectContaining({ method: 'DELETE' })
+      )
+    )
+  })
+
+  it('ends a kept session on a driver the user runs without stopping that driver', async () => {
+    const worker = fakeWorker('session-1')
+    const runner: Runner = {
+      initialize: vi.fn(async () => undefined),
+      run: vi.fn(async () => worker)
+    }
+    const warm = new WarmReruns(
+      { hostname: 'localhost', port: 9515 },
+      CONFIG_FILE,
+      CAPABILITY,
+      async () => runner
+    )
+    await warm.run(request(), onEarlyExit)
+
+    await warm.shutdown()
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      'http://localhost:9515/session/session-1',
+      expect.objectContaining({ method: 'DELETE' })
+    )
+    expect(fetchMock).not.toHaveBeenCalledWith(
+      'http://localhost:9515/shutdown',
+      expect.anything()
+    )
   })
 
   it("starts a spec's first rerun in a worker of its own, keeping its session open when it exits", async () => {
@@ -315,7 +358,8 @@ describe('endKeptSession', () => {
   it('sends no /shutdown to a driver on another host, such as a grid', async () => {
     await endKeptSession(
       { hostname: 'grid.example.com', port: 4444, path: '/wd/hub' },
-      's-1'
+      's-1',
+      true
     )
 
     expect(fetchMock).toHaveBeenCalledTimes(1)
@@ -336,7 +380,8 @@ describe('endKeptSession', () => {
         key: 'secret',
         headers: { 'x-team': 'qa' }
       },
-      's-1'
+      's-1',
+      false
     )
 
     expect(fetchMock).toHaveBeenCalledWith(
@@ -351,11 +396,21 @@ describe('endKeptSession', () => {
     )
   })
 
+  it('sends no /shutdown to a local driver WebdriverIO did not start', async () => {
+    await endKeptSession({ hostname: 'localhost', port: 9515 }, 's-1', false)
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(fetchMock).toHaveBeenCalledWith(
+      'http://localhost:9515/session/s-1',
+      expect.objectContaining({ method: 'DELETE' })
+    )
+  })
+
   it('resolves when the driver refuses the delete, without stopping the run', async () => {
     fetchMock.mockResolvedValue(new Response(null, { status: 401 }))
 
     await expect(
-      endKeptSession({ hostname: 'hub.example.com', port: 4444 }, 's-1')
+      endKeptSession({ hostname: 'hub.example.com', port: 4444 }, 's-1', false)
     ).resolves.toBeUndefined()
   })
 
@@ -363,8 +418,27 @@ describe('endKeptSession', () => {
     fetchMock.mockRejectedValue(new Error('ECONNREFUSED'))
 
     await expect(
-      endKeptSession({ hostname: 'localhost', port: 9515 }, 's-1')
+      endKeptSession({ hostname: 'localhost', port: 9515 }, 's-1', true)
     ).resolves.toBeUndefined()
+  })
+})
+
+describe('startsOwnDriver', () => {
+  it('is true for options that name no driver, as WebdriverIO then starts one', () => {
+    expect(startsOwnDriver({})).toBe(true)
+    expect(
+      startsOwnDriver({ protocol: 'http', hostname: 'localhost', path: '/' })
+    ).toBe(true)
+  })
+
+  it.each([
+    ['a port', { port: 9515 }],
+    ['another host', { hostname: 'grid.example.com' }],
+    ['another protocol', { protocol: 'https' }],
+    ['another path', { path: '/wd/hub' }],
+    ['cloud credentials', { user: 'me', key: 'secret' }]
+  ])('is false for options naming %s', (_, options) => {
+    expect(startsOwnDriver(options)).toBe(false)
   })
 })
 

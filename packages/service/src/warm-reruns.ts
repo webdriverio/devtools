@@ -143,13 +143,31 @@ function driverHeaders(
 }
 
 /**
- * Ends a kept session on its driver with WebDriver's Delete Session, then stops a local driver: it outlives the worker
- * that started it, which is what kept the session open. ChromeDriver and EdgeDriver answer `/shutdown`; a remote
- * grid is never sent it, and a driver without the endpoint keeps running.
+ * Whether WebdriverIO starts the session's driver itself: only when its options name no driver to connect to, the
+ * rule `definesRemoteDriver` in @wdio/utils applies (not exported). A driver the user started is not this service's
+ * to stop.
+ */
+export function startsOwnDriver(options: Record<string, unknown>): boolean {
+  const { protocol, hostname, port, path: basePath, user, key } = options
+  const remote =
+    (Boolean(protocol) && protocol !== 'http') ||
+    (Boolean(hostname) && hostname !== 'localhost') ||
+    Boolean(port) ||
+    (Boolean(basePath) && basePath !== '/') ||
+    Boolean(user && key)
+  return !remote
+}
+
+/**
+ * Ends a kept session on its driver with WebDriver's Delete Session, then, when WebdriverIO started that driver
+ * (`stopDriver`), stops it: it outlives the worker that started it, which is what kept the session open. ChromeDriver
+ * and EdgeDriver answer `/shutdown`; a remote grid or a driver the user runs is never sent it, and a driver without
+ * the endpoint keeps running.
  */
 export async function endKeptSession(
   connection: Record<string, unknown>,
-  sessionId: string
+  sessionId: string,
+  stopDriver: boolean
 ): Promise<void> {
   const { hostname, port, protocol, path: basePath } = connection
   if (typeof hostname !== 'string' || !port) {
@@ -172,7 +190,7 @@ export async function endKeptSession(
         `kept session ${sessionId} may still be open: its driver answered ${response.status}`
       )
     }
-    if (LOCAL_HOSTS.has(hostname)) {
+    if (stopDriver && LOCAL_HOSTS.has(hostname)) {
       await fetch(`${root}shutdown`, { signal: AbortSignal.timeout(2000) })
     }
   } catch (error) {
@@ -197,6 +215,8 @@ export class WarmReruns implements WarmRerunHandler {
   #started = 0
   /** Counts stops and shutdowns, so a rerun still starting when one came does not start after it. */
   #stops = 0
+  /** Read from the user's config before any worker fills in the driver it started. */
+  #ownsDriver: boolean
 
   constructor(
     config: RunnerConfig,
@@ -210,6 +230,10 @@ export class WarmReruns implements WarmRerunHandler {
     this.#configFile = configFile
     this.#capability = capability
     this.#load = load
+    this.#ownsDriver = startsOwnDriver({
+      ...config,
+      ...(capability as Record<string, unknown>)
+    })
   }
 
   async run(
@@ -298,7 +322,7 @@ export class WarmReruns implements WarmRerunHandler {
 
   /**
    * A run that ends before its session starts could not open or reach the spec's browser (it closed, or its driver
-   * went): the slot is dropped, so the spec's next rerun starts a fresh one, and the dashboard is told.
+   * went): the slot is dropped and its session ended, so the spec's next rerun starts a fresh one, and the dashboard is told.
    */
   #watchRun(
     specFile: string,
@@ -312,8 +336,10 @@ export class WarmReruns implements WarmRerunHandler {
     worker.on('message', onMessage)
     worker.once('exit', ({ exitCode }) => {
       worker.off('message', onMessage)
-      if (!started && this.#slots.get(specFile)?.worker === worker) {
-        this.#slots.delete(specFile)
+      const slot = this.#slots.get(specFile)
+      if (!started && slot?.worker === worker) {
+        // An attaching rerun that failed still leaves the kept browser open, and nothing would find it after this.
+        void this.#end(specFile, slot)
         onEarlyExit(
           `Rerun exited before its browser session started (exit code ${String(exitCode)})`
         )
@@ -347,7 +373,7 @@ export class WarmReruns implements WarmRerunHandler {
   async #end(specFile: string, { worker }: Slot): Promise<void> {
     this.#slots.delete(specFile)
     if (worker.sessionId) {
-      await endKeptSession(worker.config, worker.sessionId)
+      await endKeptSession(worker.config, worker.sessionId, this.#ownsDriver)
     }
   }
 }
