@@ -31,7 +31,7 @@ export function markAssertionChecked(): void {
 const isThenable = (value: unknown): value is PromiseLike<unknown> =>
   typeof (value as { then?: unknown } | null)?.then === 'function'
 
-/** Only the outermost call records (chai methods call one another); a thenable is watched, not replaced, as chai-as-promised chains on it. */
+/** Only the outermost call records (chai methods call one another); its row takes its time and element when it starts. */
 export function runAssertion<T>(
   emitters: () => AssertEmitters,
   run: () => T,
@@ -40,13 +40,14 @@ export function runAssertion<T>(
   if (insideAssertion.getStore()) {
     return run()
   }
+  const recorder = emitters()
   const scope: AssertionScope = { checked: false }
   const settle = (error: unknown, threw: boolean) => {
     const soft = threw ? undefined : options.softFailure?.()
     if (threw || soft !== undefined) {
-      emitters().failed(threw ? error : soft)
+      recorder.failed(threw ? error : soft)
     } else if (!options.onlyIfChecked || scope.checked) {
-      emitters().passed()
+      recorder.passed()
     }
   }
   return insideAssertion.run(scope, () => {
@@ -57,16 +58,39 @@ export function runAssertion<T>(
       settle(err, true)
       throw err
     }
-    if (isThenable(result)) {
-      // Both outcomes are handled here, so this branch never leaves a rejection unhandled; the caller's still can.
-      Promise.resolve(result).then(
-        () => settle(undefined, false),
-        (err: unknown) => settle(err, true)
-      )
-    } else {
+    if (!isThenable(result)) {
       settle(undefined, false)
+      return result
     }
-    return result
+    // The caller gets the settled promise, so a failure nobody awaits is still an unhandled rejection.
+    const settled = Promise.resolve(result).then(
+      (value) => {
+        settle(undefined, false)
+        return value
+      },
+      (err: unknown) => {
+        settle(err, true)
+        throw err
+      }
+    )
+    return (
+      result instanceof Promise ? settled : withThen(result, settled)
+    ) as T
+  })
+}
+
+/** chai-as-promised chains on its own thenable assertion (`.fulfilled.and.notify`), so only its promise methods are ours. */
+function withThen<T extends object>(thenable: T, settled: Promise<unknown>): T {
+  const methods: Record<string | symbol, unknown> = {
+    then: settled.then.bind(settled),
+    catch: settled.catch.bind(settled),
+    finally: settled.finally.bind(settled)
+  }
+  return new Proxy(thenable, {
+    get: (target, prop, receiver) =>
+      Object.hasOwn(methods, prop)
+        ? methods[prop]
+        : Reflect.get(target, prop, receiver)
   })
 }
 

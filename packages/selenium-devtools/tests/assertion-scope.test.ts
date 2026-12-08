@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import type { AssertEmitters } from '@wdio/devtools-core'
 import {
   markAssertionChecked,
@@ -44,12 +44,33 @@ describe('runAssertion', () => {
     expect(outcomes).toEqual(['passed', 'failed: late'])
   })
 
-  it('returns a thenable as it is rather than a promise of its own', async () => {
+  it("keeps a custom thenable's own members, so its chains still work, and records once it settles", async () => {
     const { outcomes, emitters } = recorder()
-    const thenable = Object.assign(Promise.resolve('ok'), { and: 'chain' })
-    expect(runAssertion(emitters, () => thenable)).toBe(thenable)
-    await thenable
+    const thenable = {
+      and: 'chain',
+      then: (resolve: (v: string) => void) => resolve('ok')
+    }
+    const returned = runAssertion(emitters, () => thenable)
+    expect(returned.and).toBe('chain')
+    expect(await returned).toBe('ok')
     expect(outcomes).toEqual(['passed'])
+  })
+
+  it('leaves a failure nobody awaits an unhandled rejection, as it was unwrapped', async () => {
+    const { emitters } = recorder()
+    const others = process.listeners('unhandledRejection')
+    process.removeAllListeners('unhandledRejection')
+    const unhandled: unknown[] = []
+    process.on('unhandledRejection', (reason) => unhandled.push(reason))
+    try {
+      const boom = new Error('not awaited')
+      void runAssertion(emitters, () => Promise.reject(boom))
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      expect(unhandled).toEqual([boom])
+    } finally {
+      process.removeAllListeners('unhandledRejection')
+      others.forEach((listener) => process.on('unhandledRejection', listener))
+    }
   })
 
   it('records only the outermost call, including one made after an await', async () => {
@@ -79,10 +100,17 @@ describe('runAssertion', () => {
     expect(outcomes).toEqual(['failed: snapshot differs'])
   })
 
-  it('builds no emitters for a call that records nothing', () => {
-    const emitters = vi.fn()
-    runAssertion(emitters, () => undefined, { onlyIfChecked: true })
-    expect(emitters).not.toHaveBeenCalled()
+  it('builds the emitters when the call starts, so a row takes its start and not its end', async () => {
+    const order: string[] = []
+    const emitters = (): AssertEmitters => {
+      order.push('emitters')
+      return { passed: () => order.push('passed'), failed: () => {} }
+    }
+    await runAssertion(emitters, async () => {
+      order.push('ran')
+      await Promise.resolve()
+    })
+    expect(order).toEqual(['emitters', 'ran', 'passed'])
   })
 })
 

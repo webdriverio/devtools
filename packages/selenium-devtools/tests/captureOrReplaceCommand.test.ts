@@ -87,6 +87,33 @@ describe('captureOrReplaceCommand', () => {
     }
   })
 
+  it('keeps each call of the same assertion in a loop as a row of its own, and a retry after it unfolded', async () => {
+    const capturer = new SessionCapturer({})
+    const retryTracker = new RetryTracker()
+    const capture = (cmd: CapturedCommand) =>
+      captureOrReplaceCommand({ capturer, retryTracker, test, cmd })
+    try {
+      const assertion = command({
+        command: 'expect.not.toBe',
+        args: [0],
+        result: 'passed',
+        fromElement: false
+      })
+      await capture(command())
+      await capture(assertion)
+      await capture({ ...assertion, timestamp: 2_000 })
+      await capture(command({ timestamp: 3_000 }))
+      expect(capturer.commandsLog.map((row) => row.command)).toEqual([
+        'click',
+        'expect.not.toBe',
+        'expect.not.toBe',
+        'click'
+      ])
+    } finally {
+      capturer.cleanup()
+    }
+  })
+
   it('stamps the retry attempt on rows captured during a retried attempt only', async () => {
     const capturer = new SessionCapturer({})
     const retryTracker = new RetryTracker()
