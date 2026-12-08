@@ -535,7 +535,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     scenario?: { steps?: readonly { id?: string }[] },
     result?: { error?: unknown; passed?: boolean }
   ) {
-    await this.#closeOpenWaits(result?.error, Date.now())
+    await this.#closeOpenRows(result?.error, Date.now())
     // Before the step is cleared, so a plain-value matcher's row nests in its step.
     await this.#assertionTracker.handleOutcome(result?.error)
     this.#currentStepUid = undefined
@@ -578,7 +578,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
   ) {
     // Read before the hook settle below, which is the service's teardown, not the scenario's.
     const endTime = Date.now()
-    await this.#closeOpenWaits(result?.error, endTime)
+    await this.#closeOpenRows(result?.error, endTime)
     const { uri, name, astNodeIds } = world?.pickle ?? {}
     const uid =
       uri && name ? cucumberScenarioUid(uri, name, astNodeIds) : undefined
@@ -601,7 +601,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     result?: TestOutcomeResult
   ) {
     const endTime = Date.now()
-    await this.#closeOpenWaits(result?.error, endTime)
+    await this.#closeOpenRows(result?.error, endTime)
     await this.#assertionTracker.handleOutcome(result?.error)
     const testTitle = test?.fullTitle || test?.title
     const uid = testTitle ? testMetadataUid(test?.file, testTitle) : undefined
@@ -802,15 +802,15 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     return undefined
   }
 
-  /** Before the outcome marks a row and the slice is flushed, so the wait carries the failure rather than its last poll. */
-  async #closeOpenWaits(error: unknown, endedAt: number) {
+  /** Before the outcome marks a row and the slice is flushed, so a wait or page load carries the failure rather than its last poll. */
+  async #closeOpenRows(error: unknown, endedAt: number) {
     if (!(await this.#hooksInFlight.settled(HOOKS_SETTLE_TIMEOUT_MS))) {
       log.warn(
         `a command hook was still running ${HOOKS_SETTLE_TIMEOUT_MS} ms after its test ended`
       )
     }
-    for (const id of this.#commandStack.takeOpenWaits()) {
-      this.#sessionCapturer.closeOpenWait(id, error, endedAt)
+    for (const id of this.#commandStack.takeOpenRows()) {
+      this.#sessionCapturer.closeOpenRow(id, error, endedAt)
     }
   }
 
@@ -847,6 +847,26 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     this.#commandStack.open(frame, id, frames, args)
   }
 
+  /** Shows a page-changing command in the live dashboard as soon as it starts: it waits on the page, which can take seconds. */
+  #openIfPageChange(frame: CommandFrame, args: unknown[]) {
+    if (
+      !startsBackend(this.#options.mode) ||
+      !PAGE_TRANSITION_COMMANDS.includes(frame.command) ||
+      isWaitCommand(frame.command)
+    ) {
+      return
+    }
+    frame.rowId = this.#sessionCapturer.openCommand({
+      command: frame.command,
+      args,
+      timestamp: frame.startTimestamp,
+      startTime: frame.startTimestamp,
+      callSource: frame.callSource,
+      testUid: this.#currentTestUid,
+      stepUid: this.#currentStepUid
+    })
+  }
+
   /** Pushes the frame of a command that will be a row, opening it when it is a wait; true for a top-level user command. */
   #enterCommand(
     command: string,
@@ -872,6 +892,9 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     )
     if (entered) {
       this.#openIfWait(entered.frame, args, entered.frames)
+      if (parentId === undefined) {
+        this.#openIfPageChange(entered.frame, args)
+      }
     }
     return Boolean(entered) && parentId === undefined
   }

@@ -385,7 +385,11 @@ def main() -> int:
     data_keys = _trace_log_keys(types_ts)
     runner_ids = _test_runner_ids(types_ts)
     page_source_key = _page_source_key(types_ts)
-    collector_path = _collector_path((shared / "src" / "collector.ts").read_text())
+    collector_ts = (shared / "src" / "collector.ts").read_text()
+    collector_path = _collector_path(collector_ts)
+    drain_rounds = re.search(r"export const MAX_TRACE_DRAIN_ROUNDS = ([0-9_]+)", collector_ts)
+    if not drain_rounds:
+        raise SystemExit("could not find `MAX_TRACE_DRAIN_ROUNDS` in shared/collector.ts")
     element_scripts_path = _element_scripts_path(
         (shared / "src" / "element-scripts.ts").read_text()
     )
@@ -517,6 +521,7 @@ def main() -> int:
         f"PAGE_RESOURCE_SETTLE_POLL_S = {page_resources['PAGE_RESOURCE_SETTLE_POLL_MS'] / 1000}",
         f"MAX_STORED_RESOURCE_KEYS = {page_resources['MAX_STORED_RESOURCE_KEYS']}",
         f"SCREENCAST_POLL_INTERVAL_MS = {screencast_poll_interval_ms}",
+        f"MAX_TRACE_DRAIN_ROUNDS = {int(drain_rounds.group(1).replace('_', ''))}",
         "",
     ]
     pkg = shared.parent / "selenium-devtools-py" / "src" / "selenium_devtools"

@@ -140,8 +140,11 @@ export class PageResourceCollector {
     return true
   }
 
-  /** Called by a drain; a drain that names no mode leaves reads unstarted and returns nothing. */
-  drain(opts: TraceDrainOptions | undefined): PageResourceDrain | undefined {
+  /** Called by a drain; a drain that names no mode leaves reads unstarted and returns nothing. Without `take`, finished reads wait for the next drain. */
+  drain(
+    opts: TraceDrainOptions | undefined,
+    take = true
+  ): PageResourceDrain | undefined {
     if (opts?.resources !== 'styles') {
       return undefined
     }
@@ -152,7 +155,7 @@ export class PageResourceCollector {
     this.#pump()
     const pageResources: PageResource[] = []
     let bytes = 0
-    while (this.#done.length > 0) {
+    while (take && this.#done.length > 0) {
       const next = this.#done[0]
       if (
         pageResources.length > 0 &&

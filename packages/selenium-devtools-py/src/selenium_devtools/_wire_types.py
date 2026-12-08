@@ -84,6 +84,7 @@ class CommandLog(_CommandLogRequired, total=False):
     point: CommandLogPoint
     selector: str
     callId: str
+    running: bool
 
 
 class CommandLogPoint(TypedDict):
