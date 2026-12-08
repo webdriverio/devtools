@@ -349,6 +349,23 @@ describe('DevtoolsService — expect.* assertion rows', () => {
     expect(capturer.failLastAction).not.toHaveBeenCalled()
   })
 
+  it('points a plain-value failure at no element an earlier command resolved', async () => {
+    const service = new DevToolsHookService({ mode: 'live' })
+    await service.before({} as never, [], mockBrowser)
+
+    await service.afterTest({ file: '/s.ts' } as never, undefined, {
+      error: plainMatcherError()
+    } as never)
+
+    // The capturer's saved selector is cleared before the row takes it.
+    const cleared = capturer.beginAssertionSelector.mock.invocationCallOrder
+    const recorded = capturer.captureMatcherCommand.mock.invocationCallOrder[0]!
+    expect(cleared.some((order) => order < recorded)).toBe(true)
+    expect(capturer.captureMatcherCommand.mock.calls[0]![0].selector).toBe(
+      undefined
+    )
+  })
+
   it('records a plain-value failure that ends a test after the test caught an earlier matcher failure', async () => {
     capturer.coalesceAssertionIntoLastRead.mockReturnValue(true)
     const service = new DevToolsHookService({ mode: 'live' })

@@ -211,6 +211,8 @@ export class AssertionTracker {
     )
     if (plainMatcher) {
       plainMatcher.stepUid = this.#ctx.getStepUid()
+      // An expect on a plain value resolves no element: an element an earlier command resolved is not its target.
+      this.#ctx.getCapturer().beginAssertionSelector()
       this.#noteFailure(plainMatcher)
       // Mocha runs afterEach hooks first: one that reloaded the session left a page this assertion never saw.
       await this.#recordFreshRow(plainMatcher, !this.#ctx.sessionReplaced())
