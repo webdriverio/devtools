@@ -15,6 +15,7 @@ import type {
   TestStatus
 } from '@components/sidebar/types.js'
 import { requestBaselineRerun } from '@/controller/baseline-api.js'
+import { OPEN_DOCK_TAB_EVENT } from '@/controller/constants.js'
 import {
   baselineContext,
   metadataContext,
@@ -1036,6 +1037,69 @@ describe('wdio-devtools-sidebar-explorer', () => {
       })
       expect(requests[1]?.body.preserveBaseline).toBe(true)
       expect(requests[1]?.body.replayFrom).toBe(mixedStateRun.failing.uid)
+    })
+
+    it('selects the preserved test and asks for Compare once it is preserved', async () => {
+      recordBackend()
+      const explorer = await mountExplorer(
+        mixedStateRun.registry,
+        mochaMetadata
+      )
+      const selected: string[] = []
+      const onSelect = (event: Event) =>
+        selected.push((event as CustomEvent<string>).detail)
+      document.addEventListener('app-test-select', onSelect)
+
+      try {
+        const opened = await capture<{
+          label: string
+          whenMounted: boolean
+          key: string
+        }>(window, OPEN_DOCK_TAB_EVENT, () =>
+          shadow(
+            rowByUid(explorer, mixedStateRun.failing.uid),
+            RERUN_BUTTON
+          )?.click()
+        )
+
+        expect(selected).toEqual([mixedStateRun.failing.uid])
+        expect(opened.map((event) => event.detail)).toEqual([
+          {
+            label: 'Compare',
+            whenMounted: true,
+            key: mixedStateRun.failing.uid
+          }
+        ])
+      } finally {
+        document.removeEventListener('app-test-select', onSelect)
+      }
+    })
+
+    it('opens no Compare when the preserve fails', async () => {
+      recordBackend({ failing: true })
+      const explorer = await mountExplorer(
+        mixedStateRun.registry,
+        mochaMetadata
+      )
+
+      // Listening from before the click, so a request at any point of the failed preserve counts.
+      const opened: Event[] = []
+      const onOpen = (event: Event) => opened.push(event)
+      window.addEventListener(OPEN_DOCK_TAB_EVENT, onOpen)
+      try {
+        const logs = await capture<string>(window, 'app-logs', () =>
+          shadow(
+            rowByUid(explorer, mixedStateRun.failing.uid),
+            RERUN_BUTTON
+          )?.click()
+        )
+        await flush()
+
+        expect(logs).toHaveLength(1)
+        expect(opened).toEqual([])
+      } finally {
+        window.removeEventListener(OPEN_DOCK_TAB_EVENT, onOpen)
+      }
     })
 
     it("reruns live when the test's last rerun against its baseline was Compare's Rerun live", async () => {
