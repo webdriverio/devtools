@@ -15,6 +15,10 @@ import {
 } from '@/controller/context.js'
 import type { SuiteStatsFragment } from '@/controller/types.js'
 import '@components/workbench/compare.js'
+import {
+  BASELINE_RERUN_EVENT,
+  type BaselineRerunDetail
+} from '@/controller/baseline-api.js'
 import type { DevtoolsCompare } from '@components/workbench/compare.js'
 import {
   firstDivergentIndex,
@@ -64,6 +68,12 @@ const DIFFERENCES_ONLY = '.toggle-label input'
 const SWAP_BUTTON = 'button[title="Swap sides"]'
 const CLEAR_BUTTON = 'button[title="Drop this baseline"]'
 const POPOUT_BUTTON = 'button[aria-label="Open in a separate window"]'
+const RERUN_LIVE_BUTTON =
+  'button[title^="Rerun this test against the live server"]'
+const REPLAY_BUTTON =
+  'button[title^="Rerun this test with this baseline\'s recorded network"]'
+const RERUN_BAR = '.rerun-bar'
+const NETWORK_BADGE = '.network-badge'
 const ERROR_BANNER = '.error-banner'
 const ERROR_BANNER_TITLE = '.error-banner-title'
 const ERROR_BANNER_MESSAGE = '.error-banner-message'
@@ -407,6 +417,60 @@ describe('wdio-devtools-compare', () => {
       const panel = await mountLogin()
 
       expect(text(shadow(panel, SCOPE))).toBe('suite scope')
+    })
+
+    it('highlights the rerun the latest run came from', async () => {
+      const activeIn = (panel: Element) =>
+        [...(shadow(panel, RERUN_BAR)?.querySelectorAll('button') ?? [])].map(
+          (button) => [
+            button.textContent?.trim(),
+            button.classList.contains('active'),
+            button.getAttribute('aria-pressed')
+          ]
+        )
+
+      expect(activeIn(await mountLogin())).toEqual([
+        ['Replay network', false, 'false'],
+        ['Rerun live', true, 'true']
+      ])
+      const replayed = await mountLogin({
+        baselines: baselineMap(preservedAttempt({ networkReplayed: true }))
+      })
+      expect(activeIn(replayed)).toEqual([
+        ['Replay network', true, 'true'],
+        ['Rerun live', false, 'false']
+      ])
+    })
+
+    it('puts the reruns in their own row, so the toolbar keeps its pills', async () => {
+      const panel = await mountLogin()
+
+      expect(
+        shadow(panel, TOPBAR)?.querySelectorAll(
+          'button[title^="Rerun this test"]'
+        )
+      ).toHaveLength(0)
+      expect(shadow(panel, RERUN_BAR)?.querySelectorAll('button')).toHaveLength(
+        2
+      )
+    })
+
+    it('reruns the test against this baseline, live or with its recorded network', async () => {
+      const asked: BaselineRerunDetail[] = []
+      const onRerun = (event: Event) =>
+        asked.push((event as CustomEvent<BaselineRerunDetail>).detail)
+      window.addEventListener(BASELINE_RERUN_EVENT, onRerun)
+      try {
+        const panel = await mountLogin()
+        ;(shadow(panel, RERUN_LIVE_BUTTON) as HTMLButtonElement).click()
+        ;(shadow(panel, REPLAY_BUTTON) as HTMLButtonElement).click()
+      } finally {
+        window.removeEventListener(BASELINE_RERUN_EVENT, onRerun)
+      }
+      expect(asked).toEqual([
+        { testUid: SELECTED_UID, replay: false },
+        { testUid: SELECTED_UID, replay: true }
+      ])
     })
 
     it('names the test scope of a baseline preserved from a single test', async () => {
@@ -1347,6 +1411,14 @@ describe('wdio-devtools-compare', () => {
       expect(shadowAll(panel, POPOUT_BUTTON)).toHaveLength(0)
       expect(shadowAll(panel, SWAP_BUTTON)).toHaveLength(1)
       expect(shadowAll(panel, CLEAR_BUTTON)).toHaveLength(1)
+    })
+
+    it('shows what the latest run met but offers no rerun inside a popout window', async () => {
+      const panel = await mountInPopoutWindow()
+
+      expect(text(shadow(panel, NETWORK_BADGE))).toBe('Rerun live')
+      expect(shadowAll(panel, REPLAY_BUTTON)).toHaveLength(0)
+      expect(shadowAll(panel, RERUN_LIVE_BUTTON)).toHaveLength(0)
     })
   })
 

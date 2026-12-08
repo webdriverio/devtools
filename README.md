@@ -59,6 +59,7 @@ Want a portable artifact instead of a live UI (CI / agent diffing)? Switch to **
 | Failed command in the Errors tab, with the browser's message | ✓ | ✓ | ✓ | ✓ |
 | Run, Rerun and Run all from the dashboard | ◐ ³ | ◐ ³ | ◐ ³ | ✓ |
 | Preserve & Rerun (compare a failed run with its rerun) | ✓ | ✓ | ✓ | ✓ |
+| Replay a failed run with its recorded network responses (WebDriver BiDi) | ✓ | ✓ | ✓ | ✓ |
 | Dashboard window opens by itself in live mode, and can be turned off | ◐ ⁴ | ✓ ⁵ | ◐ ⁶ | ✓ ⁷ |
 | Turn off per-command screenshots (`captureScreenshots`) | ✕ ⁸ | ✓ | ✕ ⁹ | ✕ ¹⁰ |
 | Force the test browser headless (`headless`) | ✕ ¹¹ | ◐ ¹² | ✕ ¹¹ | ✕ ¹¹ |
@@ -134,6 +135,7 @@ Want a portable artifact instead of a live UI (CI / agent diffing)? Switch to **
 - **Diagnose flaky tests**: See exactly which command differed between a pass and a fail without re-reading logs
 - **Network differences**: Below the commands, the Compare tab lists both runs' requests and marks each one whose order, status, response body or presence differs between them; with **Differences only** on, it lists only those. Each request shows the command it finished before, so a response that arrived before a click in one run and after it in the other is marked `order`; click its position to open that command. Requests are matched by method, path and call count, so changing hosts, ports and query strings do not count as differences
 - **Pop out**: Open the comparison in a separate, themed window for a roomier view
+- **Replays the recorded network by default**: Preserve & Rerun reruns the failure with the network it recorded: each `fetch` / `XMLHttpRequest` call is answered from the baseline's recording, matched by method, URL and how many times the test had called it (in Firefox page loads too). The Compare tab then reruns the test against that same baseline as often as needed, with **Replay network** or **Rerun live** (the server answers), and highlights the one the latest run came from; Preserve & Rerun on that test then reruns the same way, so after Rerun live it reruns live. Read the two together: fails only when replayed, the recorded data caused it; fails only live, it was not the data; passes both ways, a timing race; fails both ways, the test or app is broken. Replay needs WebDriver BiDi (Chrome, Edge or Firefox); in Chrome and Edge page loads always reach the server. When the baseline recorded nothing the browser can be served, Preserve & Rerun reruns live instead and Replay network does not rerun, each with a notice saying why
 
 > Available across **WebdriverIO, Selenium WebDriver, and Nightwatch.js**. The rerun mechanism differs per framework (WDIO uses `--spec` + grep, Selenium substitutes a runner-specific filter flag like `--grep`/`--testNamePattern`, Nightwatch reads `DEVTOOLS_RERUN_LABEL`); the dashboard contract is identical.
 

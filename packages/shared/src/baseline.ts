@@ -32,6 +32,13 @@ export interface BaselinePreserveRequest {
   scope: 'test' | 'suite'
 }
 
+/** Why a preserved run cannot be replayed in this browser. */
+export const NOTHING_TO_REPLAY =
+  "This preserved run recorded nothing this browser can replay. Replay serves the responses the run recorded over WebDriver BiDi: the page's own fetch and XHR calls, and in Firefox its page loads too. In Chrome and Edge page loads always reach the server, since ChromeDriver cannot answer a page load held while a click or other WebDriver command waits for it."
+
+/** The status a run request is refused with when its baseline recorded nothing this browser can replay; a caller may rerun live instead. */
+export const NOTHING_TO_REPLAY_STATUS = 422
+
 /** 200 response from /api/baseline/preserve. */
 export interface BaselinePreserveResponse {
   ok: true

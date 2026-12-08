@@ -23,6 +23,7 @@ import type {
   TimeWindowNode
 } from './baseline/types.js'
 import {
+  browserNameOf,
   freshRun,
   toMs,
   pickMin,
@@ -299,6 +300,11 @@ class BaselineStore {
       end: nextEnd,
       state: nextState,
       error: nextError,
+      // Kept once the node ends, so a later session does not relabel it.
+      browserName:
+        existing?.end !== undefined && !isNewRun
+          ? existing.browserName
+          : (browserNameOf(this.#activeRun.metadata) ?? existing?.browserName),
       childUids: childUids.length > 0 ? childUids : (existing?.childUids ?? [])
     })
   }
@@ -476,7 +482,8 @@ class BaselineStore {
         networkRequestOverlaps(r, window)
       ),
       mutations: this.#activeRun.mutations.filter((m) => inWindow(m.timestamp)),
-      sources: { ...this.#activeRun.sources }
+      sources: { ...this.#activeRun.sources },
+      browserName: node.browserName
     }
   }
 
@@ -533,6 +540,20 @@ class BaselineStore {
 
   get(uid: string): PreservedAttempt | undefined {
     return this.#baselines.get(uid)
+  }
+
+  /** Records whether the rerun compared with this baseline replayed its network; undefined when none is preserved or nothing changed. A fresh baseline has no kind yet, so its first rerun, live or replayed, is recorded: Preserve & Rerun reads it. */
+  setNetworkReplayed(
+    uid: string,
+    replayed: boolean
+  ): PreservedAttempt | undefined {
+    const baseline = this.#baselines.get(uid)
+    if (!baseline || baseline.networkReplayed === replayed) {
+      return undefined
+    }
+    const marked = { ...baseline, networkReplayed: replayed }
+    this.#baselines.set(uid, marked)
+    return marked
   }
 
   getPair(uid: string, scope: 'test' | 'suite' = 'test') {

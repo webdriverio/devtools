@@ -2,23 +2,28 @@ import { Element } from '@core/element'
 import { html, css, nothing, type TemplateResult } from 'lit'
 import { customElement, property } from 'lit/decorators.js'
 import { consume } from '@lit/context'
-import type { Metadata } from '@wdio/devtools-shared'
+import type { Metadata, PreservedAttempt } from '@wdio/devtools-shared'
 import { repeat } from 'lit/directives/repeat.js'
-import { suiteContext, metadataContext } from '../../controller/context.js'
+import {
+  baselineContext,
+  suiteContext,
+  metadataContext
+} from '../../controller/context.js'
 import type {
   SuiteStatsFragment,
   TestStatsFragment
 } from '../../controller/types.js'
-import type { TestEntry, TestRunDetail, StatusFilterDetail } from './types.js'
+import type {
+  TestEntry,
+  TestRunDetail,
+  TestRunRequest,
+  StatusFilterDetail
+} from './types.js'
 import type { TestStatus } from '@wdio/devtools-shared'
 import { getTestEntry } from './test-entry-state.js'
 import { entryPassesFilter } from './tree-filter.js'
 import {
   getCapabilityWarning,
-  getConfigPath,
-  getFramework,
-  getLaunchCommand,
-  getRerunCommand,
   getRunAllDisabledReason,
   getRunDisabledReason,
   isRunAll,
@@ -26,12 +31,19 @@ import {
   isRunDisabledDetail
 } from './runnerCapabilities.js'
 import { RUN_ALL_UID } from './constants.js'
+import { findEntry, runDetailOf, runPayload, specFileOf } from './run-detail.js'
+import { TESTS_API, type RunnerRequestBody } from '@wdio/devtools-shared'
 import {
-  BASELINE_API,
-  TESTS_API,
-  type BaselinePreserveRequest,
-  type RunnerRequestBody
-} from '@wdio/devtools-shared'
+  BASELINE_RERUN_EVENT,
+  notifyApp,
+  preserveRun,
+  type BaselineRerunDetail
+} from '../../controller/baseline-api.js'
+import {
+  isNothingToReplay,
+  notifyRefusal,
+  postToRunner
+} from '../../controller/runner-api.js'
 
 import '~icons/mdi/play.js'
 import '~icons/mdi/stop.js'
@@ -57,6 +69,7 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
   #runListener = this.#handleTestRun.bind(this)
   #stopListener = this.#handleTestStop.bind(this)
   #preserveRerunListener = this.#handlePreserveAndRerun.bind(this)
+  #baselineRerunListener = (event: Event) => this.#handleBaselineRerun(event)
 
   static styles = [
     ...Element.styles,
@@ -91,6 +104,10 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
   @consume({ context: metadataContext, subscribe: true })
   metadata: Metadata | undefined = undefined
 
+  /** The preserved runs, whose last rerun kind (Compare's Replay network / Rerun live) Preserve & Rerun follows. */
+  @consume({ context: baselineContext, subscribe: true })
+  baselines: Map<string, PreservedAttempt> | undefined = undefined
+
   updated(changedProperties: Map<string | number | symbol, unknown>) {
     super.updated(changedProperties)
   }
@@ -109,6 +126,7 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
       'app-test-preserve-rerun',
       this.#preserveRerunListener as EventListener
     )
+    window.addEventListener(BASELINE_RERUN_EVENT, this.#baselineRerunListener)
   }
 
   disconnectedCallback(): void {
@@ -127,6 +145,10 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
     this.removeEventListener(
       'app-test-preserve-rerun',
       this.#preserveRerunListener as EventListener
+    )
+    window.removeEventListener(
+      BASELINE_RERUN_EVENT,
+      this.#baselineRerunListener
     )
   }
 
@@ -170,38 +192,43 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
 
   async #handleTestRun(event: Event) {
     event.stopPropagation()
-    const detail = (event as CustomEvent<TestRunDetail>).detail
+    const { liveIfNothingToReplay, ...detail } = (
+      event as CustomEvent<TestRunRequest>
+    ).detail
     if (this.#isRunDisabledDetail(detail)) {
       this.#surfaceCapabilityWarning(detail)
       return
     }
 
-    // Clear execution data before triggering rerun
-    this.dispatchEvent(
-      new CustomEvent('clear-execution-data', {
-        detail: { uid: detail.uid, entryType: detail.entryType },
-        bubbles: true,
-        composed: true
-      })
-    )
+    // Clear execution data before triggering rerun. A replay can still be refused, so its clear is the backend's, sent once it starts.
+    if (!detail.replayFrom) {
+      this.dispatchEvent(
+        new CustomEvent('clear-execution-data', {
+          detail: { uid: detail.uid, entryType: detail.entryType },
+          bubbles: true,
+          composed: true
+        })
+      )
+    }
 
     // Forward preserveBaseline so the backend knows whether to drop baselines.
     const payload: RunnerRequestBody = {
-      ...detail,
-      runAll: isRunAll(detail),
-      framework: this.#getFramework(),
-      specFile: detail.specFile || this.#deriveSpecFile(detail),
-      configFile: this.#getConfigPath(),
-      rerunCommand: this.#getRerunCommand(),
-      launchCommand: this.#getLaunchCommand(),
+      ...runPayload(this.metadata, detail, isRunAll(detail)),
+      specFile: specFileOf(detail),
       preserveBaseline: detail.preserveBaseline === true
     }
-    await this.#postToBackend(TESTS_API.run, payload)
+    const refusal = await postToRunner(TESTS_API.run, payload)
+    if (liveIfNothingToReplay && isNothingToReplay(refusal)) {
+      notifyApp(`${refusal.reason} This rerun reaches the live server instead.`)
+      this.#rerunAgainstBaseline(detail, false)
+    } else if (refusal) {
+      notifyRefusal(refusal)
+    }
   }
 
   async #handleTestStop(event: Event) {
     event.stopPropagation()
-    await this.#postToBackend(TESTS_API.stop, {})
+    await this.#postToRunnerOrNotify(TESTS_API.stop, {})
   }
 
   async #handlePreserveAndRerun(event: Event) {
@@ -211,93 +238,61 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
       this.#surfaceCapabilityWarning(detail)
       return
     }
-
+    // Read before the preserve replaces it: Compare's Rerun live, chosen last, keeps this test's reruns live.
+    const replay = this.baselines?.get(detail.uid)?.networkReplayed !== false
     // Snapshot the current run BEFORE the rerun clears live data.
-    try {
-      const body: BaselinePreserveRequest = {
-        testUid: detail.uid,
-        scope: detail.entryType
-      }
-      const response = await fetch(BASELINE_API.preserve, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(body)
-      })
-      if (!response.ok) {
-        const errorText = await response.text()
-        window.dispatchEvent(
-          new CustomEvent('app-logs', {
-            detail: `Failed to preserve baseline: ${errorText}`
-          })
-        )
-        return // skip rerun if preserve failed — no comparison value
-      }
-    } catch (error) {
-      window.dispatchEvent(
-        new CustomEvent('app-logs', {
-          detail: `Preserve error: ${(error as Error).message}`
-        })
-      )
+    if (!(await preserveRun(detail))) {
       return
     }
+    // Rerun the failure as it happened: with its recorded network, or live when this browser can be served none of it.
+    this.#rerunAgainstBaseline(detail, replay, replay)
+  }
 
-    // Flag the rerun so #handleTestRun doesn't wipe the baseline we just saved.
+  /** From Compare: rerun a preserved test against its existing baseline, live or with its recorded network. */
+  #handleBaselineRerun = (event: Event): void => {
+    const { testUid, replay } = (event as CustomEvent<BaselineRerunDetail>)
+      .detail
+    const entry = this.suites && findEntry(this.#allEntries(), testUid)
+    if (!entry) {
+      notifyApp('This test is no longer in the run, so it cannot be rerun.')
+      return
+    }
+    const detail = runDetailOf(entry)
+    if (this.#isRunDisabledDetail(detail)) {
+      this.#surfaceCapabilityWarning(detail)
+      return
+    }
+    this.#rerunAgainstBaseline(detail, replay)
+  }
+
+  // Flag the rerun so #handleTestRun doesn't wipe the baseline it is compared with.
+  #rerunAgainstBaseline(
+    detail: TestRunDetail,
+    replay: boolean,
+    liveIfNothingToReplay = false
+  ): void {
     this.dispatchEvent(
-      new CustomEvent<TestRunDetail>('app-test-run', {
-        detail: { ...detail, preserveBaseline: true },
+      new CustomEvent<TestRunRequest>('app-test-run', {
+        detail: {
+          ...detail,
+          preserveBaseline: true,
+          // Set either way: the live fallback is handed the refused replay's detail.
+          replayFrom: replay ? detail.uid : undefined,
+          liveIfNothingToReplay: replay && liveIfNothingToReplay
+        },
         bubbles: true,
         composed: true
       })
     )
   }
 
-  async #postToBackend(
-    path: typeof TESTS_API.run | typeof TESTS_API.stop,
-    body: RunnerRequestBody | Record<string, never>
-  ) {
-    try {
-      const response = await fetch(path, {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json'
-        },
-        body: JSON.stringify(body)
-      })
-      if (!response.ok) {
-        const errorText = await response.text()
-        throw new Error(errorText || 'Unknown error')
-      }
-    } catch (error) {
-      console.error('Failed to communicate with backend', error)
-      window.dispatchEvent(
-        new CustomEvent('app-logs', {
-          detail: `Test runner error: ${(error as Error).message}`
-        })
-      )
+  async #postToRunnerOrNotify(
+    ...args: Parameters<typeof postToRunner>
+  ): Promise<void> {
+    const refusal = await postToRunner(...args)
+    if (refusal) {
+      notifyRefusal(refusal)
     }
-  }
-
-  #deriveSpecFile(detail: TestRunDetail) {
-    if (detail.specFile) {
-      return detail.specFile
-    }
-    const source = detail.callSource
-    if (source?.startsWith('file://')) {
-      try {
-        return new URL(source).pathname
-      } catch {
-        return source
-      }
-    }
-    if (source) {
-      const match = source.match(/^(.*?):\d+:\d+$/)
-      if (match?.[1]) {
-        return match[1]
-      }
-      return source
-    }
-
-    return undefined
   }
 
   #runAllSuites() {
@@ -318,26 +313,18 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
       })
     )
 
-    const payload: RunnerRequestBody = {
-      ...detail,
-      runAll: true,
-      framework: this.#getFramework(),
-      configFile: this.#getConfigPath(),
-      rerunCommand: this.#getRerunCommand(),
-      launchCommand: this.#getLaunchCommand()
-    }
-    void this.#postToBackend(TESTS_API.run, payload)
+    void this.#postToRunnerOrNotify(
+      TESTS_API.run,
+      runPayload(this.metadata, detail, true)
+    )
   }
 
   #stopActiveRun() {
     // Backend ignores the body for /api/tests/stop — sending {} keeps the
     // typed helper happy without changing behavior.
-    void this.#postToBackend(TESTS_API.stop, {})
+    void this.#postToRunnerOrNotify(TESTS_API.stop, {})
   }
 
-  #getFramework() {
-    return getFramework(this.metadata)
-  }
   #getRunAllDisabledReason() {
     return getRunAllDisabledReason(this.metadata)
   }
@@ -348,21 +335,10 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
     return isRunDisabledDetail(this.metadata, detail)
   }
   #surfaceCapabilityWarning(detail: TestRunDetail) {
-    window.dispatchEvent(
-      new CustomEvent('app-logs', { detail: getCapabilityWarning(detail) })
-    )
+    notifyApp(getCapabilityWarning(detail))
   }
   #getRunDisabledReason(entry: TestEntry) {
     return getRunDisabledReason(this.metadata, entry)
-  }
-  #getConfigPath() {
-    return getConfigPath(this.metadata)
-  }
-  #getRerunCommand() {
-    return getRerunCommand(this.metadata)
-  }
-  #getLaunchCommand() {
-    return getLaunchCommand(this.metadata)
   }
 
   #renderEntry(entry: TestEntry, isRoot = false): TemplateResult {
@@ -407,6 +383,14 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
 
   #filterEntry(entry: TestEntry): boolean {
     return entryPassesFilter(entry, this.#query, this.#statusFilter)
+  }
+
+  // Every entry, ignoring the filter, so a test hidden by it can still be rerun from Compare.
+  #allEntries(): TestEntry[] {
+    const roots = (this.suites ?? [])
+      .flatMap((s) => Object.values(s))
+      .filter((suite) => !suite.parent)
+    return roots.map((suite) => getTestEntry(suite, () => true))
   }
 
   #getTestEntry(entry: TestStatsFragment | SuiteStatsFragment): TestEntry {

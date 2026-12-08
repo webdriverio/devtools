@@ -28,9 +28,10 @@ import {
   type ComparePairedStep,
   type DivergenceKind
 } from './compare/compareUtils.js'
-import { BASELINE_API, type BaselineClearRequest } from '@wdio/devtools-shared'
+import { clearBaseline } from '../../controller/baseline-api.js'
 import { POPOUT_QUERY, buildPopoutFeatures } from './compare/constants.js'
 import { renderMarker } from './compare/markers.js'
+import { renderRerunBar } from './compare/rerun-controls.js'
 import { compareStyles } from './compare/styles.js'
 import {
   liveStepsForUid,
@@ -180,16 +181,7 @@ export class DevtoolsCompare extends Element {
     if (!this.selectedTestUid) {
       return
     }
-    try {
-      const body: BaselineClearRequest = { testUid: this.selectedTestUid }
-      await fetch(BASELINE_API.clear, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(body)
-      })
-    } catch {
-      // best-effort; the server broadcast updates the context.
-    }
+    await clearBaseline(this.selectedTestUid)
   }
 
   #popOut() {
@@ -303,6 +295,11 @@ export class DevtoolsCompare extends Element {
       : undefined
     return html`
       ${this.#renderTopbar(baseline, latestCommands.length)}
+      ${renderRerunBar(
+        baseline,
+        // The pop-out has no sidebar to launch a run from.
+        this.#isPopout ? undefined : this.selectedTestUid
+      )}
       ${
         errorMessage
           ? html`<div class="error-banner">

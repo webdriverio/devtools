@@ -112,6 +112,55 @@ export const compareStyles = css`
     width: 1em;
     height: 1em;
   }
+  /* The rerun that produced the latest run. */
+  button.action.rerun.active {
+    background: var(--vscode-button-background);
+    border-color: var(--vscode-button-background);
+    color: var(--vscode-button-foreground);
+  }
+  button.action.rerun.active:hover {
+    background: var(--vscode-button-hoverBackground);
+    color: var(--vscode-button-foreground);
+  }
+
+  /* ── Rerun bar: what the latest run met, and the reruns against this baseline ── */
+  .rerun-bar {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 14px;
+    border-bottom: 1px solid var(--vscode-panel-border);
+  }
+  .rerun-label {
+    font-size: 11px;
+    color: var(--vscode-editorLineNumber-foreground);
+    white-space: nowrap;
+  }
+  .network-badge {
+    font-size: 11px;
+    font-weight: 600;
+    padding: 2px 9px;
+    border-radius: 999px;
+    white-space: nowrap;
+    color: var(--vscode-descriptionForeground);
+    border: 1px solid var(--vscode-panel-border);
+  }
+  .network-badge.replayed {
+    color: var(--vscode-charts-blue);
+    border-color: color-mix(
+      in srgb,
+      var(--vscode-charts-blue) 45%,
+      transparent
+    );
+    background: color-mix(in srgb, var(--vscode-charts-blue) 12%, transparent);
+  }
+  .rerun-actions {
+    display: flex;
+    gap: 8px;
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
 
   /* ── Error banner ── */
   .error-banner {

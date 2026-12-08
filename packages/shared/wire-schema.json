@@ -989,6 +989,12 @@
           "additionalProperties": {
             "type": "string"
           }
+        },
+        "browserName": {
+          "type": "string"
+        },
+        "networkReplayed": {
+          "type": "boolean"
         }
       },
       "required": [
