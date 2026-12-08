@@ -305,7 +305,11 @@ describe('captureOrReplaceCommand', () => {
         'waitForElementLocated',
         'findElements'
       ])
-      expect(sent[0]).toMatchObject({ id: opened.id, startTime: 990 })
+      expect(sent[0]).toMatchObject({
+        id: opened.id,
+        startTime: 990,
+        running: true
+      })
       expect(sent[0].timestamp).toBe(990)
       expect(sent[0].error).toBeUndefined()
       expect(sent[1].parentId).toBe(opened.id)
@@ -327,6 +331,8 @@ describe('captureOrReplaceCommand', () => {
         id: opened.id,
         timestamp: 11_000
       })
+      expect(replaced.at(-1)?.running).toBeUndefined()
+      expect(capturer.commandsLog[0].running).toBeUndefined()
       // A later poll-shaped call is the user's own: no fold into the wait's child, and no parent.
       await capture({ ...poll(12_000, '/spec.js:30'), waitScope: undefined })
       expect(capturer.commandsLog).toHaveLength(3)

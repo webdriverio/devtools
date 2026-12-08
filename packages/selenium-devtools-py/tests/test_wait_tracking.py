@@ -119,10 +119,12 @@ class TestWaitRows(unittest.TestCase):
         self.assertEqual(running["timestamp"], running["startTime"])
         self.assertNotIn("error", running)
         self.assertIsNone(running["result"])
+        self.assertIs(running["running"], True)
         last_scope, last = self.tx.sent[-1]
         self.assertEqual(last_scope, "replaceCommand")
         self.assertEqual(last["command"]["id"], running["id"])
         self.assertNotIn("error", last["command"])
+        self.assertNotIn("running", last["command"])
 
     def test_the_selector_is_the_one_the_element_rows_carry(self):
         class ConvertingDriver(PollingDriver):
