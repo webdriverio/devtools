@@ -86,6 +86,11 @@ import { publishConfigFile } from './standalone.js'
 import { InterceptedNetwork } from './intercepted-network.js'
 import { dashboardAddress } from './dashboard-address.js'
 import {
+  reportKeptSessionClean,
+  resetReusedSession,
+  resetsReusedSession
+} from './reused-session.js'
+import {
   CommandStack,
   HooksInFlight,
   isServiceWork,
@@ -113,6 +118,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
   #sessionCapturer: SessionCapturer
   #browser?: WebdriverIO.Browser
   #options: ServiceOptions
+  #resetsReusedSession = false
   #actionSnapshots: ActionSnapshot[] = []
   /** The slot `#finalizePerScenario` last captured, so `after()`'s second pass
    *  does not pay for it again. Tracked rather than scanned from
@@ -126,17 +132,15 @@ export default class DevToolsHookService implements Services.ServiceInstance {
   #screencast: ScreencastLifecycle
   #slices: TraceSliceTracker
 
-  constructor(serviceOptions: ServiceOptions = {}) {
+  constructor(
+    serviceOptions: ServiceOptions = {},
+    _capabilities?: unknown,
+    config?: unknown
+  ) {
     assertDevToolsMode(serviceOptions.mode)
     this.#options = serviceOptions
-    configureInputMasking(serviceOptions)
-    for (const warning of configureSecretRedaction(
-      serviceOptions,
-      process.env,
-      (message) => log.warn(message)
-    )) {
-      log.warn(warning)
-    }
+    this.#resetsReusedSession = resetsReusedSession(config)
+    this.#applyOptions(serviceOptions)
     this.#sessionCapturer = new SessionCapturer({
       captureOutput: observesPage(serviceOptions.mode)
     })
@@ -151,13 +155,6 @@ export default class DevToolsHookService implements Services.ServiceInstance {
       options: this.#options,
       actionSnapshots: this.#actionSnapshots
     })
-    const policyWarning = ignoredOptionsWarning(
-      serviceOptions,
-      serviceOptions.mode
-    )
-    if (policyWarning) {
-      log.warn(policyWarning)
-    }
     this.#screencast = new ScreencastLifecycle({
       options: this.#options,
       getBrowser: () => this.#browser,
@@ -175,6 +172,22 @@ export default class DevToolsHookService implements Services.ServiceInstance {
       getAttemptBase: () => this.#attemptTracker.base,
       buildExportContext: (browser) => this.#traceContext(browser)
     })
+  }
+
+  /** Applies the masking and redaction options, and warns about any the run's mode ignores. */
+  #applyOptions(options: ServiceOptions) {
+    configureInputMasking(options)
+    for (const warning of configureSecretRedaction(
+      options,
+      process.env,
+      (message) => log.warn(message)
+    )) {
+      log.warn(warning)
+    }
+    const policyWarning = ignoredOptionsWarning(options, options.mode)
+    if (policyWarning) {
+      log.warn(policyWarning)
+    }
   }
 
   /** Which commands are rows: top-level user commands, and the commands an open wait issued. */
@@ -276,6 +289,9 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     __: string[],
     browser: WebdriverIO.Browser
   ) {
+    if (this.#resetsReusedSession) {
+      await runAsServiceWork(() => resetReusedSession(browser))
+    }
     this.#browser = browser
 
     const versionWarning = chrome150InputRegressionWarning(browser.capabilities)
@@ -1221,6 +1237,8 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     // Clean up console patching
     this.#sessionCapturer.cleanup()
     this.#announceTraces()
+    // Last, once everything above has cleaned up: a kept session is reused only after a run that got here.
+    await reportKeptSessionClean()
   }
 
   /** WDIO configs usually run at `logLevel: 'warn'`, hiding core's info line; printed after cleanup so it never lands in a trace's console. */

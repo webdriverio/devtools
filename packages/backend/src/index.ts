@@ -40,6 +40,7 @@ import {
   WS_SCOPE,
   type BaselinePreserveRequest,
   type BaselineClearRequest,
+  type WarmRerunHandler,
   type BaselineGetParams,
   type BaselineGetQuery,
   type BaselineResponsesResponse,
@@ -525,6 +526,11 @@ function registerPageScriptsRoute(s: FastifyInstance): void {
   s.get(PAGE_SCRIPTS_API.get, async (_request, reply) =>
     reply.type(PAGE_SCRIPTS_CONTENT_TYPE).send(body)
   )
+}
+
+/** Lets the launcher run dashboard reruns in a browser session it keeps open; reruns it declines are spawned. */
+export function setWarmRerunHandler(handler: WarmRerunHandler | undefined) {
+  testRunner.setWarmRerunHandler(handler)
 }
 
 export async function start(

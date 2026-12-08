@@ -665,6 +665,102 @@ describe('TestRunner', () => {
     })
   })
 
+  describe('warm reruns', () => {
+    const payload: RunnerRequestBody = {
+      uid: 'test-1',
+      entryType: 'test',
+      framework: 'mocha',
+      fullTitle: 'Login.signs in',
+      specFile: mockSpecFile,
+      configFile: mockConfigPath,
+      devtoolsHost: 'localhost',
+      devtoolsPort: 3000
+    }
+    const handler = (started: boolean | Error) => ({
+      run: vi.fn(() =>
+        started instanceof Error
+          ? Promise.reject(started)
+          : Promise.resolve(started)
+      ),
+      stop: vi.fn()
+    })
+
+    beforeEach(() => {
+      vi.mocked(spawn).mockReturnValue(mockChild)
+    })
+    afterEach(() => {
+      testRunner.setWarmRerunHandler(undefined)
+    })
+
+    it('hands a mocha rerun to the warm handler, with its filter as options, and spawns nothing', async () => {
+      const warm = handler(true)
+      testRunner.setWarmRerunHandler(warm)
+
+      await testRunner.run(payload)
+
+      expect(warm.run).toHaveBeenCalledWith(
+        {
+          specFile: mockSpecFile,
+          args: { mochaOpts: { grep: 'Login[.\\s]signs in' } },
+          env: expect.objectContaining({ [REUSE_ENV.PORT]: '3000' })
+        },
+        expect.any(Function)
+      )
+      expect(spawn).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['declines', false],
+      ['fails to start', new Error('no runner')]
+    ])('spawns the rerun when the handler %s', async (_, started) => {
+      testRunner.setWarmRerunHandler(handler(started))
+
+      await testRunner.run(payload)
+
+      expect(spawn).toHaveBeenCalledTimes(1)
+    })
+
+    it.each([
+      ['Run all', { runAll: true }],
+      ['a cucumber scenario', { framework: 'cucumber' }],
+      ['a rerun with its own command', { rerunCommand: 'npx mocha' }]
+    ])('never asks the handler for %s', async (_, overrides) => {
+      const warm = handler(true)
+      testRunner.setWarmRerunHandler(warm)
+
+      await testRunner.run({ ...payload, ...overrides } as RunnerRequestBody)
+
+      expect(warm.run).not.toHaveBeenCalled()
+      expect(spawn).toHaveBeenCalledTimes(1)
+    })
+
+    it('reports a warm rerun that ended before its session started as an early exit', async () => {
+      const warm = handler(true)
+      const exits: string[] = []
+      testRunner.onEarlyExit((reason) => exits.push(reason))
+      testRunner.setWarmRerunHandler(warm)
+
+      await testRunner.run(payload)
+      const [, onEarlyExit] = warm.run.mock.calls[0] as unknown as [
+        unknown,
+        (reason: string) => void
+      ]
+      onEarlyExit('Rerun exited before its browser session started')
+
+      expect(exits).toEqual(['Rerun exited before its browser session started'])
+    })
+
+    it('stops a warm rerun with Stop, and before the next rerun starts', async () => {
+      const warm = handler(true)
+      testRunner.setWarmRerunHandler(warm)
+
+      await testRunner.run(payload)
+      testRunner.stop()
+
+      expect(warm.stop).toHaveBeenCalledTimes(2)
+    })
+  })
+
   describe('registerConfigFile', () => {
     it('uses a worker-registered config path ahead of the default search', async () => {
       const registered = '/proj/wdio.BUILD.conf.ts'

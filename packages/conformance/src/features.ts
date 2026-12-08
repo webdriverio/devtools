@@ -349,6 +349,20 @@ export const FEATURES = [
     cells: allCovered('packages/backend/tests/preserve-across-rerun.test.ts')
   },
   {
+    id: 'warm-reruns',
+    name: 'Reruns reuse an open browser session',
+    tables: ['readme-dashboard', 'cross-framework'],
+    cells: {
+      'devtools-service': partial(
+        REASONS.WARM_RERUNS_SCOPE,
+        'Mocha and Jasmine'
+      ),
+      'selenium-devtools': unsupported(REASONS.COLD_RERUNS),
+      'nightwatch-devtools': unsupported(REASONS.COLD_RERUNS),
+      'selenium-devtools-py': unsupported(REASONS.COLD_RERUNS)
+    }
+  },
+  {
     id: 'replay-network',
     name: 'Replay a failed run with its recorded network responses (WebDriver BiDi)',
     tables: ['readme-dashboard', 'cross-framework'],

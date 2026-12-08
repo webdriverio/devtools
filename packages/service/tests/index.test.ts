@@ -14,11 +14,16 @@ import {
 import DevToolsHookService from '../src/index.js'
 import { SessionCapturer } from '../src/session.js'
 import {
+  reportKeptSessionClean,
+  resetReusedSession
+} from '../src/reused-session.js'
+import {
   attachBidiListeners,
   restartPageBodies
 } from '../src/bidi-listeners.js'
 import { specFrameBelow } from '../src/call-source.js'
 import type * as CallSource from '../src/call-source.js'
+import type * as ReusedSession from '../src/reused-session.js'
 
 // Controllable stack: `frames` defaults to a single user-spec frame (commands
 // read as top-level). A test can splice in `matcherFrame` to simulate a command
@@ -125,6 +130,11 @@ vi.mock('../src/call-source.js', async (importOriginal) => {
   const actual = await importOriginal<typeof CallSource>()
   return { ...actual, specFrameBelow: vi.fn(actual.specFrameBelow) }
 })
+vi.mock('../src/reused-session.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof ReusedSession>()),
+  resetReusedSession: vi.fn(async () => undefined),
+  reportKeptSessionClean: vi.fn(async () => undefined)
+}))
 vi.mock('../src/intercepted-network.js', () => ({
   InterceptedNetwork: vi.fn(function () {
     return mockNativeNetwork
@@ -268,6 +278,43 @@ describe('DevtoolsService - Internal Command Filtering', () => {
     it('drains the proxy when a scenario ends', async () => {
       await service.afterScenario({ pickle: { uri: 'a.feature', name: 's' } })
       expect(mockNativeNetwork.forward).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  describe('a session an earlier run left open', () => {
+    it('is reset before the service sets it up when a warm rerun attaches to it', async () => {
+      process.env.DEVTOOLS_WARM_RERUN = '1'
+      try {
+        const attached = new DevToolsHookService({}, undefined, {
+          sessionId: 'kept'
+        })
+        await attached.before({} as any, [], mockBrowser)
+      } finally {
+        delete process.env.DEVTOOLS_WARM_RERUN
+      }
+
+      expect(resetReusedSession).toHaveBeenCalledWith(mockBrowser)
+    })
+
+    // A kept session is reused only after a run that reached the end of its cleanup.
+    it('reports the session clean as the last step of the run', async () => {
+      const service = new DevToolsHookService({})
+      await service.before({} as any, [], mockBrowser)
+      vi.mocked(reportKeptSessionClean).mockClear()
+
+      await service.after()
+
+      expect(reportKeptSessionClean).toHaveBeenCalledTimes(1)
+    })
+
+    it('is left as it is for a plain watch-mode run, and a new session needs nothing', async () => {
+      const watchRun = new DevToolsHookService({}, undefined, {
+        sessionId: 'kept'
+      })
+      await watchRun.before({} as any, [], mockBrowser)
+      await service.before({} as any, [], mockBrowser)
+
+      expect(resetReusedSession).not.toHaveBeenCalled()
     })
   })
 

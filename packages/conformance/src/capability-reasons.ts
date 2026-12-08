@@ -51,3 +51,7 @@ export const NIGHTWATCH_BIDI_OPT_IN =
   'Nightwatch turns it on with `bidi: true` plus `webSocketUrl: true` in the capabilities.'
 export const RUNNING_WAITS_ONLY =
   'A wait shows as running from the moment it starts; a page load or click shows once it has finished.'
+export const WARM_RERUNS_SCOPE =
+  'In live mode with one capability, a rerun of a Mocha or Jasmine test or suite runs in a browser session kept open for its spec file; Run all, Cucumber and multiremote reruns start a new browser. Turn it off with `warmReruns: false`.'
+export const COLD_RERUNS =
+  'Every rerun starts the test command, its driver and a new browser.'

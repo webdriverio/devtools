@@ -59,11 +59,12 @@ Want a portable artifact instead of a live UI (CI / agent diffing)? Switch to **
 | Failed command in the Errors tab, with the browser's message | ✓ | ✓ | ✓ | ✓ |
 | Run, Rerun and Run all from the dashboard | ◐ ³ | ◐ ³ | ◐ ³ | ✓ |
 | Preserve & Rerun (compare a failed run with its rerun) | ✓ | ✓ | ✓ | ✓ |
+| Reruns reuse an open browser session | ◐ ⁴ | ✕ ⁵ | ✕ ⁵ | ✕ ⁵ |
 | Replay a failed run with its recorded network responses (WebDriver BiDi) | ✓ | ✓ | ✓ | ✓ |
-| Dashboard window opens by itself in live mode, and can be turned off | ◐ ⁴ | ✓ ⁵ | ◐ ⁶ | ✓ ⁷ |
-| Turn off per-command screenshots (`captureScreenshots`) | ✕ ⁸ | ✓ | ✕ ⁹ | ✕ ¹⁰ |
-| Force the test browser headless (`headless`) | ✕ ¹¹ | ◐ ¹² | ✕ ¹¹ | ✕ ¹¹ |
-| Safari kept frontmost so input lands (live mode) | ◐ ¹³ | ✓ ¹⁴ | ◐ ¹³ | ◐ ¹³ |
+| Dashboard window opens by itself in live mode, and can be turned off | ◐ ⁶ | ✓ ⁷ | ◐ ⁸ | ✓ ⁹ |
+| Turn off per-command screenshots (`captureScreenshots`) | ✕ ¹⁰ | ✓ | ✕ ¹¹ | ✕ ¹² |
+| Force the test browser headless (`headless`) | ✕ ¹³ | ◐ ¹⁴ | ✕ ¹³ | ✕ ¹³ |
+| Safari kept frontmost so input lands (live mode) | ◐ ¹⁵ | ✓ ¹⁶ | ◐ ¹⁵ | ◐ ¹⁵ |
 
 ✓ supported. ◐ partial. ✕ not supported. A number points to its note below the table. Each supported cell is backed by the cross-adapter conformance suite, a named test or a manual check, listed in [the feature list](https://github.com/webdriverio/devtools/blob/main/packages/conformance/src/features.ts).
 
@@ -73,27 +74,31 @@ Want a portable artifact instead of a live UI (CI / agent diffing)? Switch to **
 
 ³ Under Cucumber a Gherkin step has no CLI filter of its own, so the dashboard reruns scenarios and features, not single steps.
 
-⁴ The service always opens the dashboard in live mode; `devtoolsCapabilities` picks its browser but cannot skip it.
+⁴ In live mode with one capability, a rerun of a Mocha or Jasmine test or suite runs in a browser session kept open for its spec file; Run all, Cucumber and multiremote reruns start a new browser. Turn it off with `warmReruns: false`.
 
-⁵ Turn it off with `openUi: false`.
+⁵ Every rerun starts the test command, its driver and a new browser.
 
-⁶ Nightwatch always opens the dashboard in live mode.
+⁶ The service always opens the dashboard in live mode; `devtoolsCapabilities` picks its browser but cannot skip it.
 
-⁷ Turn it off with `DEVTOOLS_OPEN=0`.
+⁷ Turn it off with `openUi: false`.
 
-⁸ No option: every command row takes a screenshot, except on Appium, where only native sessions in live mode do.
+⁸ Nightwatch always opens the dashboard in live mode.
 
-⁹ No option: every command row takes a screenshot.
+⁹ Turn it off with `DEVTOOLS_OPEN=0`.
 
-¹⁰ No option: in live mode every command row takes a screenshot; in trace mode every row of a page-changing command does.
+¹⁰ No option: every command row takes a screenshot, except on Appium, where only native sessions in live mode do.
 
-¹¹ No option: set headless in the browser capabilities, as for any run.
+¹¹ No option: every command row takes a screenshot.
 
-¹² The option adds `--headless=old` to `goog:chromeOptions` only, so other browsers stay headed; set their own headless capability.
+¹² No option: in live mode every command row takes a screenshot; in trace mode every row of a page-changing command does.
 
-¹³ Brings Safari to the front once after the session starts (live mode, local macOS), so a click issued after another window took the front can still land nowhere.
+¹³ No option: set headless in the browser capabilities, as for any run.
 
-¹⁴ Brings Safari to the front before each element click, type, clear and submit.
+¹⁴ The option adds `--headless=old` to `goog:chromeOptions` only, so other browsers stay headed; set their own headless capability.
+
+¹⁵ Brings Safari to the front once after the session starts (live mode, local macOS), so a click issued after another window took the front can still land nowhere.
+
+¹⁶ Brings Safari to the front before each element click, type, clear and submit.
 
 <!-- capability-matrix:readme-dashboard:end -->
 
@@ -647,6 +652,7 @@ Common options (all optional):
 | `traceResources` | `'styles'` \| `'none'` | `'styles'` | Store stylesheets and fonts in the trace |
 | `screenshot` | `'off'` \| `'on'` \| `'only-on-failure'` | `'off'` | Per-test; needs `traceGranularity: 'test'` |
 | `video` | `'off'` \| `<tracePolicy>` | `'off'` | Per-test; needs `traceGranularity: 'test'` |
+| `warmReruns` | `boolean` | `true` | WebdriverIO, live mode: run the dashboard's reruns in a browser session kept open for each spec file |
 | `captureAssertions` | `boolean` | `true` | Capture assertions as action rows |
 | `maskInputs` | `boolean` | `true` | Mask password fields in the replayed page and redact typed passwords, credential headers and cookies from what is sent and written; `false` turns both off |
 | `maskSelectors` | `string[]` | `[]` | Also mask text and value under these selectors in the replayed page |
@@ -667,6 +673,8 @@ Common options (all optional):
 7. Explore actions, metadata, console logs, and source in the workbench tabs
 
 WebdriverIO's watch mode (`wdio run wdio.conf.ts --watch`) reports every run to the same dashboard: when a spec file changes, its rerun attaches to the browser session the last run left open and shows as a fresh run.
+
+The dashboard's own reruns work the same way with WebdriverIO (`warmReruns`, on by default). The first rerun of a spec file starts a browser and keeps it open; every later rerun of that file attaches to it, so it starts no launcher, driver or browser and the page loads from the browser's cache. On the-internet.herokuapp.com's infinite-scroll demo a kept-session rerun reached its first command in about 1.5 s and finished in under 3 s, against about 4 s and 10 to 20 s for a rerun that starts everything. Before each such rerun the browser is reset: extra windows closed, cookies deleted, the storage of the origin the last run ended on cleared, and the page left on `about:blank`. The cache is kept. A rerun the kept session cannot serve starts as before: Run all, Cucumber, several capabilities, a runner other than the local one, a spec whose rerun is still running, or `warmReruns: false`. Stop ends the kept session, and closing the dashboard ends them all.
 
 ### Trace mode
 
