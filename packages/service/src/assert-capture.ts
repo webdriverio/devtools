@@ -1,9 +1,10 @@
-// Assertion capture wiring for the WDIO worker: node:assert patching plus
-// marking the failing action when an expect-webdriverio matcher throws.
+// Assertion capture wiring for the WDIO worker: node:assert patching, the row of
+// a failed `expect` on a plain value, and marking the failing action otherwise.
 
 import logger from '@wdio/logger'
 import {
   capturedAssertToCommandLog,
+  getCallSourceFromStack,
   matcherAssertionToCommandLog,
   patchNodeAssert,
   resolveAssertTargetFromArgs,
@@ -237,6 +238,89 @@ export function expectAssertionToCommandLog(
       // Inverted for `.not`, so a passing negated matcher is a passing row.
       passed: negated ? !rawPass : rawPass,
       message: result.message
+    },
+    testUid
+  )
+}
+
+/** The hint line a Jest-style matcher message starts with: `expect(received).not.toBe(expected)`. */
+const MATCHER_HINT =
+  /^expect\([^)]*\)((?:\.(?:not|resolves|rejects))*)\.(\w+)\(/
+
+/** The matcher a failed `expect` names in its message, its `.not` included (`not.toBe`), or the one its result carries. */
+export function matcherNameOf(
+  message: string,
+  resultName: unknown
+): string | undefined {
+  const hint = MATCHER_HINT.exec(stripAnsi(message).trimStart())
+  if (hint) {
+    return `${hint[1].slice(1)}${hint[1] ? '.' : ''}${hint[2]}`
+  }
+  return typeof resultName === 'string' ? resultName : undefined
+}
+
+/**
+ * A failure's message without its stack: an Error's `message`, or the message
+ * part of the string Cucumber hands a failed step (`Error: <message>` followed
+ * by the stack frames). Undefined when there is none.
+ */
+export function failureMessageOf(error: unknown): string | undefined {
+  if (typeof error === 'string') {
+    const text = stripAnsi(error).replace(/^\w*Error:\s*/, '')
+    const frames = text.search(/\n\s+at\s/)
+    return (frames === -1 ? text : text.slice(0, frames)).trim() || undefined
+  }
+  const message = (error as { message?: unknown } | null | undefined)?.message
+  return typeof message === 'string'
+    ? stripAnsi(message).trim() || undefined
+    : undefined
+}
+
+/**
+ * The failing `expect.<matcher>` row for an `expect` on a plain value
+ * (`expect(text).toContain('x')`). Such a matcher is the bundled Jest one, not
+ * an expect-webdriverio matcher, so no assertion hook fires and nothing else
+ * records it. Its row is placed at the `expect` call, read from the error's
+ * stack. Mocha and Jasmine hand the error, carrying `matcherResult`; Cucumber
+ * hands it formatted as a string, which counts only when its message starts
+ * with the matcher's `expect(received).<matcher>(` hint. Undefined for an error
+ * that is not a matcher's.
+ */
+export function plainMatcherFailureToCommandLog(
+  error: unknown,
+  testUid: string | undefined
+): CommandLog | undefined {
+  const message = failureMessageOf(error)
+  if (typeof error === 'string') {
+    const method = message && matcherNameOf(message, undefined)
+    return method
+      ? matcherAssertionToCommandLog(
+          {
+            method,
+            args: [],
+            passed: false,
+            message,
+            callSource: getCallSourceFromStack(error).callSource
+          },
+          testUid
+        )
+      : undefined
+  }
+  const { matcherResult, stack } = (error ?? {}) as {
+    matcherResult?: { expected?: unknown; name?: unknown }
+    stack?: string
+  }
+  if (!matcherResult || typeof matcherResult !== 'object') {
+    return undefined
+  }
+  const text = message ?? ''
+  return matcherAssertionToCommandLog(
+    {
+      method: matcherNameOf(text, matcherResult.name) ?? 'assertion',
+      args: 'expected' in matcherResult ? [matcherResult.expected] : [],
+      passed: false,
+      message: text,
+      callSource: getCallSourceFromStack(stack).callSource
     },
     testUid
   )

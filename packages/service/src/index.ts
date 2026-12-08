@@ -144,6 +144,9 @@ export default class DevToolsHookService implements Services.ServiceInstance {
       getBrowser: () => this.#browser,
       getTestUid: () => this.#currentTestUid,
       getStepUid: () => this.#currentStepUid,
+      sessionReplaced: () =>
+        this.#lastActionSessionId !== undefined &&
+        this.#browser?.sessionId !== this.#lastActionSessionId,
       options: this.#options,
       actionSnapshots: this.#actionSnapshots
     })
@@ -558,8 +561,9 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     result?: { error?: unknown; passed?: boolean }
   ) {
     await this.#closeOpenRows(result?.error, Date.now())
+    // Before the step is cleared, so a plain-value matcher's row nests in its step.
+    await this.#assertionTracker.handleOutcome(result?.error)
     this.#currentStepUid = undefined
-    this.#assertionTracker.handleOutcome(result?.error)
     // Cucumber runs AfterStep hooks before the user's After hooks, which can end
     // or reload the session, so the page the scenario ended on is captured here:
     // at its last step, or at a failed one, after which the rest are skipped.
@@ -623,7 +627,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
   ) {
     const endTime = Date.now()
     await this.#closeOpenRows(result?.error, endTime)
-    this.#assertionTracker.handleOutcome(result?.error)
+    await this.#assertionTracker.handleOutcome(result?.error)
     const testTitle = test?.fullTitle || test?.title
     const uid = testTitle ? testMetadataUid(test?.file, testTitle) : undefined
     if (uid) {
