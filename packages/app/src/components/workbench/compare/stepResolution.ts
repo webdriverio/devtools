@@ -12,6 +12,7 @@ import {
   extractExpectedFromStepText,
   safeJson
 } from './compareUtils.js'
+import type { CompareSide } from './types.js'
 
 /**
  * Walk the live suite tree to find the subtree rooted at `selectedTestUid`
@@ -129,6 +130,29 @@ export function liveStepsForUid(
   return []
 }
 
+/** Earliest step start to latest step end, a running step ending now; undefined when no step reports a bound. */
+export function liveWindowFor(
+  steps: readonly PreservedStep[],
+  now: number = Date.now()
+): { start: number; end: number } | undefined {
+  const bounded = steps.filter(
+    (s) => typeof s.start === 'number' || typeof s.end === 'number'
+  )
+  if (bounded.length === 0) {
+    return undefined
+  }
+  let start = Number.POSITIVE_INFINITY
+  let end = 0
+  for (const s of bounded) {
+    if (typeof s.start === 'number' && s.start < start) {
+      start = s.start
+    }
+    end = Math.max(end, s.end ?? now)
+  }
+  // An unreported start is unknown, not unbounded: keep filtering by the end.
+  return { start: Number.isFinite(start) ? start : 0, end }
+}
+
 /**
  * Find which preserved step a command belongs to, by timestamp containment.
  * The `side` selects whether to search the baseline's preserved steps or the
@@ -136,7 +160,7 @@ export function liveStepsForUid(
  */
 export function findStepFor(
   cmd: CommandLog | undefined,
-  side: 'baseline' | 'latest',
+  side: CompareSide,
   baseline: PreservedAttempt | undefined,
   liveSteps: PreservedStep[]
 ): PreservedStep | undefined {

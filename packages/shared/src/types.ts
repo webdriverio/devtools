@@ -342,7 +342,9 @@ export interface NetworkRequest {
   cookies?: unknown[]
   status?: number
   statusText?: string
+  /** Epoch ms for every source; a driver row may stamp when its response arrived. */
   timestamp: number
+  /** Per-source clock (epoch, Node's or the page's `performance.now()`, CDP monotonic); compare via `networkRequestWindow`. */
   startTime: number
   endTime?: number
   time?: number
@@ -350,6 +352,7 @@ export interface NetworkRequest {
   initiator?: string
   requestHeaders?: Record<string, string>
   responseHeaders?: Record<string, string>
+  /** Set on a page load whose HTML was read: BiDi's navigation id, or '' where the client did not pass the id on. */
   navigation?: string
   redirectChain?: unknown[]
   children?: NetworkRequest[]

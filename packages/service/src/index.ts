@@ -68,7 +68,7 @@ import {
   isUserSpecFile
 } from './utils.js'
 import { ScreencastLifecycle } from './screencast-lifecycle.js'
-import { attachBidiListeners } from './bidi-listeners.js'
+import { attachBidiListeners, restartPageBodies } from './bidi-listeners.js'
 import { wdioInterceptTransport } from './network-replay.js'
 import { type ServiceOptions, TraceType } from './types.js'
 import type { GetSnapshotOptions, GetSnapshotResult } from '@wdio/elements'
@@ -446,7 +446,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
       return
     }
     if (observesPage(this.#options.mode)) {
-      attachBidiListeners(browser, capturer)
+      await attachBidiListeners(browser, capturer)
     }
     await this.#armReplay(browser, capturer)
   }
@@ -1242,6 +1242,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     this.#forgetFinalFrame()
     await this.#ensureInjected('reloadSession')
     await this.#nativeNetwork?.start(this.#browser)
+    await restartPageBodies(this.#browser)
     if (this.#browser) {
       await this.#armReplay(this.#browser, this.#sessionCapturer)
     }
