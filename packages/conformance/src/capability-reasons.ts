@@ -49,3 +49,5 @@ export const SELENIUM_SCREENSHOT_SWITCH_BY_HAND =
 
 export const NIGHTWATCH_BIDI_OPT_IN =
   'Nightwatch turns it on with `bidi: true` plus `webSocketUrl: true` in the capabilities.'
+export const RUNNING_WAITS_ONLY =
+  'A wait shows as running from the moment it starts; a page load or click shows once it has finished.'

@@ -1888,6 +1888,73 @@
         {"name": "a count sent as text reads as the first hop", "requestId": "R1", "redirectCount": "2", "expect": "R1"},
         {"name": "a boolean reads as the first hop", "requestId": "R1", "redirectCount": true, "expect": "R1"}
       ]
+    },
+    "drainRounds": {
+      "mirrors": {
+        "ts": "shared/collector.ts heldTraceItems, mergeDrainPayloads; core/script-loader.ts drainHeldTraceData",
+        "py": "drain_rounds.py held_trace_items, merge_drain_payloads, drain_held"
+      },
+      "notes": "A collector reply that reached its byte budget says how many trace items it still holds (pendingTraceData), and the adapter drains again while the latest reply holds items, up to MAX_TRACE_DRAIN_ROUNDS times, joining the replies: lists in order, any other field from the latest reply. A held case reads one payload; a merge case folds two replies; a rounds case starts from a first reply and answers each further drain from replies in order (null is a drain that found no collector), expecting the joined payload and how many further drains were made. repeatReply answers every further drain with the same reply, and its expect gives the joined mutation count instead of the list.",
+      "cases": [
+        {"name": "a reply with nothing held", "held": {"mutations": [], "pendingTraceData": 0}, "expect": 0},
+        {"name": "a reply holding items", "held": {"pendingTraceData": 3}, "expect": 3},
+        {"name": "a reply from an older collector says nothing", "held": {"mutations": []}, "expect": 0},
+        {"name": "a negative count is none", "held": {"pendingTraceData": -2}, "expect": 0},
+        {"name": "a fraction is none", "held": {"pendingTraceData": 2.5}, "expect": 0},
+        {"name": "a count sent as text is none", "held": {"pendingTraceData": "4"}, "expect": 0},
+        {"name": "a boolean is none", "held": {"pendingTraceData": true}, "expect": 0},
+        {"name": "a missing payload is none", "held": null, "expect": 0},
+        {
+          "name": "lists join in order and other fields take the latest",
+          "merge": [
+            {"mutations": [1, 2], "metadata": {"url": "a"}, "pendingTraceData": 2, "pendingResources": 1},
+            {"mutations": [3], "consoleLogs": ["x"], "metadata": {"url": "b"}, "pendingTraceData": 0}
+          ],
+          "expect": {"mutations": [1, 2, 3], "consoleLogs": ["x"], "metadata": {"url": "b"}, "pendingTraceData": 0, "pendingResources": 1}
+        },
+        {
+          "name": "a list replaces a field that was not a list",
+          "merge": [{"traceLogs": null}, {"traceLogs": ["a"]}],
+          "expect": {"traceLogs": ["a"]}
+        },
+        {
+          "name": "a reply with nothing held is not drained again",
+          "rounds": {"first": {"mutations": [1], "pendingTraceData": 0}, "replies": [{"mutations": [2]}]},
+          "expect": {"mutations": [1], "pendingTraceData": 0},
+          "drains": 0
+        },
+        {
+          "name": "drains until nothing is held",
+          "rounds": {
+            "first": {"mutations": [1], "pendingTraceData": 2},
+            "replies": [
+              {"mutations": [2], "pendingTraceData": 1},
+              {"mutations": [3], "networkRequests": ["r"], "pendingTraceData": 0},
+              {"mutations": [4], "pendingTraceData": 0}
+            ]
+          },
+          "expect": {"mutations": [1, 2, 3], "networkRequests": ["r"], "pendingTraceData": 0},
+          "drains": 2
+        },
+        {
+          "name": "a drain that finds no collector ends the rounds",
+          "rounds": {"first": {"mutations": [1], "pendingTraceData": 5}, "replies": [null, {"mutations": [2]}]},
+          "expect": {"mutations": [1], "pendingTraceData": 5},
+          "drains": 1
+        },
+        {
+          "name": "a later reply without a count ends the rounds",
+          "rounds": {"first": {"mutations": [1], "pendingTraceData": 2}, "replies": [{"mutations": [2]}, {"mutations": [3]}]},
+          "expect": {"mutations": [1, 2], "pendingTraceData": 2},
+          "drains": 1
+        },
+        {
+          "name": "a collector that keeps holding is drained at most MAX_TRACE_DRAIN_ROUNDS times",
+          "rounds": {"first": {"mutations": [0], "pendingTraceData": 1}, "repeatReply": {"mutations": [1], "pendingTraceData": 1}},
+          "expect": {"mutationCount": 17, "pendingTraceData": 1},
+          "drains": 16
+        }
+      ]
     }
   }
 }

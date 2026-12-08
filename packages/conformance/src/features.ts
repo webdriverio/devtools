@@ -269,6 +269,17 @@ export const FEATURES = [
     }
   },
   {
+    id: 'running-rows',
+    name: 'Slow commands show while they run',
+    tables: ['readme-dashboard', 'cross-framework'],
+    cells: {
+      'devtools-service': covered(`${WDIO}wait-rows.test.ts`),
+      'selenium-devtools': partial(REASONS.RUNNING_WAITS_ONLY, 'waits only'),
+      'nightwatch-devtools': partial(REASONS.RUNNING_WAITS_ONLY, 'waits only'),
+      'selenium-devtools-py': partial(REASONS.RUNNING_WAITS_ONLY, 'waits only')
+    }
+  },
+  {
     id: 'command-screenshots',
     name: 'Screenshot on every command row',
     tables: ['readme-dashboard', 'cross-framework'],

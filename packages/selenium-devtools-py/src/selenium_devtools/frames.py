@@ -71,6 +71,7 @@ def command_log(
     selector: Optional[str] = None,
     test_uid: Optional[str] = None,
     parent_id: Optional[int] = None,
+    running: bool = False,
 ) -> CommandLog:
     entry: CommandLog = {
         "command": command,
@@ -92,6 +93,8 @@ def command_log(
         entry["testUid"] = test_uid
     if parent_id is not None:
         entry["parentId"] = parent_id
+    if running:
+        entry["running"] = True
     if error is not None:
         entry["error"] = {
             "name": type(error).__name__,
