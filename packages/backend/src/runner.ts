@@ -112,6 +112,11 @@ class TestRunner {
     } else {
       delete childEnv[REUSE_ENV.LAUNCH_COMMAND]
     }
+    if (payload.replayFrom) {
+      childEnv[REUSE_ENV.REPLAY_FROM] = payload.replayFrom
+    } else {
+      delete childEnv[REUSE_ENV.REPLAY_FROM]
+    }
     return childEnv
   }
 

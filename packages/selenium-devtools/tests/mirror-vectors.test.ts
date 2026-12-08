@@ -9,13 +9,25 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { CaptureTimingRecord, CommandLog } from '@wdio/devtools-shared'
+import type {
+  CaptureTimingRecord,
+  CommandLog,
+  NetworkRequest
+} from '@wdio/devtools-shared'
 import {
+  baselineResponsesPath,
+  replaysPageLoads,
   captureMaskPrelude,
   createSecretRedactor,
   redactsTypedText,
   deviceFromCapabilities,
   isNativeAppSession,
+  isNetworkTwin,
+  isRedirectHop,
+  keepsPageBody,
+  navigationIdOf,
+  redirectKeepsBody,
+  redirectTarget,
   resolveCaptureMask,
   resolveSecrets,
   heldTraceItems,
@@ -34,6 +46,12 @@ import {
   finalFrameStamp,
   hasPopupBidiHang,
   formatCaptureTimingSummary,
+  addInterceptParams,
+  blockedRequestOf,
+  provideResponseParams,
+  ReplayResponder,
+  bytesText,
+  NetworkTwinLinker,
   networkRowId,
   resolveAdapterOutputDir,
   resolveRunId,
@@ -106,6 +124,19 @@ const RUNNERS = [
   'secretRedaction',
   'typedSecret',
   'popupBidiHang',
+  'replayAnswers',
+  'baselineResponsesPath',
+  'replayBidiParams',
+  'replaysPageLoads',
+  'replayUrls',
+  'networkTwin',
+  'networkTwinPairing',
+  'redirectTarget',
+  'redirectHop',
+  'redirectKeepsBody',
+  'keepsPageBody',
+  'pageBodyText',
+  'pageLoadNavigation',
   'networkRowId',
   'drainRounds'
 ]
@@ -618,6 +649,225 @@ describe('resourceUrlKey', () => {
   ).cases) {
     it(c.name, () => {
       expect(resourceUrlKey(c.url)).toBe(c.expect)
+    })
+  }
+})
+
+describe('replaysPageLoads', () => {
+  for (const c of section<Named & { capabilities: unknown; expect: boolean }>(
+    'replaysPageLoads'
+  ).cases) {
+    it(c.name, () => {
+      expect(replaysPageLoads(c.capabilities)).toBe(c.expect)
+    })
+  }
+})
+
+describe('networkTwin', () => {
+  type Row = Parameters<typeof isNetworkTwin>[0]
+  for (const c of section<Named & { page: Row; driver: Row; expect: boolean }>(
+    'networkTwin'
+  ).cases) {
+    it(c.name, () => {
+      expect(isNetworkTwin(c.page, c.driver)).toBe(c.expect)
+    })
+  }
+})
+
+describe('replayUrls', () => {
+  for (const c of section<
+    Named & {
+      pageLoads: boolean
+      responses: ConstructorParameters<typeof ReplayResponder>[0]
+      expect: string[]
+    }
+  >('replayUrls').cases) {
+    it(c.name, () => {
+      expect(new ReplayResponder(c.responses).urls(c.pageLoads)).toEqual(
+        c.expect
+      )
+    })
+  }
+})
+
+describe('replayAnswers', () => {
+  type Step = ['start'] | ['request', string, string]
+  for (const c of section<
+    Named & {
+      responses: ConstructorParameters<typeof ReplayResponder>[0]
+      steps: Step[]
+      expect: (string | null)[]
+    }
+  >('replayAnswers').cases) {
+    it(c.name, () => {
+      const responder = new ReplayResponder(c.responses)
+      const served = c.steps.flatMap((step) => {
+        if (step[0] === 'start') {
+          responder.startTest()
+          return []
+        }
+        return [responder.answer(step[1], step[2])?.body ?? null]
+      })
+      expect(served).toEqual(c.expect)
+    })
+  }
+})
+
+describe('replayBidiParams', () => {
+  type Case = Named & { fn: string; input: unknown; expect: unknown }
+  const run = (c: Case): unknown => {
+    switch (c.fn) {
+      case 'addInterceptParams':
+        return addInterceptParams(c.input as string[])
+      case 'provideResponseParams': {
+        const { request, response } = c.input as {
+          request: string
+          response: Parameters<typeof provideResponseParams>[1]
+        }
+        return provideResponseParams(request, response)
+      }
+      default:
+        return blockedRequestOf(c.input) ?? null
+    }
+  }
+  for (const c of section<Case>('replayBidiParams').cases) {
+    it(c.name, () => {
+      expect(run(c)).toEqual(c.expect)
+    })
+  }
+})
+
+describe('networkTwinPairing', () => {
+  type Driver = {
+    id: string
+    url: string
+    method: string
+    wallTime: number
+    endTime?: number
+    status?: number
+    responseHeaders?: Record<string, string>
+  }
+  type Page = {
+    id: string
+    url: string
+    method: string
+    type: 'fetch'
+    timestamp: number
+    requestBody?: string
+    responseBody?: string
+  }
+  for (const c of section<
+    Named & {
+      drivers: Driver[]
+      pages: Page[]
+      expect: [string, string | null, string | null][]
+    }
+  >('networkTwinPairing').cases) {
+    it(c.name, () => {
+      const linker = new NetworkTwinLinker()
+      for (const d of c.drivers) {
+        linker.resolveDriver({
+          ...d,
+          type: 'fetch',
+          timestamp: d.wallTime,
+          startTime: d.wallTime
+        })
+      }
+      const folds = c.pages.flatMap((page) =>
+        linker
+          .resolvePage({ ...page, startTime: 0 }, false)
+          .map((row) => [
+            row.id,
+            row.requestBody ?? null,
+            row.responseBody ?? null
+          ])
+      )
+      expect(folds).toEqual(c.expect)
+    })
+  }
+})
+
+describe('baselineResponsesPath', () => {
+  for (const c of section<Named & { testUid: string; expect: string }>(
+    'baselineResponsesPath'
+  ).cases) {
+    it(c.name, () => {
+      expect(baselineResponsesPath(c.testUid)).toBe(c.expect)
+    })
+  }
+})
+
+describe('redirectHop', () => {
+  type Row = Omit<NetworkRequest, 'id' | 'method' | 'type'>
+  for (const c of section<Named & { from: Row; next: Row; expect: boolean }>(
+    'redirectHop'
+  ).cases) {
+    it(c.name, () => {
+      expect(isRedirectHop(c.from, c.next)).toBe(c.expect)
+    })
+  }
+})
+
+describe('redirectKeepsBody', () => {
+  for (const c of section<
+    Named & { row: { status: number; method: string }; expect: boolean }
+  >('redirectKeepsBody').cases) {
+    it(c.name, () => {
+      expect(redirectKeepsBody(c.row)).toBe(c.expect)
+    })
+  }
+})
+
+describe('keepsPageBody', () => {
+  for (const c of section<
+    Named & {
+      navigation: unknown
+      row: Parameters<typeof keepsPageBody>[1]
+      expect: boolean
+    }
+  >('keepsPageBody').cases) {
+    it(c.name, () => {
+      expect(keepsPageBody(c.navigation, c.row)).toBe(c.expect)
+    })
+  }
+})
+
+describe('pageLoadNavigation', () => {
+  for (const c of section<Named & { navigation: unknown; expect: string }>(
+    'pageLoadNavigation'
+  ).cases) {
+    it(c.name, () => {
+      expect(navigationIdOf(c.navigation)).toBe(c.expect)
+    })
+  }
+})
+
+describe('pageBodyText', () => {
+  for (const c of section<
+    Named & {
+      bytes: Parameters<typeof bytesText>[0] | null
+      expect: string | null
+    }
+  >('pageBodyText').cases) {
+    it(c.name, () => {
+      expect(bytesText(c.bytes ?? undefined) ?? null).toBe(c.expect)
+    })
+  }
+})
+
+describe('redirectTarget', () => {
+  for (const c of section<
+    Named & {
+      row: {
+        url: string
+        status?: number
+        responseHeaders: Record<string, string>
+      }
+      expect: string | null
+    }
+  >('redirectTarget').cases) {
+    it(c.name, () => {
+      expect(redirectTarget(c.row) ?? null).toBe(c.expect)
     })
   }
 })
