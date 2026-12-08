@@ -207,14 +207,22 @@ export const FEATURES = [
         'No test covers `webSocketUrl` being set on the Builder and BiDi attached; check by hand with `pnpm demo:selenium`.',
         'Attached by itself when the session supports BiDi.'
       ),
-      'nightwatch-devtools': partial(
-        'Nightwatch turns it on with `bidi: true` plus `webSocketUrl: true` in the capabilities.',
-        'opt-in'
-      ),
+      'nightwatch-devtools': partial(REASONS.NIGHTWATCH_BIDI_OPT_IN, 'opt-in'),
       'selenium-devtools-py': covered(
         `${PYTHON}test_instrumentation.py`,
         'Attached by itself when the session supports BiDi.'
       )
+    }
+  },
+  {
+    id: 'page-bodies',
+    name: "Page loads' and form submits' HTML in the Network tab (WebDriver BiDi)",
+    tables: ['readme-trace', 'cross-framework'],
+    cells: {
+      'devtools-service': tested([RULES.pageHtmlKept]),
+      'selenium-devtools': tested([RULES.pageHtmlKept]),
+      'nightwatch-devtools': partial(REASONS.NIGHTWATCH_BIDI_OPT_IN, 'opt-in'),
+      'selenium-devtools-py': tested([RULES.pageHtmlKept])
     }
   },
   {
