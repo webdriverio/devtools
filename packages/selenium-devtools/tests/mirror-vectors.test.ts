@@ -22,6 +22,8 @@ import {
   isNativeAppSession,
   resolveCaptureMask,
   resolveSecrets,
+  heldTraceItems,
+  mergeDrainPayloads,
   resourceUrlKey,
   RUNNER_ENV,
   skipsCapture,
@@ -32,6 +34,7 @@ import {
   applyPerformanceData,
   captureCeilingsApply,
   chromeMajorVersion,
+  drainHeldTraceData,
   finalFrameStamp,
   hasPopupBidiHang,
   formatCaptureTimingSummary,
@@ -113,7 +116,8 @@ const RUNNERS = [
   'typedSecret',
   'popupBidiHang',
   'networkRowId',
-  'failedAfterResponse'
+  'failedAfterResponse',
+  'drainRounds'
 ]
 
 it('runs every section the vectors file declares', () => {
@@ -243,6 +247,48 @@ describe('networkRowId', () => {
   >('networkRowId').cases) {
     it(c.name, () => {
       expect(networkRowId(c.requestId, c.redirectCount)).toBe(c.expect)
+    })
+  }
+})
+
+describe('drainRounds', () => {
+  type Payload = Record<string, unknown>
+  for (const c of section<
+    Named & {
+      held?: unknown
+      merge?: [Payload, Payload]
+      rounds?: {
+        first: Payload
+        replies?: (Payload | null)[]
+        repeatReply?: Payload
+      }
+      expect: unknown
+      drains?: number
+    }
+  >('drainRounds').cases) {
+    it(c.name, async () => {
+      if (c.merge) {
+        expect(mergeDrainPayloads(...c.merge)).toEqual(c.expect)
+        return
+      }
+      if (!c.rounds) {
+        expect(heldTraceItems(c.held)).toBe(c.expect)
+        return
+      }
+      const { first, replies = [], repeatReply } = c.rounds
+      let drains = 0
+      const merged = (await drainHeldTraceData<Payload>(first, async () =>
+        repeatReply ? repeatReply : (replies[drains++] ?? null)
+      )) as Payload & { mutations: unknown[] }
+      if (repeatReply) {
+        const { mutationCount, ...rest } = c.expect as Payload
+        expect(merged.mutations).toHaveLength(mutationCount as number)
+        expect(merged).toMatchObject(rest)
+        expect(merged.mutations.length - 1).toBe(c.drains)
+        return
+      }
+      expect(merged).toEqual(c.expect)
+      expect(drains).toBe(c.drains)
     })
   }
 })

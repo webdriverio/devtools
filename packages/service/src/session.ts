@@ -318,8 +318,8 @@ export class SessionCapturer extends SessionCapturerBase {
     this.#retryTracker.recordCapture(sig, id)
   }
 
-  /** Closes a wait left open when its test or step ended, with that test's failure or as passed; an assertion failure stays on its own row. */
-  closeOpenWait(id: number, testError: unknown, endedAt: number): void {
+  /** Closes a wait or page load left running when its test or step ended, with that test's failure or as passed; an assertion failure stays on its own row. */
+  closeOpenRow(id: number, testError: unknown, endedAt: number): void {
     this.#restoreWaitSelector(id)
     this.#waitRows.closeOpen(id, toCommandError(testError), endedAt)
     this.#retryTracker.reset()
@@ -355,6 +355,7 @@ export class SessionCapturer extends SessionCapturerBase {
 
   /** Sends a wait as a running row (no result, no error) carrying a fresh `id`, so what it issues can name it while it runs. */
   openWait(entry: CommandLog): number {
+    entry.running = true
     entry.callSource ??= this.#resolveUserStackFrame().absolutePath
     decorateSelector(
       entry,
@@ -365,6 +366,19 @@ export class SessionCapturer extends SessionCapturerBase {
     const id = this.#waitRows.send(entry)
     this.#waitSelectors.set(id, this.#lastSelector)
     return id
+  }
+
+  /** Sends a page-changing command as a running row while the page loads, so a slow navigation shows at once; its finished row replaces it by id. */
+  openCommand(entry: CommandLog): number {
+    entry.running = true
+    entry.callSource ??= this.#resolveUserStackFrame().absolutePath
+    decorateSelector(
+      entry,
+      String(entry.command),
+      entry.args,
+      selectorForCommand(entry.args, this.#lastSelector)
+    )
+    return this.#waitRows.send(entry)
   }
 
   /** Ingest a node:assert row through the same retry-collapsing path driver

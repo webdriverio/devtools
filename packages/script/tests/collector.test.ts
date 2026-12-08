@@ -1,5 +1,6 @@
 /** @vitest-environment happy-dom */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { TRACE_DRAIN_MAX_BYTES } from '@wdio/devtools-shared'
 import { DataCollector } from '../src/collector.js'
 
 const REF_ATTR = 'data-wdio-ref'
@@ -160,5 +161,38 @@ describe('getTraceData page resources', () => {
       resourceReReads: [],
       pendingResources: 0
     })
+  })
+})
+
+// Regression (#667): a 25 MB reply exceeded Appium's 20 MB Web Inspector frame.
+describe('getTraceData budget', () => {
+  it('returns a large backlog over several drains, in order, and says what is held', () => {
+    const c = new DataCollector()
+    const text = 'x'.repeat(1024 * 1024)
+    const mutations = Array.from({ length: 12 }, (_, i) => ({
+      type: 'characterData' as const,
+      newTextContent: text,
+      addedNodes: [],
+      removedNodes: [],
+      timestamp: i
+    }))
+    c.captureMutation(mutations)
+    const replies = [c.getTraceData()]
+    while (replies[replies.length - 1].pendingTraceData > 0) {
+      replies.push(c.getTraceData())
+    }
+    expect(replies.length).toBeGreaterThan(1)
+    for (const reply of replies) {
+      expect(JSON.stringify(reply.mutations).length).toBeLessThanOrEqual(
+        TRACE_DRAIN_MAX_BYTES
+      )
+    }
+    expect(replies.flatMap((r) => r.mutations)).toEqual(mutations)
+  })
+
+  it('reports nothing held for an ordinary drain', () => {
+    const c = new DataCollector()
+    c.captureCurrentDom()
+    expect(c.getTraceData().pendingTraceData).toBe(0)
   })
 })

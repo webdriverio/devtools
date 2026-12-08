@@ -24,6 +24,7 @@ from selenium_devtools import (
     capture_timing,
     capturer,
     device,
+    drain_rounds,
     frames,
     input_masking,
     instrumentation,
@@ -69,6 +70,7 @@ RUNNERS = {
     "popupBidiHang",
     "networkRowId",
     "failedAfterResponse",
+    "drainRounds",
 }
 
 UUID4 = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
@@ -163,6 +165,40 @@ class TestFailedAfterResponse(unittest.TestCase):
                     },
                     case["expect"],
                 )
+
+
+class TestDrainRounds(unittest.TestCase):
+    def test_cases(self):
+        for case in _cases("drainRounds"):
+            with self.subTest(case["name"]):
+                if "merge" in case:
+                    self.assertEqual(drain_rounds.merge_drain_payloads(*case["merge"]), case["expect"])
+                    continue
+                if "rounds" not in case:
+                    self.assertEqual(drain_rounds.held_trace_items(case["held"]), case["expect"])
+                    continue
+                rounds = case["rounds"]
+                replies = list(rounds.get("replies", []))
+                repeat = rounds.get("repeatReply")
+                calls = []
+
+                def drain():
+                    calls.append(1)
+                    if repeat is not None:
+                        return repeat
+                    return replies[len(calls) - 1] if len(calls) <= len(replies) else None
+
+                merged = drain_rounds.drain_held(rounds["first"], drain)
+                if repeat is not None:
+                    expect = dict(case["expect"])
+                    count = expect.pop("mutationCount")
+                    self.assertEqual(len(merged["mutations"]), count)
+                    for key, value in expect.items():
+                        self.assertEqual(merged[key], value)
+                    self.assertEqual(len(calls), case["drains"])
+                    continue
+                self.assertEqual(merged, case["expect"])
+                self.assertEqual(len(calls), case["drains"])
 
 
 class TestPopupBidiHang(unittest.TestCase):

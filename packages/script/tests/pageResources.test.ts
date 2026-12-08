@@ -163,6 +163,22 @@ describe('PageResourceCollector', () => {
     ).toHaveLength(1)
   })
 
+  it('leaves finished reads for the next drain when told not to take any', async () => {
+    const collector = new PageResourceCollector(
+      fakeFetch({ [CSS]: respond('a{}', 'text/css') })
+    )
+    collector.noteLoad(load())
+    collector.drain({ resources: 'styles' })
+    await settle()
+
+    const held = collector.drain({ resources: 'styles' }, false)!
+    expect(held.pageResources).toEqual([])
+    expect(held.pendingResources).toBe(1)
+    expect(
+      collector.drain({ resources: 'styles' })!.pageResources.map((r) => r.url)
+    ).toEqual([CSS])
+  })
+
   it('skips a resource the run already stored, so a later document does not ship it again', async () => {
     const fetch = fakeFetch({ [CSS]: respond('a{}', 'text/css') })
     const collector = new PageResourceCollector(fetch)
