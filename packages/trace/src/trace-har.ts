@@ -8,6 +8,8 @@ import type {
   RequestType
 } from '@wdio/devtools-shared'
 
+import { headerContentType } from './content-type.js'
+
 /** Bodies below this inline as plain `text`; larger ones rely on `_sha1` only. */
 const INLINE_BODY_TEXT_MAX_BYTES = 8 * 1024
 
@@ -135,8 +137,9 @@ export function networkRequestToHar(
   const duration =
     entry.time ?? (entry.endTime ?? entry.startTime) - entry.startTime
   const status = entry.response?.status ?? entry.status ?? 0
-  const mimeType = entry.response?.mimeType ?? ''
   const responseHeaders = entry.response?.headers ?? entry.responseHeaders
+  const mimeType =
+    entry.response?.mimeType || headerContentType(responseHeaders)
   return {
     type: 'resource-snapshot',
     snapshot: {

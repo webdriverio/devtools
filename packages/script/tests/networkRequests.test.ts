@@ -47,6 +47,29 @@ describe('NetworkRequestCollector — lifecycle', () => {
 })
 
 describe('NetworkRequestCollector — fetch capture', () => {
+  it('reads the method and headers of a Request object, letting init override them', async () => {
+    fetchMock.mockResolvedValue(
+      new Response('{}', { headers: { 'content-type': 'application/json' } })
+    )
+    const request = new Request('https://api.example.com/submit', {
+      method: 'POST',
+      headers: { 'x-from': 'request' }
+    })
+
+    await window.fetch(request)
+    await window.fetch(request, {
+      method: 'PUT',
+      headers: { 'x-from': 'init' }
+    })
+
+    expect(
+      collector.getArtifacts().map((r) => [r.method, r.requestHeaders])
+    ).toEqual([
+      ['POST', { 'x-from': 'request' }],
+      ['PUT', { 'x-from': 'init' }]
+    ])
+  })
+
   it('captures a successful JSON response with headers, body, timing, size', async () => {
     fetchMock.mockResolvedValueOnce(
       new Response('{"hello":"world"}', {
@@ -133,23 +156,6 @@ describe('NetworkRequestCollector — fetch capture', () => {
     )
     await window.fetch(new URL('https://example.com/x'))
     expect(collector.getArtifacts()[0].url).toBe('https://example.com/x')
-  })
-
-  // Known limitation: the collector reads `init?.method` only — when a
-  // Request object is passed as the first arg with its own method, the
-  // collector reports 'GET' (the default) because it doesn't inspect
-  // Request.method. Pin the behavior here so a future change is intentional.
-  it('reports GET for Request-object inputs with a non-GET Request.method (known limitation)', async () => {
-    fetchMock.mockResolvedValueOnce(
-      new Response('{"ok":2}', {
-        status: 200,
-        headers: { 'content-type': 'application/json' }
-      })
-    )
-    await window.fetch(new Request('https://example.com/y', { method: 'PUT' }))
-    const captured = collector.getArtifacts()[0]
-    expect(captured.url).toBe('https://example.com/y')
-    expect(captured.method).toBe('GET') // not 'PUT' — see comment above
   })
 
   it('does not capture an entry when the underlying fetch rejects, and re-throws', async () => {
@@ -260,6 +266,27 @@ describe('NetworkRequestCollector — XHR capture', () => {
       'content-type': 'application/json',
       'x-rate-limit': '99'
     })
+  })
+
+  it('stamps an XHR at send, which the page may call long after open', () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1_000)
+    const xhr = new XMLHttpRequest()
+    xhr.open('GET', 'https://api.example.com/later')
+    Object.defineProperty(xhr, 'status', { value: 200, configurable: true })
+    Object.defineProperty(xhr, 'responseText', {
+      value: '{}',
+      configurable: true
+    })
+    Object.defineProperty(xhr, 'getAllResponseHeaders', {
+      value: () => 'content-type: application/json\r\n',
+      configurable: true
+    })
+    now.mockReturnValue(3_000)
+    xhr.send()
+    xhr.dispatchEvent(new Event('load'))
+    now.mockRestore()
+
+    expect(collector.getArtifacts()[0]?.timestamp).toBe(3_000)
   })
 
   it('skips ignored URLs in XHR open (does not record)', () => {

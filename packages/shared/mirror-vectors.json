@@ -1727,6 +1727,73 @@
         {"name": "an unreadable version", "capabilities": {"browserName": "chrome", "browserVersion": "stable"}, "expect": {"major": null, "affected": false, "ceilings": false}}
       ]
     },
+    "replaysPageLoads": {
+      "mirrors": {"ts": "shared/baseline.ts replaysPageLoads", "py": "network_replay.py replays_page_loads"},
+      "notes": "Whether a replayed rerun may hold a session's page loads: false for the browsers ChromeDriver or EdgeDriver drive (browserName chrome, chromium, chrome-headless-shell, msedge, MicrosoftEdge, Microsoft Edge, any case), which run a BiDi command only after a running classic one returns, so a page load held while a click waits for it could never be answered. capabilities null means the session named none.",
+      "cases": [
+        {"name": "Chrome", "capabilities": {"browserName": "chrome"}, "expect": false},
+        {"name": "Edge as WebdriverIO names it", "capabilities": {"browserName": "MicrosoftEdge"}, "expect": false},
+        {"name": "Edge as Selenium names it", "capabilities": {"browserName": "msedge"}, "expect": false},
+        {"name": "Chrome's headless shell", "capabilities": {"browserName": "chrome-headless-shell"}, "expect": false},
+        {"name": "Firefox", "capabilities": {"browserName": "firefox"}, "expect": true},
+        {"name": "Safari", "capabilities": {"browserName": "Safari"}, "expect": true},
+        {"name": "no capabilities", "capabilities": null, "expect": true}
+      ]
+    },
+    "replayUrls": {
+      "mirrors": {"ts": "core/network-replay.ts ReplayResponder.urls", "py": "network_replay.py ReplayResponder.urls"},
+      "notes": "The URLs a replayed rerun intercepts: each recorded URL once, in recorded order; with pageLoads false (a ChromeDriver session), a URL any page-load response (pageLoad true) was recorded for is left out.",
+      "cases": [
+        {"name": "everything, where page loads can be held", "pageLoads": true, "responses": [{"method": "GET", "url": "https://site.test/login", "occurrence": 0, "status": 200, "headers": {}, "body": "<p>login</p>", "pageLoad": true}, {"method": "GET", "url": "https://site.test/api/user", "occurrence": 0, "status": 200, "headers": {}, "body": "{}"}], "expect": ["https://site.test/login", "https://site.test/api/user"]},
+        {"name": "only the API call under ChromeDriver", "pageLoads": false, "responses": [{"method": "GET", "url": "https://site.test/login", "occurrence": 0, "status": 200, "headers": {}, "body": "<p>login</p>", "pageLoad": true}, {"method": "GET", "url": "https://site.test/api/user", "occurrence": 0, "status": 200, "headers": {}, "body": "{}"}], "expect": ["https://site.test/api/user"]},
+        {"name": "nothing when every response was a page load", "pageLoads": false, "responses": [{"method": "GET", "url": "https://site.test/login", "occurrence": 0, "status": 200, "headers": {}, "body": "<p>login</p>", "pageLoad": true}], "expect": []}
+      ]
+    },
+    "replayAnswers": {
+      "mirrors": {
+        "ts": "core/network-replay.ts ReplayResponder",
+        "py": "network_replay.py ReplayResponder"
+      },
+      "notes": "Which recorded response a replayed rerun serves each request. steps run in order: [\"start\"] is a test starting, [\"request\", method, url] a held request; expect lists, per request step, the served response's body or null for a request let through to the server. Calls are counted per method (upper-cased) and URL from the first test start.",
+      "cases": [
+        {"name": "nothing is answered before the test starts", "responses": [{"method": "GET", "url": "https://site.test/api/user", "occurrence": 0, "status": 200, "headers": {}, "body": "a"}], "steps": [["request", "GET", "https://site.test/api/user"], ["start"], ["request", "GET", "https://site.test/api/user"]], "expect": [null, "a"]},
+        {"name": "each call to a URL gets its own occurrence", "responses": [{"method": "GET", "url": "https://site.test/api/user", "occurrence": 0, "status": 200, "headers": {}, "body": "a"}, {"method": "GET", "url": "https://site.test/api/user", "occurrence": 1, "status": 200, "headers": {}, "body": "b"}], "steps": [["start"], ["request", "GET", "https://site.test/api/user"], ["request", "GET", "https://site.test/api/user"], ["request", "GET", "https://site.test/api/user"]], "expect": ["a", "b", null]},
+        {"name": "an occurrence the recording did not serve is let through, and later ones still match", "responses": [{"method": "GET", "url": "https://site.test/api/user", "occurrence": 1, "status": 200, "headers": {}, "body": "b"}], "steps": [["start"], ["request", "GET", "https://site.test/api/user"], ["request", "GET", "https://site.test/api/user"]], "expect": [null, "b"]},
+        {"name": "the method is part of the key, in any case", "responses": [{"method": "POST", "url": "https://site.test/api/user", "occurrence": 0, "status": 200, "headers": {}, "body": "post"}], "steps": [["start"], ["request", "get", "https://site.test/api/user"], ["request", "post", "https://site.test/api/user"]], "expect": [null, "post"]},
+        {"name": "another URL is let through", "responses": [{"method": "GET", "url": "https://site.test/api/user", "occurrence": 0, "status": 200, "headers": {}, "body": "a"}], "steps": [["start"], ["request", "GET", "https://site.test/api/user?x=1"]], "expect": [null]},
+        {"name": "a second test start does not reset the count", "responses": [{"method": "GET", "url": "https://site.test/api/user", "occurrence": 0, "status": 200, "headers": {}, "body": "a"}, {"method": "GET", "url": "https://site.test/api/user", "occurrence": 1, "status": 200, "headers": {}, "body": "b"}], "steps": [["start"], ["request", "GET", "https://site.test/api/user"], ["start"], ["request", "GET", "https://site.test/api/user"]], "expect": ["a", "b"]}
+      ]
+    },
+    "baselineResponsesPath": {
+      "mirrors": {
+        "ts": "shared/baseline.ts baselineResponsesPath",
+        "py": "network_replay.py responses_path"
+      },
+      "notes": "The route a replayed rerun reads its responses from: the uid encoded as encodeURIComponent does. Python's quote() escapes !*'() unless told otherwise, so the cases pin those.",
+      "cases": [
+        {"name": "a plain uid", "testUid": "spec.ts", "expect": "/api/baseline/spec.ts/responses"},
+        {"name": "pytest node id with spaces and a slash", "testUid": "tests/test_a.py::Test::test a/b", "expect": "/api/baseline/tests%2Ftest_a.py%3A%3ATest%3A%3Atest%20a%2Fb/responses"},
+        {"name": "encodeURIComponent leaves !*'() and -_.~ unescaped", "testUid": "a!*'()-_.~b", "expect": "/api/baseline/a!*'()-_.~b/responses"},
+        {"name": "reserved characters are escaped", "testUid": "a?b#c&d=e+f", "expect": "/api/baseline/a%3Fb%23c%26d%3De%2Bf/responses"},
+        {"name": "non-ASCII is escaped as UTF-8", "testUid": "café", "expect": "/api/baseline/caf%C3%A9/responses"}
+      ]
+    },
+    "replayBidiParams": {
+      "mirrors": {
+        "ts": "core/network-replay.ts addInterceptParams, provideResponseParams, blockedRequestOf",
+        "py": "network_replay.py add_intercept_params, provide_response_params, blocked_request_of"
+      },
+      "notes": "The BiDi parameters a replayed rerun sends and reads. fn names the function; for provideResponseParams, input is {request, response}. A pattern backslash-escapes \\, *, (, ), { and } because BiDi's string pattern unescapes \\ and refuses the others unescaped.",
+      "cases": [
+        {"name": "intercept params escape a pattern's special characters", "fn": "addInterceptParams", "input": ["https://site.test/api/user", "https://api.test/items?f=(id,name)&q=*", "https://a.test/x{1}\\y"], "expect": {"phases": ["beforeRequestSent"], "urlPatterns": [{"type": "string", "pattern": "https://site.test/api/user"}, {"type": "string", "pattern": "https://api.test/items?f=\\(id,name\\)&q=\\*"}, {"type": "string", "pattern": "https://a.test/x\\{1\\}\\\\y"}]}},
+        {"name": "a recorded response with its reason phrase", "fn": "provideResponseParams", "input": {"request": "r1", "response": {"method": "GET", "url": "https://site.test/api/user", "occurrence": 0, "status": 201, "statusText": "Created", "headers": {"content-type": "application/json", "x-a": "1"}, "body": "{}"}}, "expect": {"request": "r1", "statusCode": 201, "reasonPhrase": "Created", "headers": [{"name": "content-type", "value": {"type": "string", "value": "application/json"}}, {"name": "x-a", "value": {"type": "string", "value": "1"}}], "body": {"type": "string", "value": "{}"}}},
+        {"name": "an empty reason phrase is left out", "fn": "provideResponseParams", "input": {"request": "r1", "response": {"method": "GET", "url": "https://site.test/api/user", "occurrence": 0, "status": 200, "statusText": "", "headers": {}, "body": ""}}, "expect": {"request": "r1", "statusCode": 200, "headers": [], "body": {"type": "string", "value": ""}}},
+        {"name": "a held request", "fn": "blockedRequestOf", "input": {"isBlocked": true, "intercepts": ["i1"], "request": {"request": "r1", "method": "POST", "url": "https://site.test/api/user"}}, "expect": {"request": "r1", "method": "POST", "url": "https://site.test/api/user", "intercepts": ["i1"]}},
+        {"name": "a held request with no method reads as GET", "fn": "blockedRequestOf", "input": {"isBlocked": true, "request": {"request": "r1", "method": "", "url": "https://site.test/api/user"}}, "expect": {"request": "r1", "method": "GET", "url": "https://site.test/api/user", "intercepts": []}},
+        {"name": "a request no intercept holds", "fn": "blockedRequestOf", "input": {"isBlocked": false, "request": {"request": "r1", "method": "GET", "url": "https://site.test/api/user"}}, "expect": null},
+        {"name": "an event without a request id", "fn": "blockedRequestOf", "input": {"isBlocked": true, "request": {}}, "expect": null}
+      ]
+    },
     "networkRowId": {
       "mirrors": {"ts": "core/network-row-id.ts networkRowId", "py": "frames.py network_row_id"},
       "notes": "The id of the network row a BiDi event belongs to: the request id for a request's first hop, and the request id with the hop's redirectCount for each redirect after it, so a redirect chain lists every hop. redirectCount null means the event carried none.",
@@ -1807,6 +1874,153 @@
           "expect": {"mutationCount": 17, "pendingTraceData": 1},
           "drains": 16
         }
+      ]
+    },
+    "networkTwin": {
+      "mirrors": {
+        "ts": "shared/network-twins.ts isNetworkTwin",
+        "py": "network_twins.py is_network_twin"
+      },
+      "notes": "Whether the page's fetch/XHR row and a driver (BiDi) row are one request, so the driver row takes the page row's bodies. URLs are compared as written, without parsing: an absolute page URL must equal the driver's, a protocol-relative one its scheme-less form, a root-relative one its path and query, a document-relative one the tail of its path at a / boundary; the page URL's fragment is ignored. The start times (page timestamp, driver wallTime) must be within 1000 ms.",
+      "cases": [
+        {"name": "an absolute page URL and its driver row", "page": {"url": "https://site.test/api/user", "method": "GET", "type": "fetch", "timestamp": 1000}, "driver": {"url": "https://site.test/api/user", "method": "GET", "type": "fetch", "timestamp": 1400, "wallTime": 1002}, "expect": true},
+        {"name": "a root-relative page URL", "page": {"url": "/api/user", "method": "GET", "type": "fetch", "timestamp": 1000}, "driver": {"url": "https://site.test/api/user", "method": "GET", "type": "fetch", "timestamp": 1400, "wallTime": 1002}, "expect": true},
+        {"name": "a document-relative page URL", "page": {"url": "api/user", "method": "GET", "type": "fetch", "timestamp": 1000}, "driver": {"url": "https://site.test/account/api/user", "method": "GET", "type": "fetch", "timestamp": 1400, "wallTime": 1002}, "expect": true},
+        {"name": "a ./-relative page URL", "page": {"url": "./api/user", "method": "GET", "type": "fetch", "timestamp": 1000}, "driver": {"url": "https://site.test/account/api/user", "method": "GET", "type": "fetch", "timestamp": 1400, "wallTime": 1002}, "expect": true},
+        {"name": "an XHR the page recorded", "page": {"url": "https://site.test/api/user", "method": "GET", "type": "xhr", "timestamp": 1000}, "driver": {"url": "https://site.test/api/user", "method": "GET", "type": "xhr", "timestamp": 1400, "wallTime": 1002}, "expect": true},
+        {"name": "the same path with another query", "page": {"url": "/api/poll?id=1", "method": "GET", "type": "fetch", "timestamp": 1000}, "driver": {"url": "https://site.test/api/poll?id=2", "method": "GET", "type": "fetch", "timestamp": 1400, "wallTime": 1002}, "expect": false},
+        {"name": "an absolute page URL on another origin", "page": {"url": "https://other.test/api/user", "method": "GET", "type": "fetch", "timestamp": 1000}, "driver": {"url": "https://site.test/api/user", "method": "GET", "type": "fetch", "timestamp": 1400, "wallTime": 1002}, "expect": false},
+        {"name": "another method", "page": {"url": "https://site.test/api/user", "method": "POST", "type": "fetch", "timestamp": 1000}, "driver": {"url": "https://site.test/api/user", "method": "GET", "type": "fetch", "timestamp": 1400, "wallTime": 1002}, "expect": false},
+        {"name": "started a second apart", "page": {"url": "https://site.test/api/user", "method": "GET", "type": "fetch", "timestamp": 1000}, "driver": {"url": "https://site.test/api/user", "method": "GET", "type": "fetch", "timestamp": 1400, "wallTime": 2001}, "expect": false},
+        {"name": "exactly at the tolerance", "page": {"url": "https://site.test/api/user", "method": "GET", "type": "fetch", "timestamp": 1000}, "driver": {"url": "https://site.test/api/user", "method": "GET", "type": "fetch", "timestamp": 1400, "wallTime": 2000}, "expect": true},
+        {"name": "a driver row that started first", "page": {"url": "https://site.test/api/user", "method": "GET", "type": "fetch", "timestamp": 1500}, "driver": {"url": "https://site.test/api/user", "method": "GET", "type": "fetch", "timestamp": 1400, "wallTime": 1000}, "expect": true},
+        {"name": "a Resource Timing row is not a page call", "page": {"url": "https://site.test/api/user", "method": "GET", "type": "fetch", "timestamp": 1000, "source": "resource-timing"}, "driver": {"url": "https://site.test/api/user", "method": "GET", "type": "fetch", "timestamp": 1400, "wallTime": 1002}, "expect": false},
+        {"name": "a page row for a document is not a page call", "page": {"url": "https://site.test/api/user", "method": "GET", "type": "document", "timestamp": 1000}, "driver": {"url": "https://site.test/api/user", "method": "GET", "type": "document", "timestamp": 1400, "wallTime": 1002}, "expect": false},
+        {"name": "two page rows", "page": {"url": "https://site.test/api/user", "method": "GET", "type": "fetch", "timestamp": 1000}, "driver": {"url": "https://site.test/api/user", "method": "GET", "type": "fetch", "timestamp": 1000}, "expect": false},
+        {"name": "a root-relative URL is the whole path, not a tail", "page": {"url": "/user", "method": "GET", "type": "fetch", "timestamp": 1000}, "driver": {"url": "https://site.test/api/user", "method": "GET", "type": "fetch", "timestamp": 1400, "wallTime": 1002}, "expect": false},
+        {"name": "a root-relative URL must match the query too", "page": {"url": "/api/user", "method": "GET", "type": "fetch", "timestamp": 1000}, "driver": {"url": "https://site.test/api/user?x=1", "method": "GET", "type": "fetch", "timestamp": 1400, "wallTime": 1002}, "expect": false},
+        {"name": "a document-relative URL ends at a path boundary", "page": {"url": "user", "method": "GET", "type": "fetch", "timestamp": 1000}, "driver": {"url": "https://site.test/apiuser", "method": "GET", "type": "fetch", "timestamp": 1400, "wallTime": 1002}, "expect": false},
+        {"name": "the fragment is ignored", "page": {"url": "/api/user#top", "method": "GET", "type": "fetch", "timestamp": 1000}, "driver": {"url": "https://site.test/api/user", "method": "GET", "type": "fetch", "timestamp": 1400, "wallTime": 1002}, "expect": true},
+        {"name": "a protocol-relative URL", "page": {"url": "//site.test/api/user", "method": "GET", "type": "fetch", "timestamp": 1000}, "driver": {"url": "https://site.test/api/user", "method": "GET", "type": "fetch", "timestamp": 1400, "wallTime": 1002}, "expect": true},
+        {"name": "an empty relative URL", "page": {"url": "", "method": "GET", "type": "fetch", "timestamp": 1000}, "driver": {"url": "https://site.test/api/user", "method": "GET", "type": "fetch", "timestamp": 1400, "wallTime": 1002}, "expect": false}
+      ]
+    },
+    "networkTwinPairing": {
+      "mirrors": {
+        "ts": "core/network-twins.ts NetworkTwinLinker (resolveDriver, then resolvePage)",
+        "py": "network_twins.py remember_finalized, then fold_page_bodies"
+      },
+      "notes": "Which driver row each page row folds into, with every driver row already listed: the twin whose start is nearest the page row's, never one already paired. expect lists [driver id, request body, response body] for each row a fold sends, in page-row order. A redirected call is one page row but a driver row per hop, linked by the 3xx row's Location (redirectTarget, redirectHop): the hop it was sent as takes the request body, the next hop of a redirect that re-sends it (redirectKeepsBody) takes it too, and the last hop takes the response body. Of several redirects to one URL, a hop goes to the one answered nearest its start (endTime is on the wallTime clock in these cases). TypeScript also folds a page row listed or held before its driver row (the WebdriverIO service records a BiDi row on the response); Python's BiDi rows exist from the request, so it folds only into a listed row and drops a page row with no twin.",
+      "cases": [
+        {"name": "each call to one URL folds into the driver row nearest its start", "drivers": [{"id": "b1", "url": "https://site.test/api/poll", "method": "GET", "wallTime": 1000}, {"id": "b2", "url": "https://site.test/api/poll", "method": "GET", "wallTime": 1500}], "pages": [{"id": "p2", "url": "/api/poll", "method": "GET", "type": "fetch", "timestamp": 1501, "responseBody": "second"}, {"id": "p1", "url": "/api/poll", "method": "GET", "type": "fetch", "timestamp": 1001, "responseBody": "first"}], "expect": [["b2", null, "second"], ["b1", null, "first"]]},
+        {"name": "a driver row takes one page row's bodies", "drivers": [{"id": "b1", "url": "https://site.test/api/poll", "method": "GET", "wallTime": 1000}], "pages": [{"id": "p1", "url": "/api/poll", "method": "GET", "type": "fetch", "timestamp": 1000, "responseBody": "a"}, {"id": "p2", "url": "/api/poll", "method": "GET", "type": "fetch", "timestamp": 1010, "responseBody": "b"}], "expect": [["b1", null, "a"]]},
+        {"name": "a page row with no twin folds into nothing", "drivers": [{"id": "b1", "url": "https://site.test/api/other", "method": "GET", "wallTime": 1000}], "pages": [{"id": "p1", "url": "/api/poll", "method": "GET", "type": "fetch", "timestamp": 1000, "responseBody": "a"}], "expect": []},
+        {"name": "a driver row started too long before is not a twin", "drivers": [{"id": "b1", "url": "https://site.test/api/poll", "method": "GET", "wallTime": 1000}], "pages": [{"id": "p1", "url": "/api/poll", "method": "GET", "type": "fetch", "timestamp": 2500, "responseBody": "a"}], "expect": []},
+        {"name": "a redirected call gives its request body to the hop it was sent as and its response body to the hop that answered", "drivers": [{"id": "b1", "url": "https://site.test/form", "method": "POST", "wallTime": 1000, "status": 302, "responseHeaders": {"Location": "/done"}}, {"id": "b1#1", "url": "https://site.test/done", "method": "GET", "wallTime": 1040, "status": 200}], "pages": [{"id": "p1", "url": "/form", "method": "POST", "type": "fetch", "timestamp": 1000, "requestBody": "name=a", "responseBody": "landed"}], "expect": [["b1", "name=a", null], ["b1#1", null, "landed"]]},
+        {"name": "a chain of redirects passes the response body to its last hop, and a 307 its request body to the next", "drivers": [{"id": "b1", "url": "https://site.test/form", "method": "POST", "wallTime": 1000, "status": 307, "responseHeaders": {"location": "https://site.test/next"}}, {"id": "b1#1", "url": "https://site.test/next", "method": "POST", "wallTime": 1040, "status": 303, "responseHeaders": {"location": "done"}}, {"id": "b1#2", "url": "https://site.test/done", "method": "GET", "wallTime": 1080, "status": 200}], "pages": [{"id": "p1", "url": "/form", "method": "POST", "type": "fetch", "timestamp": 1000, "requestBody": "name=a", "responseBody": "landed"}], "expect": [["b1", "name=a", null], ["b1#1", "name=a", null], ["b1#2", null, "landed"]]},
+        {"name": "two calls redirected to one URL each give their response body to their own hop", "drivers": [{"id": "a", "url": "https://site.test/login", "method": "POST", "wallTime": 1000, "endTime": 1030, "status": 302, "responseHeaders": {"location": "/home"}}, {"id": "b", "url": "https://site.test/login", "method": "POST", "wallTime": 1005, "endTime": 1060, "status": 302, "responseHeaders": {"location": "/home"}}, {"id": "a#1", "url": "https://site.test/home", "method": "GET", "wallTime": 1031, "status": 200}, {"id": "b#1", "url": "https://site.test/home", "method": "GET", "wallTime": 1061, "status": 200}], "pages": [{"id": "p1", "url": "/login", "method": "POST", "type": "fetch", "timestamp": 1000, "requestBody": "user=a", "responseBody": "home of a"}, {"id": "p2", "url": "/login", "method": "POST", "type": "fetch", "timestamp": 1005, "requestBody": "user=b", "responseBody": "home of b"}], "expect": [["a", "user=a", null], ["a#1", null, "home of a"], ["b", "user=b", null], ["b#1", null, "home of b"]]},
+        {"name": "a redirect the page never followed keeps its bodies when its target is loaded later", "drivers": [{"id": "b1", "url": "https://site.test/go", "method": "GET", "wallTime": 1000, "endTime": 1010, "status": 302, "responseHeaders": {"location": "/dashboard"}}, {"id": "b2", "url": "https://site.test/dashboard", "method": "GET", "wallTime": 5000, "status": 200}], "pages": [{"id": "p1", "url": "/go", "method": "GET", "type": "fetch", "timestamp": 1000, "responseBody": ""}], "expect": [["b1", null, ""]]},
+        {"name": "a 307 passes its request body on when the page read no response body", "drivers": [{"id": "b1", "url": "https://site.test/upload", "method": "POST", "wallTime": 1000, "status": 307, "responseHeaders": {"location": "/store"}}, {"id": "b1#1", "url": "https://site.test/store", "method": "POST", "wallTime": 1040, "status": 201}], "pages": [{"id": "p1", "url": "/upload", "method": "POST", "type": "fetch", "timestamp": 1000, "requestBody": "file=a"}], "expect": [["b1", "file=a", null], ["b1#1", "file=a", null]]},
+        {"name": "a request to the redirect target that started before the redirect is not its hop", "drivers": [{"id": "b0", "url": "https://site.test/done", "method": "GET", "wallTime": 900, "status": 200}, {"id": "b1", "url": "https://site.test/form", "method": "POST", "wallTime": 1000, "status": 302, "responseHeaders": {"location": "/done"}}], "pages": [{"id": "p1", "url": "/form", "method": "POST", "type": "fetch", "timestamp": 1000, "requestBody": "name=a", "responseBody": "landed"}], "expect": [["b1", "name=a", "landed"]]}
+      ]
+    },
+    "redirectTarget": {
+      "mirrors": {"ts": "shared/network-twins.ts redirectTarget", "py": "network_twins.py redirect_target"},
+      "notes": "Where a 3xx row's Location sends the browser next: resolved against the row's URL and written as a browser writes the URL it requests (WHATWG serialization: lower-case scheme, an IDN host in punycode, no default port, dot segments removed, an empty path as /, spaces, non-ASCII and the other escaped characters percent-encoded, an http(s) query escaping ' too, an empty ? kept), without its fragment. null for a status other than the followed redirects 301, 302, 303, 307 and 308, no Location (any header case), or a URL that does not resolve to an absolute one.",
+      "cases": [
+        {"name": "a root-relative Location", "row": {"url": "https://site.test/a/form", "status": 302, "responseHeaders": {"location": "/done"}}, "expect": "https://site.test/done"},
+        {"name": "a document-relative Location", "row": {"url": "https://site.test/a/form", "status": 302, "responseHeaders": {"location": "done?x=1"}}, "expect": "https://site.test/a/done?x=1"},
+        {"name": "an absolute Location on another host", "row": {"url": "https://site.test/form", "status": 301, "responseHeaders": {"location": "https://other.test/landing"}}, "expect": "https://other.test/landing"},
+        {"name": "a scheme-relative Location", "row": {"url": "https://site.test/form", "status": 307, "responseHeaders": {"location": "//other.test/landing"}}, "expect": "https://other.test/landing"},
+        {"name": "a bare origin gets the / path", "row": {"url": "https://site.test/form", "status": 302, "responseHeaders": {"location": "https://other.test"}}, "expect": "https://other.test/"},
+        {"name": "the scheme and host are lower-cased", "row": {"url": "https://site.test/form", "status": 302, "responseHeaders": {"location": "HTTPS://Other.Test/Landing"}}, "expect": "https://other.test/Landing"},
+        {"name": "the fragment is dropped, as a request never sends one", "row": {"url": "https://site.test/form", "status": 303, "responseHeaders": {"Location": "/done#top"}}, "expect": "https://site.test/done"},
+        {"name": "a default port is dropped", "row": {"url": "https://site.test/form", "status": 302, "responseHeaders": {"location": "https://site.test:443/done"}}, "expect": "https://site.test/done"},
+        {"name": "another port is kept", "row": {"url": "https://site.test/form", "status": 302, "responseHeaders": {"location": "https://site.test:8443/done"}}, "expect": "https://site.test:8443/done"},
+        {"name": "dot segments in an absolute Location are removed", "row": {"url": "https://site.test/form", "status": 302, "responseHeaders": {"location": "https://site.test/a/./b/../done"}}, "expect": "https://site.test/a/done"},
+        {"name": "a trailing dot-dot leaves the directory", "row": {"url": "https://site.test/form", "status": 302, "responseHeaders": {"location": "https://site.test/a/b/.."}}, "expect": "https://site.test/a/"},
+        {"name": "a space and non-ASCII in the path are percent-encoded", "row": {"url": "https://site.test/form", "status": 302, "responseHeaders": {"location": "/a b/caf\u00e9"}}, "expect": "https://site.test/a%20b/caf%C3%A9"},
+        {"name": "a query escapes a space and an apostrophe", "row": {"url": "https://site.test/form", "status": 302, "responseHeaders": {"location": "/done?q=a b&n=o'k"}}, "expect": "https://site.test/done?q=a%20b&n=o%27k"},
+        {"name": "an empty query is kept", "row": {"url": "https://site.test/form", "status": 302, "responseHeaders": {"location": "/done?"}}, "expect": "https://site.test/done?"},
+        {"name": "an IDN host is written in punycode", "row": {"url": "https://site.test/form", "status": 302, "responseHeaders": {"location": "https://caf\u00e9.test/done"}}, "expect": "https://xn--caf-dma.test/done"},
+        {"name": "an IPv6 host keeps its brackets", "row": {"url": "http://[::1]:8080/form", "status": 302, "responseHeaders": {"location": "http://[::1]:8080/done"}}, "expect": "http://[::1]:8080/done"},
+        {"name": "a backslash in an http(s) path reads as a slash", "row": {"url": "https://site.test/form", "status": 302, "responseHeaders": {"location": "/a\\done?x=\\"}}, "expect": "https://site.test/a/done?x=\\"},
+        {"name": "a port out of range does not resolve", "row": {"url": "https://site.test/form", "status": 302, "responseHeaders": {"location": "https://site.test:99999/done"}}, "expect": null},
+        {"name": "a port that is not a number does not resolve", "row": {"url": "https://site.test/form", "status": 302, "responseHeaders": {"location": "https://site.test:abc/done"}}, "expect": null},
+        {"name": "a 300 is answered, not followed", "row": {"url": "https://site.test/form", "status": 300, "responseHeaders": {"location": "/choice-a"}}, "expect": null},
+        {"name": "encoded dot segments are removed as dots", "row": {"url": "https://site.test/form", "status": 302, "responseHeaders": {"location": "/a/%2e%2E/b/.%2e/c/%2e/done"}}, "expect": "https://site.test/c/done"},
+        {"name": "a 200 is no redirect", "row": {"url": "https://site.test/form", "status": 200, "responseHeaders": {"location": "/done"}}, "expect": null},
+        {"name": "a 304 with no Location", "row": {"url": "https://site.test/form", "status": 304, "responseHeaders": {}}, "expect": null},
+        {"name": "a row with no status yet", "row": {"url": "https://site.test/form", "responseHeaders": {"location": "/done"}}, "expect": null},
+        {"name": "a relative Location on a row with no absolute URL", "row": {"url": "form", "status": 302, "responseHeaders": {"location": "/done"}}, "expect": null}
+      ]
+    },
+    "redirectHop": {
+      "mirrors": {"ts": "shared/network-twins.ts isRedirectHop", "py": "network_twins.py is_redirect_hop"},
+      "notes": "Whether next is the request the browser sent on from's redirect: next's URL is from's redirectTarget, next started no earlier than from, and no later than NETWORK_TWIN_TOLERANCE_MS (1000) after from was answered (its start plus endTime - startTime). Starts are wallTime, or timestamp when a row has none.",
+      "cases": [
+        {"name": "the target sent right after the answer", "from": {"url": "https://site.test/form", "status": 302, "responseHeaders": {"location": "/done"}, "timestamp": 9000, "wallTime": 1000, "startTime": 50, "endTime": 80}, "next": {"url": "https://site.test/done", "timestamp": 9040, "wallTime": 1031}, "expect": true},
+        {"name": "a slow answer still leaves its hop in reach", "from": {"url": "https://site.test/form", "status": 302, "responseHeaders": {"location": "/done"}, "timestamp": 9000, "wallTime": 1000, "startTime": 50, "endTime": 4050}, "next": {"url": "https://site.test/done", "timestamp": 9040, "wallTime": 5010}, "expect": true},
+        {"name": "a request to the target long after the answer", "from": {"url": "https://site.test/form", "status": 302, "responseHeaders": {"location": "/done"}, "timestamp": 9000, "wallTime": 1000, "startTime": 50, "endTime": 80}, "next": {"url": "https://site.test/done", "timestamp": 9040, "wallTime": 2031}, "expect": false},
+        {"name": "a request to the target that started before the redirect", "from": {"url": "https://site.test/form", "status": 302, "responseHeaders": {"location": "/done"}, "timestamp": 9000, "wallTime": 1000, "startTime": 50, "endTime": 80}, "next": {"url": "https://site.test/done", "timestamp": 9040, "wallTime": 999}, "expect": false},
+        {"name": "another URL", "from": {"url": "https://site.test/form", "status": 302, "responseHeaders": {"location": "/done"}, "timestamp": 9000, "wallTime": 1000, "startTime": 50, "endTime": 80}, "next": {"url": "https://site.test/other", "timestamp": 9040, "wallTime": 1031}, "expect": false},
+        {"name": "rows with no wallTime start at their timestamp", "from": {"url": "https://site.test/form", "status": 302, "responseHeaders": {"location": "/done"}, "timestamp": 1000, "startTime": 1000, "endTime": 1030}, "next": {"url": "https://site.test/done", "timestamp": 1031}, "expect": true}
+      ]
+    },
+    "redirectKeepsBody": {
+      "mirrors": {"ts": "shared/network-twins.ts redirectKeepsBody", "py": "network_twins.py redirect_keeps_body"},
+      "notes": "Whether a redirect's next hop re-sends its request body, as fetch's HTTP-redirect fetch decides: a POST answered 301 or 302, and any method answered 303, becomes a bodiless GET; every other followed redirect keeps its method and body. The method is compared without case.",
+      "cases": [
+        {"name": "a POST answered 307", "row": {"status": 307, "method": "POST"}, "expect": true},
+        {"name": "a PUT answered 308", "row": {"status": 308, "method": "PUT"}, "expect": true},
+        {"name": "a PUT answered 302", "row": {"status": 302, "method": "PUT"}, "expect": true},
+        {"name": "a PATCH answered 301, in lower case", "row": {"status": 301, "method": "patch"}, "expect": true},
+        {"name": "a POST answered 302", "row": {"status": 302, "method": "POST"}, "expect": false},
+        {"name": "a POST answered 301, in lower case", "row": {"status": 301, "method": "post"}, "expect": false},
+        {"name": "a PUT answered 303", "row": {"status": 303, "method": "PUT"}, "expect": false},
+        {"name": "a 200 is no redirect", "row": {"status": 200, "method": "PUT"}, "expect": false}
+      ]
+    },
+    "keepsPageBody": {
+      "mirrors": {"ts": "shared/page-bodies.ts keepsPageBody", "py": "page_bodies.py keeps_page_body"},
+      "notes": "Whether a response's HTML is read over a BiDi data collector: the event names a navigation (a non-empty string, or selenium-webdriver's object for it), the row has a status above 0, it is not a followed redirect (redirectTarget), and its Content-Type (any header case) is text/html or application/xhtml+xml with no charset or a UTF-8 one. navigation null means the event named none.",
+      "cases": [
+        {"name": "a page load", "navigation": "nav-1", "row": {"url": "https://site.test/login", "status": 200, "responseHeaders": {"content-type": "text/html; charset=utf-8"}}, "expect": true},
+        {"name": "a form submit answered with a page", "navigation": "nav-2", "row": {"url": "https://site.test/authenticate", "status": 200, "responseHeaders": {"Content-Type": "text/html"}}, "expect": true},
+        {"name": "an error page is still a page", "navigation": "nav-1", "row": {"url": "https://site.test/missing", "status": 404, "responseHeaders": {"content-type": "text/html;charset=UTF-8"}}, "expect": true},
+        {"name": "XHTML", "navigation": "nav-1", "row": {"url": "https://site.test/x", "status": 200, "responseHeaders": {"content-type": "application/xhtml+xml"}}, "expect": true},
+        {"name": "a quoted utf8 charset", "navigation": "nav-1", "row": {"url": "https://site.test/q", "status": 200, "responseHeaders": {"content-type": "text/html; charset=\"utf8\""}}, "expect": true},
+        {"name": "selenium-webdriver's navigation object", "navigation": {"navigation": "nav-1"}, "row": {"url": "https://site.test/login", "status": 200, "responseHeaders": {"content-type": "text/html"}}, "expect": true},
+        {"name": "a page in another charset would be stored garbled", "navigation": "nav-1", "row": {"url": "https://site.test/legacy", "status": 200, "responseHeaders": {"content-type": "text/html; charset=ISO-8859-1"}}, "expect": false},
+        {"name": "a PDF opened directly", "navigation": "nav-1", "row": {"url": "https://site.test/report.pdf", "status": 200, "responseHeaders": {"content-type": "application/pdf"}}, "expect": false},
+        {"name": "a type that only starts like HTML", "navigation": "nav-1", "row": {"url": "https://site.test/t", "status": 200, "responseHeaders": {"content-type": "text/htmlx"}}, "expect": false},
+        {"name": "no Content-Type", "navigation": "nav-1", "row": {"url": "https://site.test/login", "status": 200}, "expect": false},
+        {"name": "a subresource names no navigation", "navigation": null, "row": {"url": "https://site.test/app.css", "status": 200, "responseHeaders": {"content-type": "text/html"}}, "expect": false},
+        {"name": "an empty navigation", "navigation": "", "row": {"url": "https://site.test/login", "status": 200, "responseHeaders": {"content-type": "text/html"}}, "expect": false},
+        {"name": "a redirect the browser followed", "navigation": "nav-2", "row": {"url": "https://site.test/authenticate", "status": 303, "responseHeaders": {"Location": "/secure", "content-type": "text/html"}}, "expect": false},
+        {"name": "a 3xx with no Location is answered, so its page is read", "navigation": "nav-1", "row": {"url": "https://site.test/cached", "status": 300, "responseHeaders": {"content-type": "text/html"}}, "expect": true},
+        {"name": "a request that failed", "navigation": "nav-1", "row": {"url": "https://site.test/login", "status": 0, "responseHeaders": {"content-type": "text/html"}}, "expect": false},
+        {"name": "a response not answered yet", "navigation": "nav-1", "row": {"url": "https://site.test/login"}, "expect": false}
+      ]
+    },
+    "pageLoadNavigation": {
+      "mirrors": {"ts": "shared/page-bodies.ts navigationIdOf", "py": "page_bodies.py navigation_id_of"},
+      "notes": "What a page load's row is marked with once its HTML is read: BiDi's navigation id when the event carries it as a string, the navigationId a client's wrapper object kept, or '' (a page load whose id the client did not pass on). A replay reads the mark to tell page loads from fetch/XHR calls.",
+      "cases": [
+        {"name": "BiDi's navigation id", "navigation": "nav-1", "expect": "nav-1"},
+        {"name": "a wrapper object with the id", "navigation": {"navigationId": "nav-2"}, "expect": "nav-2"},
+        {"name": "selenium-webdriver's wrapper, which drops the id", "navigation": {"browsingContextId": null, "navigationId": null}, "expect": ""}
+      ]
+    },
+    "pageBodyText": {
+      "mirrors": {"ts": "core/page-bodies.ts bytesText", "py": "page_bodies.py bytes_text"},
+      "notes": "A body network.getData returned, as text: a string value as is, a base64 one decoded as UTF-8. null when there is no value.",
+      "cases": [
+        {"name": "text", "bytes": {"type": "string", "value": "<h1>Login</h1>"}, "expect": "<h1>Login</h1>"},
+        {"name": "base64", "bytes": {"type": "base64", "value": "PGgxPkxvZ2luPC9oMT4="}, "expect": "<h1>Login</h1>"},
+        {"name": "base64 with multi-byte UTF-8", "bytes": {"type": "base64", "value": "PHA+Y2Fmw6kg4pyTPC9wPg=="}, "expect": "<p>caf\u00e9 \u2713</p>"},
+        {"name": "an empty body", "bytes": {"type": "string", "value": ""}, "expect": ""},
+        {"name": "no bytes", "bytes": null, "expect": null}
       ]
     }
   }

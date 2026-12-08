@@ -19,6 +19,7 @@ import {
   type Viewport
 } from '@wdio/devtools-shared'
 
+import { headerContentType } from './content-type.js'
 import { LOG_LEVEL_SET } from './trace-reader-constants.js'
 import type {
   BeforeEvent,
@@ -124,14 +125,23 @@ function mimeToType(mimeType: string): RequestType {
 
 const TEXTUAL_MIME_RE = /json|xml|javascript|ecmascript|^text\//
 
-const isTextualBody = (content: HarContent | undefined): boolean =>
-  Boolean(content && TEXTUAL_MIME_RE.test(content.mimeType))
+/** The content's mime type, else the response's `content-type` header: zips written before the writer filled it from the header carry `''` for page-captured fetch/XHR rows. */
+function responseMimeType(snapshot: HarSnapshot): string {
+  return (
+    snapshot.response?.content?.mimeType ||
+    headerContentType(headerArrayToRecord(snapshot.response?.headers))
+  )
+}
+
+const isTextualMime = (mimeType: string): boolean =>
+  TEXTUAL_MIME_RE.test(mimeType)
 
 // Textual mimes only: binary bodies stay out of the string field.
 function inlineResponseBody(
-  content: HarContent | undefined
+  content: HarContent | undefined,
+  mimeType: string
 ): string | undefined {
-  return isTextualBody(content) &&
+  return isTextualMime(mimeType) &&
     typeof content?.text === 'string' &&
     content.encoding !== 'base64'
     ? content.text
@@ -144,7 +154,7 @@ export function responseBodyEntry(
   names: ReadonlySet<string>
 ): string | undefined {
   const content = snapshot.response?.content
-  if (!content?._sha1 || !isTextualBody(content)) {
+  if (!content?._sha1 || !isTextualMime(responseMimeType(snapshot))) {
     return undefined
   }
   const entry = `resources/${content._sha1}`
@@ -185,6 +195,7 @@ export function harToNetworkRequest(
   // a pending or failed request with no response or content; default those.
   const response = snapshot.response
   const content = response?.content
+  const mimeType = responseMimeType(snapshot)
   const status = response?.status ?? 0
   const timings = restoreTimings(snapshot.timings)
   const base = {
@@ -197,7 +208,7 @@ export function harToNetworkRequest(
     time: snapshot.time,
     type: isRequestType(snapshot._resourceType)
       ? snapshot._resourceType
-      : mimeToType(content?.mimeType ?? ''),
+      : mimeToType(mimeType),
     ...(timings ? { timings } : {})
   }
   // A Resource Timing entry saw no response: HAR's required `status` was
@@ -211,7 +222,7 @@ export function harToNetworkRequest(
     }
   }
   const responseHeaders = headerArrayToRecord(response?.headers)
-  const responseBody = inlineResponseBody(content)
+  const responseBody = inlineResponseBody(content, mimeType)
   return {
     ...base,
     status,
@@ -223,7 +234,7 @@ export function harToNetworkRequest(
     response: {
       fromCache: false,
       headers: responseHeaders,
-      mimeType: content?.mimeType ?? '',
+      mimeType,
       status
     }
   }

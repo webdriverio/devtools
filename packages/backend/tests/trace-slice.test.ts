@@ -73,6 +73,34 @@ describe('sliceRunByTest', () => {
     expect(sliced[0]!.run.mutations).toHaveLength(1)
   })
 
+  it('places a request in the test it started in, by epoch time rather than its performance.now() start', () => {
+    const request = (id: string, timestamp: number, wallTime?: number) => ({
+      id,
+      url: `/${id}`,
+      method: 'GET',
+      type: 'fetch' as const,
+      timestamp,
+      wallTime,
+      startTime: 5,
+      endTime: 500
+    })
+    const sliced = sliceRunByTest(
+      run({
+        nodes: twoTests,
+        networkRequests: [
+          request('page', 150),
+          request('bidi', 260, 250),
+          request('outside', 400)
+        ]
+      })
+    )
+
+    expect(sliced.map((s) => s.run.networkRequests.map((r) => r.id))).toEqual([
+      ['page'],
+      ['bidi']
+    ])
+  })
+
   it('skips a test with no usable window rather than giving it the whole run', () => {
     const sliced = sliceRunByTest(
       run({

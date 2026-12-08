@@ -12,9 +12,18 @@ const registerCollectorPreload = vi.hoisted(() =>
   vi.fn(async () => true as boolean)
 )
 
+const startNetworkReplay = vi.hoisted(() =>
+  vi.fn(async (_transportOf: () => Promise<unknown>) => undefined as unknown)
+)
+const seleniumInterceptTransport = vi.hoisted(() =>
+  vi.fn(async (driver: unknown) => ({ driver }))
+)
+
 vi.mock('@wdio/devtools-core', async (importOriginal) => ({
   ...(await importOriginal<typeof DevToolsCore>()),
-  registerCollectorPreload
+  registerCollectorPreload,
+  startNetworkReplay,
+  seleniumInterceptTransport
 }))
 
 const attachBidiHandlers = vi.hoisted(() => vi.fn(async () => true as boolean))
@@ -48,6 +57,7 @@ interface FakeCapturer {
   commandsLog: unknown[]
   consoleLogs: unknown[]
   networkRequests: unknown[]
+  networkReplay?: unknown
 }
 
 function makeCtx(
@@ -89,6 +99,8 @@ afterEach(async () => {
   registerCollectorPreload.mockResolvedValue(true)
   attachBidiHandlers.mockClear()
   attachBidiHandlers.mockResolvedValue(true)
+  startNetworkReplay.mockClear()
+  seleniumInterceptTransport.mockClear()
 })
 
 describe('needsCaptureRearm', () => {
@@ -159,6 +171,26 @@ describe('rearmCaptureForSession', () => {
     expect(capturer.preloadRegistered).toBe(true)
     expect(capturer.bidiActive).toBe(true)
     expect(ctx.armedSessionId).toBe('session-2')
+  })
+
+  // A replayed rerun serves every session it opens, and an intercept belongs to the session that added it.
+  it("arms the run's network replay on the new session's driver, after its BiDi attach", async () => {
+    const { ctx, capturer } = makeCtx()
+    const responder = { startTest: vi.fn() }
+    startNetworkReplay.mockResolvedValueOnce(responder)
+
+    rearm(ctx, fakeBrowser('session-2'))
+    await settle()
+
+    expect(startNetworkReplay).toHaveBeenCalledTimes(1)
+    expect(startNetworkReplay.mock.invocationCallOrder[0]).toBeGreaterThan(
+      attachBidiHandlers.mock.invocationCallOrder[0]
+    )
+    expect(capturer.networkReplay).toBe(responder)
+    const transportOf = startNetworkReplay.mock.calls[0][0]
+    await expect(transportOf()).resolves.toEqual({
+      driver: { id: 'session-2' }
+    })
   })
 
   // A listener belongs to the session that started it, so the replacement needs its own.

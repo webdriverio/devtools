@@ -1,0 +1,84 @@
+import { html } from 'lit'
+import type { PreservedAttempt } from '@wdio/devtools-shared'
+import { requestBaselineRerun } from '../../../controller/baseline-api.js'
+
+/** Which rerun the latest run was launched as, where it cannot be rerun from (the pop-out). */
+function renderLatestKind(replayed: boolean) {
+  return replayed
+    ? html`<span
+        class="network-badge replayed"
+        title="The latest run was launched to replay the baseline's recorded responses. A browser without WebDriver BiDi, or one that refused the intercept, reaches the live server instead, and the run's log says so"
+        >Replay network</span
+      >`
+    : html`<span
+        class="network-badge"
+        title="The latest run was launched against the live server"
+        >Rerun live</span
+      >`
+}
+
+function rerunButton(
+  testUid: string,
+  replay: boolean,
+  active: boolean,
+  label: string,
+  title: string
+) {
+  return html`<button
+    class="action rerun ${active ? 'active' : ''}"
+    aria-pressed="${active}"
+    @click="${() => requestBaselineRerun({ testUid, replay })}"
+    title="${title}"
+  >
+    ${label}
+  </button>`
+}
+
+// The pair shows which way the latest run went, and each reruns that way again.
+function renderRerunButtons(testUid: string, replayed: boolean) {
+  return html`
+    <div
+      class="rerun-actions"
+      role="group"
+      aria-label="Rerun against this baseline"
+    >
+      ${rerunButton(
+        testUid,
+        true,
+        replayed,
+        'Replay network',
+        "Rerun this test with this baseline's recorded network responses, so a difference cannot come from them"
+      )}
+      ${rerunButton(
+        testUid,
+        false,
+        !replayed,
+        'Rerun live',
+        'Rerun this test against the live server and compare it with this baseline'
+      )}
+    </div>
+  `
+}
+
+/**
+ * The row under the toolbar for rerunning against this baseline: which rerun
+ * the latest run was launched as, highlighted on the rerun that produced it where a run can
+ * be launched, so a replay and a live rerun can be read side by side. Its own
+ * row keeps the toolbar's pills readable.
+ */
+export function renderRerunBar(
+  baseline: PreservedAttempt,
+  testUid: string | undefined
+) {
+  const replayed = baseline.networkReplayed === true
+  return html`
+    <div class="rerun-bar">
+      <span class="rerun-label">Latest run</span>
+      ${
+        testUid
+          ? renderRerunButtons(testUid, replayed)
+          : renderLatestKind(replayed)
+      }
+    </div>
+  `
+}
