@@ -1810,7 +1810,7 @@
       ]
     },
     "failedAfterResponse": {
-      "mirrors": {"ts": "core/bidi.ts handleBidiResponseStarted, forgetStartedResponse, handleBidiFetchError", "py": "bidi.py response_started_entry, forget_started_response, fetch_error_kwargs"},
+      "mirrors": {"ts": "core/bidi.ts handleBidiResponseStarted, forgetStartedResponse, handleBidiFetchError", "py": "bidi.py keep_started_response, forget_started_response, fetch_error_kwargs"},
       "notes": "How a request the browser gave up on closes, given what network.responseStarted reported for its hop. Chrome sends responseStarted 404 and then fetchError net::ERR_ABORTED for a 404 script, so the hop keeps the started status and headers beside the error. A hop with no started response closes as status 0 with the error as its text. An empty status text (Chrome sends one over HTTP/2) stays empty; only a missing one takes the error. Each case's request is S1 for https://x/app.v2.js; started is null when no responseStarted arrived. completed, when present, is a network.responseCompleted that arrived before the failure; it frees the answer of the hop it names. responseHeaders null means the closed row carries none.",
       "cases": [
         {"name": "a 404 script the browser stopped loading", "started": {"request": {"request": "S1"}, "response": {"status": 404, "statusText": "Not Found", "mimeType": "text/plain", "headers": [{"name": "Content-Type", "value": {"type": "string", "value": "text/plain"}}]}}, "failure": {"request": {"request": "S1"}, "errorText": "net::ERR_ABORTED"}, "expect": {"status": 404, "statusText": "Not Found", "error": "net::ERR_ABORTED", "responseHeaders": {"content-type": "text/plain"}}},

@@ -278,15 +278,47 @@ def response_started_entry(params: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     }
 
 
-def forget_started_response(
-    params: Dict[str, Any], started: Dict[str, Dict[str, Any]]
+def _bounded_put(store: Dict[str, Any], key: str, value: Any) -> None:
+    """Set a key, dropping the oldest past the started-answer limit."""
+    store[key] = value
+    if len(store) > BIDI_STARTED_RESPONSE_LIMIT:
+        store.pop(next(iter(store)))
+
+
+def keep_started_response(
+    params: Dict[str, Any],
+    started: Dict[str, Dict[str, Any]],
+    finished: Dict[str, None],
 ) -> None:
-    """Free a hop's started response once ``network.responseCompleted`` closes
+    """Keep a hop's started answer for a fetch error that may close it, unless
+    the hop already completed: Selenium runs each event callback on its own
+    thread, so a hop's ``responseCompleted`` can be handled before its
+    ``responseStarted``. Mirrors core ``handleBidiResponseStarted``."""
+    entry = response_started_entry(params)
+    if entry is None or not event_request_id(params):
+        return
+    row_id = event_row_id(params)
+    if row_id in finished:
+        del finished[row_id]
+        return
+    _bounded_put(started, row_id, entry)
+
+
+def forget_started_response(
+    params: Dict[str, Any],
+    started: Dict[str, Dict[str, Any]],
+    finished: Dict[str, None],
+) -> None:
+    """Free a hop's started answer once ``network.responseCompleted`` closes
     it: a finished hop no longer needs its answer, and keeping it would push out
-    the answer of a slow hop that can still fail. Mirrors core
-    ``forgetStartedResponse``."""
-    if event_request_id(params):
-        started.pop(event_row_id(params), None)
+    the answer of a slow hop that can still fail. A hop with no answer yet is
+    remembered as finished, so its late ``responseStarted`` is not kept. Mirrors
+    core ``forgetStartedResponse``."""
+    if not event_request_id(params):
+        return
+    row_id = event_row_id(params)
+    if started.pop(row_id, None) is None:
+        _bounded_put(finished, row_id, None)
 
 
 def fetch_error_kwargs(
@@ -750,8 +782,10 @@ def _attach_network(
         if held is not None and held[2] == BIDI_NET_RESPONSE_COMPLETED:
             read_page_body(held[0])
 
-    # Started answers of hops still loading, for a fetch error that closes one.
+    # Started answers of hops still loading, for a fetch error that closes one,
+    # and hops that completed before their started answer was handled.
     started: Dict[str, Dict[str, Any]] = {}
+    finished: Dict[str, None] = {}
 
     def closing_handler(
         label: str, build: CloseBuilder, gates: List[Dict[str, bool]]
@@ -765,7 +799,7 @@ def _attach_network(
             with order:
                 guarded(label, lambda: close_request(params, build, label))
                 if label == BIDI_NET_RESPONSE_COMPLETED:
-                    forget_started_response(params, started)
+                    forget_started_response(params, started, finished)
             if label == BIDI_NET_RESPONSE_COMPLETED:
                 read_page_body(params)
 
@@ -782,12 +816,7 @@ def _attach_network(
         if _incomplete_event(params, BIDI_NET_RESPONSE_STARTED):
             return
         with order:
-            entry = response_started_entry(params)
-            if entry is None or not event_request_id(params):
-                return
-            started[event_row_id(params)] = entry
-            if len(started) > BIDI_STARTED_RESPONSE_LIMIT:
-                started.pop(next(iter(started)))
+            keep_started_response(params, started, finished)
 
     # Subscribed on its own, after the pair: a driver that refuses this one
     # event should lose only the failure rows, not every network event.

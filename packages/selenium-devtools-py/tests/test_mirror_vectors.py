@@ -166,13 +166,11 @@ class TestFailedAfterResponse(unittest.TestCase):
                     "timestamp": 1,
                 })
                 pending = {sent["request_id"]: sent}
-                started = {}
+                started, finished = {}, {}
                 if case["started"]:
-                    entry = bidi.response_started_entry(case["started"])
-                    if entry is not None:
-                        started[bidi.event_row_id(case["started"])] = entry
+                    bidi.keep_started_response(case["started"], started, finished)
                 if case.get("completed"):
-                    bidi.forget_started_response(case["completed"], started)
+                    bidi.forget_started_response(case["completed"], started, finished)
                 closed = bidi.fetch_error_kwargs(case["failure"], pending, started)
                 self.assertEqual(
                     {

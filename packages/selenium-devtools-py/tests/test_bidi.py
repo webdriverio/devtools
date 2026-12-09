@@ -261,9 +261,27 @@ class TestNetworkMapping(unittest.TestCase):
 
     def test_a_completed_response_frees_only_its_own_hop(self):
         started = {"S1": {"status": 200}, "R1": {"status": 200}, "R1#1": {"status": 302}}
-        bidi.forget_started_response({"request": {"request": "R1"}}, started)
-        bidi.forget_started_response({"response": {"status": 200}}, started)
+        finished = {}
+        bidi.forget_started_response({"request": {"request": "R1"}}, started, finished)
+        bidi.forget_started_response({"response": {"status": 200}}, started, finished)
         self.assertEqual(sorted(started), ["R1#1", "S1"])
+        self.assertEqual(finished, {})
+
+    def test_a_started_answer_handled_after_its_completion_is_not_kept(self):
+        started, finished = {}, {}
+        done = {"request": {"request": "R1"}, "response": {"status": 200}}
+        bidi.forget_started_response(done, started, finished)
+        bidi.keep_started_response(done, started, finished)
+        self.assertEqual((started, finished), ({}, {}))
+        bidi.keep_started_response(done, started, finished)
+        self.assertEqual(sorted(started), ["R1"])
+
+    def test_hops_remembered_as_finished_are_capped(self):
+        started, finished = {}, {}
+        for i in range(300):
+            bidi.forget_started_response({"request": {"request": f"R{i}"}}, started, finished)
+        self.assertEqual(len(finished), 256)
+        self.assertNotIn("R0", finished)
 
     def test_a_started_response_without_a_status_is_not_kept(self):
         self.assertIsNone(
@@ -758,15 +776,20 @@ class TestTheEventManagerPath(unittest.TestCase):
             "request": {"request": "S1"}, "timestamp": 1010,
             "response": {"status": 200, "statusText": "OK", "headers": []},
         })
-        for i in range(300):
+        for i in range(600):
             self._dispatch(network, "network.beforeRequestSent", {
                 "request": {"request": f"R{i}", "url": f"https://x/{i}.png", "method": "GET"},
                 "timestamp": 1020,
             })
             done = {"request": {"request": f"R{i}"}, "timestamp": 1030,
                     "response": {"status": 200, "headers": []}}
-            self._dispatch(network, "network.responseStarted", done)
-            self._dispatch(network, "network.responseCompleted", done)
+            # Selenium runs each callback on its own thread, so either can be handled first.
+            first, second = (
+                ("network.responseStarted", "network.responseCompleted") if i % 2
+                else ("network.responseCompleted", "network.responseStarted")
+            )
+            self._dispatch(network, first, done)
+            self._dispatch(network, second, done)
         self._dispatch(network, "network.fetchError", {
             "request": {"request": "S1"}, "timestamp": 2000,
             "errorText": "net::ERR_ABORTED",
