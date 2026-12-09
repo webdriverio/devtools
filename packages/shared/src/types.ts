@@ -342,7 +342,9 @@ export interface NetworkRequest {
   cookies?: unknown[]
   status?: number
   statusText?: string
+  /** Epoch ms for every source; a driver row may stamp when its response arrived. */
   timestamp: number
+  /** Per-source clock (epoch, Node's or the page's `performance.now()`, CDP monotonic); compare via `networkRequestWindow`. */
   startTime: number
   endTime?: number
   time?: number
@@ -350,6 +352,7 @@ export interface NetworkRequest {
   initiator?: string
   requestHeaders?: Record<string, string>
   responseHeaders?: Record<string, string>
+  /** Set on a page load whose HTML was read: BiDi's navigation id, or '' where the client did not pass the id on. */
   navigation?: string
   redirectChain?: unknown[]
   children?: NetworkRequest[]
@@ -756,6 +759,10 @@ export interface PreservedAttempt {
   /** See note on TraceLog.mutations. */
   mutations: unknown[]
   sources: Record<string, string>
+  /** The browser the preserved test ran on, which decides whether a replayed rerun may hold its page loads. */
+  browserName?: string
+  /** Whether the rerun compared with this baseline was launched to replay the baseline's recorded responses (true) or against the live server (false). A replay the browser cannot intercept (no WebDriver BiDi) reaches the server; the adapter logs that, the backend cannot see it. */
+  networkReplayed?: boolean
 }
 
 // ─── Test reporter stats (nightwatch + selenium adapters) ───────────────────

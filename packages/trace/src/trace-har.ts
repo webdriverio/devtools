@@ -8,6 +8,8 @@ import type {
   RequestType
 } from '@wdio/devtools-shared'
 
+import { headerContentType } from './content-type.js'
+
 /** Bodies below this inline as plain `text`; larger ones rely on `_sha1` only. */
 const INLINE_BODY_TEXT_MAX_BYTES = 8 * 1024
 
@@ -58,6 +60,10 @@ export interface ResourceSnapshotEntry {
       redirectURL: string
       headersSize: number
       bodySize: number
+      /** Why the browser gave up on the request, beside any status it was
+       *  answered with: a 404 script Chrome stops loading reads 404 here and
+       *  `net::ERR_ABORTED` in this field. */
+      _failureText?: string
     }
     cache: Record<string, never>
     timings: HarTimings
@@ -135,8 +141,9 @@ export function networkRequestToHar(
   const duration =
     entry.time ?? (entry.endTime ?? entry.startTime) - entry.startTime
   const status = entry.response?.status ?? entry.status ?? 0
-  const mimeType = entry.response?.mimeType ?? ''
   const responseHeaders = entry.response?.headers ?? entry.responseHeaders
+  const mimeType =
+    entry.response?.mimeType || headerContentType(responseHeaders)
   return {
     type: 'resource-snapshot',
     snapshot: {
@@ -161,7 +168,8 @@ export function networkRequestToHar(
         content: toHarContent(entry, mimeType, opts.bodySha1),
         redirectURL: '',
         headersSize: -1,
-        bodySize: entry.size ?? -1
+        bodySize: entry.size ?? -1,
+        ...(entry.error ? { _failureText: entry.error } : {})
       },
       cache: {},
       timings: toHarTimings(entry.timings, duration),

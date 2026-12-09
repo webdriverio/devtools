@@ -13,6 +13,8 @@ import {
   lastRenderedScreenshot,
   mapCommandToAction,
   resolveAdapterOutputDir,
+  startNetworkReplay,
+  stopNetworkReplay,
   stepMetadataUid,
   TestAttemptTracker,
   upsertRichestSnapshot,
@@ -45,6 +47,7 @@ import {
   capturesTrace,
   ignoredOptionsWarning,
   isWaitCommand,
+  replaysPageLoads,
   sessionHasDocument,
   skipsCapture,
   startsBackend,
@@ -65,7 +68,12 @@ import {
   isUserSpecFile
 } from './utils.js'
 import { ScreencastLifecycle } from './screencast-lifecycle.js'
-import { attachBidiListeners } from './bidi-listeners.js'
+import {
+  attachBidiListeners,
+  restartPageBodies,
+  subscribeResponseStarted
+} from './bidi-listeners.js'
+import { wdioInterceptTransport } from './network-replay.js'
 import { type ServiceOptions, TraceType } from './types.js'
 import type { GetSnapshotOptions, GetSnapshotResult } from '@wdio/elements'
 import {
@@ -80,6 +88,12 @@ import { resolveSessionMetadata } from './session-metadata.js'
 import { stampRunnerMetadata } from './wdio-runner-id.js'
 import { publishConfigFile } from './standalone.js'
 import { InterceptedNetwork } from './intercepted-network.js'
+import { dashboardAddress } from './dashboard-address.js'
+import {
+  reportKeptSessionClean,
+  resetReusedSession,
+  resetsReusedSession
+} from './reused-session.js'
 import {
   CommandStack,
   HooksInFlight,
@@ -108,6 +122,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
   #sessionCapturer: SessionCapturer
   #browser?: WebdriverIO.Browser
   #options: ServiceOptions
+  #resetsReusedSession = false
   #actionSnapshots: ActionSnapshot[] = []
   /** The slot `#finalizePerScenario` last captured, so `after()`'s second pass
    *  does not pay for it again. Tracked rather than scanned from
@@ -121,17 +136,15 @@ export default class DevToolsHookService implements Services.ServiceInstance {
   #screencast: ScreencastLifecycle
   #slices: TraceSliceTracker
 
-  constructor(serviceOptions: ServiceOptions = {}) {
+  constructor(
+    serviceOptions: ServiceOptions = {},
+    _capabilities?: unknown,
+    config?: unknown
+  ) {
     assertDevToolsMode(serviceOptions.mode)
     this.#options = serviceOptions
-    configureInputMasking(serviceOptions)
-    for (const warning of configureSecretRedaction(
-      serviceOptions,
-      process.env,
-      (message) => log.warn(message)
-    )) {
-      log.warn(warning)
-    }
+    this.#resetsReusedSession = resetsReusedSession(config)
+    this.#applyOptions(serviceOptions)
     this.#sessionCapturer = new SessionCapturer({
       captureOutput: observesPage(serviceOptions.mode)
     })
@@ -140,16 +153,12 @@ export default class DevToolsHookService implements Services.ServiceInstance {
       getBrowser: () => this.#browser,
       getTestUid: () => this.#currentTestUid,
       getStepUid: () => this.#currentStepUid,
+      sessionReplaced: () =>
+        this.#lastActionSessionId !== undefined &&
+        this.#browser?.sessionId !== this.#lastActionSessionId,
       options: this.#options,
       actionSnapshots: this.#actionSnapshots
     })
-    const policyWarning = ignoredOptionsWarning(
-      serviceOptions,
-      serviceOptions.mode
-    )
-    if (policyWarning) {
-      log.warn(policyWarning)
-    }
     this.#screencast = new ScreencastLifecycle({
       options: this.#options,
       getBrowser: () => this.#browser,
@@ -167,6 +176,22 @@ export default class DevToolsHookService implements Services.ServiceInstance {
       getAttemptBase: () => this.#attemptTracker.base,
       buildExportContext: (browser) => this.#traceContext(browser)
     })
+  }
+
+  /** Applies the masking and redaction options, and warns about any the run's mode ignores. */
+  #applyOptions(options: ServiceOptions) {
+    configureInputMasking(options)
+    for (const warning of configureSecretRedaction(
+      options,
+      process.env,
+      (message) => log.warn(message)
+    )) {
+      log.warn(warning)
+    }
+    const policyWarning = ignoredOptionsWarning(options, options.mode)
+    if (policyWarning) {
+      log.warn(policyWarning)
+    }
   }
 
   /** Which commands are rows: top-level user commands, and the commands an open wait issued. */
@@ -268,6 +293,9 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     __: string[],
     browser: WebdriverIO.Browser
   ) {
+    if (this.#resetsReusedSession) {
+      await runAsServiceWork(() => resetReusedSession(browser))
+    }
     this.#browser = browser
 
     const versionWarning = chrome150InputRegressionWarning(browser.capabilities)
@@ -282,7 +310,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
       'wdio:devtoolsOptions'?: ServiceOptions
     }
     this.#sessionCapturer = new SessionCapturer({
-      ...wdioCaps['wdio:devtoolsOptions'],
+      ...dashboardAddress(wdioCaps['wdio:devtoolsOptions']),
       captureOutput: observesPage(this.#options.mode)
     })
     this.#forgetFinalFrame()
@@ -327,11 +355,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
       }
     }
 
-    // WDIO has already subscribed the BiDi events by now, so attaching here
-    // issues no mid-run protocol traffic and misses no early events.
-    if (browser.isBidi && observesPage(this.#options.mode)) {
-      attachBidiListeners(browser, this.#sessionCapturer)
-    }
+    await this.#attachBidi(browser, this.#sessionCapturer)
 
     await this.#screencast.start(browser)
     if (observesPage(this.#options.mode)) {
@@ -440,12 +464,36 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     }
   }
 
+  // The listeners add no protocol traffic (WDIO subscribed already); a replayed rerun also adds its intercept.
+  async #attachBidi(browser: WebdriverIO.Browser, capturer: SessionCapturer) {
+    if (!browser.isBidi) {
+      return
+    }
+    if (observesPage(this.#options.mode)) {
+      await attachBidiListeners(browser, capturer)
+    }
+    await this.#armReplay(browser, capturer)
+  }
+
+  // A reloaded session needs its own intercept; the count lives on the process's one responder.
+  async #armReplay(browser: WebdriverIO.Browser, capturer: SessionCapturer) {
+    if (browser.isBidi) {
+      capturer.networkReplay = await startNetworkReplay(
+        async () => wdioInterceptTransport(browser),
+        (level, message) => log[level](message),
+        false,
+        replaysPageLoads(browser.capabilities)
+      )
+    }
+  }
+
   /** Cucumber hook: records feature-file boundaries and tags commands with a stable testUid. */
   beforeScenario(world?: {
     pickle?: { uri?: string; name?: string; astNodeIds?: readonly string[] }
   }) {
     this.resetStack()
     this.#currentTestStartWallTime = Date.now()
+    this.#sessionCapturer?.networkReplay?.startTest()
     this.#awaitingInitialCapture = true
     this.#initialCaptureAttempts = 0
     this.#currentStepIndex = 0
@@ -482,6 +530,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
   beforeTest(test?: { file?: string; title?: string; fullTitle?: string }) {
     this.resetStack()
     this.#currentTestStartWallTime = Date.now()
+    this.#sessionCapturer?.networkReplay?.startTest()
     this.#awaitingInitialCapture = true
     this.#initialCaptureAttempts = 0
 
@@ -533,8 +582,9 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     result?: { error?: unknown; passed?: boolean }
   ) {
     await this.#closeOpenRows(result?.error, Date.now())
+    // Before the step is cleared, so a plain-value matcher's row nests in its step.
+    await this.#assertionTracker.handleOutcome(result?.error)
     this.#currentStepUid = undefined
-    this.#assertionTracker.handleOutcome(result?.error)
     // Cucumber runs AfterStep hooks before the user's After hooks, which can end
     // or reload the session, so the page the scenario ended on is captured here:
     // at its last step, or at a failed one, after which the rest are skipped.
@@ -598,7 +648,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
   ) {
     const endTime = Date.now()
     await this.#closeOpenRows(result?.error, endTime)
-    this.#assertionTracker.handleOutcome(result?.error)
+    await this.#assertionTracker.handleOutcome(result?.error)
     const testTitle = test?.fullTitle || test?.title
     const uid = testTitle ? testMetadataUid(test?.file, testTitle) : undefined
     if (uid) {
@@ -1185,10 +1235,14 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     await this.#screencast.finalize(this.#browser.sessionId)
 
     await finalizeTraceExport(this.#traceContext(this.#browser))
+    // A kept session (watch mode, warm reruns) outlives this worker; an intercept left on it would hold the next run's requests.
+    await stopNetworkReplay((level, message) => log[level](message))
 
     // Clean up console patching
     this.#sessionCapturer.cleanup()
     this.#announceTraces()
+    // Last, once everything above has cleaned up: a kept session is reused only after a run that got here.
+    await reportKeptSessionClean()
   }
 
   /** WDIO configs usually run at `logLevel: 'warn'`, hiding core's info line; printed after cleanup so it never lands in a trace's console. */
@@ -1214,7 +1268,14 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     this.#sessionCapturer.resetScriptInjection()
     this.#forgetFinalFrame()
     await this.#ensureInjected('reloadSession')
+    if (this.#browser?.isBidi && observesPage(this.#options.mode)) {
+      await subscribeResponseStarted(this.#browser)
+    }
     await this.#nativeNetwork?.start(this.#browser)
+    await restartPageBodies(this.#browser)
+    if (this.#browser) {
+      await this.#armReplay(this.#browser, this.#sessionCapturer)
+    }
 
     await this.#screencast.handleReload(oldSessionId)
   }

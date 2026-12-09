@@ -137,7 +137,7 @@ With `--trace-zips`, the root span also carries these span events, each kind cap
 | Event | Attributes |
 |---|---|
 | `console` (`warn` and `error` lines, with `--console-messages`) | `devtools.console.type`, `devtools.console.message` |
-| `http.request.failed` (status 0 or 400+) | `url.path` (the pathname only, no origin, query or fragment), `http.request.method`, `devtools.network.status` |
+| `http.request.failed` (status 0 or 400+, or a request the browser gave up on whatever status it was answered with) | `url.path` (the pathname only, no origin, query or fragment), `http.request.method`, `devtools.network.status`, and `error.message` with the browser's reason (such as `net::ERR_ABORTED`) when it gave up on the request |
 
 What is exported is not redacted. By default and without any flag, a root span carries the test's error message, from the manifest's `error` or the final attempt record's, and also as its status description when the test failed. A failed action's message is added only with `--trace-zips`, as is each action span: its name is the action's title (its command name when it has none), and it carries `devtools.action.selector` and `devtools.action.key`, which hold the selector the command ran on. A title or selector can hold what the command was called with, such as a navigated URL. Failed requests' URL paths and the `devtools.failed_action` key are also `--trace-zips` output, and console text needs `--console-messages` on top of it.
 

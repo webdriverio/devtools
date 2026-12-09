@@ -1,7 +1,6 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import {
   arrayHeadersToObject,
-  attachBidiHandlers,
   buildBidiSinks,
   type BidiSinkTarget,
   loadSeleniumSubmodule,
@@ -13,8 +12,10 @@ import {
   handleBidiResponseCompleted,
   type BidiHandlerSinks
 } from '../src/bidi.js'
+import { attachBidiHandlers } from '../src/bidi-attach.js'
 import type { NetworkRequest } from '@wdio/devtools-shared'
 import { CaptureCallGuard } from '../src/capture-call-guard.js'
+import { PageBodies } from '../src/page-bodies.js'
 
 function makeSinks() {
   const consoleLogs: any[] = []
@@ -608,7 +609,10 @@ describe('attachNetworkInspector and the socket it reads failures from', () => {
       silentLog
     )
     expect(attached).toBe(true)
-    expect(subscribed).toEqual(['network.fetchError'])
+    expect(subscribed).toEqual([
+      'network.responseStarted',
+      'network.fetchError'
+    ])
     callbacks.request({
       request: { request: 'R1', url: 'https://x/beacon', method: 'GET' },
       timestamp: 1,
@@ -706,7 +710,7 @@ describe('attachNetworkInspector with an inspector that has a fetchError hook', 
     initiator: { type: 'other' }
   })
 
-  it('subscribes through the hook and reads nothing off the socket', async () => {
+  it('subscribes failures through the hook, not the socket', async () => {
     const { sinks, replacements } = makeSinks()
     const callbacks: Record<string, (e: unknown) => void> = {}
     const subscribed: string[] = []
@@ -728,7 +732,7 @@ describe('attachNetworkInspector with an inspector that has a fetchError hook', 
       }
     }
     await attachNetworkInspector({}, async () => inspector, sinks, silentLog)
-    expect(subscribed).toEqual([])
+    expect(subscribed).toEqual(['network.responseStarted'])
     callbacks.request(requestEventFor('R1'))
     // selenium-webdriver hands every network event to every hook's callback.
     callbacks.failure(requestEventFor('R1'))
@@ -782,13 +786,14 @@ describe('attachNetworkInspector with an inspector that has a fetchError hook', 
 describe('buildBidiSinks', () => {
   function makeTarget() {
     const sent: Array<[string, unknown]> = []
+    const recorded: NetworkRequest[][] = []
     const target: BidiSinkTarget = {
       consoleLogs: [],
-      networkRequests: [],
+      recordNetworkRequests: (reqs) => recorded.push(reqs),
       bidiNetworkObserved: false,
       sendUpstream: (event, data) => sent.push([event, data])
     }
-    return { target, sent }
+    return { target, sent, recorded }
   }
   const request = (id: string, url = 'https://x/'): NetworkRequest => ({
     id,
@@ -823,27 +828,82 @@ describe('buildBidiSinks', () => {
     expect(target.consoleLogs).toHaveLength(1)
   })
 
-  it('latches network evidence on a pushed request', () => {
-    const { target, sent } = makeTarget()
+  it('latches network evidence and records a pushed request through the capturer', () => {
+    const { target, recorded } = makeTarget()
     buildBidiSinks(target).pushNetworkRequest(request('a'))
     expect(target.bidiNetworkObserved).toBe(true)
-    expect(target.networkRequests.map((r) => r.id)).toEqual(['a'])
-    expect(sent).toEqual([['networkRequests', [request('a')]]])
+    expect(recorded).toEqual([[request('a')]])
   })
 
-  it('replaces a known request in place and appends an unknown one', () => {
-    const { target } = makeTarget()
-    const sinks = buildBidiSinks(target)
-    sinks.pushNetworkRequest(request('a'))
-    sinks.pushNetworkRequest(request('b'))
-    target.bidiNetworkObserved = false
-    sinks.replaceNetworkRequest('a', request('a', 'https://done/'))
-    sinks.replaceNetworkRequest('c', request('c'))
+  it('records a replacement under the id it replaces', () => {
+    const { target, recorded } = makeTarget()
+    buildBidiSinks(target).replaceNetworkRequest(
+      'a',
+      request('a', 'https://done/')
+    )
     expect(target.bidiNetworkObserved).toBe(true)
-    expect(target.networkRequests.map((r) => [r.id, r.url])).toEqual([
-      ['a', 'https://done/'],
-      ['b', 'https://x/'],
-      ['c', 'https://x/']
+    expect(recorded).toEqual([[request('a', 'https://done/')]])
+  })
+})
+
+describe('attachNetworkInspector with page bodies', () => {
+  it("lists a page load's row again with the HTML the browser kept, and a subresource's never", async () => {
+    const { sinks, replacements } = makeSinks()
+    const callbacks: Record<string, (e: unknown) => void> = {}
+    const inspector = {
+      beforeRequestSent: async (cb: (e: unknown) => void) => {
+        callbacks.request = cb
+      },
+      responseCompleted: async (cb: (e: unknown) => void) => {
+        callbacks.response = cb
+      },
+      fetchError: async () => {}
+    }
+    const getData = vi.fn(async () => ({
+      type: 'string' as const,
+      value: '<h1>Login</h1>'
+    }))
+    const pageBodies = new PageBodies()
+    await pageBodies.start(
+      { addDataCollector: async () => 'c1', getData },
+      silentLog
+    )
+    await attachNetworkInspector(
+      {},
+      async () => inspector,
+      sinks,
+      silentLog,
+      undefined,
+      pageBodies
+    )
+    const sent = (id: string, url: string, navigation: string | null) => ({
+      request: { request: id, url, method: 'GET' },
+      navigation,
+      timestamp: 1
+    })
+    const answered = (id: string, navigation: string | null) => ({
+      request: { request: id },
+      navigation,
+      timestamp: 2,
+      response: {
+        status: 200,
+        mimeType: 'text/html',
+        headers: [{ name: 'Content-Type', value: 'text/html' }]
+      }
+    })
+    callbacks.request(sent('R1', 'https://site.test/login', 'nav-1'))
+    callbacks.request(sent('R2', 'https://site.test/app.css', null))
+    callbacks.response(answered('R1', 'nav-1'))
+    callbacks.response(answered('R2', null))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    expect(getData).toHaveBeenCalledTimes(1)
+    expect(
+      replacements.map(({ id, entry }) => [id, entry.responseBody])
+    ).toEqual([
+      ['R1', undefined],
+      ['R2', undefined],
+      ['R1', '<h1>Login</h1>']
     ])
   })
 })

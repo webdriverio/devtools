@@ -85,3 +85,12 @@ export function withValidNativeSource(snap: ActionSnapshot): ActionSnapshot {
     ...(isNativePlatform(platform) ? { platform } : {})
   }
 }
+
+/** The browser a session's metadata names, if any. */
+export function browserNameOf(
+  metadata: ActiveRun['metadata']
+): string | undefined {
+  const name = (metadata?.capabilities as { browserName?: unknown } | undefined)
+    ?.browserName
+  return typeof name === 'string' ? name : undefined
+}

@@ -483,6 +483,7 @@ class SeleniumDevToolsPlugin {
   /** Public API: start a marked test. */
   startTest(name: string, meta: StartTestMeta = {}) {
     this.#currentTestStartWallTime = Date.now()
+    this.#sessionCapturer?.networkReplay?.startTest()
     tmStartTest(this.#getInternals(), name, meta)
     recordTraceBoundary(this.#getInternals(), meta.file)
   }
@@ -501,6 +502,7 @@ class SeleniumDevToolsPlugin {
 
   startScenario(name: string, meta: StartScenarioMeta = {}) {
     this.#currentTestStartWallTime = Date.now()
+    this.#sessionCapturer?.networkReplay?.startTest()
     tmStartScenario(this.#getInternals(), name, meta)
     recordTraceBoundary(this.#getInternals(), meta.file)
   }

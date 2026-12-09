@@ -522,6 +522,23 @@ describe('pushRun span tree', () => {
     expect(failed[0].attributes?.[attr.ATTR_URL_PATH]).toBe('/api/items')
   })
 
+  it('pushes a request answered and then cancelled as failed, with its error', async () => {
+    const cancelled = {
+      ...HAR_200,
+      response: { ...HAR_200.response, _failureText: 'net::ERR_ABORTED' }
+    }
+    const zip = await zipOf(loginEvents, [HAR_200, cancelled])
+    const { spans } = await push({ zips: new Map([[ZIP_PATH, zip]]) })
+    const failed = byName(spans, 'logs in').events.filter(
+      (event) => event.name === attr.EVENT_REQUEST_FAILED
+    )
+    expect(failed).toHaveLength(1)
+    expect(failed[0].attributes).toMatchObject({
+      [attr.ATTR_NETWORK_STATUS]: 200,
+      [attr.ATTR_ERROR_MESSAGE]: 'net::ERR_ABORTED'
+    })
+  })
+
   it('caps a console message at MAX_CONSOLE_MESSAGE_CHARS', async () => {
     const zip = await zipOf([
       ...loginEvents,

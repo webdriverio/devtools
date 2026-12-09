@@ -41,6 +41,8 @@ import sys
 import threading
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from . import network_replay
+from . import network_twins, page_bodies
 from .capture_calls import (
     BIDI_SETUP_TIMEOUT_S,
     NEVER_CANCELLED,
@@ -55,6 +57,8 @@ from .constants import (
     BIDI_NET_BEFORE_REQUEST,
     BIDI_NET_FETCH_ERROR,
     BIDI_NET_RESPONSE_COMPLETED,
+    BIDI_NET_RESPONSE_STARTED,
+    BIDI_STARTED_RESPONSE_LIMIT,
     LOGGER_NAME,
     PYTHON_MINIMUM_VERSION,
     SELENIUM_MINIMUM_VERSION,
@@ -256,20 +260,86 @@ def response_completed_kwargs(
     return merged
 
 
+def response_started_entry(params: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """What ``network.responseStarted`` reported for a hop, kept until a fetch
+    error closes it: Chrome cancels a script body once its status is an error,
+    and BiDi then sends ``fetchError``, not ``responseCompleted``. A hop that
+    completes frees it (``forget_started_response``). None when the
+    event carries no status. Mirrors core ``handleBidiResponseStarted``."""
+    response = params.get("response") or {}
+    status = _int_or(response.get("status"), 0)
+    if not status:
+        return None
+    return {
+        "status": status,
+        "status_text": response.get("statusText"),
+        "response_headers": headers_to_object(response.get("headers")),
+        "mime_type": response.get("mimeType"),
+    }
+
+
+def _bounded_put(store: Dict[str, Any], key: str, value: Any) -> None:
+    """Set a key, dropping the oldest past the started-answer limit."""
+    store[key] = value
+    if len(store) > BIDI_STARTED_RESPONSE_LIMIT:
+        store.pop(next(iter(store)))
+
+
+def keep_started_response(
+    params: Dict[str, Any],
+    started: Dict[str, Dict[str, Any]],
+    finished: Dict[str, None],
+) -> None:
+    """Keep a hop's started answer for a fetch error that may close it, unless
+    the hop already completed: Selenium runs each event callback on its own
+    thread, so a hop's ``responseCompleted`` can be handled before its
+    ``responseStarted``. Mirrors core ``handleBidiResponseStarted``."""
+    entry = response_started_entry(params)
+    if entry is None or not event_request_id(params):
+        return
+    row_id = event_row_id(params)
+    if row_id in finished:
+        del finished[row_id]
+        return
+    _bounded_put(started, row_id, entry)
+
+
+def forget_started_response(
+    params: Dict[str, Any],
+    started: Dict[str, Dict[str, Any]],
+    finished: Dict[str, None],
+) -> None:
+    """Free a hop's started answer once ``network.responseCompleted`` closes
+    it: a finished hop no longer needs its answer, and keeping it would push out
+    the answer of a slow hop that can still fail. A hop with no answer yet is
+    remembered as finished, so its late ``responseStarted`` is not kept. Mirrors
+    core ``forgetStartedResponse``."""
+    if not event_request_id(params):
+        return
+    row_id = event_row_id(params)
+    if started.pop(row_id, None) is None:
+        _bounded_put(finished, row_id, None)
+
+
 def fetch_error_kwargs(
-    params: Dict[str, Any], pending: Dict[str, Dict[str, Any]]
+    params: Dict[str, Any],
+    pending: Dict[str, Dict[str, Any]],
+    started: Optional[Dict[str, Dict[str, Any]]] = None,
 ) -> Optional[Dict[str, Any]]:
     """kwargs closing a pending request the browser gave up on, as the JS
-    adapters close theirs: status 0 and the browser's own reason as the error,
-    so a blocked beacon reads as failed rather than sitting pending for the
-    rest of the session.
+    adapters close theirs: the browser's own reason as the error, so a blocked
+    beacon reads as failed rather than sitting pending for the rest of the
+    session. A hop whose response had started keeps that response's status and
+    headers (taken from ``started``); any other closes as status 0.
 
     Returns None when the matching request wasn't seen yet.
     """
     request = params.get("request") or {}
-    prev = pending.get(event_row_id(params))
+    row_id = event_row_id(params)
+    prev = pending.get(row_id)
     if prev is None:
         return None
+    answered = (started if started is not None else {}).pop(row_id, None)
     start_time = int(prev.get("start_time") or now_ms())
     end_time, time = _response_timing(
         request.get("timings"), start_time, params.get("timestamp")
@@ -277,13 +347,23 @@ def fetch_error_kwargs(
     reason = str(params.get("errorText") or "Failed")
     merged = dict(prev)
     merged.update(
-        status=0,
-        status_text=reason,
+        status=answered["status"] if answered else 0,
+        status_text=(
+            answered["status_text"]
+            if answered and answered["status_text"] is not None
+            else reason
+        ),
         error=reason,
         timestamp=now_ms(),
         end_time=end_time,
         time=time,
     )
+    if answered:
+        if answered["response_headers"] is not None:
+            merged["response_headers"] = answered["response_headers"]
+        merged["request_type"] = request_type_for(
+            prev.get("url") or "", answered["mime_type"]
+        )
     return merged
 
 
@@ -643,6 +723,7 @@ def _attach_network(
 
     # selenium runs every event callback on a thread of its own, so a request's events race each other.
     order = threading.Lock()
+    stats["order"] = order
     early: Dict[str, Tuple[Dict[str, Any], CloseBuilder, str]] = {}
     stats["early"] = early
     stats["early_dropped"] = 0
@@ -658,8 +739,16 @@ def _attach_network(
                     stats["early_dropped"] += 1
             return
         pending.pop(kwargs["request_id"], None)
-        capturer.capture_network(**kwargs)
+        moved = network_twins.pass_response_body(stats, kwargs)
+        for row in [kwargs, *moved[1:]]:
+            capturer.capture_network(**row)
+        network_twins.remember_finalized(stats, kwargs)
         stats["captured"] += 1
+
+    def read_page_body(params: Dict[str, Any]) -> None:
+        guarded("page body", lambda: page_bodies.send_page_body(
+            stats, capturer, order, params.get("navigation"), event_row_id(params), event_request_id(params)
+        ))
 
     def guarded(label: str, step: Callable[[], None]) -> None:
         try:
@@ -668,6 +757,8 @@ def _attach_network(
             _warn(f"{label} handler threw: {exc}")
 
     def on_request_sent(event: Any) -> None:
+        # A request this rerun's intercept holds waits for an answer whatever the capture's state.
+        guarded("replay", lambda: network_replay.handle_request_sent(stats, event_params(event)))
         if not active["ok"] or cancelled.is_set():
             return
         try:
@@ -684,9 +775,17 @@ def _attach_network(
             held = early.pop(kwargs["request_id"], None)
             stats["observed"] = True
             pending[kwargs["request_id"]] = kwargs
-            guarded(BIDI_NET_BEFORE_REQUEST, lambda: capturer.capture_network(**kwargs))
+            guarded(BIDI_NET_BEFORE_REQUEST, lambda: network_twins.send_request_sent(stats, capturer, kwargs))
             if held is not None:
                 guarded(held[2], lambda: close_request(*held))
+        # A response that arrived first was closed just now, under the lock; its page body is read outside it.
+        if held is not None and held[2] == BIDI_NET_RESPONSE_COMPLETED:
+            read_page_body(held[0])
+
+    # Started answers of hops still loading, for a fetch error that closes one,
+    # and hops that completed before their started answer was handled.
+    started: Dict[str, Dict[str, Any]] = {}
+    finished: Dict[str, None] = {}
 
     def closing_handler(
         label: str, build: CloseBuilder, gates: List[Dict[str, bool]]
@@ -699,17 +798,33 @@ def _attach_network(
                 return
             with order:
                 guarded(label, lambda: close_request(params, build, label))
+                if label == BIDI_NET_RESPONSE_COMPLETED:
+                    forget_started_response(params, started, finished)
+            if label == BIDI_NET_RESPONSE_COMPLETED:
+                read_page_body(params)
 
         return on_event
 
     on_response_completed = closing_handler(
         BIDI_NET_RESPONSE_COMPLETED, response_completed_kwargs, [active]
     )
+
+    def on_response_started(event: Any) -> None:
+        if not active["ok"] or cancelled.is_set():
+            return
+        params = event_params(event)
+        if _incomplete_event(params, BIDI_NET_RESPONSE_STARTED):
+            return
+        with order:
+            keep_started_response(params, started, finished)
+
     # Subscribed on its own, after the pair: a driver that refuses this one
     # event should lose only the failure rows, not every network event.
     failures = {"ok": False}
     on_fetch_error = closing_handler(
-        BIDI_NET_FETCH_ERROR, fetch_error_kwargs, [active, failures]
+        BIDI_NET_FETCH_ERROR,
+        lambda params, rows: fetch_error_kwargs(params, rows, started),
+        [active, failures],
     )
 
     if cancelled.is_set():
@@ -726,6 +841,13 @@ def _attach_network(
     if cancelled.is_set():
         return False
     stats["attached"] = attached
+    if attached and not _subscribe_via_event_manager(
+        driver,
+        {BIDI_NET_RESPONSE_STARTED: on_response_started},
+        {"ok": False},
+        optional=True,
+    ):
+        _warn(f"{BIDI_NET_RESPONSE_STARTED} unavailable; a request the browser answers and then cancels reads as status 0")
     if attached and not _subscribe_via_event_manager(
         driver, {BIDI_NET_FETCH_ERROR: on_fetch_error}, failures, optional=True
     ):
@@ -848,7 +970,7 @@ def attach(
         if stats is not None:
             stats.pop("attached", None)
 
-    return call_with_timeout(
+    attached = call_with_timeout(
         driver,
         subscribe,
         BIDI_SETUP_TIMEOUT_S,
@@ -856,3 +978,7 @@ def attach(
         "BiDi console and network subscription",
         undo,
     )
+    # Outside the subscriptions' ceiling, so a slow collector costs only page bodies.
+    if attached and stats is not None and stats.get("attached"):
+        page_bodies.start(driver, stats)
+    return attached
