@@ -263,7 +263,8 @@ def response_completed_kwargs(
 def response_started_entry(params: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """What ``network.responseStarted`` reported for a hop, kept until a fetch
     error closes it: Chrome cancels a script body once its status is an error,
-    and BiDi then sends ``fetchError``, not ``responseCompleted``. None when the
+    and BiDi then sends ``fetchError``, not ``responseCompleted``. A hop that
+    completes frees it (``forget_started_response``). None when the
     event carries no status. Mirrors core ``handleBidiResponseStarted``."""
     response = params.get("response") or {}
     status = _int_or(response.get("status"), 0)
@@ -275,6 +276,17 @@ def response_started_entry(params: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         "response_headers": headers_to_object(response.get("headers")),
         "mime_type": response.get("mimeType"),
     }
+
+
+def forget_started_response(
+    params: Dict[str, Any], started: Dict[str, Dict[str, Any]]
+) -> None:
+    """Free a hop's started response once ``network.responseCompleted`` closes
+    it: a finished hop no longer needs its answer, and keeping it would push out
+    the answer of a slow hop that can still fail. Mirrors core
+    ``forgetStartedResponse``."""
+    if event_request_id(params):
+        started.pop(event_row_id(params), None)
 
 
 def fetch_error_kwargs(
@@ -738,6 +750,9 @@ def _attach_network(
         if held is not None and held[2] == BIDI_NET_RESPONSE_COMPLETED:
             read_page_body(held[0])
 
+    # Started answers of hops still loading, for a fetch error that closes one.
+    started: Dict[str, Dict[str, Any]] = {}
+
     def closing_handler(
         label: str, build: CloseBuilder, gates: List[Dict[str, bool]]
     ) -> Callable[[Any], None]:
@@ -749,6 +764,8 @@ def _attach_network(
                 return
             with order:
                 guarded(label, lambda: close_request(params, build, label))
+                if label == BIDI_NET_RESPONSE_COMPLETED:
+                    forget_started_response(params, started)
             if label == BIDI_NET_RESPONSE_COMPLETED:
                 read_page_body(params)
 
@@ -757,7 +774,6 @@ def _attach_network(
     on_response_completed = closing_handler(
         BIDI_NET_RESPONSE_COMPLETED, response_completed_kwargs, [active]
     )
-    started: Dict[str, Dict[str, Any]] = {}
 
     def on_response_started(event: Any) -> None:
         if not active["ok"] or cancelled.is_set():

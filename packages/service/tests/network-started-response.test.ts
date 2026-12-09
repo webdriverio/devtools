@@ -45,6 +45,34 @@ describe('SessionCapturer: a request answered and then given up on', () => {
     })
   })
 
+  it('keeps a slow download’s answer while hundreds of other responses finish', () => {
+    const capturer = new SessionCapturer()
+    capturer.handleNetworkRequestStarted(scriptRequest as any)
+    capturer.handleNetworkResponseStarted({
+      request: { request: 'S1' },
+      response: { status: 200, statusText: 'OK', headers: [] }
+    })
+    for (let i = 0; i < 300; i++) {
+      const done = {
+        request: { request: `R${i}` },
+        response: { status: 200, headers: [] },
+        timestamp: 3
+      }
+      capturer.handleNetworkResponseStarted(done)
+      capturer.handleNetworkResponseCompleted(done)
+    }
+    capturer.handleNetworkFetchError({
+      request: { request: 'S1' },
+      errorText: 'net::ERR_ABORTED'
+    })
+    expect(capturer.networkRequests.at(-1)).toMatchObject({
+      url: 'https://site.test/app.v2.js',
+      status: 200,
+      statusText: 'OK',
+      error: 'net::ERR_ABORTED'
+    })
+  })
+
   it('records a request blocked before any answer as status 0', () => {
     const capturer = new SessionCapturer()
     capturer.handleNetworkRequestStarted(scriptRequest as any)

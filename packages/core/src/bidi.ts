@@ -18,6 +18,7 @@ import {
 } from './bidi-timing.js'
 import {
   failedRowFields,
+  forgetStartedResponse,
   handleBidiResponseStarted,
   type StartedResponse
 } from './bidi-started-response.js'
@@ -403,27 +404,33 @@ export function handleBidiFetchError(
 
 /** Subscribe to one BiDi event and read it off the inspector's socket by its
  *  method; the inspector's own callbacks lose the method, so a `responseStarted`
- *  reaches them looking like a `responseCompleted`. False when the inspector
- *  exposes no connection to subscribe on. */
+ *  reaches them looking like a `responseCompleted`. `alsoRead` names events
+ *  the inspector already subscribed, read off the same listener without
+ *  subscribing again. False when the inspector exposes no connection to
+ *  subscribe on. */
 async function onSocketEvent(
   inspector: NetworkInspector,
   method: string,
-  handle: (params: unknown) => void
+  handle: (params: unknown) => void,
+  alsoRead: ReadonlyMap<string, (params: unknown) => void> = new Map()
 ): Promise<boolean> {
   const bidi = inspector.bidi
   if (typeof bidi?.subscribe !== 'function' || !bidi.socket?.on) {
     return false
   }
   await bidi.subscribe(method)
+  const handlers = new Map(alsoRead).set(method, handle)
   bidi.socket.on('message', (raw) => {
     try {
       const frame = JSON.parse(String(raw)) as {
         method?: string
         params?: unknown
       }
-      if (frame.method === method) {
-        handle(frame.params)
-      }
+      const handler =
+        typeof frame.method === 'string'
+          ? handlers.get(frame.method)
+          : undefined
+      handler?.(frame.params)
     } catch {
       /* a frame that is not JSON is not an event */
     }
@@ -461,8 +468,16 @@ async function subscribeFailures(
 ): Promise<void> {
   const started = new Map<string, StartedResponse>()
   try {
-    await onSocketEvent(inspector, 'network.responseStarted', (e) =>
-      handleBidiResponseStarted(e, started, log)
+    // A completed hop frees its answer. Read off the socket by method: the
+    // inspector's own responseCompleted callback also receives responseStarted,
+    // which would free an answer as it arrives.
+    await onSocketEvent(
+      inspector,
+      'network.responseStarted',
+      (e) => handleBidiResponseStarted(e, started, log),
+      new Map([
+        ['network.responseCompleted', (e) => forgetStartedResponse(e, started)]
+      ])
     )
   } catch (err) {
     log(
