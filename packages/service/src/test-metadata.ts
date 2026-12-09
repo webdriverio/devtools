@@ -39,12 +39,77 @@ export function specFileAttemptOf(runner: SpecFileAttemptSource): number {
   return specFileRetries && retry <= specFileRetries ? retry : 0
 }
 
-/** Stable per-test key. beforeTest and afterTest derive it identically so keys
- *  match. File-less runners (some non-WDIO frameworks) key on the title alone. */
-export function testMetadataUid(
-  file: string | undefined,
+export interface HookTest {
+  file?: string
+  title?: string
+  fullTitle?: string
+}
+
+interface MochaSuite {
+  title?: unknown
+  parent?: unknown
+}
+
+interface MochaTest {
   title: string
-): string {
+  parent: MochaSuite
+}
+
+interface MochaContext {
+  test?: unknown
+  _runnable?: { file?: unknown }
+}
+
+function liveMochaTest(
+  context: MochaContext | undefined
+): MochaTest | undefined {
+  const test = context?.test
+  if (!test || typeof test !== 'object') {
+    return undefined
+  }
+  const { title, parent } = test as Partial<MochaSuite>
+  return typeof title === 'string' && parent && typeof parent === 'object'
+    ? (test as MochaTest)
+    : undefined
+}
+
+// The suite path joined by dots, as @wdio/mocha-framework titles the reporter's row (`Login.logs in`).
+function dottedTitle(test: MochaTest): string {
+  let title = test.title
+  let suite = test.parent as MochaSuite | undefined
+  while (suite && typeof suite.title === 'string' && suite.title) {
+    title = `${suite.title}.${title}`
+    suite = suite.parent as MochaSuite | undefined
+  }
+  return title
+}
+
+// Mocha's `parallelMode` keeps the spec only on the context's runnable, not on the test.
+function specFile(
+  test: HookTest | undefined,
+  context: MochaContext | undefined
+): string | undefined {
+  const runnableFile = context?._runnable?.file
+  return (
+    test?.file || (typeof runnableFile === 'string' ? runnableFile : undefined)
+  )
+}
+
+/** The reporter's row uid; Mocha's hook `test` is a spread copy without `fullTitle()`, so the title is rebuilt from `context.test`. */
+export function hookTestUid(
+  test: HookTest | undefined,
+  context: unknown
+): string | undefined {
+  const mocha =
+    context && typeof context === 'object'
+      ? (context as MochaContext)
+      : undefined
+  const live = liveMochaTest(mocha)
+  const title = live ? dottedTitle(live) : test?.fullTitle || test?.title
+  if (!title) {
+    return undefined
+  }
+  const file = specFile(test, mocha)
   return file ? deterministicUid(file, title) : title
 }
 
