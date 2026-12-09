@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
 import logger from '@wdio/logger'
 import { assertionEmitters, errorMessage } from '@wdio/devtools-core'
 import { resolveAssertTarget } from './assertPatcher.js'
@@ -107,24 +108,31 @@ function captureMatcher(
 ) {
   return function capturedMatcher(this: unknown, ...args: unknown[]) {
     const callerStack = new Error().stack
-    const suppressedBefore = suppressedErrors(expectFn).length
-    return runAssertion(
-      () =>
-        assertionEmitters(
-          {
-            command,
-            args,
-            callerStack,
-            targetArgs: [actual, ...args],
-            rewriteThrown: false
-          },
-          sink.record,
-          resolveAssertTarget
-        ),
-      () => callMatcher(matcher, target, args, capturedMatcher),
-      {
-        softFailure: () => suppressedErrors(expectFn).slice(suppressedBefore)[0]
-      }
+    tagSoftFailures(expectFn)
+    // A matcher that a custom matcher calls reports for the user's call.
+    const call = matcherCall.getStore() ?? {}
+    return matcherCall.run(call, () =>
+      runAssertion(
+        () =>
+          assertionEmitters(
+            {
+              command,
+              args,
+              callerStack,
+              targetArgs: [actual, ...args],
+              rewriteThrown: false
+            },
+            sink.record,
+            resolveAssertTarget
+          ),
+        () => callMatcher(matcher, target, args, capturedMatcher),
+        {
+          softFailure: () =>
+            suppressedErrors(expectFn).find(
+              (err) => softFailureCall.get(err as object) === call
+            )
+        }
+      )
     )
   }
 }
@@ -197,6 +205,34 @@ const frameLines = (stack: string | undefined) =>
 
 // Without line and column, so the same function at another call position is the same frame.
 const frameKey = (line: string) => line.trim().replace(/:\d+:\d+\)?$/, '')
+
+// The user's matcher call running; jest's `.resolves` reports from a callback that keeps it.
+const matcherCall = new AsyncLocalStorage<object>()
+const softFailureCall = new WeakMap<object, object>()
+const taggedLists = new WeakSet<unknown[]>()
+
+/** Tags each failure jest keeps without throwing with the call that reported it, so a pending call never takes another's. */
+function tagSoftFailures(expectFn: ExpectFn) {
+  const errors = suppressedErrors(expectFn)
+  if (taggedLists.has(errors)) {
+    return
+  }
+  taggedLists.add(errors)
+  // An own `push` that is not enumerable, so jest reading the list sees no difference.
+  Object.defineProperty(errors, 'push', {
+    configurable: true,
+    writable: true,
+    value: function push(this: unknown[], ...items: unknown[]) {
+      const call = matcherCall.getStore()
+      for (const item of items) {
+        if (call && typeof item === 'object' && item !== null) {
+          softFailureCall.set(item, call)
+        }
+      }
+      return Array.prototype.push.apply(this, items)
+    }
+  })
+}
 
 function suppressedErrors(expectFn: ExpectFn): unknown[] {
   try {

@@ -353,7 +353,7 @@ DevTools.configure({ mode: 'trace', filmstrip: true })
 
 - `node:assert`: `assert.equal(actual, expected)` becomes an `assert.equal` row.
 - jest's global `expect`: each matcher is a row named after the call, such as `expect.toBe`, `expect.not.toBe` or `expect.resolves.toEqual`. A failing row carries the matcher's message and the values it compared. An `expect` a spec imports (`import { expect } from '@jest/globals'`) is not captured.
-- chai: `expect(x).to.equal(y)` and `x.should.equal(y)` become `expect.equal` rows (`expect.not.equal` when negated), and `assert.equal(a, b)` an `assert.equal` row. The copy of chai the specs resolve is captured; nothing is installed for a project that doesn't use chai.
+- chai: `expect(x).to.equal(y)` and `x.should.equal(y)` become `expect.equal` rows (`expect.not.equal` when negated), `assert.equal(a, b)` an `assert.equal` row, and `assert(value, message)` an `assert` row. The copy of chai the specs resolve is captured; nothing is installed for a project that doesn't use chai.
 
 An assertion on a value read from the page (`expect(await heading.getText()).toBe('Welcome')`) targets the element it was read from.
 

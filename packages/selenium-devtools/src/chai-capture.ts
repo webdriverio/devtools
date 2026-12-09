@@ -102,19 +102,44 @@ export function patchChai(
   marked[PATCHED] = true
   // An ES module's frames name a file URL (`%20` for a space, forward slashes on Windows), a CommonJS one a path.
   const skip = [chaiDir, pathToFileURL(chaiDir).href, OWN_FILE, import.meta.url]
-  markChecks(proto)
+  markChecks(chai, sink, skip)
   wrapMembers(chai, sink, skip)
   wrapAssertInterface(chai.assert, sink, skip)
   log.info('✓ chai assertions are captured')
   return true
 }
 
-/** Every chai check goes through `Assertion#assert`. */
-function markChecks(proto: ChaiLike['Assertion']['prototype']) {
+/** Every chai check goes through `Assertion#assert`, a call to `assert(value, message)` itself too. */
+function markChecks(chai: ChaiLike, sink: AssertionSink, skip: string[]) {
+  const proto = chai.Assertion.prototype
   const check = proto.assert as Fn
+  // A spec's `import { assert } from 'chai'` binds chai's own function, which no wrapper can replace, so its row opens here.
+  const callable = chai.assert
   proto.assert = function (this: unknown, ...args: unknown[]) {
     markAssertionChecked()
-    return check.apply(this, args)
+    if (
+      typeof callable !== 'function' ||
+      chai.util.flag(this, 'ssfi') !== callable ||
+      !sink.isActive()
+    ) {
+      return check.apply(this, args)
+    }
+    const [value, message] = args
+    const callerStack = stackWithout(new Error().stack, skip)
+    return runAssertion(
+      () =>
+        assertionEmitters(
+          {
+            command: 'assert',
+            args: message === undefined ? [value] : [value, message],
+            callerStack,
+            rewriteThrown: false
+          },
+          sink.record,
+          resolveAssertTarget
+        ),
+      () => check.apply(this, args)
+    )
   }
 }
 

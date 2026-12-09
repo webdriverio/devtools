@@ -152,6 +152,33 @@ describe('jest expect capture', () => {
     expect(rows[0].error?.message).toContain('differs from the snapshot')
   })
 
+  it("does not give a pending matcher's row a failure another matcher reported without throwing", async () => {
+    jestExpect.extend({
+      toFailSoftly() {
+        ;(this as unknown as { dontThrow: () => void }).dontThrow()
+        return { pass: false, message: () => 'differs from the snapshot' }
+      }
+    })
+    const pending = wrapped(Promise.resolve(1)).resolves.toBe(1)
+    ;(wrapped('x') as unknown as { toFailSoftly(): void }).toFailSoftly()
+    await pending
+    const failSoftly = wrapped(Promise.resolve('x')).resolves as unknown as {
+      toFailSoftly(): Promise<void>
+    }
+    await failSoftly.toFailSoftly()
+    expect(
+      rows.map((r) => [r.command, r.result === 'passed', r.error?.message])
+    ).toEqual([
+      ['expect.toFailSoftly', false, expect.stringContaining('snapshot')],
+      ['expect.resolves.toBe', true, undefined],
+      [
+        'expect.resolves.toFailSoftly',
+        false,
+        expect.stringContaining('snapshot')
+      ]
+    ])
+  })
+
   it("keeps expect's own members working", () => {
     wrapped('Welcome').toEqual(wrapped.any(String))
     expect(wrapped.getState()).toBe(jestExpect.getState())

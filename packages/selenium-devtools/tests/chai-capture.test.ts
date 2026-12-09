@@ -144,10 +144,30 @@ describe('chai capture', () => {
     ])
   })
 
+  it('records a call to the assert function itself, and keeps its error as chai throws it', () => {
+    const callable = chai.assert as unknown as (
+      value: unknown,
+      message?: string
+    ) => void
+    callable(true)
+    const error = thrownBy(() => callable(false, 'not ready'))
+    const recorded = outcomes()
+    expect(error).toBeInstanceOf(chai.AssertionError)
+    expect(error.message).toBe('not ready')
+    const frames = error.stack!.split('\n').filter((l) => l.includes(' at '))
+    expect(frames[0]).toContain('chai-capture.test.ts')
+    expect(error.stack).not.toContain('src/chai-capture.ts')
+    expect(recorded).toEqual([
+      ['assert', [true], true],
+      ['assert', [false, 'not ready'], false]
+    ])
+  })
+
   it('records nothing while inactive', () => {
     active = false
     chai.expect('Welcome').to.equal('Welcome')
     chai.assert.equal(1, 1)
+    ;(chai.assert as unknown as (value: unknown) => void)(true)
     thrownBy(() => chai.expect('Welcome').to.equal('Goodbye'))
     expect(take()).toEqual([])
   })
