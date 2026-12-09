@@ -221,7 +221,7 @@ BIDI_NET_FETCH_ERROR = "network.fetchError"
 BIDI_NET_RESPONSE_STARTED = "network.responseStarted"
 # Responses held for a request event not yet delivered; past this the oldest is dropped.
 BIDI_EARLY_EVENT_LIMIT = 256
-# Started responses kept for a fetch error that may close their hop; past this the oldest is dropped.
+# Started responses of hops still loading, kept for a fetch error that may close one; past this the oldest is dropped.
 BIDI_STARTED_RESPONSE_LIMIT = 256
 # The adapter targets the regenerated BiDi layer, which selenium 4.44 shipped —
 # it is what ``Network.add_event_handler`` and ``EVENT_CONFIGS`` arrived in, and

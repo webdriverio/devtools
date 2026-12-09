@@ -259,6 +259,30 @@ class TestNetworkMapping(unittest.TestCase):
         self.assertEqual(failed["response_headers"], {"content-type": "text/plain"})
         self.assertEqual(started, {})
 
+    def test_a_completed_response_frees_only_its_own_hop(self):
+        started = {"S1": {"status": 200}, "R1": {"status": 200}, "R1#1": {"status": 302}}
+        finished = {}
+        bidi.forget_started_response({"request": {"request": "R1"}}, started, finished)
+        bidi.forget_started_response({"response": {"status": 200}}, started, finished)
+        self.assertEqual(sorted(started), ["R1#1", "S1"])
+        self.assertEqual(finished, {})
+
+    def test_a_started_answer_handled_after_its_completion_is_not_kept(self):
+        started, finished = {}, {}
+        done = {"request": {"request": "R1"}, "response": {"status": 200}}
+        bidi.forget_started_response(done, started, finished)
+        bidi.keep_started_response(done, started, finished)
+        self.assertEqual((started, finished), ({}, {}))
+        bidi.keep_started_response(done, started, finished)
+        self.assertEqual(sorted(started), ["R1"])
+
+    def test_hops_remembered_as_finished_are_capped(self):
+        started, finished = {}, {}
+        for i in range(300):
+            bidi.forget_started_response({"request": {"request": f"R{i}"}}, started, finished)
+        self.assertEqual(len(finished), 256)
+        self.assertNotIn("R0", finished)
+
     def test_a_started_response_without_a_status_is_not_kept(self):
         self.assertIsNone(
             bidi.response_started_entry({"request": {"request": "S1"}, "response": {}})
@@ -741,6 +765,40 @@ class TestTheEventManagerPath(unittest.TestCase):
         frames = [b[0] for s, b in capturer._tx.sent if s == "networkRequests"]
         self.assertEqual([f.get("status") for f in frames], [None, 404])
         self.assertEqual(frames[1]["error"], "net::ERR_ABORTED")
+
+    def test_a_slow_download_keeps_its_answer_while_other_responses_finish(self):
+        network, capturer = self._attached_capturer()
+        self._dispatch(network, "network.beforeRequestSent", {
+            "request": {"request": "S1", "url": "https://x/big.zip", "method": "GET"},
+            "timestamp": 1000,
+        })
+        self._dispatch(network, "network.responseStarted", {
+            "request": {"request": "S1"}, "timestamp": 1010,
+            "response": {"status": 200, "statusText": "OK", "headers": []},
+        })
+        for i in range(600):
+            self._dispatch(network, "network.beforeRequestSent", {
+                "request": {"request": f"R{i}", "url": f"https://x/{i}.png", "method": "GET"},
+                "timestamp": 1020,
+            })
+            done = {"request": {"request": f"R{i}"}, "timestamp": 1030,
+                    "response": {"status": 200, "headers": []}}
+            # Selenium runs each callback on its own thread, so either can be handled first.
+            first, second = (
+                ("network.responseStarted", "network.responseCompleted") if i % 2
+                else ("network.responseCompleted", "network.responseStarted")
+            )
+            self._dispatch(network, first, done)
+            self._dispatch(network, second, done)
+        self._dispatch(network, "network.fetchError", {
+            "request": {"request": "S1"}, "timestamp": 2000,
+            "errorText": "net::ERR_ABORTED",
+        })
+
+        closed = [b[0] for s, b in capturer._tx.sent
+                  if s == "networkRequests" and b[0].get("url") == "https://x/big.zip"]
+        self.assertEqual([f.get("status") for f in closed], [None, 200])
+        self.assertEqual(closed[1]["error"], "net::ERR_ABORTED")
 
     def test_a_held_completion_closes_only_its_own_redirect_hop(self):
         network, capturer = self._attached_capturer()

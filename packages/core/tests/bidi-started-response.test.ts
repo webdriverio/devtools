@@ -7,6 +7,7 @@ import {
   type BidiHandlerSinks
 } from '../src/bidi.js'
 import {
+  forgetStartedResponse,
   handleBidiResponseStarted,
   type StartedResponse
 } from '../src/bidi-started-response.js'
@@ -41,6 +42,16 @@ const scriptNotFound = {
     ]
   }
 }
+/** A long download the browser answered with 200 and was still loading. */
+const slowDownload = {
+  ...scriptNotFound,
+  response: { status: 200, statusText: 'OK', mimeType: 'application/zip' }
+}
+/** A response that started and finished, for a request other than S1. */
+const finishedResponse = (i: number) => ({
+  request: { request: `R${i}` },
+  response: { status: 200 }
+})
 const scriptAborted = {
   request: { request: 'S1' },
   timestamp: 3,
@@ -121,6 +132,40 @@ describe('a hop the browser answered and then gave up on', () => {
   })
 })
 
+describe('forgetStartedResponse', () => {
+  it('frees only the hop a completed response names', () => {
+    const started = new Map<string, StartedResponse>()
+    handleBidiResponseStarted(slowDownload, started, silentLog)
+    handleBidiResponseStarted(
+      { ...finishedResponse(1), redirectCount: 1 },
+      started,
+      silentLog
+    )
+    handleBidiResponseStarted(finishedResponse(1), started, silentLog)
+    forgetStartedResponse({ request: { request: 'R1' } }, started)
+    forgetStartedResponse({ response: { status: 200 } }, started)
+    expect([...started.keys()]).toEqual(['S1', 'R1#1'])
+  })
+
+  it('keeps a slow hop’s answer while finished ones come and go', () => {
+    const { sinks, replacements } = makeSinks()
+    const rows = new Map<string, NetworkRequest>()
+    const started = new Map<string, StartedResponse>()
+    handleBidiRequestSent(scriptRequest, rows, sinks, silentLog)
+    handleBidiResponseStarted(slowDownload, started, silentLog)
+    for (let i = 0; i < 300; i++) {
+      handleBidiResponseStarted(finishedResponse(i), started, silentLog)
+      forgetStartedResponse(finishedResponse(i), started)
+    }
+    handleBidiFetchError(scriptAborted, rows, sinks, silentLog, started)
+    expect(replacements.at(-1)?.entry).toMatchObject({
+      status: 200,
+      error: 'net::ERR_ABORTED'
+    })
+    expect(started.size).toBe(0)
+  })
+})
+
 describe('attachNetworkInspector reading responseStarted off the socket', () => {
   /** A selenium-webdriver inspector: every frame with params reaches every
    *  callback, without its method, and the socket carries the frame itself. */
@@ -169,6 +214,26 @@ describe('attachNetworkInspector reading responseStarted off the socket', () => 
     deliver('network.fetchError', scriptAborted)
     expect(replacements.at(-1)?.entry).toMatchObject({
       status: 404,
+      error: 'net::ERR_ABORTED'
+    })
+  })
+
+  it('keeps a slow download’s answer after hundreds of other responses finish', async () => {
+    const { sinks, replacements } = makeSinks()
+    const { inspector, deliver } = fakeInspector()
+    await attachNetworkInspector({}, async () => inspector, sinks, silentLog)
+    deliver('network.beforeRequestSent', scriptRequest)
+    // The inspector's responseCompleted callback sees this frame too; only the
+    // socket's method says it started, so the answer is not freed on arrival.
+    deliver('network.responseStarted', slowDownload)
+    for (let i = 0; i < 300; i++) {
+      deliver('network.responseStarted', finishedResponse(i))
+      deliver('network.responseCompleted', finishedResponse(i))
+    }
+    deliver('network.fetchError', scriptAborted)
+    expect(replacements.at(-1)?.entry).toMatchObject({
+      id: 'S1',
+      status: 200,
       error: 'net::ERR_ABORTED'
     })
   })

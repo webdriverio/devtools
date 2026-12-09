@@ -48,6 +48,7 @@ import {
   formatCaptureTimingSummary,
   handleBidiFetchError,
   handleBidiRequestSent,
+  forgetStartedResponse,
   handleBidiResponseStarted,
   addInterceptParams,
   blockedRequestOf,
@@ -233,6 +234,7 @@ describe('failedAfterResponse', () => {
   for (const c of section<
     Named & {
       started: unknown
+      completed?: unknown
       failure: unknown
       expect: {
         status: number
@@ -254,6 +256,9 @@ describe('failedAfterResponse', () => {
       const log = () => {}
       if (c.started) {
         handleBidiResponseStarted(c.started, started, log)
+      }
+      if (c.completed) {
+        forgetStartedResponse(c.completed, started)
       }
       handleBidiRequestSent(request, rows, sinks, log)
       handleBidiFetchError(c.failure, rows, sinks, log, started)

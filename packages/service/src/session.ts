@@ -27,6 +27,7 @@ import {
   errorMessage,
   failedRowFields,
   foldedStartTime,
+  forgetStartedResponse,
   getRequestType,
   handleBidiResponseStarted,
   isSessionGoneError,
@@ -777,6 +778,8 @@ export class SessionCapturer extends SessionCapturerBase {
     }
     timestamp: number
   }) {
+    // A finished hop can no longer fail, so its started answer is not needed.
+    forgetStartedResponse(event, this.#startedResponses)
     try {
       const { request, response, timestamp } = event
       const requestId = request.request

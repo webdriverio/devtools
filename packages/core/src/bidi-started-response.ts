@@ -18,7 +18,8 @@ interface ResponseStartedEvent {
 
 /** What `network.responseStarted` reported for a hop: kept until a fetch error
  *  closes that hop, because Chrome cancels a script body once its status is an
- *  error and BiDi then sends `fetchError`, not `responseCompleted`. */
+ *  error and BiDi then sends `fetchError`, not `responseCompleted`. A hop that
+ *  completes can no longer fail, so `responseCompleted` frees its entry. */
 export interface StartedResponse {
   status: number
   statusText?: string
@@ -26,9 +27,15 @@ export interface StartedResponse {
   mimeType?: string
 }
 
-/** Started responses kept per session: a fetch error follows its response
- *  within milliseconds, so only the latest few can still be claimed. */
+/** Started responses kept per session. Only hops still loading are kept, so
+ *  the cap is reached only by this many unfinished responses at once. */
 const MAX_STARTED_RESPONSES = 256
+
+/** The row id of the hop a responseStarted or responseCompleted event names, or undefined without a request id. */
+function hopRowId(event: ResponseStartedEvent): string | undefined {
+  const requestId = String(event?.request?.request ?? event?.id ?? '')
+  return requestId ? networkRowId(requestId, event?.redirectCount) : undefined
+}
 
 /** Keep a hop's started response, whether or not its request row exists yet:
  *  Chrome can deliver `responseStarted` before `beforeRequestSent`. */
@@ -39,12 +46,12 @@ export function handleBidiResponseStarted(
 ): void {
   const event = rawEvent as ResponseStartedEvent
   try {
-    const requestId = String(event?.request?.request ?? event?.id ?? '')
+    const rowId = hopRowId(event)
     const status = Number(event?.response?.status)
-    if (!requestId || !status) {
+    if (!rowId || !status) {
       return
     }
-    started.set(networkRowId(requestId, event?.redirectCount), {
+    started.set(rowId, {
       status,
       statusText: event?.response?.statusText,
       responseHeaders: arrayHeadersToObject(event?.response?.headers),
@@ -55,6 +62,19 @@ export function handleBidiResponseStarted(
     }
   } catch (err) {
     log('warn', `responseStarted threw: ${errorMessage(err)}`)
+  }
+}
+
+/** Free a hop's started response once `network.responseCompleted` closes it:
+ *  a finished hop no longer needs its answer, and keeping it would push out
+ *  the answer of a slow hop that can still fail. */
+export function forgetStartedResponse(
+  rawEvent: unknown,
+  started: Map<string, StartedResponse>
+): void {
+  const rowId = hopRowId(rawEvent as ResponseStartedEvent)
+  if (rowId) {
+    started.delete(rowId)
   }
 }
 
