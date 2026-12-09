@@ -183,10 +183,7 @@ export const FEATURES = [
     tables: ['readme-trace', 'cross-framework'],
     cells: {
       'devtools-service': covered(`${WDIO}assert-capture.test.ts`),
-      'selenium-devtools': partial(
-        '`node:assert` rows pass and fail; jest-style `expect()` and chai produce no rows at all, and a failing matcher only marks its test failed.',
-        '`node:assert` only'
-      ),
+      'selenium-devtools': covered(`${SELENIUM}expect-capture.test.ts`),
       'nightwatch-devtools': partial(
         "`assert.*`, `verify.*` and `node:assert` rows pass and fail; Nightwatch's `expect` API produces no rows.",
         'no `expect`'

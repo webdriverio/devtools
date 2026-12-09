@@ -1,4 +1,9 @@
-import { foldedStartTime, RetryTracker, toError } from '@wdio/devtools-core'
+import {
+  foldedStartTime,
+  mapAssertCommand,
+  RetryTracker,
+  toError
+} from '@wdio/devtools-core'
 import type { SessionCapturer } from '../session.js'
 import type { CapturedCommand, CommandLog, TestStats } from '../types.js'
 
@@ -70,8 +75,11 @@ async function captureOrReplaceSerially(opts: {
   const error = cmd.error ? toError(cmd.error) : undefined
   const cmdSig = RetryTracker.signature(cmd.command, cmd.args, cmd.callSource)
   const ofWait = cmd.waitScope !== undefined || cmd.wait !== undefined
-  if (ofWait) {
-    // A wait's rows fold by scope and never enter the retry tracker, so no later retry can land on one; nor does a retry fold across a wait.
+  // A matcher's args leave out the value it checked, so the same assertion in a loop would read as a retry of itself.
+  const isAssertion = mapAssertCommand(cmd.command) !== null
+  const folds = !ofWait && !isAssertion
+  if (!folds) {
+    // A wait's rows fold by scope and never enter the retry tracker, so no later retry can land on one; nor does a retry fold across a wait or an assertion.
     retryTracker.reset()
   }
   const targetId = cmd.wait
@@ -80,13 +88,13 @@ async function captureOrReplaceSerially(opts: {
     : cmd.waitScope
       ? // A wait's poll folds only into the row an earlier poll made for the same call.
         cmd.waitScope.rows.get(cmd.pollKey ?? '')
-      : retryTracker.isRetry(cmdSig)
+      : folds && retryTracker.isRetry(cmdSig)
         ? retryTracker.lastId!
         : undefined
 
   if (targetId !== undefined) {
     const entry = replaceRow(opts, targetId, error)
-    if (!ofWait) {
+    if (folds) {
       retryTracker.setLastId(entry._id ?? null)
     }
     noteWaitRows(cmd, entry)
@@ -104,7 +112,7 @@ async function captureOrReplaceSerially(opts: {
   )) as CommandLog & { _id?: number }
   applyCapturedFields(entry, cmd, test.retries)
   capturer.sendCommand(entry)
-  if (!ofWait) {
+  if (folds) {
     retryTracker.recordCapture(cmdSig, entry._id ?? null)
   }
   noteWaitRows(cmd, entry)

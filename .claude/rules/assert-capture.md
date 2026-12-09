@@ -2,7 +2,7 @@
 paths:
   - "packages/core/src/{assert-patcher,read-value-locators}.ts"
   - "packages/service/src/{assert-capture,command-selectors,action-snapshot}.ts"
-  - "packages/selenium-devtools/src/{assertPatcher,driverPatcher}.ts"
+  - "packages/selenium-devtools/src/{assertPatcher,driverPatcher,assertion-scope,expect-capture,chai-capture}.ts"
   - "packages/selenium-devtools/src/helpers/element-locators.ts"
   - "packages/selenium-devtools/src/test-management.ts"
   - "packages/service/src/index.ts"
@@ -28,6 +28,14 @@ How an assertion row finds the element it names, and the error text it shows.
 - Skip the service's own title probe with `isServiceProbe` (`action-snapshot.ts`, which runs the probe inside an AsyncLocalStorage context both hooks check). Why: the probe's title read sits under the spec frame, so it would log as the user's own `getTitle` row.
 - Do not list `getTitle` in `INTERNAL_COMMANDS`, and do not count probes in flight, to hide the probe. Why: tried; both hid the user's own `getTitle` row, and a count hid it while a timed-out probe was still running.
 - `describeAssertFailure` (`core/assert-patcher.ts`) rewrites only node's auto-generated AssertionError message, and its stack echo, to `Expected/Received`. Why: node's coloured per-character diff interleaves once any consumer strips ANSI; user messages and errors without actual/expected pass through.
+- Give a row for another library's failure (jest's `expect`, chai) an ANSI-stripped copy of the error (`rewriteThrown: false`), and read jest's compared values from `matcherResult`. Why: the runner prints the thrown error, and stripping its colours in place changed jest's own output.
+- Leave the thrown error's stack as the library made it unwrapped: remove only the wrapper's own frames (`expect-capture.ts` `withoutFrames`), never take the stack again. Why: jest prints the code frame of the top frame, and a stack taken again drops the frames a custom matcher's own error started in.
+- Record only the outermost assertion call (`assertion-scope.ts` `runAssertion`, an AsyncLocalStorage), and a chai member only when it reached `Assertion#assert`. Why: chai methods call one another and a custom matcher can call `expect`, each a second row otherwise; a language chain (`.to`) checks nothing.
+- Give a jest failure reported without throwing (a snapshot matcher's) only to the matcher call that reported it: tag each error pushed onto `suppressedErrors` with the call running in `expect-capture.ts`'s `matcherCall` AsyncLocalStorage. Why: taking any error added while a call was pending marked a passing `.resolves` row failed with another matcher's snapshot failure.
+- Open chai's callable `assert(value, message)` row in the patched `Assertion#assert`, keyed on the `ssfi` flag being chai's own `assert`. Why: an ES module's `assert` export cannot be replaced, and the methods' wrappers never see the call, so `assert(false)` left no row.
+- Hand the caller the promise that records an async assertion's outcome; for a thenable that is not a promise, the object itself with only `then`/`catch`/`finally` replaced (`assertion-scope.ts` `withThen`). Why: a handler on the caller's own promise made a failure nobody awaited no longer an unhandled rejection, so jest stopped failing on it; and chai-as-promised chains on its own thenable assertion (`.fulfilled.and.notify`), which a plain promise broke.
+- Keep assertion rows out of Selenium's retry folding (`captureOrReplaceCommand.ts`). Why: a matcher's args leave out the value it checked, so the same assertion in a loop folded into one row.
+- Patch chai synchronously through `require`, from the working directory at load and from each spec file's directory. Why: an asynchronous `import` raced the first test's assertions; `require` of an ES module returns the instance `import` does.
 - Do not extend `after.point` to assert rows. Why: `resolveActionPoint` (`trace/src/trace-action-events.ts`) gates on the Element class and `POINTABLE_METHODS`, so a point would draw a click marker an assertion never earned.
 - Do not share one registry between WDIO's last-selector and Selenium's `WeakMap` (`helpers/element-locators.ts`). Why: WDIO's hook sees a serialized handle with an id string, while Selenium has the live object and no readable id.
 
@@ -36,4 +44,4 @@ How an assertion row finds the element it names, and the error text it shows.
 - **Unverified, no test:** service `command-selectors.ts` keeps one mutable last-selector, so `const a = await $('#a'); const b = await $('#b'); await a.click()` stamps `#b`, and the value registry gets that wrong selector too. Selenium's WeakMap has `selenium-devtools/tests/element-locators.test.ts`.
 - Boolean reads are weakly discriminating: a value collision with no intervening producer can mis-attribute.
 - Nightwatch's `element()`/`.find()` API and its ignored commands (`execute`, `executeAsync`, `perform`) are never wrapped, so their values neither claim nor clear.
-- Jest/vitest-style `expect()` (Selenium) and chai produce no rows, since those libraries expose no assertion hook; Nightwatch's own `expect` API is not wrapped either.
+- Selenium wraps jest's global `expect` only: a spec that imports `expect` from `@jest/globals` keeps an unwrapped one. A chai plugin registered after the adapter loads (a spec's own `chai.use`) is not wrapped either. Nightwatch's own `expect` API is not wrapped.
