@@ -68,6 +68,8 @@ interface NodeAssertionError {
   actual?: unknown
   expected?: unknown
   generatedMessage?: boolean
+  /** Where jest's `expect` keeps the values a failed matcher compared. */
+  matcherResult?: { actual?: unknown; expected?: unknown }
 }
 
 /** Human-readable rendering of an assert value for the message body. */
@@ -94,20 +96,26 @@ function displayAssertValue(value: unknown): string {
  * readable values. A user-supplied message and errors without `actual`/
  * `expected` (e.g. `assert.ok`, a thrown non-assert error) pass through.
  */
-function describeAssertFailure(err: unknown): {
+function describeAssertFailure(
+  err: unknown,
+  /** False for another library's error: its runner prints that error, so the row gets a clean copy and the thrown one is left as it is. */
+  rewriteThrown = true
+): {
   result: CollapsedAssertResult | undefined
   error: Error
 } {
-  const error = toError(err)
+  const thrown = toError(err)
   const e = (typeof err === 'object' && err ? err : {}) as NodeAssertionError
-  if (!('actual' in e) && !('expected' in e)) {
+  const values = e.matcherResult ?? e
+  const error = rewriteThrown ? thrown : copyError(thrown)
+  if (!('actual' in values) && !('expected' in values)) {
     return { result: undefined, error }
   }
   const rawMessage = stripAnsi(error.message)
   const cleanMessage = e.generatedMessage
     ? `${rawMessage.split('\n')[0] ?? 'Assertion failed'}\n\n` +
-      `Expected: ${displayAssertValue(e.expected)}\n` +
-      `Received: ${displayAssertValue(e.actual)}`
+      `Expected: ${displayAssertValue(values.expected)}\n` +
+      `Received: ${displayAssertValue(values.actual)}`
     : rawMessage
   error.message = cleanMessage
   if (error.stack) {
@@ -116,37 +124,64 @@ function describeAssertFailure(err: unknown): {
   return {
     result: {
       passed: false,
-      actual: safeSerializeAssertArg(e.actual),
-      expected: safeSerializeAssertArg(e.expected)
+      actual: safeSerializeAssertArg(values.actual),
+      expected: safeSerializeAssertArg(values.expected)
     },
     error
   }
 }
 
-function makeAssertEmitters(
-  methodName: string,
-  args: unknown[],
+function copyError(error: Error): Error {
+  const copy = new Error(stripAnsi(error.message))
+  copy.name = error.name
+  copy.stack = error.stack && stripAnsi(error.stack)
+  return copy
+}
+
+export interface AssertEmitters {
+  passed: () => void
+  failed: (err: unknown) => void
+}
+
+export interface AssertionCall {
+  command: string
+  args: unknown[]
+  /** `new Error().stack`, taken on the wrapper's first line so frames[1] is the wrapper's caller. */
+  callerStack: string | undefined
+  /** Where the asserted element is looked for; defaults to `args`. A matcher's received value is not among its args. */
+  targetArgs?: unknown[]
+  /** False when the thrown error is another library's, which its runner prints: the row gets a clean copy. */
+  rewriteThrown?: boolean
+}
+
+/** No-ops unless user code made the call; shared with the adapters' jest and chai wrappers so every library's row has one shape. */
+export function assertionEmitters(
+  call: AssertionCall,
   onCommand: (cmd: CapturedAssert) => void,
-  callerStack: string | undefined,
   resolveAssertTarget?: (args: unknown[]) => string | undefined
-): { passed: () => void; failed: (err: unknown) => void } {
+): AssertEmitters {
+  const { callerStack } = call
   const callInfo = getCallSourceFromStack(callerStack)
   // Drop asserts the user's test didn't fire directly: either no user-code frame
   // on the stack at all, or the assert's immediate caller is a dependency (a
   // framework/library assert firing during a user operation) — both are noise.
-  // callerStack is captured in patchedAssert so the frame offsets line up.
   if (callInfo.filePath === undefined || !isAssertFromUserCode(callerStack)) {
-    return { passed: () => {}, failed: () => {} }
+    return NO_EMITTERS
   }
   const startedAt = Date.now()
   // Resolved from the RAW args: sanitizing loses the object identity an element
   // handle is recognised by. After the user-code gate, so a dropped assert
   // doesn't pay for it.
-  const selector = resolveAssertTarget?.(args)
-  const sanitizedArgs = args.map(safeSerializeAssertArg)
+  const selector = resolveAssertTarget?.(call.targetArgs ?? call.args)
+  const sanitizedArgs = call.args.map(safeSerializeAssertArg)
+  let emitted = false
   const emit = (result: CapturedAssert['result'], error: Error | undefined) => {
+    if (emitted) {
+      return
+    }
+    emitted = true
     const cmd: CapturedAssert = {
-      command: `assert.${methodName}`,
+      command: call.command,
       args: sanitizedArgs,
       result,
       error,
@@ -161,30 +196,38 @@ function makeAssertEmitters(
   return {
     passed: () => emit('passed', undefined),
     failed: (err: unknown) => {
-      const { result, error } = describeAssertFailure(err)
+      const { result, error } = describeAssertFailure(
+        err,
+        call.rewriteThrown ?? true
+      )
       emit(result, error)
     }
   }
 }
+
+const NO_EMITTERS: AssertEmitters = { passed: () => {}, failed: () => {} }
 
 function makePatchedAssertMethod(
   methodName: string,
   assertObj: Record<string | symbol, unknown>,
   original: (...a: unknown[]) => unknown,
   onCommand: (cmd: CapturedAssert) => void,
-  resolveAssertTarget?: (args: unknown[]) => string | undefined
+  resolveAssertTarget?: (args: unknown[]) => string | undefined,
+  isActive?: () => boolean
 ): (...args: unknown[]) => unknown {
   return function patchedAssert(this: unknown, ...args: unknown[]) {
     // Captured HERE so frames[0] is this wrapper and frames[1] is the assert's
     // caller — a fixed offset isAssertFromUserCode reads (minification-robust).
     const callerStack = new Error().stack
-    const { passed, failed } = makeAssertEmitters(
-      methodName,
-      args,
-      onCommand,
-      callerStack,
-      resolveAssertTarget
-    )
+    // Inactive, the call neither records a row nor rewrites the thrown error's message.
+    const { passed, failed } =
+      isActive?.() === false
+        ? NO_EMITTERS
+        : assertionEmitters(
+            { command: `assert.${methodName}`, args, callerStack },
+            onCommand,
+            resolveAssertTarget
+          )
     let result: unknown
     // Node's internalMatch dispatches on `fn === assert.match` (Node ≤20), so
     // a wrapper installed on that property silently inverts `match` into
@@ -305,7 +348,8 @@ export function matcherAssertionToCommandLog(
 function patchAssertNamespace(
   nsObj: Record<string | symbol, unknown>,
   onCommand: (cmd: CapturedAssert) => void,
-  resolveAssertTarget?: (args: unknown[]) => string | undefined
+  resolveAssertTarget?: (args: unknown[]) => string | undefined,
+  isActive?: () => boolean
 ): number {
   let count = 0
   for (const methodName of TRACKED_ASSERT_METHODS) {
@@ -318,7 +362,8 @@ function patchAssertNamespace(
       nsObj,
       original as (...a: unknown[]) => unknown,
       onCommand,
-      resolveAssertTarget
+      resolveAssertTarget,
+      isActive
     )
     count++
   }
@@ -345,11 +390,13 @@ function patchAssertNamespace(
  *                  from its raw args. node:assert takes values, not elements, so
  *                  only the adapter that captured the reads can make the link;
  *                  the result rides along as `CapturedAssert.selector`.
+ * @param isActive  Optional gate read on every call, for an adapter that patches before its mode is known; false makes the call a plain node:assert.
  */
 export function patchNodeAssert(
   onCommand: (cmd: CapturedAssert) => void,
   onLog?: (level: 'info' | 'warn', message: string) => void,
-  resolveAssertTarget?: (args: unknown[]) => string | undefined
+  resolveAssertTarget?: (args: unknown[]) => string | undefined,
+  isActive?: () => boolean
 ): boolean {
   const log = (level: 'info' | 'warn', message: string) =>
     onLog?.(level, message)
@@ -370,7 +417,12 @@ export function patchNodeAssert(
   }
   assertObj[ASSERT_PATCHED_SYMBOL] = true
 
-  let patched = patchAssertNamespace(assertObj, onCommand, resolveAssertTarget)
+  let patched = patchAssertNamespace(
+    assertObj,
+    onCommand,
+    resolveAssertTarget,
+    isActive
+  )
   // `import { strict as assert }` and `assert.strict.*` reference a separate
   // object with its own method identities; patch it too so strict-mode
   // assertions are captured the same as the default ones. `assert.strict` is a
@@ -381,7 +433,8 @@ export function patchNodeAssert(
     patched += patchAssertNamespace(
       strict as Record<string | symbol, unknown>,
       onCommand,
-      resolveAssertTarget
+      resolveAssertTarget,
+      isActive
     )
   }
 

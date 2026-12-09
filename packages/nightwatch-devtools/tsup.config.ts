@@ -1,5 +1,7 @@
 import { defineConfig } from 'tsup'
 
+import { INLINE_PRIVATE_TYPES } from '../../tsup.dts.js'
+
 // Two outputs:
 //  1. The plugin itself (ESM) — src/index.ts. Same as the original build.
 //  2. The Cucumber hooks. Cucumber loads dist/helpers/cucumberHooks.cjs itself
@@ -8,12 +10,12 @@ import { defineConfig } from 'tsup'
 //     (PLUGIN_GLOBAL_KEY) is inlined and no longer needs a sibling in dist; keep
 //     `@cucumber/cucumber` external so the hooks share the user project's
 //     Cucumber singleton at runtime. Without this entry the .cjs never exists
-//     and Cucumber registers no devtools hooks (see CLAUDE.md known debt).
+//     and Cucumber registers no devtools hooks (see packages/nightwatch-devtools/CLAUDE.md known debt).
 export default defineConfig([
   {
     entry: ['src/index.ts'],
     format: ['esm'],
-    dts: true,
+    dts: INLINE_PRIVATE_TYPES,
     sourcemap: true,
     clean: true
   },

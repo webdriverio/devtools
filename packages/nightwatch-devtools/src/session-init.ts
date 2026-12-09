@@ -23,13 +23,21 @@ import {
   webdriverGet
 } from './helpers/webdriverHttp.js'
 import {
+  observesPage,
+  replaysPageLoads,
+  startsBackend
+} from '@wdio/devtools-shared'
+import {
   errorMessage,
   finalizeScreencast,
   registerCollectorPreload,
   requestsInterceptedNetwork,
-  resolveAdapterOutputDir
+  resolveAdapterOutputDir,
+  seleniumInterceptTransport,
+  startNetworkReplay
 } from '@wdio/devtools-core'
 import { TraceType } from './types.js'
+import { captureCallsFor } from './capture-calls.js'
 import type { TraceResourcesMode } from '@wdio/devtools-shared'
 import { TIMING } from './constants.js'
 import { SessionCapturer } from './session.js'
@@ -88,6 +96,8 @@ export interface SessionInitCtx {
   buildMetadataOptions(): unknown
   /** Latest attempt recorded for `uid`, or undefined if it never started. */
   attemptFor(uid: string): number | undefined
+  /** Opens an attempt for uid; `specFile` enables spec-scoped retention. */
+  recordAttempt(uid: string, specFile?: string): number
   /** Stamps the terminal state onto uid's latest attempt, for the retry-aware retention policies. */
   recordOutcome(uid: string, state: TestStats['state']): void
   /** Drains the live recorder's frames into the run's filmstrip buffer, then
@@ -108,8 +118,10 @@ function initReporterChain(ctx: SessionInitCtx): void {
     },
     (uid) => ctx.attemptFor(uid)
   )
-  ctx.testManager = new TestManager(ctx.testReporter, (uid, state) =>
-    ctx.recordOutcome(uid, state)
+  ctx.testManager = new TestManager(
+    ctx.testReporter,
+    (uid, state) => ctx.recordOutcome(uid, state),
+    (uid, specFile) => ctx.recordAttempt(uid, specFile)
   )
   ctx.suiteManager = new SuiteManager(ctx.testReporter)
   ctx.browserProxy = new BrowserProxy(
@@ -166,7 +178,9 @@ async function broadcastSessionMetadata(
     ctx.srcFolders = Array.isArray(sf) ? sf : sf ? [sf] : []
   }
 
-  const viewport = await readViewport(browser)
+  const viewport = observesPage(ctx.mode)
+    ? await readViewport(browser)
+    : undefined
   const metadata = {
     type: TraceType.Testrunner,
     capabilities,
@@ -194,7 +208,7 @@ async function broadcastSessionMetadata(
   )
   // The dashboard window took the front; Safari clicks reach nothing there.
   if (
-    ctx.mode === 'live' &&
+    startsBackend(ctx.mode) &&
     restoreBrowserFocus({
       browserName: String(browserName),
       platformName: String(
@@ -243,7 +257,8 @@ async function tryAttachBidi(
   const { attachBidiHandlers, buildBidiSinks } = await import('./bidi.js')
   const ok = await attachBidiHandlers(
     driver,
-    buildBidiSinks(ctx.sessionCapturer)
+    buildBidiSinks(ctx.sessionCapturer),
+    captureCallsFor(browser)
   )
   if (ok) {
     ctx.sessionCapturer.bidiActive = true
@@ -273,7 +288,8 @@ async function tryRegisterPreload(
   }
   ctx.sessionCapturer.preloadRegistered = await registerCollectorPreload(
     driver,
-    (level, message) => log[level](message)
+    (level, message) => log[level](message),
+    captureCallsFor(browser)
   )
 }
 
@@ -281,7 +297,8 @@ async function tryRegisterPreload(
  * Arm the two capture channels that belong to ONE WebDriver session: the BiDi
  * inspectors (bound to that session's driver object) and the document-start
  * collector preload (registered on that session's BiDi channel). Neither
- * survives the session, so a replaced session needs both again.
+ * survives the session, so a replaced session needs both again. A replayed
+ * rerun's intercept is armed here too.
  *
  * The stamp is written before any await: on rotation this runs from the command
  * hook, where the next command arrives long before a BiDi round trip completes,
@@ -300,8 +317,13 @@ async function armCaptureForSession(
   browser: NightwatchBrowser
 ): Promise<void> {
   ctx.armedSessionId = browser.sessionId ?? undefined
+  if (!observesPage(ctx.mode)) {
+    await armReplay(ctx, browser)
+    return
+  }
   await tryRegisterPreload(ctx, browser)
   await tryAttachBidi(ctx, browser)
+  await armReplay(ctx, browser)
   await ctx.sessionCapturer.nativeNetwork.start({
     requested: requestsInterceptedNetwork(browser.desiredCapabilities),
     capabilities: browser.capabilities,
@@ -309,6 +331,19 @@ async function armCaptureForSession(
     unavailableReason:
       'the session id or the configured WebDriver port is unknown'
   })
+}
+
+// Every session adds its intercept to the run's one responder, after the attach so getBidi()'s cache is not raced.
+async function armReplay(
+  ctx: SessionInitCtx,
+  browser: NightwatchBrowser
+): Promise<void> {
+  ctx.sessionCapturer.networkReplay = await startNetworkReplay(
+    () => seleniumInterceptTransport((browser as { driver?: unknown }).driver),
+    (level, message) => log[level](message),
+    false,
+    replaysPageLoads(browser.capabilities)
+  )
 }
 
 /**
@@ -413,7 +448,7 @@ export async function ensureSessionInitialized(
     setTimeout(resolve, TIMING.INITIAL_CONNECTION_WAIT)
   )
   ctx.sessionCapturer = createRunCapturer(ctx, browser)
-  if (ctx.mode !== 'trace') {
+  if (startsBackend(ctx.mode)) {
     const connected = await ctx.sessionCapturer.waitForConnection(3000)
     if (!connected) {
       log.error('❌ Worker WebSocket failed to connect!')
@@ -433,9 +468,14 @@ export function createRunCapturer(
   >,
   browser: NightwatchBrowser
 ): SessionCapturer {
-  // Trace mode: empty opts skip SessionCapturerBase's WS init; there is no backend to forward to.
+  // Empty opts skip SessionCapturerBase's WS init where no backend exists to forward events to.
   const capturer = new SessionCapturer(
-    ctx.mode === 'trace' ? {} : { port: ctx.port, hostname: ctx.hostname },
+    {
+      ...(startsBackend(ctx.mode)
+        ? { port: ctx.port, hostname: ctx.hostname }
+        : {}),
+      captureOutput: observesPage(ctx.mode)
+    },
     browser
   )
   capturer.traceMode = ctx.mode
@@ -450,7 +490,7 @@ export async function finalizeCurrentScreencast(
   if (!ctx.screencastRecorder || !ctx.screencastSessionId) {
     return
   }
-  if (ctx.mode === 'trace') {
+  if (!startsBackend(ctx.mode)) {
     // Trace mode: the per-test video is written by the produce path and the
     // filmstrip frames are embedded in the trace itself, so stop the recorder
     // without encoding a session .webm nothing references (orphan file).

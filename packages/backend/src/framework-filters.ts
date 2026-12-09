@@ -187,3 +187,22 @@ export function runAllFilters(
       return selection.wdioSpecs.flatMap((spec) => ['--spec', spec])
   }
 }
+
+/**
+ * The runner options that pick a rerun's tests, for a rerun run warm in a worker started with its spec file, or
+ * undefined for a runner whose filter cannot be set that way.
+ */
+export function warmFilterArgs(
+  runnerId: string | undefined,
+  payload: RunnerRequestBody
+): Record<string, unknown> | undefined {
+  const grep = payload.fullTitle ? buildTitleGrep(payload.fullTitle) : undefined
+  switch (runnerId) {
+    case 'mocha':
+      return grep ? { mochaOpts: { grep } } : {}
+    case 'jasmine':
+      return grep ? { jasmineOpts: { grep } } : {}
+    default:
+      return undefined
+  }
+}

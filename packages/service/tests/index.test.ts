@@ -3,13 +3,28 @@ import type * as DevtoolsCore from '@wdio/devtools-core'
 import {
   captureMask,
   configureInputMasking,
+  configureSecretRedaction,
   DRIVER_ACTIVITY_MAX_HOLD_MS,
   isDriverBusy,
   isInputDispatchInFlight,
   rememberReadValue,
+  secretRedactor,
   selectorForReadValue
 } from '@wdio/devtools-core'
 import DevToolsHookService from '../src/index.js'
+import { SessionCapturer } from '../src/session.js'
+import {
+  reportKeptSessionClean,
+  resetReusedSession
+} from '../src/reused-session.js'
+import {
+  attachBidiListeners,
+  restartPageBodies,
+  subscribeResponseStarted
+} from '../src/bidi-listeners.js'
+import { specFrameBelow } from '../src/call-source.js'
+import type * as CallSource from '../src/call-source.js'
+import type * as ReusedSession from '../src/reused-session.js'
 
 // Controllable stack: `frames` defaults to a single user-spec frame (commands
 // read as top-level). A test can splice in `matcherFrame` to simulate a command
@@ -39,6 +54,7 @@ const mockSessionCapturerInstance = {
   },
   afterCommand: vi.fn(),
   openWait: vi.fn(() => 42),
+  openCommand: vi.fn(() => 43),
   sendUpstream: vi.fn(),
   mergeMetadata: vi.fn(),
   injectScript: vi.fn().mockResolvedValue(undefined),
@@ -59,6 +75,12 @@ const mockSessionCapturerInstance = {
   isReportingUpstream: false,
   metadata: { url: 'http://test.com', viewport: {} }
 }
+
+vi.mock('../src/bidi-listeners.js', () => ({
+  attachBidiListeners: vi.fn(),
+  subscribeResponseStarted: vi.fn(),
+  restartPageBodies: vi.fn()
+}))
 
 vi.mock('../src/session.js', () => ({
   SessionCapturer: vi.fn(function (this: any) {
@@ -85,6 +107,8 @@ vi.mock('@wdio/devtools-core', async (importOriginal) => {
   const actual = await importOriginal<typeof DevtoolsCore>()
   return {
     ...actual,
+    startNetworkReplay: vi.fn().mockResolvedValue(undefined),
+    stopNetworkReplay: vi.fn().mockResolvedValue(undefined),
     encodeToVideo: vi.fn().mockResolvedValue(undefined),
     finalizeScreencast: vi.fn(async (opts: any) => {
       await opts.recorder.stop()
@@ -104,6 +128,15 @@ const mockNativeNetwork = {
   forward: vi.fn().mockResolvedValue(undefined)
 }
 
+vi.mock('../src/call-source.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof CallSource>()
+  return { ...actual, specFrameBelow: vi.fn(actual.specFrameBelow) }
+})
+vi.mock('../src/reused-session.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof ReusedSession>()),
+  resetReusedSession: vi.fn(async () => undefined),
+  reportKeptSessionClean: vi.fn(async () => undefined)
+}))
 vi.mock('../src/intercepted-network.js', () => ({
   InterceptedNetwork: vi.fn(function () {
     return mockNativeNetwork
@@ -247,6 +280,60 @@ describe('DevtoolsService - Internal Command Filtering', () => {
     it('drains the proxy when a scenario ends', async () => {
       await service.afterScenario({ pickle: { uri: 'a.feature', name: 's' } })
       expect(mockNativeNetwork.forward).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  describe('a session an earlier run left open', () => {
+    it('is reset before the service sets it up when a warm rerun attaches to it', async () => {
+      process.env.DEVTOOLS_WARM_RERUN = '1'
+      try {
+        const attached = new DevToolsHookService({}, undefined, {
+          sessionId: 'kept'
+        })
+        await attached.before({} as any, [], mockBrowser)
+      } finally {
+        delete process.env.DEVTOOLS_WARM_RERUN
+      }
+
+      expect(resetReusedSession).toHaveBeenCalledWith(mockBrowser)
+    })
+
+    // A kept session is reused only after a run that reached the end of its cleanup.
+    it('reports the session clean as the last step of the run', async () => {
+      const service = new DevToolsHookService({})
+      await service.before({} as any, [], mockBrowser)
+      vi.mocked(reportKeptSessionClean).mockClear()
+
+      await service.after()
+
+      expect(reportKeptSessionClean).toHaveBeenCalledTimes(1)
+    })
+
+    it('is left as it is for a plain watch-mode run, and a new session needs nothing', async () => {
+      const watchRun = new DevToolsHookService({}, undefined, {
+        sessionId: 'kept'
+      })
+      await watchRun.before({} as any, [], mockBrowser)
+      await service.before({} as any, [], mockBrowser)
+
+      expect(resetReusedSession).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('dashboard address', () => {
+    it("reports to the launcher's dashboard when a watch-mode run's capabilities name none", async () => {
+      process.env.DEVTOOLS_DASHBOARD_HOST = 'localhost'
+      process.env.DEVTOOLS_DASHBOARD_PORT = '4123'
+      try {
+        await service.before({} as any, [], mockBrowser)
+      } finally {
+        delete process.env.DEVTOOLS_DASHBOARD_HOST
+        delete process.env.DEVTOOLS_DASHBOARD_PORT
+      }
+
+      expect(vi.mocked(SessionCapturer)).toHaveBeenLastCalledWith(
+        expect.objectContaining({ hostname: 'localhost', port: 4123 })
+      )
     })
   })
 
@@ -505,6 +592,78 @@ describe('DevtoolsService - Internal Command Filtering', () => {
       )
       expect(mockSessionCapturerInstance.captureTrace).not.toHaveBeenCalled()
     })
+
+    it('neither injects the collector nor attaches BiDi listeners in telemetry mode', async () => {
+      vi.clearAllMocks()
+      const telemetryBrowser = {
+        ...mockBrowser,
+        isBidi: true,
+        waitUntil: vi.fn().mockResolvedValue(true),
+        pause: vi.fn().mockResolvedValue(undefined),
+        getUrl: vi.fn().mockResolvedValue('http://test.com'),
+        getTitle: vi.fn().mockResolvedValue('title')
+      } as any
+      await new DevToolsHookService({ mode: 'telemetry' }).before(
+        {} as any,
+        [],
+        telemetryBrowser
+      )
+      expect(mockSessionCapturerInstance.injectScript).not.toHaveBeenCalled()
+      expect(attachBidiListeners).not.toHaveBeenCalled()
+
+      vi.clearAllMocks()
+      await new DevToolsHookService({ mode: 'live' }).before(
+        {} as any,
+        [],
+        telemetryBrowser
+      )
+      expect(mockSessionCapturerInstance.injectScript).toHaveBeenCalled()
+      expect(attachBidiListeners).toHaveBeenCalled()
+    })
+
+    it('does not drain or flush in telemetry mode', async () => {
+      const telemetryBrowser = {
+        ...mockBrowser,
+        waitUntil: vi.fn().mockResolvedValue(true),
+        pause: vi.fn().mockResolvedValue(undefined),
+        getUrl: vi.fn().mockResolvedValue('http://test.com'),
+        getTitle: vi.fn().mockResolvedValue('title')
+      } as any
+      const telemetryService = new DevToolsHookService({ mode: 'telemetry' })
+      await telemetryService.before({} as any, [], telemetryBrowser)
+      vi.clearAllMocks()
+      telemetryService.beforeCommand('click' as any, ['button'])
+      await telemetryService.afterCommand('click' as any, ['button'], {})
+      telemetryService.beforeCommand('setValue' as any, ['#username', 'foobar'])
+      await telemetryService.afterCommand(
+        'setValue' as any,
+        ['#username', 'foobar'],
+        {}
+      )
+      expect(mockSessionCapturerInstance.captureTrace).not.toHaveBeenCalled()
+    })
+
+    it('walks no call stack per command in telemetry mode, and does in live', async () => {
+      const telemetryBrowser = {
+        ...mockBrowser,
+        waitUntil: vi.fn().mockResolvedValue(true),
+        pause: vi.fn().mockResolvedValue(undefined),
+        getUrl: vi.fn().mockResolvedValue('http://test.com'),
+        getTitle: vi.fn().mockResolvedValue('title')
+      } as any
+      const telemetryService = new DevToolsHookService({ mode: 'telemetry' })
+      await telemetryService.before({} as any, [], telemetryBrowser)
+      vi.clearAllMocks()
+      await telemetryService.beforeCommand('click' as any, ['button'])
+      await telemetryService.afterCommand('click' as any, ['button'], {})
+      expect(specFrameBelow).not.toHaveBeenCalled()
+
+      const liveService = new DevToolsHookService({ mode: 'live' })
+      await liveService.before({} as any, [], telemetryBrowser)
+      vi.clearAllMocks()
+      await liveService.beforeCommand('click' as any, ['button'])
+      expect(specFrameBelow).toHaveBeenCalled()
+    })
   })
 })
 
@@ -606,6 +765,14 @@ describe('DevtoolsService - Screencast Integration', () => {
     expect(mockScreencastRecorder.start).not.toHaveBeenCalled()
   })
 
+  // A data collector belongs to the session that registered it.
+  it('registers a page-body collector again for a reloaded session', async () => {
+    service = new DevToolsHookService({ mode: 'live' })
+    await service.before({} as any, [], mockBrowser)
+    await service.onReload('old-session', 'new-session')
+    expect(restartPageBodies).toHaveBeenCalledWith(mockBrowser)
+  })
+
   it('onReload finalizes old session and starts fresh recorder', async () => {
     const { ScreencastRecorder } = await import('../src/screencast.js')
     service = new DevToolsHookService({ screencast: { enabled: true } })
@@ -621,6 +788,47 @@ describe('DevtoolsService - Screencast Integration', () => {
     expect(mockScreencastRecorder.stop).toHaveBeenCalled()
     expect(ScreencastRecorder).toHaveBeenCalled()
     expect(mockScreencastRecorder.start).toHaveBeenCalledWith(mockBrowser)
+  })
+
+  // A BiDi subscription belongs to its session; WDIO re-subscribes only its own events.
+  it('onReload subscribes network.responseStarted on the new session', async () => {
+    service = new DevToolsHookService({ mode: 'live' })
+    await service.before({} as any, [], mockBrowser)
+    vi.clearAllMocks()
+    await service.onReload('old-session', 'new-session')
+    expect(subscribeResponseStarted).toHaveBeenCalledWith(mockBrowser)
+  })
+
+  it('re-arms replay on the reloaded session, whose intercept the old one took with it', async () => {
+    const { startNetworkReplay } = await import('@wdio/devtools-core')
+    service = new DevToolsHookService({})
+    await service.before({} as any, [], mockBrowser)
+    expect(startNetworkReplay).toHaveBeenCalledTimes(1)
+    vi.mocked(startNetworkReplay).mockClear()
+
+    await service.onReload('old-session', 'new-session')
+
+    expect(startNetworkReplay).toHaveBeenCalledTimes(1)
+  })
+
+  // A kept session (watch mode, warm reruns) outlives the worker; its next run must not inherit the replay's intercept.
+  it('removes the replay intercepts when the worker run ends', async () => {
+    const { stopNetworkReplay } = await import('@wdio/devtools-core')
+    service = new DevToolsHookService({})
+    await service.before({} as any, [], mockBrowser)
+    vi.mocked(stopNetworkReplay).mockClear()
+
+    await service.after()
+
+    expect(stopNetworkReplay).toHaveBeenCalledTimes(1)
+  })
+
+  // ChromeDriver runs a BiDi command only after a running classic one returns, so a held page load would hang a click.
+  it("tells replay a Chrome session's page loads may not be held", async () => {
+    const { startNetworkReplay } = await import('@wdio/devtools-core')
+    service = new DevToolsHookService({})
+    await service.before({} as any, [], mockBrowser)
+    expect(vi.mocked(startNetworkReplay).mock.calls[0][3]).toBe(false)
   })
 
   // #352 mapped `addValue` into ACTION_MAP. It was excluded because WDIO fires it
@@ -659,6 +867,26 @@ describe('DevtoolsService - Screencast Integration', () => {
       new DevToolsHookService()
       expect(captureMask()).toEqual({ inputs: true, selectors: [] })
       configureInputMasking()
+    })
+  })
+
+  describe('secrets', () => {
+    it('sets the run’s secrets from the service options, an env entry read at start', () => {
+      vi.stubEnv('SERVICE_TEST_SECRET', 'from-the-env')
+      try {
+        new DevToolsHookService({
+          secrets: ['SuperSecretPassword!', { env: 'SERVICE_TEST_SECRET' }]
+        })
+        expect(secretRedactor()?.secrets).toEqual([
+          'SuperSecretPassword!',
+          'from-the-env'
+        ])
+        new DevToolsHookService()
+        expect(secretRedactor()?.secrets).toEqual([])
+      } finally {
+        vi.unstubAllEnvs()
+        configureSecretRedaction()
+      }
     })
   })
 })

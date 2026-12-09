@@ -13,6 +13,7 @@ import {
   RULES,
   SESSION_TIMEOUTS
 } from '../src/constants.js'
+import { documentHtml, FakePageBodies } from '../src/fake-bidi.js'
 import { FakeWebDriver } from '../src/fake-webdriver.js'
 import { runAdapter, runScenario } from '../src/harness.js'
 import type { BidiMode, WireFrame } from '../src/types.js'
@@ -176,6 +177,58 @@ describe('the fake BiDi endpoint', () => {
   })
 })
 
+describe('the fake page bodies', () => {
+  const read = (bodies: FakePageBodies, params: Record<string, unknown>) =>
+    bodies.read({ request: 'request-1', ...params })
+
+  it('keeps nothing that arrived before a collector was registered', () => {
+    const bodies = new FakePageBodies()
+    bodies.keep('request-1', 'https://site.test/')
+    const { result } = bodies.addCollector() as {
+      result: { collector: string }
+    }
+
+    expect(read(bodies, { collector: result.collector, disown: true })).toEqual(
+      { error: 'no such network data', message: 'request-1' }
+    )
+  })
+
+  it('refuses a read naming a collector it never handed out', () => {
+    const bodies = new FakePageBodies()
+    bodies.addCollector()
+    bodies.keep('request-1', 'https://site.test/')
+
+    expect(read(bodies, { collector: 'stale', disown: true })).toEqual({
+      error: 'no such collector',
+      message: 'stale'
+    })
+    expect(read(bodies, { disown: true })).toMatchObject({
+      error: 'no such collector'
+    })
+  })
+
+  it('releases the body only on a read that disowns it', () => {
+    const bodies = new FakePageBodies()
+    const { result } = bodies.addCollector() as {
+      result: { collector: string }
+    }
+    bodies.keep('request-1', 'https://site.test/')
+    const html = {
+      result: {
+        bytes: { type: 'string', value: documentHtml('https://site.test/') }
+      }
+    }
+
+    expect(read(bodies, { collector: result.collector })).toEqual(html)
+    expect(read(bodies, { collector: result.collector, disown: true })).toEqual(
+      html
+    )
+    expect(read(bodies, { collector: result.collector })).toMatchObject({
+      error: 'no such network data'
+    })
+  })
+})
+
 describe('the fake session', () => {
   // Regression: GET /timeouts answered null, and WebdriverIO 10.1+ failed every BiDi execute on it.
   it('answers the W3C default timeouts, in the capabilities and over GET /timeouts', async () => {
@@ -198,7 +251,7 @@ describe('the fake network', () => {
       networkRequests: NetworkRequest[]
     }>
 
-  it('records three loads per document and drains them once, as the page’s Resource Timing', async () => {
+  it('records four loads per document and drains them once: three Resource Timing entries and the patched fetch', async () => {
     const driver = await start('off')
     await session(driver)
     await navigate(driver, '/login')
@@ -214,10 +267,12 @@ describe('the fake network', () => {
     ).toEqual([
       ['/login', 'resource-timing', undefined, ''],
       ['/app.js', 'resource-timing', undefined, 'GET'],
-      ['/app.css', 'resource-timing', undefined, 'GET']
+      ['/app.css', 'resource-timing', undefined, 'GET'],
+      ['/api/data', undefined, 200, 'GET']
     ])
+    expect(first.networkRequests.at(-1)?.responseBody).toBe('{"ok":true}')
     expect((await drained(driver)).networkRequests).toEqual([])
-    expect(driver.truth().requests).toHaveLength(3)
+    expect(driver.truth().requests).toHaveLength(4)
     expect(driver.truth().bidi).toBe('off')
   })
 
@@ -233,7 +288,7 @@ describe('the fake network', () => {
 
   it('emits each load over a live socket to the client that subscribed, and nothing over a silent one', async () => {
     for (const [mode, expected] of [
-      ['live', 6],
+      ['live', 8],
       ['silent', 0]
     ] as const) {
       const driver = await start(mode)
@@ -266,12 +321,10 @@ describe('the fake network', () => {
         continue
       }
       expect(events.map((e) => e.method)).toEqual([
-        'network.beforeRequestSent',
-        'network.responseCompleted',
-        'network.beforeRequestSent',
-        'network.responseCompleted',
-        'network.beforeRequestSent',
-        'network.responseCompleted'
+        ...Array.from({ length: 4 }, () => [
+          'network.beforeRequestSent',
+          'network.responseCompleted'
+        ]).flat()
       ])
       const completed = events[1].params as {
         request: { request: string }
@@ -283,7 +336,8 @@ describe('the fake network', () => {
       })
       expect(completed.response.status).toBe(200)
       expect(completed.response.headers.map((h) => h.name)).toEqual([
-        'content-type'
+        'content-type',
+        'Set-Cookie'
       ])
     }
   })

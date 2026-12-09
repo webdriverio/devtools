@@ -31,7 +31,13 @@ export const ACTION_RULES: RuleId[] = [
 export const NETWORK_RULES: RuleId[] = [
   RULES.requestListed,
   RULES.requestListedOnce,
-  RULES.requestSourceServed
+  RULES.requestSourceServed,
+  RULES.requestBodyKept
+]
+export const MASKING_RULES: RuleId[] = [
+  RULES.passwordMaskedInPage,
+  RULES.typedPasswordNeverSent,
+  RULES.credentialHeadersRedacted
 ]
 export const ERROR_RULES: RuleId[] = [
   RULES.failureRecorded,

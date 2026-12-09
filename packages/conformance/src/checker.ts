@@ -16,6 +16,10 @@ import {
 import { ACTION_METHODS, LOAD_MS, RULES, SCOPES } from './constants.js'
 import { checkCallSites } from './call-site.js'
 import { checkPasswordMasking } from './password-masking.js'
+import {
+  checkCredentialHeaders,
+  checkSecretRedaction
+} from './secret-redaction.js'
 import { checkPageLevelAssertions, checkTestRows } from './scenario-tests.js'
 import { checkWaitNesting } from './wait-nesting.js'
 import type {
@@ -44,11 +48,15 @@ export function checkConformance(
     ...runControlsServed(stream),
     ...requestsListed(stream, truth),
     ...requestSourceServed(stream, truth),
+    ...requestBodyKept(stream, truth),
+    ...pageHtmlKept(stream, truth),
     ...checkCallSites(stream, truth.scenarioFile),
     ...checkTestRows(stream),
     ...checkPageLevelAssertions(stream),
     ...checkWaitNesting(stream),
-    ...checkPasswordMasking(stream, truth)
+    ...checkPasswordMasking(stream, truth),
+    ...checkSecretRedaction(stream, truth),
+    ...checkCredentialHeaders(stream, truth)
   ]
 }
 
@@ -148,6 +156,43 @@ function requestSourceServed(stream: Stream, truth: GroundTruth): Violation[] {
       ]
     }
     return []
+  })
+}
+
+// The page's patch is the only source that reads a fetch's body, so whichever row lists the fetch must carry it.
+function requestBodyKept(stream: Stream, truth: GroundTruth): Violation[] {
+  const bodies = new Map(
+    truth.requests.flatMap((r) =>
+      r.body === undefined ? [] : [[r.url, r.body]]
+    )
+  )
+  return stream.requests.flatMap((request) => {
+    const body = bodies.get(request.url)
+    if (body === undefined || request.responseBody === body) {
+      return []
+    }
+    return [
+      {
+        rule: RULES.requestBodyKept,
+        message: `${request.url}: the page read a ${body.length}-character body, the row carries ${request.responseBody === undefined ? 'none' : 'a different one'}`
+      }
+    ]
+  })
+}
+
+function pageHtmlKept(stream: Stream, truth: GroundTruth): Violation[] {
+  const pages = truth.requests.flatMap((r) => (r.html === undefined ? [] : [r]))
+  return pages.flatMap(({ url, html }) => {
+    const rows = stream.requests.filter((request) => request.url === url)
+    if (rows.some((row) => row.responseBody === html)) {
+      return []
+    }
+    return [
+      {
+        rule: RULES.pageHtmlKept,
+        message: `${url}: the browser kept the page's HTML, ${rows.length === 0 ? 'but the load is not listed' : 'its row carries none'}`
+      }
+    ]
   })
 }
 

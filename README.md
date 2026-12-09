@@ -34,6 +34,7 @@ Want a portable artifact instead of a live UI (CI / agent diffing)? Switch to **
 - **Smart Browser Reuse**: Tests rerun in the same browser window without opening new tabs, improving performance and user experience
 - **Stop Test Execution**: Terminate running tests with proper process cleanup using the stop button
 - **Test List Preservation**: All tests remain visible in the sidebar during reruns, maintaining full context
+- **Retries and Hooks** (WebdriverIO): A retried test is one row showing its final attempt and retry count, and a failed Cucumber hook (`BeforeAll`, `AfterAll`, `Before`, `After`) is a failed row of its feature or scenario
 
 ### 🎭 Multi-Framework Support
 - **Mocha**: Full support with grep-based filtering for test/suite execution
@@ -49,52 +50,62 @@ Want a portable artifact instead of a live UI (CI / agent diffing)? Switch to **
 |---|---|---|---|---|
 | One row per command in the Actions list | ✓ | ✓ | ✓ | ✓ |
 | Waits show as one row with what they issued nested under it | ✓ | ✓ | ◐ ¹ | ✓ |
+| Slow commands show while they run | ✓ | ◐ ² | ◐ ² | ◐ ² |
 | Screenshot on every command row | ✓ | ✓ | ✓ | ✓ |
 | Browser console logs | ✓ | ✓ | ✓ | ✓ |
 | Source tab opens the test line that ran the command | ✓ | ✓ | ✓ | ✓ |
 | Metadata tab (session, capabilities, device) | ✓ | ✓ | ✓ | ✓ |
 | Performance timings on navigation rows | ✓ | ✓ | ✓ | ✓ |
 | Failed command in the Errors tab, with the browser's message | ✓ | ✓ | ✓ | ✓ |
-| Run, Rerun and Run all from the dashboard | ◐ ² | ◐ ² | ◐ ² | ✓ |
+| Run, Rerun and Run all from the dashboard | ◐ ³ | ◐ ³ | ◐ ³ | ✓ |
 | Preserve & Rerun (compare a failed run with its rerun) | ✓ | ✓ | ✓ | ✓ |
-| Dashboard window opens by itself in live mode, and can be turned off | ◐ ³ | ✓ ⁴ | ◐ ⁵ | ✓ ⁶ |
-| Turn off per-command screenshots (`captureScreenshots`) | ✕ ⁷ | ✓ | ✕ ⁸ | ✕ ⁹ |
-| Force the test browser headless (`headless`) | ✕ ¹⁰ | ◐ ¹¹ | ✕ ¹⁰ | ✕ ¹⁰ |
-| Safari kept frontmost so input lands (live mode) | ◐ ¹² | ✓ ¹³ | ◐ ¹² | ◐ ¹² |
+| Reruns reuse an open browser session | ◐ ⁴ | ✕ ⁵ | ✕ ⁵ | ✕ ⁵ |
+| Replay a failed run with its recorded network responses (WebDriver BiDi) | ✓ | ✓ | ✓ | ✓ |
+| Dashboard window opens by itself in live mode, and can be turned off | ◐ ⁶ | ✓ ⁷ | ◐ ⁸ | ✓ ⁹ |
+| Turn off per-command screenshots (`captureScreenshots`) | ✕ ¹⁰ | ✓ | ✕ ¹¹ | ✕ ¹² |
+| Force the test browser headless (`headless`) | ✕ ¹³ | ◐ ¹⁴ | ✕ ¹³ | ✕ ¹³ |
+| Safari kept frontmost so input lands (live mode) | ◐ ¹⁵ | ✓ ¹⁶ | ◐ ¹⁵ | ◐ ¹⁵ |
 
 ✓ supported. ◐ partial. ✕ not supported. A number points to its note below the table. Each supported cell is backed by the cross-adapter conformance suite, a named test or a manual check, listed in [the feature list](https://github.com/webdriverio/devtools/blob/main/packages/conformance/src/features.ts).
 
 ¹ A `waitUntil` row holds the commands its condition issued; a `waitForElement*` row has nothing under it, because Nightwatch polls for the element through its own transport rather than `browser`.
 
-² Under Cucumber a Gherkin step has no CLI filter of its own, so the dashboard reruns scenarios and features, not single steps.
+² A wait shows as running from the moment it starts; a page load or click shows once it has finished.
 
-³ The service always opens the dashboard in live mode; `devtoolsCapabilities` picks its browser but cannot skip it.
+³ Under Cucumber a Gherkin step has no CLI filter of its own, so the dashboard reruns scenarios and features, not single steps.
 
-⁴ Turn it off with `openUi: false`.
+⁴ In live mode with one capability, a rerun of a Mocha or Jasmine test or suite runs in a browser session kept open for its spec file; Run all, Cucumber and multiremote reruns start a new browser. Turn it off with `warmReruns: false`.
 
-⁵ Nightwatch always opens the dashboard in live mode.
+⁵ Every rerun starts the test command, its driver and a new browser.
 
-⁶ Turn it off with `DEVTOOLS_OPEN=0`.
+⁶ The service always opens the dashboard in live mode; `devtoolsCapabilities` picks its browser but cannot skip it.
 
-⁷ No option: every command row takes a screenshot, except on Appium, where only native sessions in live mode do.
+⁷ Turn it off with `openUi: false`.
 
-⁸ No option: every command row takes a screenshot.
+⁸ Nightwatch always opens the dashboard in live mode.
 
-⁹ No option: in live mode every command row takes a screenshot; in trace mode every row of a page-changing command does.
+⁹ Turn it off with `DEVTOOLS_OPEN=0`.
 
-¹⁰ No option: set headless in the browser capabilities, as for any run.
+¹⁰ No option: every command row takes a screenshot, except on Appium, where only native sessions in live mode do.
 
-¹¹ The option adds `--headless=old` to `goog:chromeOptions` only, so other browsers stay headed; set their own headless capability.
+¹¹ No option: every command row takes a screenshot.
 
-¹² Brings Safari to the front once after the session starts (live mode, local macOS), so a click issued after another window took the front can still land nowhere.
+¹² No option: in live mode every command row takes a screenshot; in trace mode every row of a page-changing command does.
 
-¹³ Brings Safari to the front before each element click, type, clear and submit.
+¹³ No option: set headless in the browser capabilities, as for any run.
+
+¹⁴ The option adds `--headless=old` to `goog:chromeOptions` only, so other browsers stay headed; set their own headless capability.
+
+¹⁵ Brings Safari to the front once after the session starts (live mode, local macOS), so a click issued after another window took the front can still land nowhere.
+
+¹⁶ Brings Safari to the front before each element click, type, clear and submit.
 
 <!-- capability-matrix:readme-dashboard:end -->
 
 ### 📊 Real-Time Visualization
 - **Live Browser Preview**: View the application under test in a scaled iframe with automatic screenshot updates
 - **Actions Timeline**: Command-by-command execution log with timestamps and parameters
+- **Running commands**: A wait, and in WebdriverIO a page load or click, appears in the Actions list as soon as it starts, marked running, and turns into its finished row with its duration when it ends. The WebdriverIO launcher opens the dashboard window alongside the first test rather than before it, so the tests do not wait for the window
 - **Test Hierarchy**: Nested test suite and test case tree view with status indicators
 - **Live Status Updates**: Immediate spinner icons and visual feedback when tests start/stop
 
@@ -127,9 +138,13 @@ Want a portable artifact instead of a live UI (CI / agent diffing)? Switch to **
 - **When the bug icon appears**: Only on test/suite rows in a `failed` state and the icon sits next to ▶ on hover, available wherever a plain rerun is supported (e.g. Cucumber scenarios at the scenario row, Mocha tests at the test or suite row)
 - **Side-by-side diff**: Click the bug-play icon on a failed test to snapshot the failing run and rerun in one action and the Compare tab shows the two runs aligned by command, with the failure point and assertion error (Expected vs Received) called out
 - **Diagnose flaky tests**: See exactly which command differed between a pass and a fail without re-reading logs
+- **Network differences**: Below the commands, the Compare tab lists both runs' requests and marks each one whose order, status, response body or presence differs between them; with **Differences only** on, it lists only those. Each request shows the command it finished before, so a response that arrived before a click in one run and after it in the other is marked `order`; click its position to open that command. Requests are matched by method, path and call count, so changing hosts, ports and query strings do not count as differences
 - **Pop out**: Open the comparison in a separate, themed window for a roomier view
+- **Replays the recorded network by default**: Preserve & Rerun reruns the failure with the network it recorded: each `fetch` / `XMLHttpRequest` call is answered from the baseline's recording, matched by method, URL and how many times the test had called it (in Firefox page loads too). The Compare tab then reruns the test against that same baseline as often as needed, with **Replay network** or **Rerun live** (the server answers), and highlights the one the latest run came from; Preserve & Rerun on that test then reruns the same way, so after Rerun live it reruns live. Read the two together: fails only when replayed, the recorded data caused it; fails only live, it was not the data; passes both ways, a timing race; fails both ways, the test or app is broken. Replay needs WebDriver BiDi (Chrome, Edge or Firefox); in Chrome and Edge page loads always reach the server. When the baseline recorded nothing the browser can be served, Preserve & Rerun reruns live instead and Replay network does not rerun, each with a notice saying why
 
 > Available across **WebdriverIO, Selenium WebDriver, and Nightwatch.js**. The rerun mechanism differs per framework (WDIO uses `--spec` + grep, Selenium substitutes a runner-specific filter flag like `--grep`/`--testNamePattern`, Nightwatch reads `DEVTOOLS_RERUN_LABEL`); the dashboard contract is identical.
+
+> Network order and clock skew: a request's position is worked out from the browser's clock and each command's from the test runner's. On a remote grid whose clocks differ, a request can land on the wrong side of a command and show an `order` difference that did not happen.
 
 ### 🌐 BiDi capture (browser console + JS exceptions + network)
 
@@ -141,42 +156,76 @@ Real-time capture of browser-side events through the WebDriver BiDi protocol —
 | **Selenium WebDriver** | `selenium-webdriver/bidi/{logInspector, networkInspector}` | On when available | Automatic; `ensureBidiCapability` sets `webSocketUrl=true` on the Builder |
 | **Nightwatch.js** | Same `selenium-webdriver/bidi` inspectors (Nightwatch ships selenium-webdriver internally) | Opt-in | `globals: nightwatchDevtools({ bidi: true })` + `desiredCapabilities: { webSocketUrl: true }` |
 
-When BiDi is active in Selenium or Nightwatch, the per-command Chrome performance-log network-capture path is gated off so requests don't appear twice in the dashboard. The attach + sink logic lives in `@wdio/devtools-core`'s `bidi.ts` — same module both adapters consume.
+When BiDi is active in Selenium or Nightwatch, the per-command Chrome performance-log network-capture path is gated off so requests don't appear twice in the dashboard. A fetch or XHR the page makes is listed once on every adapter: its BiDi row, with the driver's timing and headers, also carries the request and response bodies the page's own patch read, which BiDi does not report. A redirected call's request body goes on the row it was sent as and its response body on the row of the page it landed on. A page load or form submit's row carries the HTML it was answered with too: BiDi's events never include a body, so each adapter registers a WebDriver BiDi data collector when it attaches and reads each page's response from the browser (Chrome, Edge and Firefox; up to 10 MiB per page). Only HTML pages served as UTF-8 are read; a followed redirect, a PDF opened directly, scripts, stylesheets and images are listed without their content. The attach and sink logic lives in `@wdio/devtools-core` (`bidi-attach.ts`, `bidi.ts` and `page-bodies.ts`), the same modules both adapters consume.
 
 **Without BiDi: Safari, and every session Appium serves.** Neither driver exposes BiDi, so there the Network tab is filled by the page itself, through the same injected collector that records the DOM. It patches `fetch` / `XMLHttpRequest` (method, headers, status and body of each call the page makes) and reads the document's **Resource Timing** buffer: every load the browser made (the document, scripts, styles, images, fonts) with its timing phases and size, plus a status on Chromium. What Resource Timing cannot see are headers and bodies, and on Safari the status; each such row says so in its detail card, and its `trace.network` entry carries `_source: "resource-timing"`. When BiDi is serving the session, meaning it has delivered a network event and not merely accepted a subscription (Appium's BiDi shim accepts one and sends nothing), the Resource Timing rows are dropped at ingest so a request is listed once; Nightwatch's performance log, read after the page is drained, upgrades those rows in place with the headers and status it has. A native app session has no document, so it has no network capture at all. Only a device- or proxy-level capture outside the adapters can see that traffic.
+
+**Popup flows need Chrome 155 or 158+.** Chrome 156 and 157 never answer a WebDriver BiDi command for a tab opened by `window.open()` ([crbug 571161446](https://issues.chromium.org/issues/571161446), fixed in 158.0.8106.0). On those two versions, outside Appium, the capture calls an adapter waits on have a ceiling: 10 s for the BiDi preload registration and the console and network subscriptions (all four adapters; a timeout there makes the session fall back to per-document injection and the page's own console and network), and in the WebdriverIO and Selenium adapters 5 s for a collector drain or injection and 4 s for a screenshot, url or performance read. A call that runs out is skipped and the test carries on; the first one in a session logs a warning naming the bug. Capture keeps trying the popup, so while the test is on a hung popup each capture call aimed at it pays its ceiling. Every other browser, and every Appium session, waits on capture exactly as before. The test's own commands to the popup are not covered: on Chrome 156 and 157 a test that drives the popup can still hang on its own BiDi command, as it would without DevTools.
 
 ### 🔒 Password masking
 
 The page a run replays never shows what was typed into a password field, in live and trace mode alike, on all four adapters. The collector replaces the value of every `<input type="password">` with `••••`, a fixed placeholder that hides its length, before it leaves the browser: in the DOM anchor, the field-state records and every `value` attribute mutation, keystroke by keystroke. A field a show-password toggle turned into a text input stays masked. An empty field stays empty, and every other field (text, email, search, textareas, editable regions) is recorded as typed.
 
-Command rows are not masked: the Actions list, the trace's action titles and `transcript.md` show the real text a `setValue` / `sendKeys` / `send_keys` typed, password included, so a failing step can be read as it ran.
+The same switch redacts the typed password from rows, network, console and the trace, without listing it: see [Secret redaction](#-secret-redaction). The row that typed it reads `setValue("#password", "••••")`.
 
-`maskSelectors` masks more of the replayed page: the text, the value and the `aria-label`, `title`, `alt` and `placeholder` attributes of every element a CSS selector matches, and of everything inside it, password or not (an account number, an address). The A11y tab names such an element `••••`, an ancestor's name reads `••••` where the masked text sat, and neither the A11y tab nor the element list locates either by its text. `maskInputs: false` turns the password masking off; selectors given in `maskSelectors` still apply.
+`maskSelectors` masks more of the replayed page: the text, the value and the `aria-label`, `title`, `alt` and `placeholder` attributes of every element a CSS selector matches, and of everything inside it, password or not (an account number, an address). The A11y tab names such an element `••••`, an ancestor's name reads `••••` where the masked text sat, and neither the A11y tab nor the element list locates either by its text. `maskInputs: false` turns the password masking and the automatic redaction off; selectors given in `maskSelectors` and values listed in `secrets` still apply.
 
 | Option | Values | Default | Description |
 |---|---|---|---|
-| `maskInputs` | `boolean` | `true` | Mask password fields in the replayed page. `false` records them as typed (a password's live value still stays out of the DOM anchor). |
+| `maskInputs` | `boolean` | `true` | Mask password fields in the replayed page, and redact what was typed into them and credential header and cookie values from what the adapter sends and writes. `false` records them as typed (a password's live value still stays out of the DOM anchor). |
 | `maskSelectors` | `string[]` | `[]` | CSS selectors whose matches have their text and value masked in the replayed page too. |
 
 The Python adapter takes the same options as `enable(mask_inputs=..., mask_selectors=[...])`, `--devtools-no-mask-inputs` / `--devtools-mask-selector`, the `devtools_mask_inputs` / `devtools_mask_selectors` ini keys, or `DEVTOOLS_MASK_INPUTS=0` / `DEVTOOLS_MASK_SELECTORS=".a,.b"`.
 
-**Not covered.** Masking only changes the replayed page. Treat a trace as sensitive as the run that produced it:
+**Not covered** by the page masking: text the page displays by itself, unless a `maskSelectors` entry covers it (under a selector, attributes other than `value`, `aria-label`, `title`, `alt` and `placeholder`, such as `data-*` or `href`, replay as written); a field the page creates as `type="password"` and turns into a text field before the collector reads it; a policy changed by Selenium's `configure()` after a driver was built, which applies from the next session; and native apps, which have no DOM. What redaction leaves is listed below.
 
-- **Command rows.** A typed password is in the row that typed it, the trace's action events and `transcript.md`, and in a value read back or an assertion that compares it.
-- **Test source.** A credential written as a literal in the test file appears in the Source tab and the suite tree.
-- **Pixels.** Screenshots, the screencast and the filmstrip show the page as the browser painted it (a password field paints dots).
-- **Everything outside the DOM.** Console lines, request and response bodies (a login POST) and errors carry whatever the page or the test put there.
-- **Text the page displays by itself**, unless a `maskSelectors` entry covers it. Under a selector, attributes other than `value`, `aria-label`, `title`, `alt` and `placeholder` (`data-*`, `href`, ...) replay as written.
-- **A password field the collector never saw as one.** A field the page creates as `type="password"` and turns into a text field before the collector reads it is recorded as typed.
-- **A policy changed mid-run.** Selenium's `configure()` after a driver was built keeps the policy its collector was registered with until the next session.
-- **Native apps.** A native session has no DOM to mask.
+### 🔑 Secret redaction
+
+**Passwords and credentials are redacted by default.** Before a test types into an `<input type="password">` (WebdriverIO `setValue` / `addValue`, Selenium `sendKeys`, Nightwatch `setValue` / `setPassword` / `sendKeys` / `updateValue`, Python `send_keys`), the adapter reads the field's type and, for a password field, adds the typed value to the run's redaction set, so the row that types it already carries `••••`, a fixed placeholder that hides its length. From then on the value is replaced in everything the adapter sends or writes: every row, result and error (the Actions list, step titles once re-sent, the Log and Errors sections), `transcript.md` and the trace's action events, console lines and captured stdout, network URLs, headers and bodies, the DOM anchor and every mutation, the element and accessibility captures, the test source, the suite tree and the run's metadata. Independently of any typing, the values of `Authorization`, `Proxy-Authorization`, `Cookie` and `Set-Cookie` are replaced in every network row's `headers`, `requestHeaders` and `responseHeaders` and so in the trace's HAR, keeping the header names; each cookie's value in a navigation row's `cookies` (`document.cookie`) is replaced, keeping its name, and so is the `value` of every cookie object a command returns (`getCookies`). All of this follows `maskInputs`: `maskInputs: false` turns it off with the page masking.
+
+The field-type read is one driver round trip per typing command whose value is 4 characters or more and not already known, taken before the keys are sent. WebdriverIO starts it in `beforeCommand` of the `elementSendKeys` that `setValue` / `addValue` issue (reading the element's `type` property) without holding that hook, and waits for it only before the row is recorded; Selenium awaits `getProperty('type')` on the element before `sendKeys` reaches the driver; Nightwatch queues a `perform` ahead of the typing command that runs one script over the raw WebDriver transport, resolving the selector as a WebDriver find does: its first match, by the call's `using` argument or the definition's `locateStrategy`, else the client's strategy (`useXpath()` / `useCss()` as the test last called them, then the `use_xpath` setting), CSS or XPath only; Python reads `getElementProperty` before `sendKeysToElement` runs. Each read is capped at 2 s. Frames the JavaScript adapters send while a read is in flight are held until every read in flight has settled, so none can carry a password before it is learned. One read holds frames for at most 2 s; overlapping reads hold them until the last one settles. Past 1000 held frames, further frames are dropped rather than held. The hold lives in core's `SessionCapturerBase`, which all three extend, and it matters where the read runs alongside the typing (WebdriverIO). Selenium awaits its read before `sendKeys` reaches the driver. Python has no hold: its read runs synchronously before `sendKeysToElement` through the unpatched `execute`, and its capturer holds no frames. A read that fails or times out, or a field the adapter cannot locate to read (on Nightwatch, one located by a strategy other than CSS or XPath, or with no selector), counts as a password field: the typed value is redacted, since redacting a value that was not a password is the safer error, and the run logs one warning that names no value. Nightwatch's `setPassword` is taken as a password without a read. In Python a session whose read timed out reads no more, since the abandoned read is still on the session, and what it types afterwards is redacted the same way. A field that answers with no type at all (an element that is not a form control) is not a password field, except on a WebdriverIO Appium mobile-web session, whose direct read cannot tell that answer from a failed one and redacts. Native app sessions skip it on every adapter; on an Appium mobile-web session WebdriverIO reads straight from the driver rather than through `browser`, as its other in-hook probes do.
+
+**`secrets` covers any other value**: an API token, a username, a session id, text typed into a field that is not a password field.
+
+```ts
+secrets: ['SuperSecretPassword!', { env: 'LOGIN_PASSWORD' }]
+```
+
+A string is the value itself. `{ env: 'NAME' }` reads the value from that environment variable when the adapter starts, so a committed config names the variable rather than carrying the value. A listed value is redacted from the start of the run, not only once it is typed. Selenium's `DevTools.configure()` re-reads `secrets` and keeps the passwords already learned, unless it sets `maskInputs: false`.
+
+Both kinds are matched the same way: a value inside a longer string is replaced, and so are its JSON-escaped, URL-encoded, form-encoded and XML-escaped forms (`SuperSecretPassword!` in a login POST body is `SuperSecretPassword%21`, and `token&1234` in a native app's page source is `token&amp;1234`), a W3C Send Keys payload spelled one character per item (redacted as the text it spells, so the array takes the placeholder's four items), and a value typed with special keys such as Shift pressed between its parts (`sendKeys('Super', Key.SHIFT, 'Secret')`), whose row is replaced whole. A prefix of a value is never replaced: a typed password's keystrokes sit in its own field, whose value the page collector already masks keystroke by keystroke, so an attribute such as `type="password"`, an `id`, a username or a URL that starts the same way is kept. A value shorter than 4 characters after trimming is never redacted, since replacing it would rewrite unrelated text across the trace; a listed one is skipped, as is a variable that is not set, and one warning gives the count of skipped entries, never a value or a variable name. Redaction runs in the adapter on the copy that is sent or written, so the test and the driver still see the real value; the live dashboard, a trace zip or `ndjson-directory` and the Python adapter's archive (built by the backend from what the adapter sent) are all covered. A per-spec or per-test archive written before a later test typed a password is rewritten without it when the run's traces are finalized, since every slice carries the whole spec source. A frame with nothing to redact is not copied: the walk only allocates the containers on the path to a value it changes.
+
+| Option | Values | Default | Description |
+|---|---|---|---|
+| `secrets` | `Array<string \| { env: string }>` | `[]` | Values replaced by `••••` in everything the dashboard and the trace receive, on top of what `maskInputs` redacts. |
+
+The Python adapter takes `enable(secrets=["...", {"env": "LOGIN_PASSWORD"}])`, `--devtools-secret VALUE` and `--devtools-secret-env NAME` (both repeatable), the `devtools_secret_envs` ini key (variable names, one per line) or `DEVTOOLS_SECRET_ENVS=LOGIN_PASSWORD,API_TOKEN`. A `--devtools-secret` value is dropped from the Run-all and rerun commands the dashboard holds, so a rerun spawned from the dashboard does not redact it: use `--devtools-secret-env`, which a rerun inherits through the environment, when reruns matter. The JavaScript adapters send their Run-all and rerun commands in the run's metadata, which is redacted like every frame, so a secret on their command line reaches Run-all and Rerun as `••••`: pass it through an environment variable instead.
+
+**Not covered:**
+
+- **Pixels.** Screenshots, the screencast, the filmstrip and the video show what the browser painted.
+- **What a live run sent before the password was typed.** The dashboard already holds those frames: the spec source (sent when the test's first command runs, so a password written as a literal shows in the live Source tab), a suite tree carrying test code or a step title naming it until it is re-sent, and the login page's own text. A trace is written at the end and carries none of these.
+- **Raw keyboard input with no target element**: WebdriverIO `browser.keys()`, Selenium `actions().sendKeys()`, Nightwatch `keys()` and Python `ActionChains`, which name no field to read. List the value in `secrets`.
+- **Values typed into fields that are not password fields**, a password field the page turns into a text field before the test types, and, on Nightwatch, a field whose selector first matches another element. List the value in `secrets`; no value is replaced as a keystroke prefix, so the partial values typed into a field the page does not mask stay in its value mutations.
+- **A password written in pieces in the test source**, such as `sendKeys('Super', Key.SHIFT, 'Secret')`: the typed row is redacted, but the source keeps each literal, and no single one is the value. List the value in `secrets` and type it from that variable, or read it from the environment.
+- **A password typed on a native app**, which has no field type to read.
+- **An Allure attachment made before a later test typed the password.** A test's trace, screenshot and video are attached when that test ends; the archive on disk is rewritten at the end of the run, the copy in the Allure results is not. List the value in `secrets` to have it redacted from the start.
+- **Binary and base64 data**: an image, a font, a base64 body of 256 characters or more, and any string under a `screenshot` key or under a `data` key beside a `mimeType` (a stored stylesheet), however short, which are left alone unless one is exactly the secret, because a short secret occurs in base64 by chance and rewriting it would corrupt the file.
+- **Other encodings** of the value than those above, such as base64 inside a header other than the four credential ones, or HTML entities.
+- **Object keys** in captured data (a JSON body's key) and file names, which are kept so the data keeps its shape.
+- **The terminal.** What the test runner itself prints is the runner's, not the adapter's.
 
 ### 📦 Trace mode (trace.zip)
 
-The dashboard runs in one of **two modes**, set per adapter via the shared `mode` option:
+The dashboard runs in one of **three modes**, set per adapter via the shared `mode` option:
 
 - **`live`** (default) — the interactive DevTools UI window described above.
 - **`trace`** — a headless capture path that writes a portable trace archive, opened later in the **trace player**.
+- **`telemetry`** — no backend, dashboard or per-action capture, and no trace zips: it writes only the `devtools-artifacts-<sessionId>.json` manifest, which carries each test's lifecycle, the run id and each attempt's trace and span ids. Feed it to the `wdio-otel push` CLI (`packages/otel`) to export to OpenTelemetry. Zips stay opt-in through trace mode.
+
+To export telemetry, install [`@wdio/opentelemetry`](packages/otel/README.md) and push the manifests after the run, with `OTEL_EXPORTER_OTLP_ENDPOINT` set: `npx wdio-otel push test-results/devtools-artifacts-*.json`. Each test attempt becomes a span. Its attributes let you slice the spans by commit and branch, CI pipeline (detected on GitHub Actions and GitLab CI, or set in `OTEL_RESOURCE_ATTRIBUTES`), browser, spec and session.
+
+The manifest is format version 2 (`manifestVersion: 2`). Artifact paths are relative to the manifest's directory, so the directory can move; a path on another Windows drive stays absolute. The attempt that decided a test carries `final: true`. There is no `cwd` field; a `specFile` under the run's working directory is stored relative to it, and one outside it stays as the adapter reported it, so it can still be absolute. Without a `TRACEPARENT`, every attempt of one test shares a trace id derived from `DEVTOOLS_RUN_ID` and the test's uid. Field-level reference: [packages/shared/src/artifacts-manifest.ts](packages/shared/src/artifacts-manifest.ts).
 
 All three JavaScript adapters (`@wdio/devtools-service`, `@wdio/selenium-devtools`, `@wdio/nightwatch-devtools`) emit the **same normalized trace** through the shared `@wdio/devtools-core` capture library, so one archive format and one player serve every framework.
 
@@ -190,19 +239,21 @@ The Python adapter (`selenium-devtools-py`) writes the same archive through the 
 | Feature | WebdriverIO | Selenium | Nightwatch | Python |
 |---|---|---|---|---|
 | Trace mode + `show-trace` player | ✓ | ✓ | ✓ | ✓ |
-| DOM time-travel (mutation capture) | ✓ | ◐ ¹ | ◐ ¹ | ✓ |
-| Network requests (browser sessions) | ✓ | ◐ ² | ◐ ³ | ✓ |
+| Telemetry mode (artifacts manifest only, for OpenTelemetry export) | ✓ | ✓ | ✓ | ✕ ¹ |
+| DOM time-travel (mutation capture) | ✓ | ◐ ² | ◐ ² | ✓ |
+| Network requests (browser sessions) | ✓ | ◐ ³ | ◐ ⁴ | ✓ |
 | Stylesheets and fonts stored in the trace (`traceResources`, browser sessions) | ✓ | ✓ | ✓ | ✓ |
-| Screencast (`filmstrip` / video) | ✓ ⁴ | ✓ ⁵ | ◐ ⁶ | ✓ ⁷ |
-| Per-test granularity (`traceGranularity: 'test'`) | ✓ | ✓ | ◐ ⁸ | ✓ |
-| Retry-aware retention (`tracePolicy`) | ✓ | ✓ | ◐ ⁹ | ◐ ¹⁰ |
-| Per-test `screenshot` / `video`, attached to Allure | ✓ | ✓ | ◐ ¹¹ | ✕ ¹² |
-| Cucumber Feature→Scenario→Step nesting | ◐ ¹³ | ✓ | ◐ ¹⁴ | ✕ ¹⁵ |
-| Assertion capture (`captureAssertions`) | ✓ | ◐ ¹⁶ | ◐ ¹⁷ | ✓ |
+| Screencast (`filmstrip` / video) | ✓ ⁵ | ✓ ⁶ | ◐ ⁷ | ✓ ⁸ |
+| Per-test granularity (`traceGranularity: 'test'`) | ✓ | ✓ | ◐ ⁹ | ✓ |
+| Retry-aware retention (`tracePolicy`) | ✓ | ✓ | ◐ ¹⁰ | ◐ ¹¹ |
+| Per-test `screenshot` / `video`, attached to Allure | ✓ | ✓ | ◐ ¹² | ✕ ¹³ |
+| Cucumber Feature→Scenario→Step nesting | ◐ ¹⁴ | ✓ | ◐ ¹⁵ | ✕ ¹⁶ |
+| Assertion capture (`captureAssertions`) | ✓ | ✓ | ◐ ¹⁷ | ✓ |
 | BiDi console / network capture | ✓ ¹⁸ | ✓ ¹⁸ | ◐ ¹⁹ | ✓ ¹⁸ |
+| Page loads' and form submits' HTML in the Network tab (WebDriver BiDi) | ✓ | ✓ | ◐ ¹⁹ | ✓ |
 | A11y tab + pick-locator overlay (trace player) | ✓ | ✓ | ✓ | ✓ |
 | Transcript + Copy-for-LLM (trace player) | ✓ | ✓ | ✓ | ✓ |
-| Password fields masked in the replayed page (`maskInputs`, `maskSelectors`) | ✓ | ✓ | ✓ | ✓ |
+| Typed passwords and credential headers masked and redacted (`maskInputs`, `maskSelectors`, `secrets`) | ✓ | ✓ | ✓ | ✓ |
 | Unpacked trace output (`traceFormat: 'ndjson-directory'`) | ✓ | ✓ | ✓ | ✕ ²⁰ |
 | Artifacts manifest for CI and reporters (`emitArtifactsManifest`) | ✓ | ✓ | ◐ ²¹ | ✕ ²² |
 | Prints where each kept trace was written | ✓ ²³ | ◐ ²⁴ | ◐ ²⁴ | ◐ ²⁵ |
@@ -210,37 +261,37 @@ The Python adapter (`selenium-devtools-py`) writes the same archive through the 
 
 ✓ supported. ◐ partial. ✕ not supported. A number points to its note below the table. Each supported cell is backed by the cross-adapter conformance suite, a named test or a manual check, listed in [the feature list](https://github.com/webdriverio/devtools/blob/main/packages/conformance/src/features.ts).
 
-¹ Without BiDi (Safari, Appium) the page collector is injected after each navigation, so a page the test leaves within tens of milliseconds is never captured.
+¹ The Python adapter writes no artifacts manifest, so it has no telemetry mode.
 
-² Without BiDi a page the test leaves within tens of milliseconds is never drained, so its requests are not listed.
+² Without BiDi (Safari, Appium) the page collector is injected after each navigation, so a page the test leaves within tens of milliseconds is never captured.
 
-³ Without BiDi (`bidi: true`) or Chrome's performance log (`goog:loggingPrefs`), a page the test leaves within tens of milliseconds is never drained, so its requests are not listed.
+³ Without BiDi a page the test leaves within tens of milliseconds is never drained, so its requests are not listed.
 
-⁴ Chrome streams over CDP; other browsers poll.
+⁴ Without BiDi (`bidi: true`) or Chrome's performance log (`goog:loggingPrefs`), a page the test leaves within tens of milliseconds is never drained, so its requests are not listed.
 
-⁵ Chromium streams over CDP; other browsers poll.
+⁵ Chrome streams over CDP; other browsers poll.
 
-⁶ Nightwatch exposes no stable CDP handle, so frames come from a `takeScreenshot` poll every 200 ms.
+⁶ Chromium streams over CDP; other browsers poll.
 
-⁷ Chromium streams over CDP; other browsers take a frame per page-changing command, plus wait polls and reads at most every 200 ms.
+⁷ Nightwatch exposes no stable CDP handle, so frames come from a `takeScreenshot` poll every 200 ms.
 
-⁸ Nightwatch fires the global `beforeEach` / `afterEach` once per test module for `describe/it` and exports-object tests, so they collapse to one slice keyed to the first test; Cucumber scenarios get real per-test slices.
+⁸ Chromium streams over CDP; other browsers take a frame per page-changing command, plus wait polls and reads at most every 200 ms.
 
-⁹ For `describe/it` and exports-object tests, `--retries` reruns a testcase internally without firing the per-test hooks again, so the other policies behave like `retain-on-failure`; Cucumber scenarios record every attempt.
+⁹ Nightwatch fires the global `beforeEach` / `afterEach` once per test module for `describe/it` and exports-object tests, so they collapse to one slice keyed to the first test; Cucumber scenarios get real per-test slices.
 
-¹⁰ Nothing the Python adapter sends carries an attempt number, so the retry-aware policies behave like `retain-on-failure`.
+¹⁰ For `describe/it` and exports-object tests, `--retries` reruns a testcase internally without firing the per-test hooks again, so the other policies behave like `retain-on-failure`; Cucumber scenarios record every attempt.
 
-¹¹ Nightwatch has no live Allure attach API, so per-test screenshots and videos are written to disk and listed in the manifest but not attached.
+¹¹ Nothing the Python adapter sends carries an attempt number, so the retry-aware policies behave like `retain-on-failure`.
 
-¹² The Python adapter has no `screenshot` / `video` options and no Allure attachment yet.
+¹² Nightwatch has no live Allure attach API, so per-test screenshots and videos are written to disk and listed in the manifest but not attached.
 
-¹³ The service records no feature ancestry for a scenario, so the trace nests Scenario→Step.
+¹³ The Python adapter has no `screenshot` / `video` options and no Allure attachment yet.
 
-¹⁴ Nightwatch steps are not stamped as nested groups, so the trace nests Feature→Scenario.
+¹⁴ The service records no feature ancestry for a scenario, so the trace nests Scenario→Step.
 
-¹⁵ The Python adapter stamps no Feature or Step groups, so a pytest-bdd scenario is one flat test group with no Feature parent and no Step children.
+¹⁵ Nightwatch steps are not stamped as nested groups, so the trace nests Feature→Scenario.
 
-¹⁶ `node:assert` rows pass and fail; jest-style `expect()` and chai produce no rows at all, and a failing matcher only marks its test failed.
+¹⁶ The Python adapter stamps no Feature or Step groups, so a pytest-bdd scenario is one flat test group with no Feature parent and no Step children.
 
 ¹⁷ `assert.*`, `verify.*` and `node:assert` rows pass and fail; Nightwatch's `expect` API produces no rows.
 
@@ -287,7 +338,7 @@ What counts as a user-facing action is filtered through the `ACTION_MAP` allow-l
 
 **Assertion targets.** An assertion row names the element it is about, so selecting it boxes that element in the snapshot. A `node:assert` call (or a Python `assert`) takes values rather than elements, so its element comes from where the asserted value was read: `assert.equal(await heading.getText(), 'Secure Area')` names `heading`'s selector, and so does a value from any other element read, WebdriverIO's `getHTML` and `getComputedRole` included. Only a read made earlier in the same test (or Cucumber scenario) counts, and a value read from the page itself, such as the title or the URL, names no element, even when some element's text reads the same. WebdriverIO's `browser.getTitle()` is a `Page.getTitle` row of its own, and `expect(browser).toHaveTitle(...)` folds into that read as one `expect.toHaveTitle` row.
 
-Trace mode and live mode are **mutually exclusive** — `screencast` options are ignored in trace mode (live-mode feature). Live and trace serve different audiences (humans debugging vs. agents diffing), and stacking them only costs perf.
+Trace mode and live mode are **mutually exclusive** — in trace mode `screencast.enabled` is ignored (a warning is logged): `filmstrip` and `video` decide what is recorded, and the screencast tuning fields (`quality`, `maxWidth`, `pollIntervalMs`, …) still apply to whichever recorder runs. Live and trace serve different audiences (humans debugging vs. agents diffing), and stacking them only costs perf.
 
 #### Viewing traces
 
@@ -321,7 +372,7 @@ pnpm show-trace test-results/                        # every zip under the folde
 pnpm show-trace a/trace.zip b/trace.zip              # several zips
 ```
 
-Each zip is read once, as the list fills in, and kept for when it is picked. Anything in the folder that is not a `.zip` (screenshots, videos, the artifacts manifest) is skipped; a zip that cannot be opened stays in the list with the reason, and the rest open normally. A zip records no test state, so the outcome is read from the trace itself: **failed** when an action or step in it failed, **passed** when it holds actions and none failed, **unknown** when it holds none. An assertion library that records no row (a jest `expect`, chai) can fail a test whose trace still reads as passed. One zip opens exactly as before, with no list.
+Each zip is read once, as the list fills in, and kept for when it is picked. Anything in the folder that is not a `.zip` (screenshots, videos, the artifacts manifest) is skipped; a zip that cannot be opened stays in the list with the reason, and the rest open normally. A zip records no test state, so the outcome is read from the trace itself: **failed** when an action or step in it failed, **passed** when it holds actions and none failed, **unknown** when it holds none. An assertion that records no row (Nightwatch's `expect` API, or an `expect` a spec imports from `@jest/globals` instead of using jest's global one) can fail a test whose trace still reads as passed. One zip opens exactly as before, with no list.
 
 **Hosted player: [trace.webdriver.io](https://trace.webdriver.io).** The same player as a web page, for opening a trace without installing anything: pick one or several `.zip` files, or drop them or a folder of them on the page. The archive is parsed in the browser tab and never uploaded, which matters because a trace records everything the run showed or typed. Run controls are absent, as in `show-trace`. A trace from someone else is treated as untrusted: its replayed page runs no script, in the hosted player, `show-trace` and the live dashboard alike. A replayed page takes its stylesheets and fonts from the archive (see `traceResources` below) and loads its images from the site under test, as it does in `show-trace`; from an `https` page the browser blocks `http` images, and any stylesheet the trace did not store, so a trace of an `http` site written with `traceResources: 'none'` can render unstyled there and fully in `show-trace`. To try the hosted build locally:
 
@@ -345,14 +396,15 @@ The hash names a position in the trace, for a `?trace=` URL, a picked file and `
 
 | Option | Values | Default | Description |
 |--------|--------|---------|-------------|
-| `mode` | `'live'` \| `'trace'` | `'live'` | `'live'` launches the DevTools UI; `'trace'` writes an offline artifact. |
+| `mode` | `'live'` \| `'trace'` \| `'telemetry'` | `'live'` | `'live'` launches the DevTools UI; `'trace'` writes an offline artifact; `'telemetry'` writes only the artifacts manifest. |
 | `traceFormat` | `'zip'` \| `'ndjson-directory'` | `'zip'` | Output layout. `'zip'` writes a single archive; `'ndjson-directory'` unpacks into `trace-<id>/`. |
 | `traceGranularity` | `'session'` \| `'spec'` \| `'test'` | `'session'` | `'session'` writes one trace per worker; `'spec'` one per spec file; `'test'` one per test into its own `<spec>-<title>-<browser>[-retryN]/trace.zip` folder — the smallest, most navigable artifacts, and the best pairing for a retention policy. |
 | `tracePolicy` | `'on'` \| `'retain-on-failure'` \| `'retain-on-first-failure'` \| `'on-first-retry'` \| `'on-all-retries'` \| `'retain-on-failure-and-retries'` | `'on'` | Which traces to keep. `'on'` keeps every trace; the rest keep only failing/retried tests — pairs well with `traceGranularity: 'test'`. |
-| `captureAssertions` | `boolean` | `true` | Capture assertions as action rows: `node:assert` (all adapters), WebdriverIO `expect(...)` matchers, and Nightwatch `browser.assert`/`verify`. Set `false` to opt out. |
+| `captureAssertions` | `boolean` | `true` | Capture assertions as action rows: `node:assert` (all adapters), WebdriverIO `expect(...)` matchers (a failing `expect` on a plain value too, such as `expect(text).toContain('x')`), jest's global `expect` and chai's `expect`/`should`/`assert` (Selenium), and Nightwatch `browser.assert`/`verify`. Set `false` to opt out. |
 | `filmstrip` | `boolean` | `true` | Record a dense, continuous screencast *into* the trace for smooth scrubbing in the player (not just one frame per action). Dense frames sit alongside the per-action frames; thinned + content-addressed at export. Runs the screencast recorder (CDP push on Chrome, polling elsewhere). The polling recorder skips a tick while a command or a per-action capture holds the driver (once the newest frame is three intervals old it polls anyway, so the longest gap is about three intervals plus one screenshot; never during a click, typing or a capture), and keeps each per-action capture's screenshot as a frame, so its polls do not queue in front of the test. |
-| `maskInputs` | `boolean` | `true` | Mask password fields in the replayed page, live and trace mode alike; `false` records them as typed. Command rows always keep the typed text. See [Password masking](#-password-masking). |
+| `maskInputs` | `boolean` | `true` | Mask password fields in the replayed page, and redact what was typed into them and credential header values from rows, network, console and the trace, live and trace mode alike; `false` turns both off. See [Password masking](#-password-masking) and [Secret redaction](#-secret-redaction). |
 | `maskSelectors` | `string[]` | `[]` | Also mask the text and value of every element these CSS selectors match in the replayed page. |
+| `secrets` | `Array<string \| { env: string }>` | `[]` | Values replaced by `••••` in everything the dashboard and the trace receive, on top of the typed passwords `maskInputs` redacts: rows, console, network, DOM, sources. `{ env: 'NAME' }` reads the value from that variable at start. See [Secret redaction](#-secret-redaction). |
 | `traceResources` | `'styles'` \| `'none'` | `'styles'` | Which page resources the trace stores so its replay does not load them from the site. `'styles'` stores the stylesheets and fonts each archive's pages used, each once by content hash, capped at 1 MiB per resource and 8 MiB per archive (past the cap a resource replays live); `'none'` stores nothing. Images always replay from the site. The page collector reads each one back from the browser's HTTP cache, cross-origin ones only where the site allows CORS (a same-origin stylesheet it cannot read again falls back to its parsed rules), and the trace leaves those reads out of its network rows. Live mode reads nothing back. |
 | `emitArtifactsManifest` | `boolean` | auto | Write `devtools-artifacts-<sessionId>.json` next to the trace — the index reporters/CI read to discover produced artifacts. Off by default; auto-enabled when an Allure reporter is detected (Nightwatch stays opt-in). |
 
@@ -404,7 +456,7 @@ raw records: /out/capture-timing-1.ndjson
 - **Busy and wall.** `busy` is the time at least one capture was running, overlapping captures counted once; `wall` is the time since the process started, or since the previous report in the same process.
 - **Triggers.** `action` is a capture for a user command, `wait-poll` one for a command a wait issued, `matcher-poll` one taken while a WebdriverIO `expect` matcher was polling, and `final` the WebdriverIO capture of the last action's result. Matcher polls are told apart on WebdriverIO only, and only with `captureAssertions` on; Selenium and Nightwatch matchers expose no hook to tell them by.
 - **Filmstrip recorder.** With no CDP screencast (Safari, Appium), the `filmstrip` recorder polls a screenshot every 200 ms, and those screenshots share the driver with the captures. The last line counts them: the screenshots it took and their time from issue to settle, the ticks it let pass and why (`driver busy`: a command or a capture held the driver, so a poll would only have queued in front of it; once the newest frame is three intervals old it polls anyway, still waiting behind the command, but never during a click, typing or a capture; `fresh frame`: a capture's screenshot taken less than one interval earlier is already the frame; `shot in flight`: its previous screenshot had not answered yet), and how many per-action capture screenshots it kept as frames. Captures stay counted in the table only. CDP push mode takes no screenshots and prints no line. Python has no polling recorder; it records one frame per command.
-- **Python.** It reads one thing at a time, so `svc` equals the read's duration; it records the screenshot and the two page reads, and has no url, title or `process` rows. On a native app it reads the screenshot alone. Like the JS adapters, it captures only for a command that can change the page and for each test's first mapped command, so a read takes no capture and no record; a filmstrip-only frame it may still take without a pushed screencast is not timed.
+- **Python.** It reads one thing at a time, so `svc` equals the read's duration; it records the screenshot and the two page reads, and has no url, title or `process` rows. On a native app it reads the screenshot and the page source. Like the JS adapters, it captures only for a command that can change the page and for each test's first mapped command, so a read takes no capture and no record; a filmstrip-only frame it may still take without a pushed screencast is not timed.
 
 To measure each platform from the repo's examples (the desktop examples other than Selenium's drive Chrome only):
 
@@ -457,21 +509,19 @@ A hybrid app is the case capabilities alone cannot answer, because the answer ch
 | Mobile browser sessions (Chrome on Android, Safari on iOS) | ✓ | ✓ | ✓ | ✓ |
 | iOS (XCUITest): native apps and Safari | ✓ | ✓ | ✓ | ✓ |
 | Native session detected, page-side capture skipped | ✓ | ✓ | ✓ | ✓ |
-| Native app element list and accessibility tree per action (trace mode) | ✓ | ✓ | ✓ | ✕ ² |
-| Follows a hybrid app into its webview | ◐ ³ | ◐ ⁴ | ◐ ⁴ | ◐ ⁴ |
-| Native app network through appium-interceptor (`appium:intercept`) | ✓ ⁵ | ✓ ⁵ | ✓ ⁵ | ✓ ⁵ |
+| Native app element list and accessibility tree per action (trace mode) | ✓ | ✓ | ✓ | ✓ |
+| Follows a hybrid app into its webview | ◐ ² | ◐ ³ | ◐ ³ | ◐ ³ |
+| Native app network through appium-interceptor (`appium:intercept`) | ✓ ⁴ | ✓ ⁴ | ✓ ⁴ | ✓ ⁴ |
 
 ✓ supported. ◐ partial. ✕ not supported. A number points to its note below the table. Each supported cell is backed by the cross-adapter conformance suite, a named test or a manual check, listed in [the feature list](https://github.com/webdriverio/devtools/blob/main/packages/conformance/src/features.ts).
 
 ¹ Fetch and XHR calls carry headers and bodies; every other load comes from the page's Resource Timing buffer, with timing and size but no headers or body, and no status on Safari.
 
-² On a native app the Python adapter takes only a screenshot per action; it reads no page source, so the trace has no element list or accessibility tree.
+² Follows `switchContext('WEBVIEW_...')`; the object form (`{ title }` / `{ url }`) and `switchAppiumContext` leave capture on the native side.
 
-³ Follows `switchContext('WEBVIEW_...')`; the object form (`{ title }` / `{ url }`) and `switchAppiumContext` leave capture on the native side.
+³ Decides from the startup capabilities, so a hybrid app's webview half is captured as if it were still native.
 
-⁴ Decides from the startup capabilities, so a hybrid app's webview half is captured as if it were still native.
-
-⁵ Android only; appium-interceptor is an Android plugin.
+⁴ Android only; appium-interceptor is an Android plugin.
 
 <!-- capability-matrix:readme-mobile:end -->
 
@@ -479,16 +529,16 @@ A hybrid app is the case capabilities alone cannot answer, because the answer ch
 
 **What a mobile trace does not contain.** Per-action snapshots are issued from inside the command hook, and Appium serialises a probe behind the command it is observing — so where a session has a document to probe, the per-action snapshot is skipped. In practice that means **a hybrid app's webview actions carry no per-action element data, accessibility tree or settle screenshot**. Native sessions, mobile browsers and every desktop session are unaffected. Command rows and their screenshots, console and the archive itself are always captured; a mobile browser's network comes from the page's Resource Timing and fetch/XHR patch rather than from BiDi, and a native session has no network capture, because the driver exposes none. These absences are by design; they are not a capture failure.
 
-On a native session, element data and the A11y panel come from the platform's XML tree (its page source, read once per action in trace mode by the WebdriverIO, Selenium and Nightwatch adapters; the Python adapter captures a screenshot alone) rather than the DOM, so locators read as `android=new UiSelector()…` / `-ios predicate string:…` rather than CSS or XPath over HTML.
+On a native session, element data and the A11y panel come from the platform's XML tree (its page source, read once per action in trace mode by every adapter) rather than the DOM, so locators read as `android=new UiSelector()…` / `-ios predicate string:…` rather than CSS or XPath over HTML.
 
 A runnable example per adapter lives under [examples/](examples/) — `pnpm demo:wdio:mobile`, `:selenium:mobile`, `:nightwatch:mobile`, `:python:mobile`. Each drives the Clock app that ships with every Android system image, keying a duration on the timer keypad without ever starting a timer, so none needs an `.apk` (iOS drives Settings via `DEVTOOLS_MOBILE_PLATFORM=ios`); `DEVTOOLS_MOBILE=web` drives the device's own browser instead — Chrome on Android, Safari on iOS. [examples/MOBILE.md](examples/MOBILE.md) states the prerequisites and switches in one place. A single-adapter WDIO variant also lives at [examples/wdio/mocha/wdio.native.conf.ts](examples/wdio/mocha/wdio.native.conf.ts) (`pnpm demo:wdio:native`), which reads its Appium endpoint from `APPIUM_HOST` / `APPIUM_PORT` / `APPIUM_DEVICE`. In short, for a local emulator:
 
 1. **Java JDK** — `brew install --cask temurin`
 2. **Android SDK** — `brew install --cask android-commandlinetools` then `yes | sdkmanager --licenses && sdkmanager "platform-tools" "emulator" "system-images;android-34;google_apis_playstore;arm64-v8a"`. The brew cask installs sdkmanager under `/opt/homebrew/share/android-commandlinetools/`, and sdkmanager downloads other SDK pieces alongside it — set `ANDROID_HOME` to that path (not `~/Library/Android/sdk/`).
 3. **AVD + emulator** — `avdmanager create avd -n devtools-test -k "system-images;android-34;google_apis_playstore;arm64-v8a" -d "pixel_7"`, then `emulator -avd devtools-test &` + `adb wait-for-device`.
-4. **Appium + UiAutomator2 driver** — `sudo npm i -g appium && appium driver install uiautomator2`.
-5. **Chromedriver pinning** — a webview is driven by Chromedriver, and Appium's autodownload frequently has no build matching the Chrome that ships with the system image, in either direction: too old on an older image, too new on a current one. It surfaces as `No Chromedriver found that can automate Chrome '<version>'` when entering a webview context, which reads as a capture failure and is not one — it is why a mobile browser or hybrid run cannot start. Download the matching Chromedriver and start Appium with `--default-capabilities '{"appium:chromedriverExecutableDir": "<path>"}'` plus `--allow-insecure=uiautomator2:chromedriver_autodownload`. A native-app run needs none of this.
-6. **Classic WebDriver protocol** — Appium 3's BiDi shim for UiAutomator2 doesn't implement every BiDi command (e.g. `script.addPreloadScript`). Set `'wdio:enforceWebDriverClassic': true` in the capability block so WDIO doesn't attempt the BiDi handshake.
+4. **Appium + UiAutomator2 driver**: `sudo npm i -g appium && appium driver install uiautomator2`. Each driver major supports one Appium major: UiAutomator2 9.x and later and XCUITest 13.x and later need Appium 4 (Node `^22.22.2 || ^24.15.0 || >=26`), so an Appium 3 server needs UiAutomator2 8.x and XCUITest 12.x (`appium driver install --source=npm appium-uiautomator2-driver@8`). Native network through appium-interceptor needs Appium 3, since the plugin declares a peer of `appium@^3.0.1`. [examples/MOBILE.md](examples/MOBILE.md#appium-3-or-appium-4) has the full pairing.
+5. **Chromedriver pinning**: a webview is driven by Chromedriver, and Appium's autodownload frequently has no build matching the Chrome that ships with the system image, in either direction: too old on an older image, too new on a current one. It surfaces as `No Chromedriver found that can automate Chrome '<version>'` when entering a webview context, which reads as a capture failure and is not one: it is why a mobile browser or hybrid run cannot start. Download the matching Chromedriver and start Appium with `--default-capabilities '{"appium:chromedriverExecutableDir": "<path>"}'` plus `--allow-insecure=uiautomator2:chromedriver_autodownload`. UiAutomator2 10.x and later also check the chromedriver binary against a SHA-256 allowlist; add `uiautomator2:chromedriver_allow_any_executable` to the same flag when it refuses yours. A native-app run needs none of this.
+6. **Classic WebDriver protocol**: Appium's BiDi shim for UiAutomator2 doesn't implement every BiDi command (e.g. `script.addPreloadScript`). Set `'wdio:enforceWebDriverClassic': true` in the capability block so WDIO doesn't attempt the BiDi handshake.
 
 These are emulator-specific issues; on a physical phone with USB debugging only steps 1, 4, 6 (and the Chromedriver pin if Chrome on the device is old) apply.
 
@@ -592,7 +642,7 @@ Common options (all optional):
 
 | Option | Values | Default | Notes |
 |---|---|---|---|
-| `mode` | `'live'` \| `'trace'` | `'live'` | Dashboard vs. portable artifact |
+| `mode` | `'live'` \| `'trace'` \| `'telemetry'` | `'live'` | Dashboard vs. portable artifact vs. manifest only |
 | `traceFormat` | `'zip'` \| `'ndjson-directory'` | `'zip'` | Trace mode only |
 | `traceGranularity` | `'session'` \| `'spec'` \| `'test'` | `'session'` | One trace per session / spec / test |
 | `tracePolicy` | `'on'` \| `'retain-on-failure'` \| … | `'on'` | Which traces to keep (trace mode) |
@@ -600,9 +650,11 @@ Common options (all optional):
 | `traceResources` | `'styles'` \| `'none'` | `'styles'` | Store stylesheets and fonts in the trace |
 | `screenshot` | `'off'` \| `'on'` \| `'only-on-failure'` | `'off'` | Per-test; needs `traceGranularity: 'test'` |
 | `video` | `'off'` \| `<tracePolicy>` | `'off'` | Per-test; needs `traceGranularity: 'test'` |
+| `warmReruns` | `boolean` | `true` | WebdriverIO, live mode: run the dashboard's reruns in a browser session kept open for each spec file |
 | `captureAssertions` | `boolean` | `true` | Capture assertions as action rows |
-| `maskInputs` | `boolean` | `true` | Mask password fields in the replayed page; `false` records them as typed |
+| `maskInputs` | `boolean` | `true` | Mask password fields in the replayed page and redact typed passwords, credential headers and cookies from what is sent and written; `false` turns both off |
 | `maskSelectors` | `string[]` | `[]` | Also mask text and value under these selectors in the replayed page |
+| `secrets` | `Array<string \| { env: string }>` | `[]` | Values redacted from the dashboard and the trace |
 
 **Full option reference:** [`@wdio/devtools-service` README](./packages/service/README.md#reference) — plus the [Nightwatch](./packages/nightwatch-devtools/README.md#reference) and [Selenium](./packages/selenium-devtools/README.md#reference) references.
 
@@ -617,6 +669,10 @@ Common options (all optional):
 5. After the initial run, use the play buttons to rerun individual tests or suites
 6. Click stop anytime to terminate running tests
 7. Explore actions, metadata, console logs, and source in the workbench tabs
+
+WebdriverIO's watch mode (`wdio run wdio.conf.ts --watch`) reports every run to the same dashboard: when a spec file changes, its rerun attaches to the browser session the last run left open and shows as a fresh run.
+
+The dashboard's own reruns work the same way with WebdriverIO (`warmReruns`, on by default). The first rerun of a spec file starts a browser and keeps it open; every later rerun of that file attaches to it, so it starts no launcher, driver or browser and the page loads from the browser's cache. On the-internet.herokuapp.com's infinite-scroll demo a kept-session rerun reached its first command in about 1.5 s and finished in under 3 s, against about 4 s and 10 to 20 s for a rerun that starts everything. Before each such rerun the browser is reset: extra windows closed, cookies deleted, the storage of the origin the last run ended on cleared, and the page left on `about:blank`. The cache is kept. A rerun the kept session cannot serve starts as before: Run all, Cucumber, several capabilities, a runner other than the local one, a spec whose rerun is still running, or `warmReruns: false`. Stop ends the kept session, and closing the dashboard ends them all.
 
 ### Trace mode
 
@@ -688,7 +744,7 @@ Capture is always opt-in, and there are three ways to say yes — `--devtools` /
 
 A Python trace carries the dense filmstrip, the A11y tree with its element overlay, DOM time-travel, console, network, screenshots and command selectors. As in the JS adapters, only a command that can change the page takes a capture; a read, wait or lookup shows the capture before it. The transforms that build the zip stay in the backend rather than being ported ([#298](https://github.com/webdriverio/devtools/issues/298)), so trace mode starts the backend but opens no window.
 
-Two settings shape the output, as flags, ini options, environment variables or `enable()` arguments: `traceGranularity` (`session`, the default, or `test` for one archive per test) and `tracePolicy` (`on`, or `retain-on-failure` to keep only what failed). Together, `test` + `retain-on-failure` writes one archive per failing test and nothing for a green run. The four retry-aware policies are accepted but behave exactly like `retain-on-failure`: nothing on the wire carries an attempt number. Per-test `screenshot`, `video` and inline Allure attach remain Node.js-only; it is the trace archive that is per-test. Password fields are masked in the replayed page by default here too: `mask_inputs` / `--devtools-no-mask-inputs` turns it off and `mask_selectors` / `--devtools-mask-selector` masks more (see [Password masking](#-password-masking)).
+Two settings shape the output, as flags, ini options, environment variables or `enable()` arguments: `traceGranularity` (`session`, the default, or `test` for one archive per test) and `tracePolicy` (`on`, or `retain-on-failure` to keep only what failed). Together, `test` + `retain-on-failure` writes one archive per failing test and nothing for a green run. The four retry-aware policies are accepted but behave exactly like `retain-on-failure`: nothing on the wire carries an attempt number. Per-test `screenshot`, `video` and inline Allure attach remain Node.js-only; it is the trace archive that is per-test. Password fields are masked in the replayed page by default here too: `mask_inputs` / `--devtools-no-mask-inputs` turns it off and `mask_selectors` / `--devtools-mask-selector` masks more (see [Password masking](#-password-masking)). `secrets` / `--devtools-secret` / `--devtools-secret-env` redacts listed values from everything the adapter sends (see [Secret redaction](#-secret-redaction)).
 
 → **[`selenium-devtools-py`](./packages/selenium-devtools-py/README.md)** — pytest and plain-script setup, trace mode, assertions, run controls, Preserve & Rerun, and parallel runs.
 

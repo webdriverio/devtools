@@ -1,6 +1,10 @@
 import { describe, it, expect, vi } from 'vitest'
 import type { ActionSnapshot } from '@wdio/devtools-shared'
-import { pushActionSnapshotAt } from '../src/action-snapshot.js'
+import { isDriverBusy, ScreencastRecorderBase } from '@wdio/devtools-core'
+import {
+  pushActionSnapshotAt,
+  takeGuardedScreenshot
+} from '../src/action-snapshot.js'
 
 const mockBrowser = () =>
   ({
@@ -104,5 +108,30 @@ describe('an Appium session driving a browser', () => {
     expect(browser.getPageSource).toHaveBeenCalled()
     expect(browser.execute).not.toHaveBeenCalled()
     expect(browser.getUrl).not.toHaveBeenCalled()
+  })
+})
+
+describe('takeGuardedScreenshot', () => {
+  it('holds the driver while the end-frame screenshot is taken', async () => {
+    let busyDuringShot = false
+    const browser = {
+      takeScreenshot: vi.fn(async () => {
+        busyDuringShot = isDriverBusy()
+        return 'SHOT'
+      })
+    } as unknown as WebdriverIO.Browser
+
+    await takeGuardedScreenshot(browser, 'click')
+
+    expect(busyDuringShot).toBe(true)
+  })
+
+  it('offers the shot to the screencast recorder as a filmstrip frame', async () => {
+    const offer = vi.spyOn(ScreencastRecorderBase, 'offerCapturedFrame')
+
+    await takeGuardedScreenshot(mockBrowser(), 'click')
+
+    expect(offer).toHaveBeenCalledWith('SHOT', expect.any(Number))
+    offer.mockRestore()
   })
 })

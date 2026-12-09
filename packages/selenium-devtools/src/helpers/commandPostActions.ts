@@ -9,17 +9,25 @@ import {
   type CapturedPerformancePayload,
   type RetryTracker
 } from '@wdio/devtools-core'
-import { skipsCapture, type CaptureTrigger } from '@wdio/devtools-shared'
+import {
+  capturesTrace,
+  skipsCapture,
+  startsBackend,
+  type CaptureTrigger,
+  observesPage
+} from '@wdio/devtools-shared'
 import { ELEMENT_LOCATOR_METHODS } from '../constants.js'
 import { getDriverOriginals, getElementOriginals } from '../driverPatcher.js'
 import { captureOrReplaceCommand } from './captureOrReplaceCommand.js'
 import { captureActionSnapshot } from '../action-snapshot.js'
 import type { SessionCapturer } from '../session.js'
 import type { TestManager } from './testManager.js'
+import { isRunnerless } from './runtime.js'
 import type {
   ActionSnapshot,
   CapturedCommand,
   CommandLog,
+  DetectedRunner,
   DevToolsMode,
   SeleniumDriverLike
 } from '../types.js'
@@ -152,9 +160,9 @@ async function capturePerformance(
   try {
     // Brief settle so navigation entries populate before we read them.
     await new Promise((resolve) => setTimeout(resolve, 500))
-    const raw = (await exec(
-      driver as SeleniumDriverLike,
-      CAPTURE_PERFORMANCE_SCRIPT
+    const raw = (await capturer.captureCalls.read(
+      () => exec(driver as SeleniumDriverLike, CAPTURE_PERFORMANCE_SCRIPT),
+      'performance read'
     )) as CapturedPerformancePayload | undefined
     if (applyPerformanceData(entry, raw, args?.[0] as string | undefined)) {
       capturer.sendReplaceCommand(entry.timestamp ?? Date.now(), entry)
@@ -174,7 +182,8 @@ export interface OnCommandCtx {
   readonly sessionCapturer: SessionCapturer | undefined
   readonly testManager: TestManager | undefined
   readonly retryTracker: RetryTracker
-  readonly options: { captureScreenshots: boolean; mode?: DevToolsMode }
+  readonly options: { captureScreenshots: boolean; mode: DevToolsMode }
+  readonly detectedRunner: DetectedRunner
   readonly finalized: boolean
   readonly driver: SeleniumDriverLike | undefined
   readonly actionSnapshots: ActionSnapshot[]
@@ -222,7 +231,7 @@ function maybeDrainAfterDomCommand(
   cmd: CapturedCommand
 ): void {
   if (
-    ctx.options.mode === 'trace' &&
+    capturesTrace(ctx.options.mode) &&
     cmd.fromElement &&
     DOM_MUTATING_ELEMENT_COMMANDS.has(cmd.command) &&
     !ctx.finalized
@@ -279,7 +288,7 @@ function maybeDrainAfterLiveCommand(
   cmd: CapturedCommand
 ): void {
   if (
-    ctx.options.mode === 'trace' ||
+    !startsBackend(ctx.options.mode) ||
     ctx.finalized ||
     !warrantsLiveDrain(capturer, cmd)
   ) {
@@ -289,6 +298,13 @@ function maybeDrainAfterLiveCommand(
   // driver patcher does not await `onCommand`, so an untracked drain can still
   // be in flight when the session is torn down.
   ctx.snapshotCaptures.push(capturer.drainAfterLiveCommand())
+}
+
+// A plain script's synthetic test starts with its first command; a runner's before-all hooks make one too.
+function startRunnerlessReplay(ctx: OnCommandCtx): void {
+  if (isRunnerless(ctx.detectedRunner)) {
+    ctx.sessionCapturer?.networkReplay?.startTest()
+  }
 }
 
 /**
@@ -306,9 +322,10 @@ export async function handleOnCommand(
     return
   }
   const test = testManager.getOrEnsureTest()
-  if (!test) {
+  if (!test || !observesPage(ctx.options.mode)) {
     return
   }
+  startRunnerlessReplay(ctx)
   const entry = await captureOrReplaceCommand({
     capturer,
     retryTracker: ctx.retryTracker,
@@ -385,7 +402,7 @@ function queueActionSnapshot(
   error: unknown,
   trigger: CaptureTrigger
 ): void {
-  if (ctx.options.mode !== 'trace' || error || !ctx.driver) {
+  if (!capturesTrace(ctx.options.mode) || error || !ctx.driver) {
     return
   }
   const driver = ctx.driver
@@ -401,7 +418,8 @@ function queueActionSnapshot(
         command,
         timestamp,
         capturer.nativeApp,
-        trigger
+        trigger,
+        capturer.captureCalls
       )
   )
 }

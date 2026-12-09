@@ -4,14 +4,22 @@
 
 import logger from '@wdio/logger'
 import { errorMessage } from '@wdio/devtools-core'
-import type { ActionSnapshot } from '@wdio/devtools-shared'
+import {
+  capturesTrace,
+  observesPage,
+  type ActionSnapshot,
+  type CommandLog
+} from '@wdio/devtools-shared'
 import {
   captureExpectFailure,
   expectAssertionToCommandLog,
+  failureMessageOf,
   isMatcherReadCommand,
+  plainMatcherFailureToCommandLog,
   type ExpectAssertion
 } from './assert-capture.js'
 import { pushActionSnapshotAt } from './action-snapshot.js'
+import { screenshotWithin } from './capture-calls.js'
 import { isAppiumSession } from './mobile.js'
 import type { SessionCapturer } from './session.js'
 import type { ServiceOptions } from './types.js'
@@ -25,6 +33,8 @@ export interface AssertionTrackerContext {
   getBrowser: () => WebdriverIO.Browser | undefined
   getTestUid: () => string | undefined
   getStepUid: () => string | undefined
+  /** Whether the session the test's last action ran on was replaced since (a hook's `reloadSession`), so its page is gone. */
+  sessionReplaced: () => boolean
   options: ServiceOptions
   actionSnapshots: ActionSnapshot[]
 }
@@ -34,6 +44,8 @@ interface PendingAssertion {
   expectedValue?: unknown
   testUid?: string
   stepUid?: string
+  /** When the matcher began, before it resolved its element and polled. */
+  startedAt: number
 }
 
 export class AssertionTracker {
@@ -49,8 +61,19 @@ export class AssertionTracker {
    *  a failing expect.<matcher> row instead of leaving a raw read. */
   #pendingAssertion?: PendingAssertion
 
+  /** Messages of the failing matcher rows recorded for the current test: the error that ends it gets no second row when it is one of them. */
+  #recordedFailures = new Set<string>()
+
   constructor(ctx: AssertionTrackerContext) {
     this.#ctx = ctx
+  }
+
+  // Telemetry observes no page, so a matcher row (and its screenshot) would have no reader.
+  #capturing(): boolean {
+    return (
+      this.#ctx.options.captureAssertions !== false &&
+      observesPage(this.#ctx.options.mode)
+    )
   }
 
   /** True while an expect-webdriverio matcher is polling, so a capture taken now is one of its polls. */
@@ -62,6 +85,7 @@ export class AssertionTracker {
   reset(): void {
     this.#assertionDepth = 0
     this.#pendingAssertion = undefined
+    this.#recordedFailures.clear()
   }
 
   /**
@@ -76,7 +100,7 @@ export class AssertionTracker {
     matcherName: string
     expectedValue?: unknown
   }): void {
-    if (this.#ctx.options.captureAssertions === false) {
+    if (!this.#capturing()) {
       return
     }
     if (this.#assertionDepth === 0) {
@@ -84,7 +108,8 @@ export class AssertionTracker {
         matcherName: params.matcherName,
         expectedValue: params.expectedValue,
         testUid: this.#ctx.getTestUid(),
-        stepUid: this.#ctx.getStepUid()
+        stepUid: this.#ctx.getStepUid(),
+        startedAt: Date.now()
       }
       // Reset before the matcher resolves its element (WDIO's $ is lazy, so it
       // resolves inside the matcher) — only an element resolved during this
@@ -103,7 +128,7 @@ export class AssertionTracker {
    * this reliable hook: no `#assertionDepth`, no stack-frame detection.
    */
   async afterAssertion(params: ExpectAssertion): Promise<void> {
-    if (this.#ctx.options.captureAssertions === false) {
+    if (!this.#capturing()) {
       return
     }
     this.#assertionDepth = Math.max(0, this.#assertionDepth - 1)
@@ -114,25 +139,44 @@ export class AssertionTracker {
     }
     // Reached afterAssertion → the matcher resolved (pass or value-fail), so no
     // hard-throw synthesis is needed at test end.
+    const startedAt = this.#pendingAssertion?.startedAt
     this.#pendingAssertion = undefined
     const capturer = this.#ctx.getCapturer()
     const entry = expectAssertionToCommandLog(params, this.#ctx.getTestUid())
     entry.stepUid = this.#ctx.getStepUid()
+    // The row spans the matcher from its start, its retries included.
+    entry.startTime = startedAt ?? entry.startTime
+    this.#noteFailure(entry)
     if (capturer.coalesceAssertionIntoLastRead(entry, isMatcherReadCommand)) {
       return
     }
     // No matcher read to fold into (a value matcher like toBe(x), or the read
     // hard-threw): emit a fresh row with its own screenshot + trace snapshot.
-    const browser = this.#ctx.getBrowser()
+    await this.#recordFreshRow(entry)
+  }
+
+  #noteFailure(entry: CommandLog): void {
+    const message = entry.error && failureMessageOf(entry.error)
+    if (message) {
+      this.#recordedFailures.add(message)
+    }
+  }
+
+  /** Records an assertion row of its own, with the screenshot and trace snapshot an action row gets, unless its session's page is gone. */
+  async #recordFreshRow(entry: CommandLog, capturePage = true): Promise<void> {
+    const browser = capturePage ? this.#ctx.getBrowser() : undefined
     if (browser && !isAppiumSession(browser)) {
       try {
-        entry.screenshot = await browser.takeScreenshot()
+        entry.screenshot = await screenshotWithin(
+          browser,
+          'assertion screenshot'
+        )
       } catch (err) {
         // best-effort: a missing screenshot must not fail the assertion hook
         log.debug(`assertion screenshot skipped: ${errorMessage(err)}`)
       }
     }
-    if (this.#ctx.options.mode === 'trace' && browser) {
+    if (capturesTrace(this.#ctx.options.mode) && browser) {
       await pushActionSnapshotAt(
         browser,
         entry.command,
@@ -140,19 +184,38 @@ export class AssertionTracker {
         this.#ctx.actionSnapshots
       )
     }
-    capturer.captureMatcherCommand(entry)
+    this.#ctx.getCapturer().captureMatcherCommand(entry)
   }
 
   /** Route a test/step failure to assertion capture. A matcher that hard-threw
    *  (element never resolved) left an armed pendingAssertion because
-   *  afterAssertion never fired — synthesize its failing expect row. Any other
-   *  failure just marks the last action with the error. */
-  handleOutcome(error: unknown): void {
-    if (this.#ctx.options.captureAssertions === false) {
+   *  afterAssertion never fired — synthesize its failing expect row. A failed
+   *  `expect` on a plain value fires no hook at all, so its row is made from the
+   *  error. Any other failure just marks the last action with the error. */
+  async handleOutcome(error: unknown): Promise<void> {
+    if (!this.#capturing()) {
       return
     }
     if (this.#pendingAssertion) {
       this.#finalizePendingAssertion(error)
+      return
+    }
+    const message = failureMessageOf(error)
+    if (message !== undefined && this.#recordedFailures.has(message)) {
+      // The matcher that ended the test already has its failing row.
+      return
+    }
+    const plainMatcher = plainMatcherFailureToCommandLog(
+      error,
+      this.#ctx.getTestUid()
+    )
+    if (plainMatcher) {
+      plainMatcher.stepUid = this.#ctx.getStepUid()
+      // An expect on a plain value resolves no element: an element an earlier command resolved is not its target.
+      this.#ctx.getCapturer().beginAssertionSelector()
+      this.#noteFailure(plainMatcher)
+      // Mocha runs afterEach hooks first: one that reloaded the session left a page this assertion never saw.
+      await this.#recordFreshRow(plainMatcher, !this.#ctx.sessionReplaced())
       return
     }
     this.#captureExpectFailure(error)
@@ -191,6 +254,8 @@ export class AssertionTracker {
       true
     )
     entry.stepUid = pending.stepUid
+    entry.startTime = pending.startedAt
+    this.#noteFailure(entry)
     const capturer = this.#ctx.getCapturer()
     if (
       capturer.coalesceAssertionIntoLastRead(entry, isMatcherReadCommand, true)

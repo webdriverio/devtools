@@ -6,6 +6,8 @@ import {
 } from 'node:http'
 import type { AddressInfo } from 'node:net'
 
+import { FIELD_TYPE_SCRIPT } from '@wdio/devtools-shared'
+
 import {
   BIDI_PATH,
   BIDI_RESULTS,
@@ -17,6 +19,7 @@ import {
   ELEMENT_KEY,
   ELEMENT_TEXT,
   NAVIGATION_HALF_MS,
+  PAGE_FETCH,
   PAGE_TITLES,
   PAGES,
   PERFORMANCE_SIGNATURE,
@@ -26,6 +29,8 @@ import {
 } from './constants.js'
 import {
   attachFakeBidi,
+  documentHtml,
+  FakePageBodies,
   networkEvents,
   remoteValue,
   type FakeBidi
@@ -33,6 +38,7 @@ import {
 import { FakeMaskPolicy } from './fake-mask-policy.js'
 import {
   anchorOf,
+  pageFetchRow,
   rendered,
   resourceTimingRow,
   runInPage
@@ -78,6 +84,7 @@ export class FakeWebDriver {
   #documents: PageDocument[] = []
   #failedNavigations: FailedNavigation[] = []
   #requests: BrowserRequest[] = []
+  #pageBodies = new FakePageBodies()
   #requestSeq = 0
   #actions: Record<ActionMethod, number[]> = {
     navigate: [],
@@ -232,7 +239,9 @@ export class FakeWebDriver {
     if (method === 'GET' && path === '/timeouts') {
       return { value: DEFAULT_TIMEOUTS }
     }
-    const element = path.match(/^\/element\/([^/]+)\/(value|click|clear|text)$/)
+    const element = path.match(
+      /^\/element\/([^/]+)\/(value|click|clear|text|(?:property|attribute)\/type)$/
+    )
     if (element) {
       return this.#onElement(element[1], element[2], params)
     }
@@ -307,18 +316,54 @@ export class FakeWebDriver {
     ]
     for (const [url, mime] of loads) {
       const id = ++this.#requestSeq
-      this.#requests.push({ url, document: doc.url, at: doc.bornAt })
-      doc.network.push(resourceTimingRow(id, url, mime, doc))
-      if (this.#bidi === 'live') {
-        for (const [event, params] of networkEvents(
-          id,
-          url,
-          mime,
-          doc.bornAt
-        )) {
-          this.#socket?.emit(event, params)
-        }
+      const page = url === doc.url
+      // Over live BiDi a data collector can read a page load's HTML, so the browser's truth says what it served.
+      const html =
+        page && this.#bidi === 'live' ? { html: documentHtml(url) } : {}
+      this.#requests.push({ url, document: doc.url, at: doc.bornAt, ...html })
+      if (page) {
+        this.#pageBodies.keep(`request-${id}`, url)
       }
+      doc.network.push(resourceTimingRow(id, url, mime, doc))
+      this.#emitBidi(
+        id,
+        url,
+        mime,
+        doc.bornAt,
+        page ? `navigation-${id}` : null
+      )
+    }
+    // The collector's patch claims the fetch's Resource Timing entry, so the page lists it once, with its body.
+    const id = ++this.#requestSeq
+    const url = this.url(PAGE_FETCH.path)
+    this.#requests.push({
+      url,
+      document: doc.url,
+      at: doc.bornAt,
+      body: PAGE_FETCH.body
+    })
+    doc.network.push(pageFetchRow(id, url, doc))
+    this.#emitBidi(id, url, PAGE_FETCH.mime, doc.bornAt)
+  }
+
+  #emitBidi(
+    id: number,
+    url: string,
+    mime: string,
+    at: number,
+    navigation: string | null = null
+  ): void {
+    if (this.#bidi !== 'live') {
+      return
+    }
+    for (const [event, params] of networkEvents(
+      id,
+      url,
+      mime,
+      at,
+      navigation
+    )) {
+      this.#socket?.emit(event, params)
     }
   }
 
@@ -353,6 +398,9 @@ export class FakeWebDriver {
         status: 404,
         value: { error: 'stale element reference', message: id, stacktrace: '' }
       }
+    }
+    if (action.endsWith('/type')) {
+      return { value: FakeMaskPolicy.fieldType(el.selector) }
     }
     const value =
       action === 'value'
@@ -410,6 +458,9 @@ export class FakeWebDriver {
     const doc = this.#current
     if (!doc) {
       return null
+    }
+    if (script === FIELD_TYPE_SCRIPT) {
+      return FakeMaskPolicy.fieldType((JSON.parse(args) as unknown[])[0])
     }
     if (COLLECTOR_SIGNATURE.test(script) || COLLECTOR_SIGNATURE.test(args)) {
       this.#mask.noteSource(script, args)
@@ -492,6 +543,12 @@ export class FakeWebDriver {
     }
     if (method === 'browsingContext.captureScreenshot') {
       return { result: { data: BLANK_PNG } }
+    }
+    if (method === 'network.addDataCollector') {
+      return this.#pageBodies.addCollector()
+    }
+    if (method === 'network.getData') {
+      return this.#pageBodies.read(params)
     }
     return { result: BIDI_RESULTS[method] ?? {} }
   }

@@ -14,29 +14,47 @@ import {
   rememberElementSelector,
   selectorForCommand
 } from './command-selectors.js'
-import { isNativeAppSession, sessionHasDocument } from '@wdio/devtools-shared'
+import {
+  isNativeAppSession,
+  sessionHasDocument,
+  observesPage
+} from '@wdio/devtools-shared'
 import { isAppiumSession } from './mobile.js'
 import {
   applyPerformanceData,
-  CAPTURE_PERFORMANCE_SCRIPT,
   collectorDrainExpression,
   drainCollectorWithRecovery,
   errorMessage,
+  failedRowFields,
+  foldedStartTime,
+  forgetStartedResponse,
   getRequestType,
+  handleBidiResponseStarted,
   isSessionGoneError,
   loadCollectorSource,
   loadInjectableScript,
   LOG_SOURCES,
+  networkRowId,
   rememberReadValue,
   RetryTracker,
   SessionCapturerBase,
-  type CapturedPerformancePayload
+  type SessionCapturerOptions,
+  type StartedResponse
 } from '@wdio/devtools-core'
+import { startsBackend } from '@wdio/devtools-shared'
 import type { DevToolsMode, TraceMutation } from '@wdio/devtools-shared'
 import type { CommandLog } from './types.js'
 import { serializeCommandError } from './command-error.js'
 import { toCommandError } from './assert-capture.js'
 import { directProbes } from './direct-probes.js'
+import {
+  drainWithin,
+  injectWithin,
+  readPerformanceWithin,
+  readWithin,
+  registerPreloadWithin,
+  screenshotWithin
+} from './capture-calls.js'
 import type { CommandNesting } from './command-stack.js'
 import { WaitRows } from './wait-rows.js'
 
@@ -90,8 +108,9 @@ export class SessionCapturer extends SessionCapturerBase {
       requestHeaders?: Record<string, string>
     }
   >()
+  #startedResponses = new Map<string, StartedResponse>()
 
-  constructor(devtoolsOptions: { hostname?: string; port?: number } = {}) {
+  constructor(devtoolsOptions: SessionCapturerOptions = {}) {
     super(devtoolsOptions)
     this.patchConsole()
     this.patchStreams()
@@ -209,10 +228,16 @@ export class SessionCapturer extends SessionCapturerBase {
     // mobile BROWSER session keeps the old behaviour throughout: it replays
     // from its mutation stream.
     const nativeLiveCapture =
-      this.traceMode !== 'trace' && isNativeAppSession(browser.capabilities)
-    if (!isAppiumSession(browser) || nativeLiveCapture) {
+      startsBackend(this.traceMode) && isNativeAppSession(browser.capabilities)
+    if (
+      observesPage(this.traceMode) &&
+      (!isAppiumSession(browser) || nativeLiveCapture)
+    ) {
       try {
-        commandLogEntry.screenshot = await browser.takeScreenshot()
+        commandLogEntry.screenshot = await screenshotWithin(
+          browser,
+          'command screenshot'
+        )
       } catch (screenshotError) {
         log.warn(
           `failed to capture screenshot: ${(screenshotError as Error).message}`
@@ -280,6 +305,7 @@ export class SessionCapturer extends SessionCapturerBase {
       const oldTimestamp = prev?.timestamp ?? entry.timestamp
       if (prev) {
         entry._id = prev._id
+        entry.startTime = foldedStartTime(prev.startTime, entry.startTime)
         Object.assign(prev, entry)
       } else {
         this.commandsLog.push(entry)
@@ -293,10 +319,10 @@ export class SessionCapturer extends SessionCapturerBase {
     this.#retryTracker.recordCapture(sig, id)
   }
 
-  /** Closes a wait left open when its test or step ended, with that test's failure or as passed; an assertion failure stays on its own row. */
-  closeOpenWait(id: number, testError: unknown): void {
+  /** Closes a wait or page load left running when its test or step ended, with that test's failure or as passed; an assertion failure stays on its own row. */
+  closeOpenRow(id: number, testError: unknown, endedAt: number): void {
     this.#restoreWaitSelector(id)
-    this.#waitRows.closeOpen(id, toCommandError(testError))
+    this.#waitRows.closeOpen(id, toCommandError(testError), endedAt)
     this.#retryTracker.reset()
   }
 
@@ -330,6 +356,7 @@ export class SessionCapturer extends SessionCapturerBase {
 
   /** Sends a wait as a running row (no result, no error) carrying a fresh `id`, so what it issues can name it while it runs. */
   openWait(entry: CommandLog): number {
+    entry.running = true
     entry.callSource ??= this.#resolveUserStackFrame().absolutePath
     decorateSelector(
       entry,
@@ -340,6 +367,19 @@ export class SessionCapturer extends SessionCapturerBase {
     const id = this.#waitRows.send(entry)
     this.#waitSelectors.set(id, this.#lastSelector)
     return id
+  }
+
+  /** Sends a page-changing command as a running row while the page loads, so a slow navigation shows at once; its finished row replaces it by id. */
+  openCommand(entry: CommandLog): number {
+    entry.running = true
+    entry.callSource ??= this.#resolveUserStackFrame().absolutePath
+    decorateSelector(
+      entry,
+      String(entry.command),
+      entry.args,
+      selectorForCommand(entry.args, this.#lastSelector)
+    )
+    return this.#waitRows.send(entry)
   }
 
   /** Ingest a node:assert row through the same retry-collapsing path driver
@@ -397,7 +437,7 @@ export class SessionCapturer extends SessionCapturerBase {
       ...entry,
       _id: last._id,
       timestamp: last.timestamp,
-      startTime: last.startTime,
+      startTime: foldedStartTime(last.startTime, entry.startTime),
       callSource: entry.callSource ?? last.callSource,
       screenshot: entry.screenshot ?? last.screenshot,
       error: entry.error ?? last.error,
@@ -425,8 +465,7 @@ export class SessionCapturer extends SessionCapturerBase {
     try {
       // Brief settle so navigation entries are populated before we read them.
       await new Promise((resolve) => setTimeout(resolve, 500))
-      const payload = (await browser.execute(CAPTURE_PERFORMANCE_SCRIPT)) as
-        CapturedPerformancePayload | undefined
+      const payload = await readPerformanceWithin(browser)
       if (applyPerformanceData(entry, payload, args[0] as string | undefined)) {
         this.sendReplaceCommand(entry.timestamp, entry)
       }
@@ -455,19 +494,21 @@ export class SessionCapturer extends SessionCapturerBase {
 
     this.#isScriptInjected = true
     log.info('Injecting devtools script...')
+    let registered = false
     try {
       const functionDeclaration = `async () => { ${await loadCollectorSource()} }`
 
-      await browser.scriptAddPreloadScript({
-        functionDeclaration
-      })
+      // A timed-out registration stays marked injected; a retry would wait out the same ceiling.
+      registered = await registerPreloadWithin(browser, functionDeclaration)
     } catch (err) {
       // Leave the guard open so a later attempt (context change, reload) can
       // retry — a stuck guard silently disables DOM capture for the session.
       this.#isScriptInjected = false
       throw err
     }
-    log.info('✓ Script injected successfully')
+    if (registered) {
+      log.info('✓ Script injected successfully')
+    }
   }
 
   /** Evaluate the collector bundle in the document that is loaded RIGHT NOW.
@@ -488,7 +529,7 @@ export class SessionCapturer extends SessionCapturerBase {
       await direct.runScript(`return ${source}`)
       return
     }
-    await browser.execute(`return ${source}`)
+    await injectWithin(browser, source)
   }
 
   /** Clear the per-session injection guard so the next `injectScript` re-adds
@@ -542,7 +583,9 @@ export class SessionCapturer extends SessionCapturerBase {
         injectIntoCurrentDocument: () =>
           this.injectIntoCurrentDocument(browser),
         currentUrl: () =>
-          direct ? direct.getUrl().then((u) => u ?? '') : browser.getUrl(),
+          direct
+            ? direct.getUrl().then((u) => u ?? '')
+            : readWithin(browser, () => browser.getUrl(), 'url read'),
         log: (level, message) => log[level](message)
       })
       if (!payload) {
@@ -567,7 +610,7 @@ export class SessionCapturer extends SessionCapturerBase {
         this.#replacedDocumentInLastDrain = true
       }
       this.processTracePayload(payload as Record<string, unknown>, {
-        skipResourceTimingRequests: this.#bidiNetworkObserved
+        driverServesNetwork: this.#bidiNetworkObserved
       })
     } catch (err) {
       log.error(`Failed to capture trace: ${errorMessage(err)}`)
@@ -586,21 +629,23 @@ export class SessionCapturer extends SessionCapturerBase {
         collectorDrainExpression(forceAnchor, mode, storedKeys)
       )
     }
-    return browser.execute(
-      (anchor, resources, stored) => {
-        if (typeof window.wdioTraceCollector === 'undefined') {
-          return null
-        }
-        if (anchor) {
-          window.wdioTraceCollector.captureCurrentDom()
-        }
-        return window.wdioTraceCollector.getTraceData(
-          resources === 'none' ? undefined : { resources, stored }
-        )
-      },
-      forceAnchor,
-      mode,
-      [...storedKeys]
+    return drainWithin(browser, () =>
+      browser.execute(
+        (anchor, resources, stored) => {
+          if (typeof window.wdioTraceCollector === 'undefined') {
+            return null
+          }
+          if (anchor) {
+            window.wdioTraceCollector.captureCurrentDom()
+          }
+          return window.wdioTraceCollector.getTraceData(
+            resources === 'none' ? undefined : { resources, stored }
+          )
+        },
+        forceAnchor,
+        mode,
+        [...storedKeys]
+      )
     )
   }
 
@@ -720,6 +765,8 @@ export class SessionCapturer extends SessionCapturerBase {
 
   handleNetworkResponseCompleted(event: {
     request: { request: string }
+    /** Which redirect hop this answers; 0 or absent for the request itself. */
+    redirectCount?: number
     response: {
       status?: number
       statusText?: string
@@ -731,6 +778,8 @@ export class SessionCapturer extends SessionCapturerBase {
     }
     timestamp: number
   }) {
+    // A finished hop can no longer fail, so its started answer is not needed.
+    forgetStartedResponse(event, this.#startedResponses)
     try {
       const { request, response, timestamp } = event
       const requestId = request.request
@@ -740,13 +789,14 @@ export class SessionCapturer extends SessionCapturerBase {
       }
       this.#pendingNetworkRequests.delete(requestId)
       const responseHeaders = this.#flattenBidiHeaders(response.headers)
-      const contentType = responseHeaders['content-type']?.trim()
-      if (!contentType || contentType === '-') {
-        return
-      }
+      // A response with no body type (a redirect, a 204, a CORS preflight) is
+      // still a request the page made, so it is typed by its URL instead.
+      const declared = responseHeaders['content-type']?.trim()
+      const contentType = declared && declared !== '-' ? declared : undefined
       const endTime = performance.now()
       const networkRequest: NetworkRequest = {
-        id: `${timestamp}-${requestId}`,
+        // Each hop of a redirect chain is a row of its own, even when its answer lands in the same millisecond.
+        id: `${timestamp}-${networkRowId(requestId, event.redirectCount)}`,
         url: pending.url,
         method: pending.method,
         status: response.status,
@@ -762,29 +812,39 @@ export class SessionCapturer extends SessionCapturerBase {
         size: response.bytesReceived
       }
       this.recordNetworkRequests([networkRequest])
+      return networkRequest
     } catch (err) {
       log.error(`handleNetworkResponseCompleted error: ${err}`)
+      return undefined
     }
+  }
+
+  handleNetworkResponseStarted(event: unknown) {
+    handleBidiResponseStarted(event, this.#startedResponses, (level, message) =>
+      log[level](message)
+    )
   }
 
   handleNetworkFetchError(event: {
     request: { request: string }
+    redirectCount?: number
     errorText?: string
   }) {
     const requestId = event.request.request
+    const rowId = networkRowId(requestId, event.redirectCount)
+    const answered = this.#startedResponses.get(rowId)
+    this.#startedResponses.delete(rowId)
     const pending = this.#pendingNetworkRequests.get(requestId)
     if (pending) {
-      // Emit a HAR resource-snapshot with status 0 and failure text so the
-      // trace viewer shows the failed request rather than silently dropping it.
+      // Closed rather than dropped, so the trace viewer shows the failed request.
       this.#pendingNetworkRequests.delete(requestId)
       const endTime = performance.now()
       const networkRequest: NetworkRequest = {
-        id: `${Date.now()}-${requestId}`,
+        id: `${Date.now()}-${rowId}`,
         url: pending.url,
         method: pending.method,
-        status: 0,
-        statusText: event.errorText ?? 'Failed',
         type: 'other',
+        ...failedRowFields(pending.url, event.errorText ?? 'Failed', answered),
         timestamp: pending.timestamp,
         startTime: pending.startTime,
         wallTime: pending.timestamp,

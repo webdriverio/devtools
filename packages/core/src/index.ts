@@ -1,5 +1,5 @@
 // Framework-agnostic capture/reporter logic shared by @wdio/devtools-*
-// adapters. See ARCHITECTURE.md §2 and CLAUDE.md §2.2.
+// adapters. See ARCHITECTURE.md § Packages and CLAUDE.md § Layering.
 
 // `action-mapping` and `console` moved to `shared` — the trace transforms need
 // them and must not depend on adapter logic. Re-exported here, and only these
@@ -16,13 +16,24 @@ export * from './action-snapshot.js'
 export * from './artifact-naming.js'
 export * from './capture-timing.js'
 export * from './artifacts-manifest.js'
+export type {
+  ArtifactManifestTest,
+  ArtifactsManifest,
+  TraceArtifact
+} from '@wdio/devtools-shared'
 export * from './allure-artifacts.js'
 export * from './attempt-tracker.js'
 export * from './screenshot-artifact.js'
 export * from './video-slice.js'
 export * from './with-timeout.js'
+export * from './capture-call-guard.js'
 export * from './webdriver-http.js'
 export * from './appium-interceptor.js'
+export * from './network-replay.js'
+export * from './network-replay-selenium.js'
+export * from './network-twins.js'
+export * from './page-bodies.js'
+export * from './selenium-bidi.js'
 export * from './viewport.js'
 export * from './assert-patcher.js'
 export * from './element-snapshot.js'
@@ -46,7 +57,10 @@ export * from '@wdio/devtools-trace/trace-mutations'
 export * from '@wdio/devtools-trace/trace-snapshots'
 export * from '@wdio/devtools-trace/trace-zip-writer'
 export * from './bidi.js'
+export * from './bidi-started-response.js'
+export * from './bidi-attach.js'
 export * from './bidi-preload.js'
+export * from './network-row-id.js'
 export {
   ANSI_REGEX,
   CONSOLE_METHODS,
@@ -69,9 +83,11 @@ export * from './stack.js'
 export * from './terminal-throttle.js'
 export * from './error.js'
 export * from './final-frame.js'
+export * from './folded-start.js'
 export * from './finalize-screencast.js'
 export * from './driver-activity.js'
 export * from './capture-mask.js'
+export * from './secret-redaction.js'
 export * from './output-dir.js'
 export * from './performance-capture.js'
 export * from './read-value-locators.js'

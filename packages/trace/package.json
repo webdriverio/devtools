@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "author": "Vishnu Vardhan",
-  "description": "Trace-format transforms — turns captured events into the trace zip and reads a zip back into a player payload. Split out of core so the backend can build a trace for adapters that cannot (CLAUDE.md §2.2 bars backend from core). Workspace-internal, never published — code is inlined into each consuming package at build time.",
+  "description": "Trace-format transforms — turns captured events into the trace zip and reads a zip back into a player payload. Split out of core so the backend can build a trace for adapters that cannot (CLAUDE.md § Layering bars backend from core). Workspace-internal, never published — code is inlined into each consuming package at build time.",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/webdriverio/devtools.git",
@@ -30,7 +30,9 @@
   "devDependencies": {
     "@types/yazl": "^3.3.1",
     "@wdio/devtools-shared": "workspace:^",
+    "@xmldom/xmldom": "^0.9.12",
     "fflate": "^0.8.2",
+    "xpath": "^0.0.36",
     "yazl": "^3.3.1"
   }
 }

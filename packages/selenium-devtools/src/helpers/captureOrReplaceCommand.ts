@@ -1,14 +1,32 @@
-import { RetryTracker, toError } from '@wdio/devtools-core'
+import {
+  foldedStartTime,
+  mapAssertCommand,
+  RetryTracker,
+  toError
+} from '@wdio/devtools-core'
 import type { SessionCapturer } from '../session.js'
 import type { CapturedCommand, CommandLog, TestStats } from '../types.js'
 
 /** Fields the capturer's positional API doesn't carry. An absent `selector`
  *  leaves the previous one standing: `replaceCommand` mutates the row in place,
  *  so a retry must not blank the locator its first attempt resolved. */
-function applyCapturedFields(entry: CommandLog, cmd: CapturedCommand): void {
+function applyCapturedFields(
+  entry: CommandLog,
+  cmd: CapturedCommand,
+  attempt: number | undefined
+): void {
   entry.startTime = cmd.startTime
+  // A replacement rewrites the running row in place, so the flag is cleared, not just left unset.
+  if (cmd.running) {
+    entry.running = true
+  } else {
+    delete entry.running
+  }
   if (cmd.selector) {
     entry.selector = cmd.selector
+  }
+  if (attempt) {
+    entry.attempt = attempt
   }
   // Captures run in issue order, so the wait's own row already has its id when a row its condition issued arrives.
   const parentId = cmd.waitScope?.rowId
@@ -57,8 +75,11 @@ async function captureOrReplaceSerially(opts: {
   const error = cmd.error ? toError(cmd.error) : undefined
   const cmdSig = RetryTracker.signature(cmd.command, cmd.args, cmd.callSource)
   const ofWait = cmd.waitScope !== undefined || cmd.wait !== undefined
-  if (ofWait) {
-    // A wait's rows fold by scope and never enter the retry tracker, so no later retry can land on one; nor does a retry fold across a wait.
+  // A matcher's args leave out the value it checked, so the same assertion in a loop would read as a retry of itself.
+  const isAssertion = mapAssertCommand(cmd.command) !== null
+  const folds = !ofWait && !isAssertion
+  if (!folds) {
+    // A wait's rows fold by scope and never enter the retry tracker, so no later retry can land on one; nor does a retry fold across a wait or an assertion.
     retryTracker.reset()
   }
   const targetId = cmd.wait
@@ -67,13 +88,13 @@ async function captureOrReplaceSerially(opts: {
     : cmd.waitScope
       ? // A wait's poll folds only into the row an earlier poll made for the same call.
         cmd.waitScope.rows.get(cmd.pollKey ?? '')
-      : retryTracker.isRetry(cmdSig)
+      : folds && retryTracker.isRetry(cmdSig)
         ? retryTracker.lastId!
         : undefined
 
   if (targetId !== undefined) {
     const entry = replaceRow(opts, targetId, error)
-    if (!ofWait) {
+    if (folds) {
       retryTracker.setLastId(entry._id ?? null)
     }
     noteWaitRows(cmd, entry)
@@ -89,9 +110,9 @@ async function captureOrReplaceSerially(opts: {
     cmd.callSource,
     cmd.timestamp
   )) as CommandLog & { _id?: number }
-  applyCapturedFields(entry, cmd)
+  applyCapturedFields(entry, cmd, test.retries)
   capturer.sendCommand(entry)
-  if (!ofWait) {
+  if (folds) {
     retryTracker.recordCapture(cmdSig, entry._id ?? null)
   }
   noteWaitRows(cmd, entry)
@@ -107,6 +128,8 @@ function replaceRow(
   const previous = capturer.commandsLog.find(
     (row) => (row as CommandLog & { _id?: number })._id === targetId
   )
+  // Read before the replacement rewrites the row in place.
+  const firstStart = previous?.startTime
   const replaced = capturer.replaceCommand(
     targetId,
     cmd.command,
@@ -118,7 +141,9 @@ function replaceRow(
     cmd.timestamp
   )
   const entry = replaced.entry as CommandLog & { _id?: number }
-  applyCapturedFields(entry, cmd)
+  applyCapturedFields(entry, cmd, test.retries)
+  // A retry keeps its first attempt's start, so the time spent retrying stays on the row.
+  entry.startTime = foldedStartTime(firstStart, cmd.startTime)
   capturer.sendReplaceCommand(replaced.oldTimestamp, entry)
   return entry
 }

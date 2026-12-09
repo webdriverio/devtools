@@ -57,7 +57,7 @@ Imports from: nothing. Imported by: every other package.
 
 Trace-format transforms: captured events in, `trace.zip` out, and a `trace.zip` back into a player payload. Workspace-internal; inlined into each consumer at build time.
 
-Split out of `core` because **two layers need it and only one of them may import `core`**. Adapters build their own trace through `core`; the backend builds one on behalf of an adapter that cannot run Node-side trace code (the Python adapter), and §2.2 bars the backend from `core`. Everything here is a pure transform over `shared` types — no framework API, no driver, no capture, no I/O beyond writing and reading the zip.
+Split out of `core` because **two layers need it and only one of them may import `core`**. Adapters build their own trace through `core`; the backend builds one on behalf of an adapter that cannot run Node-side trace code (the Python adapter), and CLAUDE.md § Layering bars the backend from `core`. Everything here is a pure transform over `shared` types — no framework API, no driver, no capture, no I/O beyond writing and reading the zip.
 
 Contains:
 
@@ -67,6 +67,7 @@ Contains:
 - `buildImageFrameSnapshots` + `buildScreenshotResourceSnapshots` / `upsertRichestSnapshot` / `buildDenseScreencast` / `thinScreencastFrames` — filmstrip and per-action frame snapshots (each a page whose image is the stored screenshot, reached through a `resourceOverrides` entry and the one recorded response it patches).
 - `buildMutationsNdjson` / `reattributeDomAnchors` — the DOM mutation stream and its anchor repositioning.
 - `buildPageResourceEntries` / `withoutResourceReReads` (`trace-page-resources.ts`) and `buildNetworkEntries` (`trace-network.ts`): the stylesheets and fonts an archive's DOM stream references, each stored once under `resources/<sha1>` and indexed in `page-resources.ndjson` (one `{url, sha1, mimeType, kind, size}` line per URL), and the HAR stream without the rows the collector's own reads of them produced. A per-test slice is handed the whole run's resources and keeps what its own documents used.
+- `serializeWebSnapshot` (`a11y-snapshot.ts`), and `nativeSnapshotFromPageSource` (`native-snapshot.ts`) with the mobile serializer (`mobile-snapshot.ts`) and the native locator generation (`locators/`) beneath it: a captured tree → the A11y tab's text and a native page source → that text plus the element list, which the backend runs for the Python adapter and core re-exports for the JS ones.
 - `buildConsoleEvents`, `networkRequestToHar`, `buildSourceResources` / `sourceResourceName` / `callSourceToStack`, `generateTranscript`, `sha1Hex`.
 - The reader (`trace-reader.ts` and its `trace-reader-*` siblings): the reverse direction, a `trace.zip`, ours or a foreign one, back into the `TracePlayerData` the player renders. Imported by subpath (`@wdio/devtools-trace/trace-reader`) and kept out of the package index, so adapters that reach `trace` through `core` never inline it. It reads entries on demand: `openTraceArchive` indexes a zip from its central directory over a `ZipSource` (`zip-index.ts`: the zip's bytes, read one entry at a time, stored and deflated entries, zip64, data descriptors), `readTraceEntries` reads only the entries `isEagerEntry` names (the `.trace`/`.network`/`.mutations`/`.stacks` streams, `transcript.md`, `page-resources.ndjson`, `src@` sources and per-action `-snapshot.txt`), and `parseTraceEntries` builds the payload from those. Frame images, network bodies stored beside the HAR, and stored stylesheets and fonts stay in the zip: the payload names them by entry (`TracePlayerFrame.entry`, `responseBodies`, `pageResources`) and the player reads each when it shows it, so the payload no longer carries screenshots or bodies and scales with the trace's actions, mutations and network rows rather than with its images. A row's image is shared's `nearestFrame`, resolved by the player; the reader sets no `CommandLog.screenshot`. `buildTracePayload` adds the first frame's pixel size (`frameSize`, read from that one image, so the filmstrip and device frame are shaped before any image is read) and the largest frame's declared length (`frameBytes`, from the central directory), which caps how many frame images the filmstrip holds at once within the entry cache. `parseTraceZip(bytes)` is the same read over an in-memory zip, synchronously, for tests and checks. It reaches no Node built-in, because the hosted player runs it in the browser, in a Web Worker (`tests/trace-reader-browser-safe.test.ts` walks its imports), and source paths are hashed with the pure `portableSha1Hex` so the reader needs no `node:crypto`; resource bytes keep native `sha1Hex`, ~30x faster.
 
@@ -84,7 +85,7 @@ Contains:
 - `TestReporterBase` — common reporter behavior, extended by Nightwatch + Selenium reporters (Service uses `@wdio/reporter` from WDIO directly).
 - `ScreencastRecorderBase` — frame buffer + polling fallback shared by the three JavaScript adapters.
 - `resolveAdapterOutputDir` — the dir-resolution helper that picks where screencast/trace files land (test-file dir → config dir → cwd, with a `node_modules/` skip).
-- Pure helpers: `assert-patcher`, `bidi` (`attachBidiHandlers`, `loadSeleniumSubmodule`, `arrayHeadersToObject`), `console` (`stripAnsi`, `detectLogLevel`, `createConsoleLogEntry`, `mapChromeBrowserLogs`, `chromeLogLevelToLogLevel`), `error` (`serializeError`, `errorMessage`), `finalize-screencast`, `net` (`isPortInUse`, `findFreePort`, `getRequestType`), `performance-capture` (`applyPerformanceData`; re-exports shared's `CAPTURE_PERFORMANCE_SCRIPT`), `retry-tracker`, `script-loader` (`loadInjectableScript`, `pollUntilReady`, `drainCollectorWithRecovery`; re-exports shared's collector probe and drain), `stack` (`isUserCodeFrame`, `normalizeFilePath`, `getCallSourceFromStack`), `suite-helpers`, `test-discovery` (`findTestDefinitions`, `extractTestMetadata`), `uid` (`generateStableUid`, `deterministicUid`, `resetSignatureCounters`), `video-encoder` (`encodeToVideo`).
+- Pure helpers: `assert-patcher`, `bidi` (`attachNetworkInspector`, `loadSeleniumSubmodule`, `arrayHeadersToObject`), `bidi-attach` (`attachBidiHandlers`), `page-bodies` (`PageBodies`, `bytesText`: page loads' HTML over a BiDi data collector), `selenium-bidi` (`seleniumBidiSend`, `pageBodyCommands`: raw BiDi commands over selenium-webdriver's connection), `console` (`stripAnsi`, `detectLogLevel`, `createConsoleLogEntry`, `mapChromeBrowserLogs`, `chromeLogLevelToLogLevel`), `error` (`serializeError`, `errorMessage`), `finalize-screencast`, `net` (`isPortInUse`, `findFreePort`, `getRequestType`), `performance-capture` (`applyPerformanceData`; re-exports shared's `CAPTURE_PERFORMANCE_SCRIPT`), `retry-tracker`, `script-loader` (`loadInjectableScript`, `pollUntilReady`, `drainCollectorWithRecovery`; re-exports shared's collector probe and drain), `stack` (`isUserCodeFrame`, `normalizeFilePath`, `getCallSourceFromStack`), `suite-helpers`, `test-discovery` (`findTestDefinitions`, `extractTestMetadata`), `uid` (`generateStableUid`, `deterministicUid`, `resetSignatureCounters`), `video-encoder` (`encodeToVideo`).
 
 Imports from: `shared`, `trace`. Imported by: all three adapter packages.
 
@@ -161,7 +162,7 @@ Contains:
 
 Framework awareness lives only in `runner.ts` and `framework-filters.ts`, always through `TestRunnerId`, never magic strings.
 
-Imports from: `shared`. Does not import: any adapter package, `app`, or `core` (the backend doesn't capture; core is for capturers).
+Imports from: `shared`, `trace` (to write and read zips, and to build the element list and A11y text of a Python trace). Does not import: any adapter package, `app`, or `core` (the backend doesn't capture; core is for capturers).
 
 ### `packages/app`
 
@@ -190,9 +191,15 @@ The execution environment is the browser, not Node, so this package cannot impor
 
 The WDIO-typed element-detection API (`@wdio/elements`): `getSnapshot`, `getElements`, the accessibility-tree and interactable-element readers. Unlike `shared` and `core` this package **is** published, so its exported names are public API.
 
-Imports from: `core` and `shared` (`deepCapString`, to read native-session capabilities). The script bodies, serializers, types, and locator generation all live in `core` (`element-scripts.ts`, `element-snapshot.ts`, `element-types.ts`, `locators/`) because they're framework-agnostic; this package holds only the wrappers that take a `WebdriverIO.Browser` — which `core` can't type against. The arrow never reverses: `core` does not import `elements`, and the adapters' per-action capture (`captureActionSnapshot`) calls core's script bodies directly rather than going through this package. `elements/snapshot.ts` and `elements/locators/index.ts` are re-export shims kept for API stability. The `@wdio/snapshot` renderer is an optional peer, loaded at runtime only on WebdriverIO 10.x from 10.2.
+Imports from: `core` and `shared` (`deepCapString`, to read native-session capabilities). The script bodies, serializers, types, and locator generation are framework-agnostic and are reached through `core` (`element-scripts.ts`, `element-snapshot.ts`, `element-types.ts`, `locators/`); the mobile serializer and the locator generation themselves live in `trace` (`mobile-snapshot.ts`, `locators/`), re-exported by core, because the backend runs them for the Python adapter; this package holds only the wrappers that take a `WebdriverIO.Browser` — which `core` can't type against. The arrow never reverses: `core` does not import `elements`, and the adapters' per-action capture (`captureActionSnapshot`) calls core's script bodies directly rather than going through this package. `elements/snapshot.ts` and `elements/locators/index.ts` are re-export shims kept for API stability. The `@wdio/snapshot` renderer is an optional peer, loaded at runtime only on WebdriverIO 10.x from 10.2.
 
 The DOM-walking scripts run in the page via `browser.execute`, so — like `script` — they avoid Node-only APIs.
+
+### `packages/otel` — `@wdio/opentelemetry`
+
+Published package with the `wdio-otel` CLI. It runs after a run, outside the test process: it reads the artifacts manifests a trace- or telemetry-mode run wrote (and, with `--trace-zips`, the trace zips a trace-mode manifest names; a telemetry run writes none) and pushes each test attempt as an OpenTelemetry span to an OTLP collector.
+
+Imports from: `shared` and `@wdio/devtools-trace/trace-reader`. It is not an adapter and imports neither `core` nor an adapter; no ESLint rule enforces this.
 
 ### `packages/conformance`: cross-adapter conformance suite
 
@@ -212,7 +219,7 @@ Per-adapter demo projects used for manual verification. One directory per adapte
 
 - `examples/wdio/` — `mocha/` (including `native/`, an Appium app spec run by `pnpm demo:wdio:native`), `cucumber/`, `mobile/`, shared page objects in `pageobjects/`. Run via `pnpm demo:wdio` (Cucumber) or `pnpm demo:wdio:mocha`.
 - `examples/nightwatch/` — `bdd/` (Nightwatch's `describe/it` interface), `cucumber/` and `mobile/`. Run via `pnpm demo:nightwatch`.
-- `examples/selenium-js/` — `mocha/`, `jest/`, `cucumber/`, `mobile/`. `pnpm demo:selenium` runs Cucumber; `pnpm --filter @wdio/selenium-devtools example:<runner>` runs a specific one.
+- `examples/selenium-js/` — `mocha/`, `jest/`, `cucumber/`, `mobile/`. `pnpm demo:selenium` runs Cucumber; `pnpm --filter @wdio/selenium-devtools example:mocha`, `example:mocha:allure`, `example:jest` or `example:cucumber` runs a specific one.
 - `examples/selenium-py/` — the Python adapter: `scripts/` for the plain-script cases (no test runner) and `pytest/` for the pytest one. Run via `pnpm demo:python`, `:login` or `:pytest`.
 
 Every adapter also has a `mobile/` example driving the same Appium capability bag. A runner directory holds its own config and specs. `features/` inside a Cucumber directory is Cucumber's own convention, not ours.
@@ -240,6 +247,10 @@ Every adapter also has a `mobile/` example driving the same Appium capability ba
 3. Backend snapshots the failing attempt into the baseline store, then spawns a rerun via `runner.ts`.
 4. The rerun goes through the normal flow above.
 5. App receives both attempts and renders the side-by-side compare view.
+
+A run request carrying `replayFrom` (a preserved test's uid) keeps every baseline, as Preserve & Rerun does, and passes the uid to the rerun as `REUSE_ENV.REPLAY_FROM`; the backend refuses it, before announcing a run, when no run was preserved. `BASELINE_API.responses` serves that run's recorded responses (`backend/src/baseline/replay-responses.ts`): each `http(s)` request the driver listed from the first test's start with a status and a body, keyed by method, URL and its occurrence in start order, without encoding, length, hop-by-hop, proxy, connection-scoped or redacted headers.
+
+An adapter in a rerun with `REUSE_ENV.REPLAY_FROM` set reads those responses and, over WebDriver BiDi, adds a `beforeRequestSent` intercept on their URLs once its BiDi channel is up (`core/src/network-replay.ts`; the JavaScript transports are WebdriverIO's own commands and selenium-webdriver's connection, and Python mirrors it in `network_replay.py`). From the first test's start, the same boundary the backend counts from, each held request to a method and URL takes the recorded response with its occurrence; a request with none, or whose response the browser refuses, goes to the server. Every session in the process counts on one responder, since the backend numbers a suite's calls across its tests; a session a test opens counts from its arming. An intercept that answers after the BiDi setup ceiling is removed and what it holds is let through. The cut-off compares the browser's request times with the runner's test start, so a remote browser whose clock is skewed can shift the count.
 
 ### Rerun mechanics
 
@@ -288,13 +299,13 @@ A few cross-cutting conventions follow from this layout:
 - Adapter packages don't import each other. Anything two adapters would both want lives in `core`.
 - Backend doesn't import adapter packages, and adapter packages don't import backend or app.
 - The script package is a leaf — adapters load its built bundle as a string and inject it; they don't import from it at runtime.
-- `shared`, `trace`, and `core` are private workspace packages. Consumers bundle them. The bundler config has to inline them (not externalize) or the published artifact won't resolve — see the build-config notes in `CLAUDE.md`.
+- `shared`, `trace`, and `core` are private workspace packages. Consumers bundle them. The bundler config has to inline them (not externalize) or the published artifact won't resolve — see the build-config notes in `.claude/rules/bundling.md`.
 
 ---
 
 ## Current state
 
-The architecture above is the actual state of the repo. Where it diverges from the ideal, the divergences are tracked in [CLAUDE.md §7](./CLAUDE.md#known-debt).
+The architecture above is the actual state of the repo. Where it diverges from the ideal, the divergences are tracked in the per-package `packages/<pkg>/CLAUDE.md` files (indexed from [CLAUDE.md](./CLAUDE.md) § Known debt).
 
 Notable in-place pieces worth knowing about:
 

@@ -67,13 +67,14 @@ ENV_OPEN = "DEVTOOLS_OPEN"  # "0"/"false"/"no"/"off" disables dashboard auto-ope
 ENV_CAPTURE_TIMING = "DEVTOOLS_CAPTURE_TIMING"  # times each trace capture; see capture_timing.py
 ENV_MASK_INPUTS = "DEVTOOLS_MASK_INPUTS"  # "0"/"false"/"no"/"off" leaves password fields unmasked in the replayed page
 ENV_MASK_SELECTORS = "DEVTOOLS_MASK_SELECTORS"  # comma-separated CSS selectors masked too
+ENV_SECRET_ENVS = "DEVTOOLS_SECRET_ENVS"  # comma-separated names of environment variables whose values are redacted
 
 # ── Backend launch ───────────────────────────────────────────────────────────
 # Pinned backend version fetched via npx from a published install. There is no
 # cross-ecosystem resolver, so this constant *is* the version link — bump it in
 # the same change that regenerates _contract.py. 1.10.0 is the first version
 # carrying the `devtools-backend` bin; `npx` cannot start anything older.
-BACKEND_NPM_VERSION = "2.2.0"
+BACKEND_NPM_VERSION = "2.3.0"
 BACKEND_NPM_PACKAGE = "@wdio/devtools-backend"
 BACKEND_SPAWN_TIMEOUT_S = 40.0
 # A cold `npx` has to DOWNLOAD the backend and its dependencies before the
@@ -217,8 +218,11 @@ BIDI_CAPABILITY = "webSocketUrl"
 BIDI_NET_BEFORE_REQUEST = "network.beforeRequestSent"
 BIDI_NET_RESPONSE_COMPLETED = "network.responseCompleted"
 BIDI_NET_FETCH_ERROR = "network.fetchError"
+BIDI_NET_RESPONSE_STARTED = "network.responseStarted"
 # Responses held for a request event not yet delivered; past this the oldest is dropped.
 BIDI_EARLY_EVENT_LIMIT = 256
+# Started responses of hops still loading, kept for a fetch error that may close one; past this the oldest is dropped.
+BIDI_STARTED_RESPONSE_LIMIT = 256
 # The adapter targets the regenerated BiDi layer, which selenium 4.44 shipped —
 # it is what ``Network.add_event_handler`` and ``EVENT_CONFIGS`` arrived in, and
 # the pre-4.44 internals network capture used instead were removed in the same

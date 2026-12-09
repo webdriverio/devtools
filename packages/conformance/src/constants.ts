@@ -32,6 +32,8 @@ export const RULES = {
   requestListed: 'every-browser-request-listed',
   requestListedOnce: 'one-row-per-browser-request',
   requestSourceServed: 'request-row-carries-what-the-browser-served',
+  requestBodyKept: 'fetch-row-carries-its-body',
+  pageHtmlKept: 'page-row-carries-its-html',
   agreeOnRequests: 'adapters-agree-on-requests',
   completionStamp: 'row-stamped-at-completion',
   anchorBirthTime: 'anchor-carries-birth-time',
@@ -52,6 +54,8 @@ export const RULES = {
   testHasRows: 'every-test-has-rows',
   waitParentsItsRows: 'wait-row-parents-its-commands',
   passwordMaskedInPage: 'password-masked-only-in-the-page',
+  typedPasswordNeverSent: 'typed-password-never-sent',
+  credentialHeadersRedacted: 'credential-headers-redacted',
   agreeOnActions: 'adapters-agree-on-actions',
   agreeOnErrors: 'adapters-agree-on-errors',
   agreeOnPages: 'adapters-agree-on-pages',
@@ -108,6 +112,7 @@ export const SCOPES = {
   mutations: 'mutations',
   networkRequests: 'networkRequests',
   suites: 'suites',
+  sources: 'sources',
   replaceCommand: WS_SCOPE.replaceCommand,
   config: WS_SCOPE.config
 } as const satisfies Record<string, WsMessageScope>
@@ -120,6 +125,13 @@ export const SUBRESOURCES: Record<string, string> = {
   '/app.css': 'text/css'
 }
 
+/** The fetch every page makes once loaded, which the collector's patch records with its body. */
+export const PAGE_FETCH = {
+  path: '/api/data',
+  mime: 'application/json',
+  body: '{"ok":true}'
+} as const
+
 /** Every scenario reads these and nothing else, so each language drives the
  *  same pages in the same order. Each spec repeats the names. */
 export const SCENARIO_ENV = {
@@ -127,6 +139,12 @@ export const SCENARIO_ENV = {
   login: 'CONFORMANCE_LOGIN_URL',
   broken: 'CONFORMANCE_BROKEN_URL'
 } as const
+
+/** The credential the fake browser's requests carry in their Authorization and Cookie headers, and its responses in Set-Cookie. */
+export const CREDENTIAL = 'conformance-session-t0ken'
+
+/** What every scenario types into the password field, with no `secrets` configured. */
+export const SCENARIO_SECRET = 'secret'
 
 export const SCENARIO_TIMEOUT_MS = 60_000
 
@@ -231,7 +249,7 @@ export const REPORT_INDEX = 'index.html'
 export const TARGET_MAX_CHARS = 120
 
 const debt = (entry: string, issue?: string) =>
-  `CLAUDE.md Known debt: "${entry}"${issue ? ` (${issue})` : ''}.`
+  `packages/conformance/CLAUDE.md Known debt: "${entry}"${issue ? ` (${issue})` : ''}.`
 
 /** Why each scenario gap exists: the limitation, and the Known debt entry that describes it. */
 export const KNOWN_DEBT = {

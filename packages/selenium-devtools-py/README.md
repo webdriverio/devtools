@@ -340,23 +340,66 @@ was typed into a password field. The page collector replaces the value of every
 `<input type="password">` with `••••` (fixed, so the length does not leak) in
 the DOM it records: the anchor, every `input`/`change` record and every `value`
 attribute mutation. A field a show-password toggle turned into a text input
-stays masked. Every other field is recorded as typed. The `send_keys` row keeps
-the real text, password included, so the Actions list and `transcript.md` show
-what the test typed.
+stays masked. Every other field is recorded as typed.
+
+The same switch redacts the typed password from what the adapter sends: before
+an element's `send_keys` runs, the adapter reads the element's `type` property
+(one driver round trip, capped at 2 s, only for a value of 4 characters or more
+not already known) and, for a password field, adds the typed value to the run's
+redaction set. The `send_keys` row itself, and every frame after it, then
+carries `••••` in its place. Independently, the values of `Authorization`,
+`Proxy-Authorization`, `Cookie` and `Set-Cookie` are replaced in every network
+row's `headers`, `requestHeaders` and `responseHeaders`, each cookie's value in
+a navigation row's `cookies`, and the `value` of every cookie a command returns.
+A read that fails or overruns never stops the command, and counts as a
+password field: the typed value is redacted, since redacting a value that was
+not a password is the safer error, and one warning that names no value is
+logged. After one overrun the session reads no more field types, since the
+abandoned read is still running on it, and what it types afterwards is redacted
+the same way.
 
 | Setting | `enable()` | pytest | ini | env |
 |---|---|---|---|---|
-| Turn password masking off | `mask_inputs=False` | `--devtools-no-mask-inputs` | `devtools_mask_inputs = false` | `DEVTOOLS_MASK_INPUTS=0` |
+| Turn password masking and the automatic redaction off | `mask_inputs=False` | `--devtools-no-mask-inputs` | `devtools_mask_inputs = false` | `DEVTOOLS_MASK_INPUTS=0` |
 | Also mask elements by CSS selector (text and value) | `mask_selectors=[".account-number"]` | `--devtools-mask-selector .account-number` (repeatable) | `devtools_mask_selectors` (one per line) | `DEVTOOLS_MASK_SELECTORS=.a,.b` |
 
 Precedence is the command line, then the ini file, then the environment.
 
-Masking only changes the replayed page. The typed password is still in the
-`send_keys` row, the trace's action events and `transcript.md`; a literal
-credential in your test source reaches the Source tab; console lines, request
-bodies and errors carry whatever the page or the test put there;
-screenshots and screencast frames are pixels; and a password field the page
-turns into a text field before the collector sees it is recorded as typed.
+Not redacted automatically: text typed into a field that is not a password
+field, keys sent through `ActionChains` (they name no field), a password typed
+on a native app, and anything sent before the password was typed, other than
+the test source: a literal credential in it reaches the live Source tab when the
+test's first command runs, and the source is sent again redacted once the
+password is typed, so the tab and the archive carry none of it.
+Screenshots and screencast frames are pixels. List any other value in
+`secrets` (below). A `--devtools-secret` value is dropped from the Run-all and
+rerun commands the dashboard holds, so a rerun spawned from it does not redact
+that value; `--devtools-secret-env` names a variable the rerun inherits.
+
+### Redacting secrets
+
+`secrets` lists more values replaced by `••••` in every frame the adapter
+sends, from the start of the run: command rows and their results and errors,
+console lines and stdout, network URLs, headers and bodies, the DOM and its
+mutations, the A11y captures, the test source and the suite tree. The backend
+builds the trace archive from those frames, so the archive carries none of them
+either. A value inside a longer string is replaced, as are its JSON-escaped,
+URL-encoded, form-encoded and XML-escaped forms (the last is how a native
+app's page source carries it). A prefix of a value is never replaced: a
+password field's own keystrokes are already masked by the page collector. The test and the driver still see
+the real value.
+
+| Setting | `enable()` | pytest | ini | env |
+|---|---|---|---|---|
+| A value | `secrets=["SuperSecretPassword!"]` | `--devtools-secret VALUE` (repeatable) | | |
+| A value read from an environment variable at start | `secrets=[{"env": "LOGIN_PASSWORD"}]` | `--devtools-secret-env LOGIN_PASSWORD` (repeatable) | `devtools_secret_envs` (one name per line) | `DEVTOOLS_SECRET_ENVS=LOGIN_PASSWORD,API_TOKEN` |
+
+The command line wins over the ini file, which wins over the environment. A
+value shorter than 4 characters, or a variable that is not set, is skipped, and
+one warning gives the count of skipped entries, never a value or a name. Pixels, base64 data (an image, or a
+base64 body of 256 characters or more), other encodings such as a `Basic`
+authorization header, and object keys are not redacted; see
+[Secret redaction](../../README.md#-secret-redaction).
 
 ### Parallel runs (`pytest -n`)
 
@@ -456,7 +499,7 @@ bugs:
 
 ## Mobile (Appium)
 
-Appium sessions are captured in live and trace mode. A mobile-browser session is captured like a desktop one; a native app gets commands and screenshots, with no DOM; this adapter reads no page source, so a native trace has no element list or accessibility tree. This adapter decides from the startup capabilities, so a hybrid app's webview half is captured as if it were still native (only the WebdriverIO service follows context switches).
+Appium sessions are captured in live and trace mode. A mobile-browser session is captured like a desktop one; a native app gets commands and screenshots, with no DOM; in trace mode the adapter also reads the app's page source per captured action, and the backend builds each action's element list and accessibility tree from it when it writes the trace. On iOS that read is most of a capture's cost; `DEVTOOLS_A11Y=0` turns it off. This adapter decides from the startup capabilities, so a hybrid app's webview half is captured as if it were still native (only the WebdriverIO service follows context switches).
 
 The demo runs bare `python3`, so from the root of a built checkout of this repo (`pnpm install && pnpm build`) install the adapter into that interpreter, plus the Appium client the desktop examples don't need:
 
@@ -490,6 +533,8 @@ options.set_capability("appium:intercept", True)
 ```
 
 The adapter starts a listener when the session starts and reads what the proxy recorded at most every 2 seconds between commands (each read returns the whole history), and always when each pytest test reports its outcome and when the driver quits, in both live and trace mode. Each request shows its method, URL, status, headers and bodies. The plugin records no timing, so a request is placed at the moment it was first read and shows no duration. Without the plugin the adapter logs a warning and the session runs as usual. This applies to native sessions only; a mobile browser session already captures its network through the page.
+
+Appium 3 only: appium-interceptor 1.0.x declares a peer of `appium@^3.0.1`, so on an Appium 4 server the listener does not start and the warning described above is logged. Stay on Appium 3.x with UiAutomator2 8.x for native network until the plugin supports Appium 4 ([examples/MOBILE.md](https://github.com/webdriverio/devtools/blob/main/examples/MOBILE.md#appium-3-or-appium-4) lists which driver pairs with which Appium).
 
 The plugin supports Android. For HTTPS traffic the app has to trust the certificate the plugin installs on the device, which a release build usually does not (see Android's network security configuration).
 
@@ -531,7 +576,7 @@ moves the page is. Each test's first command with a row in the trace is
 captured even when it reads, so a test that opens with reads has a frame, and
 when reads follow a test's last capture, the test's end takes one more,
 stamped at that capture and replacing it. On a native app the capture is the
-screenshot alone.
+screenshot and the page source.
 
 Without a pushed screencast (a native app, Safari, Firefox) the filmstrip is
 built from these screenshots, so a command that takes no capture can still
@@ -546,7 +591,7 @@ screenshots described above:
 | | Default | Opt out |
 |---|---|---|
 | Dense filmstrip — the screencast frames, carried into the trace instead of a `.webm` | on | `DEVTOOLS_FILMSTRIP=0` |
-| A11y tree + element overlay, read beside each captured command at two extra round trips each | on | `DEVTOOLS_A11Y=0` |
+| A11y tree + element overlay, read beside each captured command at two extra round trips each (one on a native app, the page source) | on | `DEVTOOLS_A11Y=0` |
 | DOM time-travel — the mutation stream the preview iframe already replays | on | — |
 | Stylesheets and fonts the pages used, stored once each by content hash so the replay does not load them from the site (images still do); the collector's reads of them are left out of the network rows | on | `DEVTOOLS_TRACE_RESOURCES=none`, `--devtools-trace-resources none`, ini `devtools_trace_resources = none`, or `enable(trace_resources="none")` |
 

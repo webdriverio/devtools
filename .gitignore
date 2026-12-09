@@ -35,6 +35,7 @@ __pycache__/
 /*.ts
 /*.json
 !/vitest.config.ts
+!/tsup.dts.ts
 !/tsconfig.dts.json
 !/vercel.json
 *.tgz
@@ -66,7 +67,9 @@ coverage/
 /packages/**/*.mjs
 !/packages/*/bin/*.mjs
 
-.claude
+.claude/*
+!.claude/rules/
+!.claude/workflows/
 
 # Local Allure exploration / trace-parity comparison (throwaway — not committed)
 examples/**/allure-results*/

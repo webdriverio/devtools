@@ -17,7 +17,7 @@ import os
 import sys
 import threading
 import weakref
-from typing import Any, List, Optional
+from typing import Any, Dict, List, Optional
 
 from . import (
     assertions,
@@ -27,9 +27,12 @@ from . import (
     element_locators,
     frames,
     interceptor_network,
+    network_replay,
+    network_twins,
     page_resources,
     performance,
     read_value_locators,
+    secret_redaction,
     wait_tracking,
 )
 from ._contract import MAPPED_COMMANDS, READ_ONLY_COMMANDS, SCREENCAST_POLL_INTERVAL_MS
@@ -37,7 +40,7 @@ from .assert_tracer import ScriptAssertionTracer
 from .capturer import SessionCapturer
 from .cdp_screencast import start_push_screencast
 from .collector_source import reset_cache as reset_collector_cache
-from .device import driver_is_native_app, restore_browser_focus
+from .device import driver_is_native_app, native_platform, restore_browser_focus
 from .element_scripts import reset_cache as reset_element_scripts_cache
 from .page_scripts import reset_cache as reset_page_scripts_cache
 from .per_test_capture import PerTestCapture
@@ -74,8 +77,8 @@ _log = logging.getLogger(f"{LOGGER_NAME}.instrumentation")
 # patched_execute skips capturing them as user commands.
 _internal = threading.local()
 
-# User-file paths whose source we've already sent (once per file per run).
-_sources_sent: set = set()
+# User-file sources already sent (once per file per run), kept so a newly learned password can redact them.
+_sources_sent: Dict[str, str] = {}
 
 
 _skip_frames_cache: Optional[tuple] = None
@@ -235,6 +238,29 @@ def _guarded_execute_script(driver: Any) -> Any:
     return run
 
 
+def _note_typed_input(
+    driver: Any, capturer: SessionCapturer, orig_execute: Any, driver_command: str, params: Any
+) -> None:
+    """Before an element's send_keys runs, read its field type, so a password is redacted from its own row on.
+
+    Through the unpatched ``execute``, so the read records no row. A newly learned
+    password re-sends the sources already sent, which the backend replaces by path,
+    so neither the Source tab nor the archive keeps a literal sent before it.
+    """
+    if driver_command != "sendKeysToElement" or not isinstance(params, dict) or driver_is_native_app(driver):
+        return
+
+    def read_type() -> Any:
+        reply = orig_execute(driver, "getElementProperty", {"id": params.get("id"), "name": "type"})
+        return reply.get("value") if isinstance(reply, dict) else reply
+
+    learned = secret_redaction.note_typed_input(
+        params.get("text", params.get("value")), read_type, session=getattr(driver, "session_id", None)
+    )
+    if learned and _sources_sent:
+        capturer.send_sources(dict(_sources_sent))
+
+
 def _capture_source(capturer: SessionCapturer, call_src: Optional[str]) -> None:
     """Send the source of the file a command's ``callSource`` points at (once).
 
@@ -257,7 +283,7 @@ def _capture_source(capturer: SessionCapturer, call_src: Optional[str]) -> None:
         return
     if text is None:
         return
-    _sources_sent.add(path)
+    _sources_sent[path] = text
     capturer.send_sources({path: text})
 
 # Selenium command names that change the document — after these we drain the
@@ -479,6 +505,8 @@ def _capture_action_snapshot(
         snapshot["screenshot"] = shot
     if _page_trees_enabled(driver):
         _read_page_trees(driver, snapshot, timer)
+    elif _state["a11y"] and driver_is_native_app(driver):
+        _read_native_tree(driver, snapshot, timer)
     if snapshot.keys() <= {"timestamp", "command"}:
         return None
     _state["action_snapshots"].append(snapshot)
@@ -512,6 +540,34 @@ def _read_page_trees(
             continue
         if isinstance(value, list) and value:
             snapshot[key] = value
+
+
+def _read_native_tree(
+    driver: Any,
+    snapshot: ActionSnapshot,
+    timer: Optional[capture_timing.CaptureTimer],
+) -> None:
+    """The raw page source, which the backend turns into the element list and A11y text."""
+    source = timer.read("pageSource", _read_page_source, driver) if timer else _read_page_source(driver)
+    if source is None:
+        return
+    snapshot["pageSource"] = source
+    platform = native_platform(getattr(driver, "capabilities", None))
+    if platform is not None:
+        snapshot["platform"] = platform
+
+
+def _read_page_source(driver: Any) -> Optional[str]:
+    # Marked internal: `page_source` routes back through `execute` and would render a row.
+    _internal.active = True
+    try:
+        source = driver.page_source
+    except Exception as exc:  # noqa: BLE001 — a missing pane, not a failed run
+        _log.debug("page source read failed: %s", exc)
+        return None
+    finally:
+        _internal.active = False
+    return source if isinstance(source, str) and source else None
 
 
 def _maybe_capture_action_snapshot(
@@ -646,8 +702,9 @@ def settle_page_resources(capturer: SessionCapturer) -> None:
 
 
 def reset_test_capture() -> None:
-    """Re-arm the initial frame and start the row ledger for the test about to start."""
+    """Re-arm the initial frame, start the row ledger and start replay counting for the test about to start."""
     _state["test"].reset(now_ms())
+    network_replay.start_test()
 
 
 def _begin_screencast_run(entry: Optional[dict], shot: Optional[str] = None) -> None:
@@ -753,8 +810,13 @@ def _flush_page_collector(capturer: SessionCapturer, entry: dict) -> None:
         # otherwise looks the same whether the collector never loaded or the
         # page simply did not change.
         _log.debug("captured %d DOM mutation(s)", len(payload.mutations))
-    if payload.network_requests and not bidi.network_serving(entry.get("network")):
-        capturer.send_network_requests(payload.network_requests)
+    if payload.network_requests:
+        if bidi.network_serving(entry.get("network")):
+            network_twins.fold_page_bodies(
+                entry.get("network"), capturer, payload.network_requests
+            )
+        else:
+            capturer.send_network_requests(payload.network_requests)
     capturer.send_page_resources(payload.page_resources, payload.resource_re_reads)
 
 
@@ -954,6 +1016,9 @@ def _ensure_session_setup(driver: Any, capturer: SessionCapturer) -> Optional[di
         entry["network"] = {}
         if bidi.attach(driver, capturer, entry["network"]):
             _log.info("BiDi attached — capturing console + network")
+        if entry["network"].get("attached"):
+            # Held requests are answered by the network handler; a plain script counts from here, pytest from its test start.
+            network_replay.arm(driver, entry["network"], test_running=not _external_suites)
     except Exception as exc:  # noqa: BLE001 — capture must never break the test
         _log.warning("BiDi attach threw: %s", exc)
     entry["interceptor"] = interceptor_network.start(
@@ -1232,6 +1297,7 @@ def install(
         _capture_source(capturer, src)  # Source tab: send the test file once
         target = element_locators.selector_for_command(driver_command, params)
         poll = wait_tracking.poll_of(driver_command, params, target)
+        _note_typed_input(self, capturer, orig_execute, driver_command, params)
         try:
             result = orig_execute(self, driver_command, params)
         except BaseException as exc:  # capture then re-raise unchanged

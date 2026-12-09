@@ -21,15 +21,24 @@ import {
   WS_SCOPE
 } from '@wdio/devtools-shared'
 import {
+  isDriverNetworkRow,
   isNativeAppSession,
+  isPageCallRow,
   mapCommandToAction,
   sessionHasDocument
 } from '@wdio/devtools-shared'
 import { resolveRunId } from './run-id.js'
+import {
+  redactSecrets,
+  typingReadsPending,
+  whenTypingReadsSettle
+} from './secret-redaction.js'
 import { reattributeDomAnchors } from '@wdio/devtools-trace/trace-mutations'
 import { TestCapture } from './test-capture.js'
 import { nativeAppOf, type NativeApp } from './action-snapshot.js'
 import { PageResourceStore } from './page-resource-store.js'
+import type { ReplayResponder } from './network-replay.js'
+import { NetworkTwinLinker } from './network-twins.js'
 import {
   CONSOLE_METHODS,
   LOG_SOURCES,
@@ -62,6 +71,8 @@ export interface SessionCapturerOptions {
    * which covers the same-run case a process can't flag: the next spec's worker.
    */
   reconnect?: boolean
+  /** False leaves console and stdout/stderr unpatched: a mode that reads no console rows must not buffer them unbounded. */
+  captureOutput?: boolean
 }
 
 type ConsoleMethod = (typeof CONSOLE_METHODS)[number]
@@ -115,6 +126,8 @@ export abstract class SessionCapturerBase {
   commandsLog: CommandLog[] = []
   consoleLogs: ConsoleLog[] = []
   networkRequests: NetworkRequest[] = []
+  /** Set in a rerun that replays a preserved run's recorded responses; told when each test starts. */
+  networkReplay: ReplayResponder | undefined
   mutations: TraceMutation[] = []
   traceLogs: string[] = []
   metadata?: Metadata
@@ -169,8 +182,11 @@ export abstract class SessionCapturerBase {
   }
 
   // ── Construction ────────────────────────────────────────────────────────
+  readonly #captureOutput: boolean
+
   constructor(opts: SessionCapturerOptions = {}) {
     const { hostname, port, reconnect } = opts
+    this.#captureOutput = opts.captureOutput !== false
     if (hostname && port) {
       const query = new URLSearchParams({
         [WORKER_WS_QUERY.runId]: resolveRunId(),
@@ -236,8 +252,13 @@ export abstract class SessionCapturerBase {
       this.notifyDrop(event, 'closed')
       return
     }
+    // A frame sent while a typing read is in flight could carry the password it is about to learn.
+    if (typingReadsPending() || this.#held.length > 0) {
+      this.#hold(event, data)
+      return
+    }
     try {
-      this.ws.send(JSON.stringify({ scope: event, data }))
+      this.ws.send(JSON.stringify({ scope: event, data: redactSecrets(data) }))
     } catch (err) {
       this.notifyDrop(event, 'send-error', err)
     }
@@ -247,6 +268,28 @@ export abstract class SessionCapturerBase {
    *  published. Capped: a dashboard that never connects must not grow this
    *  without bound for the length of a run. */
   #pending: { event: string; data: unknown }[] = []
+
+  /** Frames held while a typing read was in flight, sent in order once it settles, redacted with what it learned. */
+  #held: { event: string; data: unknown }[] = []
+
+  #hold(event: string, data: unknown): void {
+    if (this.#held.length >= SessionCapturerBase.MAX_PENDING_UPSTREAM) {
+      this.notifyDrop(event, 'closed')
+      return
+    }
+    this.#held.push({ event, data })
+    if (this.#held.length === 1) {
+      void whenTypingReadsSettle().then(() => this.#releaseHeld())
+    }
+  }
+
+  #releaseHeld(): void {
+    const held = this.#held
+    this.#held = []
+    for (const { event, data } of held) {
+      this.sendUpstream(event, data)
+    }
+  }
 
   #buffer(event: string, data: unknown): void {
     if (this.#pending.length >= SessionCapturerBase.MAX_PENDING_UPSTREAM) {
@@ -483,19 +526,16 @@ export abstract class SessionCapturerBase {
    * Tags console logs with `source: 'browser'`, pushes each array into the
    * matching local field, and broadcasts via the appropriate WS scopes.
    *
-   * `skipConsoleLogs` / `skipNetworkRequests` opt out when an out-of-band
-   * channel (BiDi) is already delivering those streams — without the gate
-   * the dashboard would see each entry twice. `skipResourceTimingRequests`
-   * drops only the page's Resource Timing entries: a driver-side source
-   * reports the same loads with their headers, while the collector's patched
-   * fetch/XHR rows still carry the bodies nothing else captures.
+   * `skipConsoleLogs` opts out when BiDi already delivers the console, which
+   * would otherwise be listed twice. `driverServesNetwork` drops the page's
+   * Resource Timing entries, which the driver reports with their headers, and
+   * holds a patched fetch/XHR row until its driver row takes its bodies.
    */
   protected processTracePayload(
     payload: CollectorDrainPayload,
     opts: {
       skipConsoleLogs?: boolean
-      skipNetworkRequests?: boolean
-      skipResourceTimingRequests?: boolean
+      driverServesNetwork?: boolean
       /** The command this batch's anchors were CAUSED by, when the caller
        *  observed the document being replaced right after it. Causal knowledge,
        *  so it overrides the timestamp inference below. */
@@ -520,8 +560,12 @@ export abstract class SessionCapturerBase {
       this.sendUpstream('consoleLogs', tagged)
     }
 
-    this.recordNetworkRequests(
-      this.#acceptedNetworkRequests(networkRequests, opts)
+    this.#listNetworkRows(
+      this.#acceptedNetworkRequests(networkRequests, opts).flatMap((req) =>
+        isPageCallRow(req)
+          ? this.#networkTwins.resolvePage(req, !opts.driverServesNetwork)
+          : [req]
+      )
     )
     this.pageResourceStore.ingest(payload)
 
@@ -561,13 +605,23 @@ export abstract class SessionCapturerBase {
 
   /** Lists network rows and sends them in one message; a re-sent id replaces its row, as the dashboard does. */
   recordNetworkRequests(reqs: NetworkRequest[]): void {
-    if (reqs.length === 0) {
+    this.#listNetworkRows(
+      reqs.flatMap((req) =>
+        isDriverNetworkRow(req) ? this.#networkTwins.resolveDriver(req) : [req]
+      )
+    )
+  }
+
+  #networkTwins = new NetworkTwinLinker()
+
+  #listNetworkRows(rows: NetworkRequest[]): void {
+    if (rows.length === 0) {
       return
     }
-    for (const req of reqs) {
-      this.#upsertNetworkRequest(req)
+    for (const row of rows) {
+      this.#upsertNetworkRequest(row)
     }
-    this.sendUpstream('networkRequests', reqs)
+    this.sendUpstream('networkRequests', rows)
   }
 
   /** Row index by request id; checked against the row before use, since adapters also write rows by index. */
@@ -592,17 +646,14 @@ export abstract class SessionCapturerBase {
 
   #acceptedNetworkRequests(
     networkRequests: unknown,
-    opts: {
-      skipNetworkRequests?: boolean
-      skipResourceTimingRequests?: boolean
-    }
+    opts: { driverServesNetwork?: boolean }
   ): NetworkRequest[] {
-    if (opts.skipNetworkRequests || !Array.isArray(networkRequests)) {
+    if (!Array.isArray(networkRequests)) {
       return []
     }
     return (networkRequests as NetworkRequest[]).filter(
       (req) =>
-        !opts.skipResourceTimingRequests ||
+        !opts.driverServesNetwork ||
         req.source !== NETWORK_CAPTURE_SOURCE.RESOURCE_TIMING
     )
   }
@@ -665,6 +716,9 @@ export abstract class SessionCapturerBase {
   // ── Patching (call from subclass constructor) ───────────────────────────
   /** Patch `console.log/info/warn/error` to forward through `onLine`. */
   protected patchConsole(): void {
+    if (!this.#captureOutput) {
+      return
+    }
     CONSOLE_METHODS.forEach((method) => {
       const original = this.#originalConsoleMethods[method]
       console[method] = (...args: unknown[]) => {
@@ -695,6 +749,9 @@ export abstract class SessionCapturerBase {
    * re-entrance when console patching itself writes to stdout.
    */
   protected patchStreams(): void {
+    if (!this.#captureOutput) {
+      return
+    }
     const captureChunk = (raw: string | Uint8Array) => {
       if (this.#isCapturingStream) {
         return
@@ -753,13 +810,20 @@ export abstract class SessionCapturerBase {
     wrap(process.stderr, this.#originalStderrWrite)
   }
 
+  // Unpatched, there is nothing to restore, and writing the construction-time references back would undo a later patch.
   protected restoreConsole(): void {
+    if (!this.#captureOutput) {
+      return
+    }
     CONSOLE_METHODS.forEach((method) => {
       console[method] = this.#originalConsoleMethods[method]
     })
   }
 
   protected restoreStreams(): void {
+    if (!this.#captureOutput) {
+      return
+    }
     // Restoring the pre-patch references — the typed write signature differs
     // slightly from the runtime instance type after `.bind()`, hence the cast
     // through the stream's own `write` member type.

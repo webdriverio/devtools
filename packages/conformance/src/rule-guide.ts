@@ -165,6 +165,20 @@ export const RULE_GUIDE: Record<RuleId, RuleGuide> = {
       "The collector source was injected without core's `loadCollectorSource` (Python: `collector_source_text`), which declares the policy ahead of it, or the input command's arguments were changed before the row was captured.",
     responsibility: 'collector'
   },
+  'typed-password-never-sent': {
+    meaning:
+      'What the test typed into a password field, with no `secrets` configured, reached the dashboard: some frame carries it, raw, encoded or one key per item, or the row that typed it does not carry the placeholder. The backend builds the Python trace from these frames, and the JS adapters write theirs through the same redactor, which `packages/core/tests/secret-redaction.test.ts` proves against a written archive.',
+    cause:
+      "The input command's row was sent before the field's type was read (core `noteTypedInput`, Python `secret_redaction.note_typed_input`), the read was never issued for that command, or a frame was sent around core's `sendUpstream` (Python: `WSClient.send_json`), which redacts every frame.",
+    responsibility: 'transport'
+  },
+  'credential-headers-redacted': {
+    meaning:
+      "A credential reached the dashboard: a network row carries the value the fake's requests send in Authorization or Cookie, or its responses in Set-Cookie, or, where BiDi served headers, no row keeps the Authorization header with the placeholder as its value.",
+    cause:
+      "The network row's header map is stored under a key the redactor does not read (shared `HEADER_KEYS`; Python `redaction_walk.HEADER_KEYS`), input masking is off, or a frame was sent around core's `sendUpstream` (Python: `WSClient.send_json`).",
+    responsibility: 'transport'
+  },
   'one-row-per-browser-action': {
     meaning:
       'The rows do not match what the browser did: a navigation, click or keystroke is missing or appears twice.',
@@ -191,6 +205,20 @@ export const RULE_GUIDE: Record<RuleId, RuleGuide> = {
       'A request row carries less than its source could give, or claims a source the browser never served: with BiDi live it lacks a status or headers; without BiDi it carries neither a status and headers nor the Resource Timing mark.',
     cause:
       "With BiDi live, the driver's events were not subscribed or not folded into the row. Without BiDi, the page's Resource Timing rows were rewritten as if a driver had seen them.",
+    responsibility: 'collector'
+  },
+  'fetch-row-carries-its-body': {
+    meaning:
+      "The row listing a fetch the page made lacks the response body the page's patch read.",
+    cause:
+      "With BiDi live, the page's fetch row was dropped or not folded into the driver's row for the same request, so the driver's row, which never carries a body, is the only one listed.",
+    responsibility: 'collector'
+  },
+  'page-row-carries-its-html': {
+    meaning:
+      'With BiDi live, the row listing a page load lacks the HTML the browser answered it with.',
+    cause:
+      "The adapter registered no WebDriver BiDi data collector when it attached, or did not read the page load's body (network.getData) and list its row again with it.",
     responsibility: 'collector'
   },
   'adapters-agree-on-requests': {

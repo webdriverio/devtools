@@ -3,6 +3,7 @@ import assert from 'node:assert'
 import {
   ASSERT_PATCHED_SYMBOL,
   TRACKED_ASSERT_METHODS,
+  assertionEmitters,
   capturedAssertToCommandLog,
   matcherAssertionToCommandLog,
   patchNodeAssert,
@@ -112,6 +113,30 @@ describe('patchNodeAssert', () => {
     expect(message).toContain("Expected: 'This Is Not The Heading'")
     expect(message).toContain("Received: 'Example Domain'")
     expect(message).not.toContain('ExampleThis')
+  })
+
+  it('leaves the call a plain node:assert while its gate is off, then captures once it is on', () => {
+    const captured: CapturedAssert[] = []
+    let active = false
+    patchNodeAssert(
+      (c) => captured.push(c),
+      undefined,
+      undefined,
+      () => active
+    )
+    const failure = (): string => {
+      try {
+        assert.strict.equal('Example Domain', 'This Is Not The Heading')
+      } catch (err) {
+        return (err as Error).message
+      }
+      return ''
+    }
+    expect(failure()).not.toContain("Expected: 'This Is Not The Heading'")
+    expect(captured).toHaveLength(0)
+    active = true
+    expect(failure()).toContain("Expected: 'This Is Not The Heading'")
+    expect(captured).toHaveLength(1)
   })
 
   it('handles Promise-returning asserts (rejects/doesNotReject)', async () => {
@@ -335,6 +360,69 @@ describe('patchNodeAssert', () => {
       assert.equal(1, 1)
       expect(resolve).not.toHaveBeenCalled()
     })
+  })
+})
+
+describe('assertionEmitters', () => {
+  const call = {
+    command: 'expect.toBe',
+    args: ['Goodbye'],
+    callerStack: 'stack'
+  }
+
+  it('records a pass once, with the command, args and call site it was given', () => {
+    const onCommand = vi.fn()
+    const { passed } = assertionEmitters(call, onCommand)
+    passed()
+    passed()
+    expect(onCommand).toHaveBeenCalledTimes(1)
+    expect(onCommand.mock.calls[0][0]).toMatchObject({
+      command: 'expect.toBe',
+      args: ['Goodbye'],
+      result: 'passed',
+      error: undefined,
+      callSource: USER_FRAME.callSource
+    })
+  })
+
+  it('resolves the target from targetArgs when given', () => {
+    const onCommand = vi.fn()
+    const resolve = vi.fn((args: unknown[]) =>
+      args[0] === 'Welcome' ? 'h1' : undefined
+    )
+    assertionEmitters(
+      { ...call, targetArgs: ['Welcome', 'Goodbye'] },
+      onCommand,
+      resolve
+    ).passed()
+    expect(onCommand.mock.calls[0][0].selector).toBe('h1')
+  })
+
+  it("reads a jest matcher's values and leaves the thrown error untouched when told to", () => {
+    const onCommand = vi.fn()
+    const thrown = Object.assign(
+      new Error('\u001b[31mexpect(received).toBe(expected)\u001b[39m'),
+      { matcherResult: { actual: 'Welcome', expected: 'Goodbye' } }
+    )
+    assertionEmitters({ ...call, rewriteThrown: false }, onCommand).failed(
+      thrown
+    )
+    const row = onCommand.mock.calls[0][0] as CapturedAssert
+    expect(row.result).toEqual({
+      passed: false,
+      actual: 'Welcome',
+      expected: 'Goodbye'
+    })
+    expect(row.error?.message).toBe('expect(received).toBe(expected)')
+    expect(row.error).not.toBe(thrown)
+    expect(thrown.message).toContain('\u001b[31m')
+  })
+
+  it('records nothing for a call user code did not make', () => {
+    vi.mocked(getCallSourceFromStack).mockReturnValue(INTERNAL_FRAME)
+    const onCommand = vi.fn()
+    assertionEmitters(call, onCommand).passed()
+    expect(onCommand).not.toHaveBeenCalled()
   })
 })
 

@@ -79,7 +79,70 @@ describe('captureOrReplaceCommand', () => {
       expect(retried._id).toBe(first._id)
       expect(capturer.commandsLog).toHaveLength(1)
       expect(retried.selector).toBe('#username')
-      expect(retried.startTime).toBe(1_900)
+      // The row keeps its first attempt's start (950), so the retrying stays on it.
+      expect(retried.startTime).toBe(950)
+      expect(retried.timestamp).toBe(2_000)
+    } finally {
+      capturer.cleanup()
+    }
+  })
+
+  it('keeps each call of the same assertion in a loop as a row of its own, and a retry after it unfolded', async () => {
+    const capturer = new SessionCapturer({})
+    const retryTracker = new RetryTracker()
+    const capture = (cmd: CapturedCommand) =>
+      captureOrReplaceCommand({ capturer, retryTracker, test, cmd })
+    try {
+      const assertion = command({
+        command: 'expect.not.toBe',
+        args: [0],
+        result: 'passed',
+        fromElement: false
+      })
+      await capture(command())
+      await capture(assertion)
+      await capture({ ...assertion, timestamp: 2_000 })
+      await capture(command({ timestamp: 3_000 }))
+      expect(capturer.commandsLog.map((row) => row.command)).toEqual([
+        'click',
+        'expect.not.toBe',
+        'expect.not.toBe',
+        'click'
+      ])
+    } finally {
+      capturer.cleanup()
+    }
+  })
+
+  it('stamps the retry attempt on rows captured during a retried attempt only', async () => {
+    const capturer = new SessionCapturer({})
+    const retryTracker = new RetryTracker()
+    const retried = { uid: 'test-1', retries: 1 } as TestStats
+    try {
+      const first = await captureOrReplaceCommand({
+        capturer,
+        retryTracker,
+        test,
+        cmd: command({ command: 'click', selector: '#go' })
+      })
+      const retry = await captureOrReplaceCommand({
+        capturer,
+        retryTracker,
+        test: retried,
+        cmd: command({ command: 'getText', timestamp: 2_000, startTime: 1_900 })
+      })
+      expect(first.attempt).toBeUndefined()
+      expect(retry.attempt).toBe(1)
+      expect(capturer.commandsLog[0].attempt).toBeUndefined()
+      expect(capturer.commandsLog[1].attempt).toBe(1)
+      const folded = await captureOrReplaceCommand({
+        capturer,
+        retryTracker,
+        test: retried,
+        cmd: command({ command: 'getText', timestamp: 2_100, startTime: 2_050 })
+      })
+      expect(capturer.commandsLog).toHaveLength(2)
+      expect(folded.attempt).toBe(1)
     } finally {
       capturer.cleanup()
     }
@@ -269,7 +332,11 @@ describe('captureOrReplaceCommand', () => {
         'waitForElementLocated',
         'findElements'
       ])
-      expect(sent[0]).toMatchObject({ id: opened.id, startTime: 990 })
+      expect(sent[0]).toMatchObject({
+        id: opened.id,
+        startTime: 990,
+        running: true
+      })
       expect(sent[0].timestamp).toBe(990)
       expect(sent[0].error).toBeUndefined()
       expect(sent[1].parentId).toBe(opened.id)
@@ -291,6 +358,8 @@ describe('captureOrReplaceCommand', () => {
         id: opened.id,
         timestamp: 11_000
       })
+      expect(replaced.at(-1)?.running).toBeUndefined()
+      expect(capturer.commandsLog[0].running).toBeUndefined()
       // A later poll-shaped call is the user's own: no fold into the wait's child, and no parent.
       await capture({ ...poll(12_000, '/spec.js:30'), waitScope: undefined })
       expect(capturer.commandsLog).toHaveLength(3)

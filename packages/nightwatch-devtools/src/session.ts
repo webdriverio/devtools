@@ -6,6 +6,7 @@ import {
   collectorDrainExpression,
   drainCollectorWithRecovery,
   errorMessage,
+  foldedStartTime,
   loadInjectableScript,
   NativeNetworkCapture,
   pollUntilReady,
@@ -16,13 +17,16 @@ import {
 import {
   COLLECTOR_INJECT_SCRIPT,
   COLLECTOR_READY_SCRIPT,
-  skipsCapture
+  capturesTrace,
+  skipsCapture,
+  observesPage
 } from '@wdio/devtools-shared'
 import { captureActionSnapshot } from './action-snapshot.js'
 import {
   recaptureAfterNavigation,
   type QueuedPageCapture
 } from './navigation-recapture.js'
+import { recordedTypingArgs } from './helpers/typed-input.js'
 import { nightwatchRunnerId } from './helpers/utils.js'
 import { NAVIGATION_COMMANDS } from './constants.js'
 import {
@@ -175,7 +179,7 @@ export class SessionCapturer extends SessionCapturerBase {
     timestamp: number,
     parentId: number | undefined
   ): void {
-    if (this.traceMode !== 'trace' || !this.#browser) {
+    if (!capturesTrace(this.traceMode) || !this.#browser) {
       return
     }
     // `url()` without a string argument is a getter; it does not navigate.
@@ -286,13 +290,17 @@ export class SessionCapturer extends SessionCapturerBase {
     // Allow the slot to be re-used by a new entry
     this.sentCommandIds.delete(oldId)
 
-    // The retry keeps the row's public `id`, so the dashboard updates the row it already shows.
+    // The retry keeps the row's public `id`, so the dashboard updates the row
+    // it already shows, and its first attempt's start, so the retrying shows.
     const entry = this.#commandEntry(
       command,
       args,
       result,
       error,
-      meta,
+      {
+        ...meta,
+        startTime: foldedStartTime(previous?.startTime, meta.startTime)
+      },
       previous?.id
     )
     this.commandsLog.push(entry)
@@ -312,7 +320,7 @@ export class SessionCapturer extends SessionCapturerBase {
       _id: commandId,
       id: publicId ?? commandId,
       command,
-      args,
+      args: recordedTypingArgs(command, args),
       result,
       // Error objects don't JSON.stringify well.
       error: serializeError(error),
@@ -357,7 +365,8 @@ export class SessionCapturer extends SessionCapturerBase {
       callSource: meta.callSource,
       testUid: meta.testUid,
       selector: meta.selector,
-      parentId: meta.parentId
+      parentId: meta.parentId,
+      running: true
     }
     this.commandsLog.push(entry)
     this.#openRows.add(entry)
@@ -381,6 +390,7 @@ export class SessionCapturer extends SessionCapturerBase {
       this.commandsLog.push(entry)
     }
     const oldTimestamp = entry.timestamp
+    delete entry.running
     entry.result = result
     entry.error = serializeError(error)
     entry.timestamp = timestamp
@@ -443,7 +453,7 @@ export class SessionCapturer extends SessionCapturerBase {
   ): Promise<void> {
     // Polls the page for its own document identity, so there is nothing to
     // poll and nothing to anchor without one.
-    if (this.isNativeAppSession) {
+    if (!observesPage(this.traceMode) || this.isNativeAppSession) {
       return
     }
     const before = this.lastDocumentOrigin
@@ -545,7 +555,7 @@ export class SessionCapturer extends SessionCapturerBase {
    * Inject the WDIO devtools script into the browser page
    */
   async injectScript(browser: NightwatchBrowser) {
-    if (this.isNativeAppSession) {
+    if (!observesPage(this.traceMode) || this.isNativeAppSession) {
       return
     }
     try {
@@ -595,7 +605,11 @@ export class SessionCapturer extends SessionCapturerBase {
    */
   async captureNetworkFromPerformanceLogs(browser: NightwatchBrowser) {
     // BiDi network inspector is the source of truth when attached.
-    if (this.bidiActive || !this.perfLogsRequested) {
+    if (
+      this.bidiActive ||
+      !this.perfLogsRequested ||
+      !observesPage(this.traceMode)
+    ) {
       return
     }
     // Off the queue: a queued `getLog` issued mid-command becomes that command's child and resolves its await early.
@@ -648,6 +662,9 @@ export class SessionCapturer extends SessionCapturerBase {
     forceAnchor = false,
     anchorTimestamp?: number
   ) {
+    if (!observesPage(this.traceMode)) {
+      return
+    }
     // A native app has no document to drain, only the proxy's requests. Inside
     // the method, because the command hook and the navigation proxy both reach it.
     if (this.isNativeAppSession) {
@@ -662,7 +679,7 @@ export class SessionCapturer extends SessionCapturerBase {
 
   /** Rows after the last capture saw a state nothing captured; one more capture, stamped at that capture, shows the test's end. */
   async captureFinalFrame(): Promise<void> {
-    if (this.traceMode !== 'trace') {
+    if (!capturesTrace(this.traceMode)) {
       return
     }
     await this.testCapture.captureEndFrame(
@@ -689,6 +706,9 @@ export class SessionCapturer extends SessionCapturerBase {
 
   /** At a test or scenario end, before its slice is written: the proxy drain there is never throttled. */
   async captureTraceAtTestEnd(browser: NightwatchBrowser) {
+    if (!observesPage(this.traceMode)) {
+      return
+    }
     if (this.isNativeAppSession) {
       await this.nativeNetwork.forward()
       return
@@ -745,7 +765,7 @@ export class SessionCapturer extends SessionCapturerBase {
         withoutLoadsTheLogListed(traceData, listedByLog),
         {
           anchorTimestamp,
-          skipResourceTimingRequests: this.bidiNetworkObserved
+          driverServesNetwork: this.bidiNetworkObserved
         }
       )
       const mutationCount = Array.isArray(

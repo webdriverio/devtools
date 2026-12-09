@@ -38,15 +38,21 @@ one is comparable with a trace from another.
 | `pnpm demo:selenium:mobile`  | Selenium against Appium                                          |
 | `pnpm demo:python:mobile`    | Python against Appium                                            |
 
-`pnpm --filter @wdio/selenium-devtools example:<runner>` runs one Selenium
-runner directly — `example:mocha`, `example:jest`, `example:cucumber`, or
-`example:mocha:allure` for the Allure variant.
+`pnpm --filter @wdio/selenium-devtools example:mocha`, `example:mocha:allure` (the Allure variant), `example:jest` or `example:cucumber` runs one Selenium runner directly.
 
-`DEVTOOLS_MODE=trace` flips a demo to trace mode; the default is live.
+`demo:wdio`, `demo:wdio:mocha`, `demo:selenium`, `demo:python`, `demo:python:login` and `demo:python:pytest` default to live. `demo:nightwatch`, `demo:nightwatch:retry`, the `:mobile` demos, `demo:wdio:native` and the Selenium `example:mocha` and `example:mocha:allure` default to trace; `demo:wdio:retry`, `demo:wdio:retention` and `example:jest` always trace. The JavaScript demos read `DEVTOOLS_MODE=live`, `trace` or `telemetry`; pytest reads only `trace` (the Python adapter has no telemetry mode), `demo:python:mobile` only `live`, and `demo:python` and `demo:python:login` not at all.
 The Python adapter does not read it, so the pytest example's `conftest.py`
 translates it into the plugin's own options.
 `DEVTOOLS_TRACE_GRANULARITY` and `DEVTOOLS_TRACE_POLICY` walk the rest of the
 ladder, so each runner needs only one config.
+
+The demo password is redacted on its own once a test types it into the
+password field. `DEVTOOLS_EXAMPLE_SECRET='SuperSecretPassword!'` also lists it
+in `secrets` for the WebdriverIO mocha, Nightwatch and Selenium Cucumber
+examples, which redacts it from the start of the run, including the login page
+text and the test source a live dashboard receives before the typing. The
+Python adapter reads the same variable through its own setting:
+`DEVTOOLS_SECRET_ENVS=DEVTOOLS_EXAMPLE_SECRET`.
 
 ## Local fixture site
 
@@ -64,7 +70,7 @@ Every desktop login example reads it (WebdriverIO, Nightwatch and Selenium in
 each runner, and both Python login cases; a trailing slash is ignored). Unset,
 they drive the public site as before. `web_form.py` drives selenium.dev's form
 page instead and the mobile examples read `DEVTOOLS_MOBILE_URL`. CI's `examples-smoke` job runs one
-of each in trace mode against the fixture and checks the zips with
+of each, plus the WebdriverIO Cucumber one, in trace mode against the fixture and checks the zips with
 `pnpm smoke:assert`; the expected rows per test live in
 `packages/conformance/smoke/expectations/`, so a change to one of those
 examples' steps updates its expectation file too.

@@ -2,9 +2,9 @@
 //
 // Adapters (service, nightwatch-devtools, selenium-devtools) produce events of
 // these shapes. The backend stores and forwards them. The app consumes them.
-// See ARCHITECTURE.md §2 and CLAUDE.md §2.1.
+// See ARCHITECTURE.md § Packages and CLAUDE.md § Layering.
 
-import type { DeviceInfo } from './device.js'
+import type { DeviceInfo, NativePlatform } from './device.js'
 import type {
   PageResource,
   ResourceReRead,
@@ -31,8 +31,11 @@ export enum TraceType {
 
 export type TestStatus = 'passed' | 'failed' | 'skipped' | 'pending' | 'running'
 
-/** `live` opens the DevTools UI window; `trace` skips it and lets a downstream exporter consume captured state. */
-export type DevToolsMode = 'live' | 'trace'
+/** `live` starts the backend and opens the DevTools UI window. `trace` skips
+ *  both and writes trace zips for a downstream exporter. `telemetry` skips both
+ *  and captures no per-action state: it writes only the artifacts manifest,
+ *  which carries per-test lifecycle, run id and attempt trace context. */
+export type DevToolsMode = 'live' | 'trace' | 'telemetry'
 
 /** `zip` (default) writes a single `trace-<id>.zip`; `ndjson-directory` writes
  *  the same `trace.trace` + `trace.network` + `resources/` layout unpacked
@@ -81,6 +84,13 @@ export interface TestMetadataEntry {
   state?: TestStatus
   attempt?: number
   ancestry?: TestAncestor[]
+  /** Wall-clock epoch ms of the attempt this entry describes. */
+  startTime?: number
+  endTime?: number
+  /** Framework-reported duration, when the runner provides one. */
+  durationMs?: number
+  /** Failure message of the final attempt; absent unless it failed. */
+  error?: string
 }
 
 /** Test metadata keyed by testUid — maps stable test IDs to human-readable
@@ -196,6 +206,8 @@ export interface CommandLog {
   callSource?: string
   screenshot?: string
   testUid?: string
+  /** 0-based retry attempt of `testUid` this row ran in; unset for a first attempt. */
+  attempt?: number
   performance?: PerformanceData
   cookies?: string
   documentInfo?: DocumentInfo
@@ -224,6 +236,8 @@ export interface CommandLog {
   selector?: string
   /** The trace action's `callId` this row was read from; set by the trace reader, and what a player deep link names. */
   callId?: string
+  /** Sent while the command is still executing (a wait, or a page load in WebdriverIO); the row that replaces it when it ends carries none. */
+  running?: boolean
 }
 
 /**
@@ -328,7 +342,9 @@ export interface NetworkRequest {
   cookies?: unknown[]
   status?: number
   statusText?: string
+  /** Epoch ms for every source; a driver row may stamp when its response arrived. */
   timestamp: number
+  /** Per-source clock (epoch, Node's or the page's `performance.now()`, CDP monotonic); compare via `networkRequestWindow`. */
   startTime: number
   endTime?: number
   time?: number
@@ -336,6 +352,7 @@ export interface NetworkRequest {
   initiator?: string
   requestHeaders?: Record<string, string>
   responseHeaders?: Record<string, string>
+  /** Set on a page load whose HTML was read: BiDi's navigation id, or '' where the client did not pass the id on. */
   navigation?: string
   redirectChain?: unknown[]
   children?: NetworkRequest[]
@@ -423,6 +440,14 @@ export const SCREENCAST_DEFAULTS: Required<ScreencastOptions> = {
   maxBufferFrames: 2000
 }
 
+/** A secret named by the environment variable holding it, so a committed config never carries the value. */
+export interface SecretFromEnv {
+  env: string
+}
+
+/** One `secrets` entry: the value itself, or where to read it. */
+export type SecretEntry = string | SecretFromEnv
+
 /**
  * Options every framework adapter accepts. Each adapter's own options interface
  * extends this and adds only its framework-specific fields (e.g. WDIO's
@@ -439,7 +464,8 @@ export interface BaseDevToolsOptions {
   /** Capture node:assert assertions (and framework `expect` matchers where
    *  supported) as first-class commands. Default true. */
   captureAssertions?: boolean
-  /** `live` (default) launches the DevTools UI; `trace` skips it. */
+  /** `live` (default) launches the DevTools UI; `trace` writes zips; `telemetry`
+   *  writes only the artifacts manifest. */
   mode?: DevToolsMode
   /** Trace output layout — `zip` (default) writes a single archive,
    *  `ndjson-directory` unpacks into `trace-<id>/`. Only applies in trace mode. */
@@ -462,15 +488,16 @@ export interface BaseDevToolsOptions {
    *  Off by default; auto-enabled when an Allure reporter is detected (WDIO:
    *  `@wdio/allure-reporter` in config; Selenium: an active `allure-js-commons`
    *  runtime). Nightwatch has no live Allure signal, so it stays opt-in there.
-   *  Only applies in trace mode. */
+   *  Telemetry mode always writes the manifest; otherwise this only applies in
+   *  trace mode. */
   emitArtifactsManifest?: boolean
-  /** Mask the value of password fields in the replayed page (DOM snapshot,
-   *  field state, value mutations). Default true. Command rows always keep
-   *  what the test typed. Live and trace mode alike. */
+  /** Mask password fields in the replayed page and redact typed passwords, credential headers and cookies from what is sent and written. Default true. */
   maskInputs?: boolean
   /** CSS selectors whose matching elements have their text and value masked
    *  in the replayed page too, password or not. Default none. */
   maskSelectors?: string[]
+  /** More values to redact from what is sent and written, each a string or `{ env: 'NAME' }` read at start; under 4 characters ignored with a warning. Default none. */
+  secrets?: SecretEntry[]
   /** `styles` (default) stores the stylesheets and fonts the trace's pages used so replay does not load them from the site; `none` stores nothing. Trace mode only. */
   traceResources?: TraceResourcesMode
 }
@@ -611,7 +638,17 @@ export interface ActionSnapshot {
    *  `snapshotText`, which is what the A11y tab parses; a sender that already
    *  has `snapshotText` never sets it. */
   accessibilityTree?: AccessibilityNode[]
+  /** Raw native page-source XML, for an adapter that captured it but cannot
+   *  parse it. The exporter turns it into `snapshotText` and `elements`; a
+   *  sender that already has those never sets it. */
+  pageSource?: string
+  /** The native platform `pageSource` came from; Android when omitted. */
+  platform?: NativePlatform
 }
+
+/** The field a backend that parses native page sources reads; a backend carries this literal only when it parses them, which the Python adapter's pin check can require. */
+export const ACTION_SNAPSHOT_PAGE_SOURCE_KEY =
+  'pageSource' as const satisfies keyof ActionSnapshot
 
 /** One node of what `accessibilityTreeScript` evaluates to in the page. */
 export interface AccessibilityNode {
@@ -722,6 +759,10 @@ export interface PreservedAttempt {
   /** See note on TraceLog.mutations. */
   mutations: unknown[]
   sources: Record<string, string>
+  /** The browser the preserved test ran on, which decides whether a replayed rerun may hold its page loads. */
+  browserName?: string
+  /** Whether the rerun compared with this baseline was launched to replay the baseline's recorded responses (true) or against the live server (false). A replay the browser cannot intercept (no WebDriver BiDi) reaches the server; the adapter logs that, the backend cannot see it. */
+  networkReplayed?: boolean
 }
 
 // ─── Test reporter stats (nightwatch + selenium adapters) ───────────────────
@@ -759,6 +800,8 @@ export interface TestStats {
   hooks?: unknown[]
   callSource?: string
   order?: number
+  /** Set on a row that stands for a failed hook rather than a test. */
+  hook?: boolean
 }
 
 export interface SuiteStats {

@@ -1,7 +1,6 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import {
   arrayHeadersToObject,
-  attachBidiHandlers,
   buildBidiSinks,
   type BidiSinkTarget,
   loadSeleniumSubmodule,
@@ -13,7 +12,10 @@ import {
   handleBidiResponseCompleted,
   type BidiHandlerSinks
 } from '../src/bidi.js'
+import { attachBidiHandlers } from '../src/bidi-attach.js'
 import type { NetworkRequest } from '@wdio/devtools-shared'
+import { CaptureCallGuard } from '../src/capture-call-guard.js'
+import { PageBodies } from '../src/page-bodies.js'
 
 function makeSinks() {
   const consoleLogs: any[] = []
@@ -372,7 +374,7 @@ describe('handleBidi* under selenium-webdriver dispatch', () => {
     expect(replacements).toEqual([])
   })
 
-  it('moves a redirected request’s row instead of adding one', () => {
+  it('lists a redirect hop as a row of its own beside the hop it followed', () => {
     const { sinks, networkRequests, replacements } = makeSinks()
     const pending = new Map<string, NetworkRequest>()
     handleBidiRequestSent(requestEvent, pending, sinks, silentLog)
@@ -386,21 +388,32 @@ describe('handleBidi* under selenium-webdriver dispatch', () => {
       sinks,
       silentLog
     )
-    expect(networkRequests).toHaveLength(1)
-    expect(replacements).toEqual([
-      { id: 'R1', entry: expect.objectContaining({ url: 'https://x/moved' }) }
+    expect(networkRequests.map((row) => [row.id, row.url])).toEqual([
+      ['R1', 'https://x/'],
+      ['R1#1', 'https://x/moved']
     ])
+    expect(replacements).toEqual([])
   })
 
-  it('moves a redirect hop onto the row its completed hop left', () => {
-    // Chrome completes the 302 before re-sending the request under the same
-    // id; the row left `pending` with it, and a fresh push listed the hop
-    // twice: once finalized, once pending for the rest of the session.
+  // A form submit: the POST answers 303, then the browser loads the page it names under the same request id.
+  it('keeps a form POST and its 303 beside the page it redirected to, each closed on its own answer', () => {
     const { sinks, networkRequests, replacements } = makeSinks()
     const pending = new Map<string, NetworkRequest>()
-    handleBidiRequestSent(requestEvent, pending, sinks, silentLog)
+    handleBidiRequestSent(
+      {
+        ...requestEvent,
+        request: {
+          ...requestEvent.request,
+          url: 'https://x/authenticate',
+          method: 'POST'
+        }
+      },
+      pending,
+      sinks,
+      silentLog
+    )
     handleBidiResponseCompleted(
-      { ...responseEvent, response: { status: 302, headers: [] } },
+      { ...responseEvent, response: { status: 303, headers: [] } },
       pending,
       sinks,
       silentLog
@@ -409,7 +422,82 @@ describe('handleBidi* under selenium-webdriver dispatch', () => {
       {
         ...requestEvent,
         request: { ...requestEvent.request, url: 'https://x/secure' },
+        timestamp: 5,
         redirectCount: 1
+      },
+      pending,
+      sinks,
+      silentLog
+    )
+    handleBidiResponseCompleted(
+      { ...responseEvent, timestamp: 7, redirectCount: 1 },
+      pending,
+      sinks,
+      silentLog
+    )
+    expect(networkRequests.map((row) => row.id)).toEqual(['R1', 'R1#1'])
+    expect(
+      replacements.map(({ id, entry }) => [
+        id,
+        entry.method,
+        entry.url,
+        entry.status
+      ])
+    ).toEqual([
+      ['R1', 'POST', 'https://x/authenticate', 303],
+      ['R1#1', 'GET', 'https://x/secure', 200]
+    ])
+    expect(replacements[1]?.entry.startTime).toBe(5)
+  })
+
+  it('closes each hop on its own answer when the next hop is sent before the last one is answered', () => {
+    const { sinks, networkRequests, replacements } = makeSinks()
+    const pending = new Map<string, NetworkRequest>()
+    handleBidiRequestSent(
+      { ...requestEvent, request: { ...requestEvent.request, method: 'POST' } },
+      pending,
+      sinks,
+      silentLog
+    )
+    handleBidiRequestSent(
+      { ...requestEvent, timestamp: 5, redirectCount: 1 },
+      pending,
+      sinks,
+      silentLog
+    )
+    handleBidiResponseCompleted(
+      {
+        ...responseEvent,
+        redirectCount: 0,
+        response: { status: 303, headers: [] }
+      },
+      pending,
+      sinks,
+      silentLog
+    )
+    handleBidiResponseCompleted(
+      { ...responseEvent, redirectCount: 1 },
+      pending,
+      sinks,
+      silentLog
+    )
+    expect(networkRequests.map((row) => row.id)).toEqual(['R1', 'R1#1'])
+    expect(
+      replacements.map(({ id, entry }) => [id, entry.method, entry.status])
+    ).toEqual([
+      ['R1', 'POST', 303],
+      ['R1#1', 'GET', 200]
+    ])
+  })
+
+  it('keeps one row per chain for a driver whose events carry no redirectCount', () => {
+    const { sinks, networkRequests, replacements } = makeSinks()
+    const pending = new Map<string, NetworkRequest>()
+    handleBidiRequestSent(requestEvent, pending, sinks, silentLog)
+    handleBidiRequestSent(
+      {
+        ...requestEvent,
+        request: { ...requestEvent.request, url: 'https://x/secure' }
       },
       pending,
       sinks,
@@ -417,16 +505,27 @@ describe('handleBidi* under selenium-webdriver dispatch', () => {
     )
     handleBidiResponseCompleted(responseEvent, pending, sinks, silentLog)
     expect(networkRequests).toHaveLength(1)
-    // The row ends on the url the chain landed on, with the final status.
-    expect(replacements.map((r) => r.entry.url)).toEqual([
-      'https://x/',
-      'https://x/secure',
-      'https://x/secure'
+    expect(replacements.at(-1)?.entry).toMatchObject({
+      id: 'R1',
+      url: 'https://x/secure',
+      status: 200
+    })
+  })
+
+  it('replaces the row when the same hop is sent again, keeping its clock', () => {
+    const { sinks, networkRequests, replacements } = makeSinks()
+    const pending = new Map<string, NetworkRequest>()
+    handleBidiRequestSent(requestEvent, pending, sinks, silentLog)
+    handleBidiRequestSent(
+      { ...requestEvent, timestamp: 9 },
+      pending,
+      sinks,
+      silentLog
+    )
+    expect(networkRequests).toHaveLength(1)
+    expect(replacements).toEqual([
+      { id: 'R1', entry: expect.objectContaining({ startTime: 1 }) }
     ])
-    expect(replacements.at(-1)?.entry.status).toBe(200)
-    // The chain's clock is the first hop's, so its duration spans the chain.
-    expect(replacements.at(-1)?.entry.startTime).toBe(1)
-    expect(pending.size).toBe(1)
   })
 
   it('closes a request the browser gave up on as a failure, not a pending row', () => {
@@ -510,7 +609,10 @@ describe('attachNetworkInspector and the socket it reads failures from', () => {
       silentLog
     )
     expect(attached).toBe(true)
-    expect(subscribed).toEqual(['network.fetchError'])
+    expect(subscribed).toEqual([
+      'network.responseStarted',
+      'network.fetchError'
+    ])
     callbacks.request({
       request: { request: 'R1', url: 'https://x/beacon', method: 'GET' },
       timestamp: 1,
@@ -581,8 +683,14 @@ describe('attachBidiHandlers — graceful degradation', () => {
       replaceNetworkRequest: () => {}
     }
     const logs: Array<[string, string]> = []
-    const ok = await attachBidiHandlers({}, sinks, (lvl, msg) =>
-      logs.push([lvl, msg])
+    const ok = await attachBidiHandlers(
+      {},
+      sinks,
+      (lvl, msg) => logs.push([lvl, msg]),
+      new CaptureCallGuard(
+        () => undefined,
+        () => {}
+      )
     )
     expect(ok).toBe(false)
     // Either the submodule was missing OR the inspector attach threw —
@@ -602,7 +710,7 @@ describe('attachNetworkInspector with an inspector that has a fetchError hook', 
     initiator: { type: 'other' }
   })
 
-  it('subscribes through the hook and reads nothing off the socket', async () => {
+  it('subscribes failures through the hook, not the socket', async () => {
     const { sinks, replacements } = makeSinks()
     const callbacks: Record<string, (e: unknown) => void> = {}
     const subscribed: string[] = []
@@ -624,7 +732,7 @@ describe('attachNetworkInspector with an inspector that has a fetchError hook', 
       }
     }
     await attachNetworkInspector({}, async () => inspector, sinks, silentLog)
-    expect(subscribed).toEqual([])
+    expect(subscribed).toEqual(['network.responseStarted'])
     callbacks.request(requestEventFor('R1'))
     // selenium-webdriver hands every network event to every hook's callback.
     callbacks.failure(requestEventFor('R1'))
@@ -678,13 +786,14 @@ describe('attachNetworkInspector with an inspector that has a fetchError hook', 
 describe('buildBidiSinks', () => {
   function makeTarget() {
     const sent: Array<[string, unknown]> = []
+    const recorded: NetworkRequest[][] = []
     const target: BidiSinkTarget = {
       consoleLogs: [],
-      networkRequests: [],
+      recordNetworkRequests: (reqs) => recorded.push(reqs),
       bidiNetworkObserved: false,
       sendUpstream: (event, data) => sent.push([event, data])
     }
-    return { target, sent }
+    return { target, sent, recorded }
   }
   const request = (id: string, url = 'https://x/'): NetworkRequest => ({
     id,
@@ -719,27 +828,82 @@ describe('buildBidiSinks', () => {
     expect(target.consoleLogs).toHaveLength(1)
   })
 
-  it('latches network evidence on a pushed request', () => {
-    const { target, sent } = makeTarget()
+  it('latches network evidence and records a pushed request through the capturer', () => {
+    const { target, recorded } = makeTarget()
     buildBidiSinks(target).pushNetworkRequest(request('a'))
     expect(target.bidiNetworkObserved).toBe(true)
-    expect(target.networkRequests.map((r) => r.id)).toEqual(['a'])
-    expect(sent).toEqual([['networkRequests', [request('a')]]])
+    expect(recorded).toEqual([[request('a')]])
   })
 
-  it('replaces a known request in place and appends an unknown one', () => {
-    const { target } = makeTarget()
-    const sinks = buildBidiSinks(target)
-    sinks.pushNetworkRequest(request('a'))
-    sinks.pushNetworkRequest(request('b'))
-    target.bidiNetworkObserved = false
-    sinks.replaceNetworkRequest('a', request('a', 'https://done/'))
-    sinks.replaceNetworkRequest('c', request('c'))
+  it('records a replacement under the id it replaces', () => {
+    const { target, recorded } = makeTarget()
+    buildBidiSinks(target).replaceNetworkRequest(
+      'a',
+      request('a', 'https://done/')
+    )
     expect(target.bidiNetworkObserved).toBe(true)
-    expect(target.networkRequests.map((r) => [r.id, r.url])).toEqual([
-      ['a', 'https://done/'],
-      ['b', 'https://x/'],
-      ['c', 'https://x/']
+    expect(recorded).toEqual([[request('a', 'https://done/')]])
+  })
+})
+
+describe('attachNetworkInspector with page bodies', () => {
+  it("lists a page load's row again with the HTML the browser kept, and a subresource's never", async () => {
+    const { sinks, replacements } = makeSinks()
+    const callbacks: Record<string, (e: unknown) => void> = {}
+    const inspector = {
+      beforeRequestSent: async (cb: (e: unknown) => void) => {
+        callbacks.request = cb
+      },
+      responseCompleted: async (cb: (e: unknown) => void) => {
+        callbacks.response = cb
+      },
+      fetchError: async () => {}
+    }
+    const getData = vi.fn(async () => ({
+      type: 'string' as const,
+      value: '<h1>Login</h1>'
+    }))
+    const pageBodies = new PageBodies()
+    await pageBodies.start(
+      { addDataCollector: async () => 'c1', getData },
+      silentLog
+    )
+    await attachNetworkInspector(
+      {},
+      async () => inspector,
+      sinks,
+      silentLog,
+      undefined,
+      pageBodies
+    )
+    const sent = (id: string, url: string, navigation: string | null) => ({
+      request: { request: id, url, method: 'GET' },
+      navigation,
+      timestamp: 1
+    })
+    const answered = (id: string, navigation: string | null) => ({
+      request: { request: id },
+      navigation,
+      timestamp: 2,
+      response: {
+        status: 200,
+        mimeType: 'text/html',
+        headers: [{ name: 'Content-Type', value: 'text/html' }]
+      }
+    })
+    callbacks.request(sent('R1', 'https://site.test/login', 'nav-1'))
+    callbacks.request(sent('R2', 'https://site.test/app.css', null))
+    callbacks.response(answered('R1', 'nav-1'))
+    callbacks.response(answered('R2', null))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    expect(getData).toHaveBeenCalledTimes(1)
+    expect(
+      replacements.map(({ id, entry }) => [id, entry.responseBody])
+    ).toEqual([
+      ['R1', undefined],
+      ['R2', undefined],
+      ['R1', '<h1>Login</h1>']
     ])
   })
 })

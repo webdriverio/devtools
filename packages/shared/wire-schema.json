@@ -206,6 +206,16 @@
           "items": {
             "$ref": "#/$defs/AccessibilityNode"
           }
+        },
+        "pageSource": {
+          "type": "string"
+        },
+        "platform": {
+          "type": "string",
+          "enum": [
+            "android",
+            "ios"
+          ]
         }
       },
       "required": [
@@ -223,6 +233,25 @@
       },
       "required": [
         "testUid"
+      ],
+      "additionalProperties": false
+    },
+    "BaselineResponsesResponse": {
+      "type": "object",
+      "properties": {
+        "testUid": {
+          "type": "string"
+        },
+        "responses": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ReplayResponse"
+          }
+        }
+      },
+      "required": [
+        "testUid",
+        "responses"
       ],
       "additionalProperties": false
     },
@@ -300,6 +329,9 @@
         "testUid": {
           "type": "string"
         },
+        "attempt": {
+          "type": "number"
+        },
         "performance": {
           "$ref": "#/$defs/PerformanceData"
         },
@@ -342,6 +374,9 @@
         },
         "callId": {
           "type": "string"
+        },
+        "running": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -954,6 +989,12 @@
           "additionalProperties": {
             "type": "string"
           }
+        },
+        "browserName": {
+          "type": "string"
+        },
+        "networkReplayed": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -1020,6 +1061,47 @@
       "required": [
         "oldTimestamp",
         "command"
+      ],
+      "additionalProperties": false
+    },
+    "ReplayResponse": {
+      "type": "object",
+      "properties": {
+        "method": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        },
+        "occurrence": {
+          "type": "number"
+        },
+        "status": {
+          "type": "number"
+        },
+        "statusText": {
+          "type": "string"
+        },
+        "headers": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "body": {
+          "type": "string"
+        },
+        "pageLoad": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "method",
+        "url",
+        "occurrence",
+        "status",
+        "headers",
+        "body"
       ],
       "additionalProperties": false
     },
@@ -1306,6 +1388,9 @@
         },
         "order": {
           "type": "number"
+        },
+        "hook": {
+          "type": "boolean"
         }
       },
       "required": [

@@ -23,6 +23,17 @@ function makeCapturer(browser?: NightwatchBrowser): SessionCapturer {
 }
 
 describe('SessionCapturer.captureCommand', () => {
+  it("records a typing command's text parts joined", async () => {
+    const cap = makeCapturer()
+    await cap.captureCommand(
+      'setValue',
+      ['#password', ['Super', 'Secret']],
+      undefined,
+      undefined
+    )
+    expect(cap.commandsLog[0].args).toEqual(['#password', 'SuperSecret'])
+  })
+
   it('pushes the entry into commandsLog with a stable _id', async () => {
     const cap = makeCapturer()
     await cap.captureCommand('click', ['#btn'], { ok: true }, undefined)
@@ -110,6 +121,30 @@ describe('SessionCapturer.captureCommand', () => {
       )
     } finally {
       await new Promise<void>((r) => server.close(() => r()))
+    }
+  })
+
+  it('keeps a retried row on its first attempt start, so the retrying stays on it', async () => {
+    const cap = makeCapturer(makeMockBrowser({ sessionId: 'sess-retry' }))
+    try {
+      await cap.captureCommand('getText', ['#flash'], 'first', undefined, {
+        startTime: 1_000,
+        timestamp: 1_100
+      })
+      const firstId = (cap.commandsLog[0] as { _id?: number })._id ?? -1
+      const { entry } = cap.replaceCommand(
+        firstId,
+        'getText',
+        ['#flash'],
+        'last',
+        undefined,
+        { startTime: 9_000, timestamp: 9_100 }
+      )
+      expect(entry.startTime).toBe(1_000)
+      expect(entry.timestamp).toBe(9_100)
+      expect(entry.result).toBe('last')
+    } finally {
+      cap.cleanup()
     }
   })
 

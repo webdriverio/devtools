@@ -744,19 +744,76 @@ describe('SessionCapturer', () => {
         size: 1024
       })
 
-      // Test 2: Request without content-type should be filtered
-      const req2 = createRequestEvent('2', 'https://api.example.com/no-type')
+      // Test 2: a response with no content-type is still listed, typed by its URL
+      const req2 = createRequestEvent('2', 'https://api.example.com/beacon')
       capturer.handleNetworkRequestStarted(req2 as any)
 
-      const res2 = createResponseEvent(
-        '2',
-        'https://api.example.com/no-type',
-        {}
-      )
+      const res2 = createResponseEvent('2', 'https://api.example.com/beacon', {
+        status: 204,
+        statusText: 'No Content'
+      })
       capturer.handleNetworkResponseCompleted(res2 as any)
 
-      // Should still have only 1 request (the first one)
-      expect(capturer.networkRequests).toHaveLength(1)
+      expect(capturer.networkRequests).toHaveLength(2)
+      expect(capturer.networkRequests[1]).toMatchObject({
+        url: 'https://api.example.com/beacon',
+        status: 204,
+        type: 'xhr'
+      })
+    })
+
+    // A login form: the POST is answered 303 with no body, then the browser loads the page it names under the same request id.
+    it('lists a form POST and its redirect beside the page it led to', () => {
+      capturer.handleNetworkRequestStarted(
+        createRequestEvent('7', 'https://site.test/authenticate', 'POST') as any
+      )
+      capturer.handleNetworkResponseCompleted(
+        createResponseEvent('7', 'https://site.test/authenticate', {
+          status: 303,
+          statusText: 'See Other'
+        }) as any
+      )
+      capturer.handleNetworkRequestStarted(
+        createRequestEvent('7', 'https://site.test/secure') as any
+      )
+      capturer.handleNetworkResponseCompleted({
+        ...createResponseEvent('7', 'https://site.test/secure', {
+          contentType: 'text/html'
+        }),
+        redirectCount: 1
+      } as any)
+
+      expect(
+        capturer.networkRequests.map((r) => [r.method, r.url, r.status, r.type])
+      ).toEqual([
+        ['POST', 'https://site.test/authenticate', 303, 'xhr'],
+        ['GET', 'https://site.test/secure', 200, 'document']
+      ])
+      expect(new Set(capturer.networkRequests.map((r) => r.id)).size).toBe(2)
+    })
+
+    it('names a failed redirect hop apart from the hop before it', () => {
+      vi.spyOn(Date, 'now').mockReturnValue(5_000)
+      capturer.handleNetworkRequestStarted(
+        createRequestEvent('8', 'https://site.test/start') as any
+      )
+      capturer.handleNetworkFetchError({
+        request: { request: '8' },
+        errorText: 'net::ERR_ABORTED'
+      })
+      capturer.handleNetworkRequestStarted(
+        createRequestEvent('8', 'https://site.test/next') as any
+      )
+      capturer.handleNetworkFetchError({
+        request: { request: '8' },
+        redirectCount: 1,
+        errorText: 'net::ERR_BLOCKED_BY_CLIENT'
+      })
+      expect(capturer.networkRequests.map((r) => r.id)).toEqual([
+        '5000-8',
+        '5000-8#1'
+      ])
+      vi.restoreAllMocks()
     })
 
     it('should handle multiple concurrent requests', () => {
@@ -1023,8 +1080,52 @@ describe('SessionCapturer', () => {
     })
   })
 
+  describe('a retried read folded into one row', () => {
+    it('keeps the first poll start, so the retrying stays on the row', async () => {
+      const capturer = new SessionCapturer()
+      for (const start of [1_000, 5_000, 9_000]) {
+        await capturer.afterCommand(
+          mockBrowser,
+          'getText' as any,
+          [],
+          'Your username is invalid!',
+          undefined,
+          '/spec.ts:13:5',
+          start
+        )
+      }
+      expect(capturer.commandsLog).toHaveLength(1)
+      expect(capturer.commandsLog[0].startTime).toBe(1_000)
+    })
+  })
+
   describe('coalesceAssertionIntoLastRead', () => {
     const isRead = (c: string) => c === 'getText'
+
+    it('starts the folded row at the matcher start when it began before the read', () => {
+      const capturer = new SessionCapturer()
+      capturer.commandsLog.push({
+        command: 'getText',
+        args: [],
+        timestamp: 10_000,
+        startTime: 1_200,
+        _id: 7
+      } as never)
+
+      capturer.coalesceAssertionIntoLastRead(
+        {
+          command: 'expect.toHaveText',
+          args: ['x'],
+          timestamp: 10_005,
+          startTime: 1_000,
+          result: 'passed'
+        } as never,
+        isRead
+      )
+
+      expect(capturer.commandsLog[0].startTime).toBe(1_000)
+      expect(capturer.commandsLog[0].timestamp).toBe(10_000)
+    })
 
     it('folds the assertion into the trailing matcher read, in place', () => {
       const capturer = new SessionCapturer()
@@ -1221,7 +1322,8 @@ describe('captureTrace and BiDi evidence', () => {
     method: 'POST',
     type: 'fetch',
     timestamp: 3,
-    startTime: 2
+    startTime: 2,
+    responseBody: '{"ok":true}'
   }
   /** A session that advertises BiDi and whose drain answers both rows. */
   const advertisingBrowser = () =>
@@ -1240,14 +1342,35 @@ describe('captureTrace and BiDi evidence', () => {
     expect(capturer.networkRequests.map((r) => r.id)).toEqual(['rt-1', 'p-1'])
   })
 
-  it('drops them once a BiDi network event has arrived, keeping the patched row', async () => {
+  it('drops them once a BiDi network event has arrived, and lists the patched fetch once, on its BiDi row', async () => {
     const capturer = new SessionCapturer()
     capturer.handleNetworkRequestStarted({
-      request: { request: 'req-1', url: 'https://example.com/', method: 'GET' },
-      timestamp: 1
+      request: {
+        request: 'req-1',
+        url: 'https://example.com/api',
+        method: 'POST'
+      },
+      timestamp: 3
     })
     await capturer.captureTrace(advertisingBrowser())
-    expect(capturer.networkRequests.map((r) => r.id)).toEqual(['p-1'])
+    // The service lists its BiDi row on the response, so the patched row waits for it.
+    expect(capturer.networkRequests).toEqual([])
+    capturer.handleNetworkResponseCompleted({
+      request: { request: 'req-1' },
+      response: {
+        status: 200,
+        headers: [
+          {
+            name: 'Content-Type',
+            value: { type: 'string', value: 'application/json' }
+          }
+        ]
+      },
+      timestamp: 9
+    } as never)
+    expect(capturer.networkRequests.map((r) => [r.id, r.responseBody])).toEqual(
+      [['9-req-1', '{"ok":true}']]
+    )
   })
 })
 

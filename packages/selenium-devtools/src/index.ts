@@ -11,6 +11,13 @@ import {
   handleOnCommand
 } from './helpers/commandPostActions.js'
 import { logConfigSummary } from './helpers/configSummary.js'
+import { ScreencastSettings } from './helpers/screencast-options.js'
+import {
+  assertDevToolsMode,
+  ignoredOptionsWarning,
+  startsBackend,
+  observesPage
+} from '@wdio/devtools-shared'
 import { registerProcessHooks } from './helpers/processHooks.js'
 import { patchSelenium } from './driverPatcher.js'
 import { ensureBidiCapability, ensureHeadlessChrome } from './bidi.js'
@@ -55,22 +62,19 @@ import {
   applyConfigureOptions,
   serverLock
 } from './helpers/configure-options.js'
+import { noteTypedIntoElement } from './helpers/typed-input.js'
 import {
   configureInputMasking,
+  configureSecretRedaction,
   RetryTracker,
   errorMessage,
-  requestsInterceptedNetwork,
-  tracePolicyModeWarning
+  requestsInterceptedNetwork
 } from '@wdio/devtools-core'
 import { SeleniumTestArtifacts } from './test-artifacts.js'
 import { claimMochaRootHooks, tryRegisterRunnerHooks } from './runnerHooks.js'
-import { patchNodeAssert } from './assertPatcher.js'
-import {
-  REUSE_ENV,
-  SCREENCAST_DEFAULTS,
-  TEST_STATE,
-  NAVIGATION_COMMANDS
-} from './constants.js'
+import { patchNodeAssert, toCapturedCommand } from './assertPatcher.js'
+import { captureAssertionLibraries } from './assertion-libraries.js'
+import { REUSE_ENV, TEST_STATE, NAVIGATION_COMMANDS } from './constants.js'
 import {
   type ActionSnapshot,
   type CapturedCommand,
@@ -78,7 +82,6 @@ import {
   type MochaRootHooks,
   type RunnerHookCallbacks,
   type ScreencastFrame,
-  type ScreencastOptions,
   type SeleniumDriverLike,
   type TestStats
 } from './types.js'
@@ -119,7 +122,7 @@ class SeleniumDevToolsPlugin {
   // Coalesce internal retries: same {command,args,src} replaces prior entry.
   #retryTracker = new RetryTracker()
   #screencast?: ScreencastRecorder
-  #screencastOptions: ScreencastOptions
+  #screencastSettings: ScreencastSettings
   #actionSnapshots: ActionSnapshot[] = []
   #snapshotCaptures: Promise<void>[] = []
   #sessionId?: string
@@ -165,6 +168,7 @@ class SeleniumDevToolsPlugin {
   #testArtifacts = new SeleniumTestArtifacts()
 
   constructor(options: DevToolsOptions = {}) {
+    assertDevToolsMode(options.mode)
     this.#options = {
       port: options.port ?? 3000,
       hostname: options.hostname ?? 'localhost',
@@ -183,13 +187,11 @@ class SeleniumDevToolsPlugin {
       video: options.video ?? 'off',
       emitArtifactsManifest: options.emitArtifactsManifest,
       maskInputs: options.maskInputs ?? true,
-      maskSelectors: options.maskSelectors ?? []
+      maskSelectors: options.maskSelectors ?? [],
+      secrets: options.secrets ?? []
     }
-    configureInputMasking(this.#options)
-    const policyWarning = tracePolicyModeWarning(
-      options.tracePolicy,
-      this.#options.mode
-    )
+    this.#applyCapturePolicy()
+    const policyWarning = ignoredOptionsWarning(options, this.#options.mode)
     if (policyWarning) {
       log.warn(policyWarning)
     }
@@ -197,21 +199,10 @@ class SeleniumDevToolsPlugin {
     if (options.rerunCommand) {
       this.#rerunManager.configure(options.rerunCommand)
     }
-    // Same gate as DevTools.configure() — direct construction with
-    // `{ mode: 'trace', screencast: { enabled: true } }` would otherwise
-    // bypass the runtime check.
-    if (
-      this.#options.mode === 'trace' &&
-      options.screencast?.enabled === true
-    ) {
-      log.warn('trace mode: ignoring screencast option (live-mode feature)')
-      this.#screencastOptions = { ...SCREENCAST_DEFAULTS }
-    } else {
-      this.#screencastOptions = {
-        ...SCREENCAST_DEFAULTS,
-        ...(options.screencast ?? {})
-      }
-    }
+    this.#screencastSettings = new ScreencastSettings(
+      options.screencast,
+      this.#options.mode
+    )
     // Reuse mode: rerun child inherits the parent's backend host/port.
     if (
       process.env[REUSE_ENV.REUSE] === '1' &&
@@ -238,7 +229,7 @@ class SeleniumDevToolsPlugin {
       headless: this.#options.headless,
       captureScreenshots: this.#options.captureScreenshots,
       rerunCommand: this.#options.rerunCommand,
-      screencast: this.#screencastOptions,
+      screencast: this.#screencastSettings.effective,
       rerunManager: this.#rerunManager
     })
   }
@@ -253,11 +244,10 @@ class SeleniumDevToolsPlugin {
     this.#backendStartPromise = (async () => {
       try {
         this.#logConfigSummary()
-        // Trace mode parity with WDIO launcher gate: skip backend port-bind
-        // entirely — no UI to serve, SessionCapturer WS init is also gated
-        // off in session-lifecycle.ts.
-        if (this.#options.mode === 'trace') {
-          log.info('Trace mode — skipping backend port-bind and UI window')
+        if (!startsBackend(this.#options.mode)) {
+          log.info(
+            `${this.#options.mode} mode — skipping backend port-bind and UI window`
+          )
           this.#backendStarted = true
           return
         }
@@ -277,7 +267,7 @@ class SeleniumDevToolsPlugin {
           )
         }
         this.#backendStarted = true
-        // mode==='trace' returned early above; only live mode reaches here.
+        // Non-live modes returned early above; only live mode reaches here.
         if (this.#options.openUi && !this.#isReuse) {
           this.#openUiWindow()
         }
@@ -292,7 +282,7 @@ class SeleniumDevToolsPlugin {
     if (this.#uiReadyPromise) {
       return this.#uiReadyPromise
     }
-    if (!this.#options.openUi) {
+    if (!this.#options.openUi || !startsBackend(this.#options.mode)) {
       this.#uiReadyPromise = Promise.resolve()
       return this.#uiReadyPromise
     }
@@ -313,7 +303,22 @@ class SeleniumDevToolsPlugin {
     return this.#uiReadyPromise
   }
 
+  // Secrets are read only when they changed, so a later configure() call never repeats their warnings.
+  #applyCapturePolicy(secretsChanged = true): void {
+    configureInputMasking(this.#options)
+    if (secretsChanged) {
+      for (const warning of configureSecretRedaction(
+        this.#options,
+        process.env,
+        (message) => log.warn(message)
+      )) {
+        log.warn(warning)
+      }
+    }
+  }
+
   configure(opts: DevToolsOptions = {}) {
+    assertDevToolsMode(opts.mode)
     if ('rerunCommand' in opts) {
       this.#rerunManager.configure(opts.rerunCommand)
       this.#options.rerunCommand = opts.rerunCommand
@@ -326,17 +331,12 @@ class SeleniumDevToolsPlugin {
       log.warn(warning)
     }
     // A preload already registered keeps the policy it was built with; only sessions started after this see a change.
-    configureInputMasking(this.#options)
-    if (opts.screencast) {
-      if (this.#options.mode === 'trace' && opts.screencast.enabled) {
-        log.warn('trace mode: ignoring screencast option (live-mode feature)')
-      } else {
-        this.#screencastOptions = {
-          ...this.#screencastOptions,
-          ...opts.screencast
-        }
-      }
+    this.#applyCapturePolicy('secrets' in opts || 'maskInputs' in opts)
+    const ignored = ignoredOptionsWarning(opts, this.#options.mode)
+    if (ignored) {
+      log.warn(ignored)
     }
+    this.#screencastSettings.update(opts.screencast, this.#options.mode)
   }
 
   get options() {
@@ -359,7 +359,7 @@ class SeleniumDevToolsPlugin {
         return self.#options
       },
       get screencastOptions() {
-        return self.#screencastOptions
+        return self.#screencastSettings.effective
       },
       get detectedRunner() {
         return DETECTED_RUNNER
@@ -483,6 +483,7 @@ class SeleniumDevToolsPlugin {
   /** Public API: start a marked test. */
   startTest(name: string, meta: StartTestMeta = {}) {
     this.#currentTestStartWallTime = Date.now()
+    this.#sessionCapturer?.networkReplay?.startTest()
     tmStartTest(this.#getInternals(), name, meta)
     recordTraceBoundary(this.#getInternals(), meta.file)
   }
@@ -490,9 +491,9 @@ class SeleniumDevToolsPlugin {
   // Async + awaited by the runner's afterEach so the per-test artifact emit
   // (trace slice + screenshot + video attach) completes while the test is still
   // open; otherwise allure closes the test before attachment() runs.
-  async endTest(state: TestStats['state'] = 'passed') {
+  async endTest(state: TestStats['state'] = 'passed', error?: string) {
     const ended = this.#testManager?.getCurrentTest() ?? null
-    tmEndTest(this.#getInternals(), state)
+    tmEndTest(this.#getInternals(), state, error)
     await settlePageResources(this.#getInternals())
     await captureFinalFrame(this.#getInternals())
     const flushed = flushCurrentTestTrace(this.#getInternals())
@@ -501,13 +502,14 @@ class SeleniumDevToolsPlugin {
 
   startScenario(name: string, meta: StartScenarioMeta = {}) {
     this.#currentTestStartWallTime = Date.now()
+    this.#sessionCapturer?.networkReplay?.startTest()
     tmStartScenario(this.#getInternals(), name, meta)
     recordTraceBoundary(this.#getInternals(), meta.file)
   }
 
-  async endScenario(state: TestStats['state'] = 'passed') {
+  async endScenario(state: TestStats['state'] = 'passed', error?: string) {
     const ended = this.#testManager?.getCurrentTest() ?? null
-    tmEndScenario(this.#getInternals(), state)
+    tmEndScenario(this.#getInternals(), state, error)
     await settlePageResources(this.#getInternals())
     await captureFinalFrame(this.#getInternals())
     const flushed = flushCurrentTestTrace(this.#getInternals())
@@ -534,7 +536,7 @@ class SeleniumDevToolsPlugin {
       actionSnapshots: this.#actionSnapshots,
       frames: this.#screencast?.frames,
       outcomes: this.#testManager?.lastTestOutcomes() ?? [],
-      captureFormat: this.#screencastOptions.captureFormat,
+      captureFormat: this.#screencastSettings.effective.captureFormat,
       testFilePath: this.#testFilePath,
       onArtifact: (a) => this.#artifacts.push(a),
       onLog: (level, msg) => log[level](msg)
@@ -572,7 +574,11 @@ class SeleniumDevToolsPlugin {
   /** Fallback path only: under the preload the destination instrumented itself. */
   async instrumentNavigationTarget() {
     const capturer = this.#sessionCapturer
-    if (!capturer || capturer.preloadRegistered) {
+    if (
+      !observesPage(this.#options.mode) ||
+      !capturer ||
+      capturer.preloadRegistered
+    ) {
       return
     }
     await capturer.injectScript()
@@ -593,6 +599,9 @@ class SeleniumDevToolsPlugin {
    *  front mid-test. Switching to the session's own window handle brings that
    *  window forward, and only that one. */
   async focusForInput() {
+    if (!observesPage(this.#options.mode)) {
+      return
+    }
     const internals = this.#getInternals()
     const driver = internals.driver as
       | (SeleniumDriverLike & {
@@ -699,15 +708,26 @@ const plugin = new SeleniumDevToolsPlugin()
 const patched = patchSelenium({
   onBeforeBuild: (builder) => {
     plugin.noteBuilder(builder)
-    ensureBidiCapability(builder)
+    if (observesPage(plugin.options.mode)) {
+      ensureBidiCapability(builder)
+    }
     if (plugin.options.headless) {
       ensureHeadlessChrome(builder)
     }
   },
   onDriverCreated: (driver) => plugin.onDriverCreated(driver),
   onCommand: (cmd) => plugin.onCommand(cmd),
+  observesPage: () => observesPage(plugin.options.mode),
   afterNavigation: () => plugin.instrumentNavigationTarget(),
   beforeInput: () => plugin.focusForInput(),
+  beforeTyping: (element, args) =>
+    observesPage(plugin.options.mode)
+      ? noteTypedIntoElement(
+          element,
+          args,
+          plugin.sessionCapturer?.isNativeAppSession === true
+        )
+      : Promise.resolve(),
   afterActions: (driver) => plugin.onActionsPerformed(driver),
   // Per-scenario cleanup ONLY here (finalizes that driver's screencast,
   // clears per-driver state). The session-wide teardown — set-finalized,
@@ -726,22 +746,43 @@ if (patched) {
 }
 
 // Patch eagerly (user specs must see the wrappers before they import assert);
-// the gate runs at capture time because DevTools.configure() may arrive later.
-patchNodeAssert((cmd) => {
-  if (plugin.options.captureAssertions) {
-    void plugin.onCommand(cmd)
-  }
+// the gate runs per call because DevTools.configure() may change the mode later.
+patchNodeAssert(
+  (cmd) => {
+    if (plugin.options.captureAssertions) {
+      void plugin.onCommand(cmd)
+    }
+  },
+  () => observesPage(plugin.options.mode)
+)
+
+// Never rewrites the libraries' own errors, so off means unwrapped, unlike node:assert's gate.
+const assertionLibraries = captureAssertionLibraries({
+  record: (cmd) => void plugin.onCommand(toCapturedCommand(cmd)),
+  isActive: () =>
+    observesPage(plugin.options.mode) && plugin.options.captureAssertions
 })
 
 const runnerHookCallbacks: RunnerHookCallbacks = {
-  onTestStart: (name, file, callSource, suiteName, suiteCallSource, attempt) =>
-    plugin.startTest(
+  onTestStart: (
+    name,
+    file,
+    callSource,
+    suiteName,
+    suiteCallSource,
+    attempt
+  ) => {
+    assertionLibraries.forSpecFile(file)
+    return plugin.startTest(
       name,
       buildStartTestMeta(file, callSource, suiteName, suiteCallSource, attempt)
-    ),
+    )
+  },
   // Return the promise so the runner hook awaits the full attach chain.
-  onTestEnd: (state) => plugin.endTest(state === 'pending' ? 'skipped' : state),
+  onTestEnd: (state, error) =>
+    plugin.endTest(state === 'pending' ? 'skipped' : state, error),
   onScenarioStart: (name, file, callSource, featureName, featureCallSource) => {
+    assertionLibraries.forSpecFile(file)
     plugin.startScenario(name, {
       file,
       callSource,
@@ -749,8 +790,8 @@ const runnerHookCallbacks: RunnerHookCallbacks = {
       featureCallSource
     })
   },
-  onScenarioEnd: (state) =>
-    plugin.endScenario(state === 'pending' ? 'skipped' : state),
+  onScenarioEnd: (state, error) =>
+    plugin.endScenario(state === 'pending' ? 'skipped' : state, error),
   onTestRunComplete: () => {
     void plugin.finalizeTestRun()
   }
