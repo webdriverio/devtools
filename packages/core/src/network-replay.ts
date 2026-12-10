@@ -1,10 +1,4 @@
-import {
-  BASELINE_RESPONSES_TIMEOUT_MS,
-  baselineResponsesPath,
-  REUSE_ENV,
-  type BaselineResponsesResponse,
-  type ReplayResponse
-} from '@wdio/devtools-shared'
+import { type ReplayResponse } from '@wdio/devtools-shared'
 
 import {
   BIDI_SETUP_TIMEOUT_MS,
@@ -12,6 +6,11 @@ import {
 } from './capture-call-guard.js'
 import { errorMessage } from './error.js'
 import { networkRowId } from './network-row-id.js'
+import { OrderedReplay, type OrderPage } from './ordered-replay.js'
+import {
+  fetchReplayRecording,
+  type ReplayRecording
+} from './replay-recording.js'
 import type { ReplayedRequests } from './replayed-requests.js'
 import { withTimeout } from './with-timeout.js'
 
@@ -47,6 +46,8 @@ export interface InterceptTransport {
   onBlockedRequest(listener: (blocked: BlockedRequest) => void): void
   provideResponse(params: ProvideResponseParams): Promise<unknown>
   continueRequest(request: string): Promise<unknown>
+  /** BiDi `network.failRequest`, where the client has it; an ordered replay fails a request the recorded run saw fail. */
+  failRequest?(request: string): Promise<unknown>
 }
 
 const keyOf = (method: string, url: string) => `${method.toUpperCase()} ${url}`
@@ -152,49 +153,13 @@ export function blockedRequestOf(params: unknown): BlockedRequest | undefined {
   }
 }
 
-/** The preserved run's responses when this process is a replayed rerun; undefined otherwise or when unreachable. */
-export async function fetchReplayResponses(
-  log: CaptureCallLog,
-  env: NodeJS.ProcessEnv = process.env,
-  fetchImpl: typeof fetch = fetch
-): Promise<ReplayResponse[] | undefined> {
-  const testUid = env[REUSE_ENV.REPLAY_FROM]
-  const host = env[REUSE_ENV.HOST]
-  const port = env[REUSE_ENV.PORT]
-  if (!testUid || !host || !port) {
-    return undefined
-  }
-  try {
-    const res = await fetchImpl(
-      `http://${host}:${port}${baselineResponsesPath(testUid)}`,
-      { signal: AbortSignal.timeout(BASELINE_RESPONSES_TIMEOUT_MS) }
-    )
-    const body = (res.ok ? await res.json() : undefined) as
-      BaselineResponsesResponse | undefined
-    if (!Array.isArray(body?.responses)) {
-      log(
-        'warn',
-        `replay: the backend has no recorded responses (${res.status}); requests go to the server`
-      )
-      return undefined
-    }
-    return body.responses
-  } catch (err) {
-    log(
-      'warn',
-      `replay: could not read the recorded responses (${errorMessage(err)}); requests go to the server`
-    )
-    return undefined
-  }
-}
-
 function answerHeld(
   transport: InterceptTransport,
   responder: ReplayResponder,
   blocked: BlockedRequest,
   log: CaptureCallLog,
   replayed?: ReplayedRequests
-): void {
+): Promise<void> {
   const unanswered = (err: unknown) =>
     log(
       'warn',
@@ -202,20 +167,61 @@ function answerHeld(
     )
   const response = responder.answer(blocked.method, blocked.url)
   if (!response) {
-    transport.continueRequest(blocked.request).catch(unanswered)
-    return
+    return transport.continueRequest(blocked.request).then(() => {}, unanswered)
   }
   // Noted before the answer is sent, so the row it closes is marked whichever socket its events arrive on.
   replayed?.answering(blocked.rowId)
   // A held request must be released either way, so a response the browser refuses goes to the server instead.
-  transport
+  return transport
     .provideResponse(provideResponseParams(blocked.request, response))
     .catch((err) => {
       unanswered(err)
       replayed?.refused(blocked.rowId)
       return transport.continueRequest(blocked.request)
     })
-    .catch(unanswered)
+    .then(() => {}, unanswered)
+}
+
+/** Fails a held request as the recorded run's failed, or lets it through where the client cannot fail one. */
+function failHeld(
+  transport: InterceptTransport,
+  blocked: BlockedRequest,
+  log: CaptureCallLog
+): Promise<void> {
+  const failing = transport.failRequest
+    ? transport.failRequest(blocked.request)
+    : transport.continueRequest(blocked.request)
+  return failing.then(
+    () => {},
+    (err) =>
+      log(
+        'warn',
+        `replay: ${blocked.method} ${blocked.url} was not failed (${errorMessage(err)})`
+      )
+  )
+}
+
+/** Answers each held request from the recording at once, or, in an ordered replay, holds it for its turn. */
+function answerOrHold(
+  transport: InterceptTransport,
+  responder: ReplayResponder,
+  log: CaptureCallLog,
+  replayed?: ReplayedRequests,
+  ordered?: OrderedReplay
+): (blocked: BlockedRequest) => void {
+  return (blocked) => {
+    const now = () => answerHeld(transport, responder, blocked, log, replayed)
+    if (!ordered?.claims(blocked.method, blocked.url)) {
+      void now()
+      return
+    }
+    ordered.hold({
+      method: blocked.method,
+      url: blocked.url,
+      answer: now,
+      fail: () => failHeld(transport, blocked, log)
+    })
+  }
 }
 
 type InterceptState =
@@ -260,12 +266,11 @@ function abandonLateIntercept(
 
 // Held before the id is known: buffered; held by an abandoned intercept: let through.
 function onHeld(
+  answer: (blocked: BlockedRequest) => void,
   transport: InterceptTransport,
-  responder: ReplayResponder,
   log: CaptureCallLog,
   early: BlockedRequest[],
-  current: () => InterceptState,
-  replayed?: ReplayedRequests
+  current: () => InterceptState
 ): (blocked: BlockedRequest) => void {
   return (blocked) => {
     const state = current()
@@ -274,7 +279,7 @@ function onHeld(
       early.push(blocked)
     } else if (blocked.intercepts.includes(ours)) {
       if (state.kind === 'armed') {
-        answerHeld(transport, responder, blocked, log, replayed)
+        answer(blocked)
       } else {
         release(transport, blocked, log)
       }
@@ -289,9 +294,12 @@ export async function armNetworkReplay(
   log: CaptureCallLog,
   pageLoads = true,
   /** Where each answered hop is noted, so the session's capture marks its row `replayed`. */
-  replayed?: ReplayedRequests
+  replayed?: ReplayedRequests,
+  /** In an ordered replay: holds each request the recording answered in order until its turn. */
+  ordered?: OrderedReplay
 ): Promise<boolean> {
   replayed?.clear()
+  const answer = answerOrHold(transport, responder, log, replayed, ordered)
   const urls = responder.urls(pageLoads)
   if (!pageLoads && responder.pageLoadUrlCount() > 0) {
     log(
@@ -306,9 +314,7 @@ export async function armNetworkReplay(
   // Listening before the intercept exists, so a request held before its id is known waits here rather than forever.
   let state: InterceptState = { kind: 'arming' }
   const early: BlockedRequest[] = []
-  transport.onBlockedRequest(
-    onHeld(transport, responder, log, early, () => state, replayed)
-  )
+  transport.onBlockedRequest(onHeld(answer, transport, log, early, () => state))
   const adding = transport.addIntercept(addInterceptParams(urls))
   const id = await withTimeout(adding, BIDI_SETUP_TIMEOUT_MS, undefined).catch(
     (err) => {
@@ -330,9 +336,7 @@ export async function armNetworkReplay(
   early
     .splice(0)
     .filter((blocked) => blocked.intercepts.includes(id))
-    .forEach((blocked) =>
-      answerHeld(transport, responder, blocked, log, replayed)
-    )
+    .forEach(answer)
   log(
     'info',
     `replay: serving ${urls.length} recorded URL(s) from the preserved run`
@@ -342,7 +346,9 @@ export async function armNetworkReplay(
 
 /** One responder per process, since the backend numbers a suite's calls across tests whichever driver made them. */
 export class NetworkReplaySession {
+  #recording: Promise<ReplayRecording | undefined> | undefined
   #responder: Promise<ReplayResponder | undefined> | undefined
+  #ordered: OrderedReplay | undefined
   /** Every intercept this process added. An intercept belongs to the browser session, not the connection that added it, so one left behind holds the requests of whatever runs next in that session. */
   #intercepts: { transport: InterceptTransport; id: string }[] = []
 
@@ -356,8 +362,8 @@ export class NetworkReplaySession {
     /** The session's capturer's record of answered hops (`SessionCapturerBase.replayedRequests`). */
     replayed?: ReplayedRequests
   ): Promise<ReplayResponder | undefined> {
-    this.#responder ??= fetchReplayResponses(log).then((responses) =>
-      responses ? new ReplayResponder(responses) : undefined
+    this.#responder ??= this.#recordingOf(log).then((recording) =>
+      recording ? new ReplayResponder(recording.responses) : undefined
     )
     const responder = await this.#responder
     if (!responder) {
@@ -383,7 +389,8 @@ export class NetworkReplaySession {
         responder,
         log,
         pageLoads,
-        replayed
+        replayed,
+        this.#ordered
       )
     } else {
       log(
@@ -392,6 +399,40 @@ export class NetworkReplaySession {
       )
     }
     return responder
+  }
+
+  #recordingOf(log: CaptureCallLog): Promise<ReplayRecording | undefined> {
+    this.#recording ??= fetchReplayRecording(log)
+    return this.#recording
+  }
+
+  /**
+   * Before the collector is injected: when the preserved run recorded its order, readies this session's pages to
+   * replay in it, so `start` holds the requests it answered until their turn. Called again for a reloaded session.
+   */
+  async prepareOrdered(
+    page: OrderPage,
+    log: CaptureCallLog
+  ): Promise<OrderedReplay | undefined> {
+    const order = (await this.#recordingOf(log))?.order
+    if (!order) {
+      return undefined
+    }
+    const ordered = (this.#ordered ??= new OrderedReplay(order, log))
+    if (await ordered.armPage(page)) {
+      return ordered
+    }
+    // Never armed, so nothing is held yet: its requests are answered at once. A reloaded session that fails keeps the
+    // replay, which still answers in order what its earlier session holds.
+    if (!ordered.armed) {
+      this.#ordered = undefined
+    }
+    return undefined
+  }
+
+  /** The ordered replay this process runs, once `prepareOrdered` found an order. */
+  get ordered(): OrderedReplay | undefined {
+    return this.#ordered
   }
 
   #tracked(transport: InterceptTransport): InterceptTransport {
@@ -407,6 +448,7 @@ export class NetworkReplaySession {
 
   /** Removes every intercept this process added, so a browser session that outlives it (a kept session) serves the next run from the server. */
   async stop(log: CaptureCallLog): Promise<void> {
+    await this.#ordered?.stop()
     const intercepts = this.#intercepts.splice(0)
     await Promise.all(
       intercepts.map(({ transport, id }) =>
@@ -437,6 +479,20 @@ export function startNetworkReplay(
   replayed?: ReplayedRequests
 ): Promise<ReplayResponder | undefined> {
   return processReplay.start(transportOf, log, testRunning, pageLoads, replayed)
+}
+
+/** In a replayed rerun of a run that recorded its order: readies the session's pages to replay in it (see
+ *  `NetworkReplaySession.prepareOrdered`). Before the collector's preload, so the replay's runs ahead of it. */
+export function prepareOrderedReplay(
+  page: OrderPage,
+  log: CaptureCallLog
+): Promise<OrderedReplay | undefined> {
+  return processReplay.prepareOrdered(page, log)
+}
+
+/** The process's ordered replay, when one is running. */
+export function orderedReplay(): OrderedReplay | undefined {
+  return processReplay.ordered
 }
 
 /** At the end of a replayed run: removes the intercepts it added, which would otherwise outlive the run in a session kept open. */

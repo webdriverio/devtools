@@ -1,0 +1,317 @@
+import {
+  compareOrderPlace,
+  orderReplayPreload,
+  type OrderEvent,
+  type OrderReplayResult,
+  type OrderReplayStep,
+  type OrderedCommand,
+  type PageSeq,
+  type ReplayOrder
+} from '@wdio/devtools-shared'
+
+import type { CaptureCallLog } from './capture-call-guard.js'
+import { errorMessage } from './error.js'
+
+/** The page calls an ordered replay makes, through whichever client the framework drives. */
+export interface OrderPage {
+  /** Runs one step in the page (`ORDER_REPLAY_EXPRESSION`); undefined when the page gave no valid answer. */
+  step(step: OrderReplayStep): Promise<OrderReplayResult | undefined>
+  /** Registers a document-start script ahead of the collector's; resolves to its id. */
+  addPreloadScript(functionDeclaration: string): Promise<string>
+  removePreloadScript(id: string): Promise<unknown>
+}
+
+/** A request held at the intercept, and how to let it go. */
+export interface HeldRequest {
+  method: string
+  url: string
+  /** Answers it from the recording (or lets it through when the recording has no answer for it); settles once sent. */
+  answer(): Promise<void>
+  /** Fails it, as the recorded run's request failed. */
+  fail(): Promise<void>
+}
+
+/** How long a replay waits for the page to make a request it is about to answer, or to reach a new document. */
+const REQUEST_WITHIN_MS = 1000
+const POLL_MS = 5
+const DOC_POLL_MS = 50
+const RELEASED = 'released'
+const LEFT = 'its page was left'
+
+const isAnswer = (event: OrderEvent) =>
+  event.kind === 'answer' || event.kind === 'answer-failed'
+/** How many recorded commands ahead a replayed command is looked for, past rows the run folded or did not place. */
+const COMMAND_LOOKAHEAD = 5
+
+/** Whether a command keeps polling the page until something happens: events recorded while it ran are released
+ *  while it waits, rather than after it. */
+export function waitsOnPage(command: string): boolean {
+  return /^waitFor[A-Z]/.test(command) || command === 'waitUntil'
+}
+
+const requestKey = (method: string, url: string) =>
+  `${method.toUpperCase()} ${url.split('#')[0]}`
+
+const sleep = (ms: number) =>
+  new Promise<void>((resolve) => setTimeout(resolve, ms))
+
+const describeEvent = (event: OrderEvent) =>
+  event.kind === 'answer' || event.kind === 'answer-failed'
+    ? `${event.kind} ${event.method} ${event.url}`
+    : event.kind === 'input'
+      ? `input ${event.input ?? ''} on ${event.target ?? 'the page'}`
+      : `${event.kind} ${event.made ?? '?'}`
+
+/**
+ * Replays a recorded run in its recorded order (loose mode). Each fetch or XHR the recording answered is held at the
+ * intercept; before each test command, every event the page saw before that command in the recording is released
+ * one at a time (an answer given, a timer or frame fired, an input awaited), each once the page has settled after the
+ * last. What the replay cannot follow (a request the page never makes, a timer it never sets) is skipped and noted.
+ */
+export class OrderedReplay {
+  readonly #events: OrderEvent[]
+  readonly #commands: OrderedCommand[]
+  readonly #answered: ReadonlySet<string>
+  readonly #log: CaptureCallLog
+  #page: OrderPage | undefined
+  #next = 0
+  #commandAt = 0
+  /** Where the running command's recorded window ends: the next recorded command's place. */
+  #windowEnd: PageSeq | undefined
+  #held = new Map<string, HeldRequest[]>()
+  #queue: Promise<void> = Promise.resolve()
+  #released = 0
+  #skipped: string[] = []
+  #preloads: { page: OrderPage; id: string }[] = []
+  /** Each recorded document's stand-in in the replay, and the replay's documents already standing for one. */
+  #docs = new Map<number, number>()
+  #pageDocs = new Set<number>()
+
+  constructor(order: ReplayOrder, log: CaptureCallLog) {
+    this.#events = [...order.events].sort(compareOrderPlace)
+    this.#commands = order.commands
+    this.#log = log
+    this.#answered = new Set(
+      this.#events
+        .filter(isAnswer)
+        .map((e) => requestKey(e.method ?? 'GET', e.url ?? ''))
+    )
+  }
+
+  /** Whether a page of this replay was switched to replay mode. */
+  get armed(): boolean {
+    return this.#preloads.length > 0
+  }
+
+  /** Switches the session's future documents to replay mode, ahead of the collector's own preload. */
+  async armPage(page: OrderPage): Promise<boolean> {
+    this.#page = page
+    try {
+      const id = await page.addPreloadScript(orderReplayPreload())
+      this.#preloads.push({ page, id })
+      return true
+    } catch (err) {
+      this.#log(
+        'warn',
+        `ordered replay: could not prepare the page (${errorMessage(err)}); responses are replayed without their order`
+      )
+      return false
+    }
+  }
+
+  /** Whether a held request is one the recording answered in its order, so it waits for its turn. */
+  claims(method: string, url: string): boolean {
+    return this.#answered.has(requestKey(method, url))
+  }
+
+  hold(request: HeldRequest): void {
+    const key = requestKey(request.method, request.url)
+    const queue = this.#held.get(key) ?? []
+    queue.push(request)
+    this.#held.set(key, queue)
+  }
+
+  /** Before a top-level command: releases what the recording's page saw before this command started. */
+  beforeCommand(command: string): Promise<void> {
+    const at = this.#commands
+      .slice(this.#commandAt, this.#commandAt + COMMAND_LOOKAHEAD)
+      .findIndex((recorded) => recorded.command === command)
+    if (at < 0) {
+      this.#windowEnd = undefined
+      return Promise.resolve()
+    }
+    const index = this.#commandAt + at
+    this.#commandAt = index + 1
+    const place = this.#commands[index].pageSeq
+    this.#windowEnd = this.#commands[index + 1]?.pageSeq ?? {
+      doc: place.doc,
+      seq: Number.POSITIVE_INFINITY
+    }
+    return this.#serially(() => this.#releaseThrough(place, false))
+  }
+
+  /** While a command waits on the page: releases what the recording's page saw while it ran, up to the next input,
+   *  which only the command after it can cause. */
+  whileWaiting(): Promise<void> {
+    const end = this.#windowEnd
+    return end
+      ? this.#serially(() => this.#releaseThrough(end, true))
+      : Promise.resolve()
+  }
+
+  /** At a test's end: answers every request still held, so none is left waiting on a turn that will not come. */
+  releaseHeld(): void {
+    for (const queue of this.#held.values()) {
+      queue.splice(0).forEach((held) => void held.answer())
+    }
+  }
+
+  /** At the run's end: logs what the replay released and skipped, and removes its preload from every session. */
+  async stop(): Promise<void> {
+    this.releaseHeld()
+    const skipped = this.#skipped.length
+    this.#log(
+      'info',
+      `ordered replay: released ${this.#released} recorded event(s) in order${skipped > 0 ? `, skipped ${skipped} the replay did not reach` : ''}`
+    )
+    await Promise.all(
+      this.#preloads
+        .splice(0)
+        .map(({ page, id }) => page.removePreloadScript(id).catch(() => {}))
+    )
+  }
+
+  #serially(work: () => Promise<void>): Promise<void> {
+    const run = this.#queue.then(work, work)
+    this.#queue = run.catch(() => {})
+    return run
+  }
+
+  async #releaseThrough(place: PageSeq, stopAtInput: boolean): Promise<void> {
+    while (this.#next < this.#events.length) {
+      const event = this.#events[this.#next]
+      if (compareOrderPlace(event, place) > 0) {
+        return
+      }
+      if (stopAtInput && event.kind === 'input') {
+        return
+      }
+      this.#next++
+      await this.#release(event)
+    }
+  }
+
+  async #release(event: OrderEvent): Promise<void> {
+    const page = this.#page
+    if (!page) {
+      return
+    }
+    const doc = await this.#pageDocOf(page, event)
+    const outcome =
+      doc === undefined
+        ? 'no page of the replay took its page’s place'
+        : await this.#releaseIn(page, event, doc).catch(errorMessage)
+    if (outcome === RELEASED) {
+      this.#released++
+    } else {
+      // An answer the replay could not place still has to reach the page, or its request waits until the test ends.
+      if (isAnswer(event)) {
+        void this.#heldNow(event)?.answer()
+      }
+      this.#skip(event, outcome)
+    }
+  }
+
+  /** Releases one event in the replay's document `doc`; `RELEASED`, or why it was skipped. */
+  async #releaseIn(
+    page: OrderPage,
+    event: OrderEvent,
+    doc: number
+  ): Promise<string> {
+    let result: OrderReplayResult | undefined
+    if (isAnswer(event)) {
+      const expected = await page.step({ step: 'expect', event, doc })
+      if (expected && expected.doc !== doc) {
+        return LEFT
+      }
+      const held = await this.#take(event)
+      if (!held) {
+        return 'the page never made the request'
+      }
+      // Sent before the page is asked about it: ChromeDriver runs a BiDi command only once a classic one returns.
+      await (event.kind === 'answer' ? held.answer() : held.fail())
+      result = await page.step({ step: 'settle', event, doc })
+    } else if (event.kind === 'input') {
+      result = await page.step({
+        step: 'settle',
+        event,
+        nth: this.#inputIndex(event),
+        doc
+      })
+    } else {
+      result = await page.step({ step: 'fire', event, doc })
+    }
+    if (result?.seen) {
+      return RELEASED
+    }
+    return result && result.doc !== doc ? LEFT : 'the page did not see it'
+  }
+
+  /**
+   * The replay's document that stands for the recorded event's: the first one the page reports for it that stands for
+   * no earlier recorded document. A page still on an earlier document (a navigation not finished) is asked again.
+   */
+  async #pageDocOf(
+    page: OrderPage,
+    event: OrderEvent
+  ): Promise<number | undefined> {
+    const mapped = this.#docs.get(event.doc)
+    if (mapped !== undefined) {
+      return mapped
+    }
+    const deadline = Date.now() + REQUEST_WITHIN_MS
+    for (;;) {
+      const reported = await page
+        .step({ step: 'expect', event })
+        .catch(() => undefined)
+      if (reported && !this.#pageDocs.has(reported.doc)) {
+        this.#docs.set(event.doc, reported.doc)
+        this.#pageDocs.add(reported.doc)
+        return reported.doc
+      }
+      if (Date.now() > deadline) {
+        return undefined
+      }
+      await sleep(DOC_POLL_MS)
+    }
+  }
+
+  /** Which input of its document the event was: the page counts its own inputs the same way. */
+  #inputIndex(event: OrderEvent): number {
+    return this.#events.filter(
+      (e) => e.kind === 'input' && e.doc === event.doc && e.seq < event.seq
+    ).length
+  }
+
+  #heldNow(event: OrderEvent): HeldRequest | undefined {
+    return this.#held
+      .get(requestKey(event.method ?? 'GET', event.url ?? ''))
+      ?.shift()
+  }
+
+  async #take(event: OrderEvent): Promise<HeldRequest | undefined> {
+    const deadline = Date.now() + REQUEST_WITHIN_MS
+    for (;;) {
+      const held = this.#heldNow(event)
+      if (held || Date.now() > deadline) {
+        return held
+      }
+      await sleep(POLL_MS)
+    }
+  }
+
+  #skip(event: OrderEvent, why: string): void {
+    this.#skipped.push(describeEvent(event))
+    this.#log('warn', `ordered replay: skipped ${describeEvent(event)}: ${why}`)
+  }
+}

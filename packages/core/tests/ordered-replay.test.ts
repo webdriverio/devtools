@@ -1,0 +1,281 @@
+import { describe, it, expect, vi } from 'vitest'
+import type {
+  OrderEvent,
+  OrderReplayStep,
+  ReplayOrder
+} from '@wdio/devtools-shared'
+
+import {
+  OrderedReplay,
+  waitsOnPage,
+  type HeldRequest,
+  type OrderPage
+} from '../src/ordered-replay.js'
+
+const DOC = 1_800_000_000_000
+const USER = 'http://127.0.0.1:4570/user'
+const SETTINGS = 'http://127.0.0.1:4570/settings'
+
+const answer = (seq: number, url: string): OrderEvent => ({
+  doc: DOC,
+  seq,
+  t: seq * 10,
+  kind: 'answer',
+  method: 'GET',
+  url,
+  call: 0
+})
+const timer = (seq: number, made: number): OrderEvent => ({
+  doc: DOC,
+  seq,
+  t: seq * 10,
+  kind: 'timer',
+  made
+})
+const click = (seq: number): OrderEvent => ({
+  doc: DOC,
+  seq,
+  t: seq * 10,
+  kind: 'input',
+  input: 'click'
+})
+
+/** The racy page's recording where /settings answered first and the button was clicked before /user answered. */
+const RACE: ReplayOrder = {
+  events: [timer(1, 0), answer(2, SETTINGS), click(3), answer(4, USER)],
+  commands: [
+    { command: 'waitForEnabled', pageSeq: { doc: DOC, seq: 0 } },
+    { command: 'click', pageSeq: { doc: DOC, seq: 2 } },
+    { command: 'getText', pageSeq: { doc: DOC, seq: 4 } }
+  ]
+}
+
+/** The replay's own document, which reports its `timeOrigin` rather than the recording's. */
+const PAGE_DOC = 1_900_000_000_000
+
+function fakePage(pageDoc = () => PAGE_DOC) {
+  const steps: string[] = []
+  const page = {
+    step: vi.fn(async ({ step, event, nth, doc }: OrderReplayStep) => {
+      const own = pageDoc()
+      if (doc !== undefined && doc !== own) {
+        return { seen: false, settled: false, doc: own }
+      }
+      // The document probe a replay makes before a document's first event is not one of its steps.
+      if (doc !== undefined) {
+        steps.push(
+          `${step} ${event.kind}${event.url ? ` ${new URL(event.url).pathname}` : ''}${nth === undefined ? '' : ` #${nth}`}`
+        )
+      }
+      return { seen: true, settled: true, doc: own }
+    }),
+    addPreloadScript: vi.fn(async () => 'preload-1'),
+    removePreloadScript: vi.fn(async () => undefined)
+  } satisfies OrderPage
+  return { page, steps }
+}
+
+function held(url: string, log: string[]): HeldRequest {
+  return {
+    method: 'GET',
+    url,
+    answer: vi.fn(async () => {
+      log.push(`answer ${new URL(url).pathname}`)
+    }),
+    fail: vi.fn(async () => {
+      log.push(`fail ${new URL(url).pathname}`)
+    })
+  }
+}
+
+const log = vi.fn()
+
+describe('waitsOnPage', () => {
+  it('is true for the waits that poll the page, false for other commands', () => {
+    expect(waitsOnPage('waitForEnabled')).toBe(true)
+    expect(waitsOnPage('waitUntil')).toBe(true)
+    expect(waitsOnPage('waitForExist')).toBe(true)
+    expect(waitsOnPage('click')).toBe(false)
+    expect(waitsOnPage('waitress')).toBe(false)
+  })
+})
+
+describe('OrderedReplay', () => {
+  it('claims only the requests the recording answered in its order', () => {
+    const replay = new OrderedReplay(RACE, log)
+    expect(replay.claims('get', USER)).toBe(true)
+    expect(replay.claims('GET', `${SETTINGS}#top`)).toBe(true)
+    expect(replay.claims('POST', USER)).toBe(false)
+    expect(replay.claims('GET', 'http://127.0.0.1:4570/app.js')).toBe(false)
+  })
+
+  it('switches the page to replay mode with a preload of its own, removed at the end', async () => {
+    const replay = new OrderedReplay(RACE, log)
+    const { page } = fakePage()
+    expect(await replay.armPage(page)).toBe(true)
+    expect(page.addPreloadScript).toHaveBeenCalledWith(
+      expect.stringContaining('__wdioReplayOrder')
+    )
+    await replay.stop()
+    expect(page.removePreloadScript).toHaveBeenCalledWith('preload-1')
+  })
+
+  it('releases each event before the command it preceded, in recorded order, and holds what came after', async () => {
+    const replay = new OrderedReplay(RACE, log)
+    const { page, steps } = fakePage()
+    await replay.armPage(page)
+    const sent: string[] = []
+    replay.hold(held(USER, sent))
+    replay.hold(held(SETTINGS, sent))
+
+    await replay.beforeCommand('waitForEnabled')
+    expect(steps).toEqual([])
+    // The wait polls: what the page saw while it ran is released, up to the click only the next command causes.
+    await replay.whileWaiting()
+    expect(steps).toEqual([
+      'fire timer',
+      'expect answer /settings',
+      'settle answer /settings'
+    ])
+    expect(sent).toEqual(['answer /settings'])
+
+    await replay.beforeCommand('click')
+    await replay.whileWaiting()
+    expect(sent).toEqual(['answer /settings'])
+
+    await replay.beforeCommand('getText')
+    expect(steps.slice(3)).toEqual([
+      'settle input #0',
+      'expect answer /user',
+      'settle answer /user'
+    ])
+    expect(sent).toEqual(['answer /settings', 'answer /user'])
+  })
+
+  it('finds a command past rows the recording did not place, and releases nothing for one it never ran', async () => {
+    const replay = new OrderedReplay(RACE, log)
+    const { page, steps } = fakePage()
+    await replay.armPage(page)
+    replay.hold(held(SETTINGS, []))
+    replay.hold(held(USER, []))
+    await replay.beforeCommand('saveScreenshot')
+    expect(steps).toEqual([])
+    await replay.beforeCommand('click')
+    expect(steps).toEqual([
+      'fire timer',
+      'expect answer /settings',
+      'settle answer /settings'
+    ])
+  })
+
+  it('skips and notes a request the page never makes, and answers what is still held at the test end', async () => {
+    vi.useFakeTimers()
+    try {
+      const notes = vi.fn()
+      const replay = new OrderedReplay(RACE, notes)
+      const { page } = fakePage()
+      await replay.armPage(page)
+      const sent: string[] = []
+      replay.hold(held(USER, sent))
+      const releasing = replay.beforeCommand('click')
+      await vi.advanceTimersByTimeAsync(2000)
+      await releasing
+      expect(notes).toHaveBeenCalledWith(
+        'warn',
+        expect.stringContaining(
+          'skipped answer GET http://127.0.0.1:4570/settings: the page never made the request'
+        )
+      )
+      replay.releaseHeld()
+      expect(sent).toEqual(['answer /user'])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('fails a request the recording saw fail', async () => {
+    const failed: OrderEvent = { ...answer(1, USER), kind: 'answer-failed' }
+    const replay = new OrderedReplay(
+      {
+        events: [failed],
+        commands: [{ command: 'getText', pageSeq: { doc: DOC, seq: 1 } }]
+      },
+      log
+    )
+    const { page } = fakePage()
+    await replay.armPage(page)
+    const sent: string[] = []
+    replay.hold(held(USER, sent))
+    await replay.beforeCommand('getText')
+    expect(sent).toEqual(['fail /user'])
+  })
+
+  it('follows the page to its next document, and skips what a document it left still had to see', async () => {
+    const notes = vi.fn()
+    const NEXT = DOC + 9000
+    const replay = new OrderedReplay(
+      {
+        events: [timer(1, 0), answer(2, USER), { ...timer(1, 0), doc: NEXT }],
+        commands: [
+          { command: 'click', pageSeq: { doc: DOC, seq: 1 } },
+          { command: 'getTitle', pageSeq: { doc: NEXT, seq: 1 } }
+        ]
+      },
+      notes
+    )
+    let pageDoc = PAGE_DOC
+    const { page, steps } = fakePage(() => pageDoc)
+    await replay.armPage(page)
+    const sent: string[] = []
+    await replay.beforeCommand('click')
+    expect(steps).toEqual(['fire timer'])
+    // The click navigated before /user was answered: its request is still held and is let go, not left waiting.
+    replay.hold(held(USER, sent))
+    pageDoc = PAGE_DOC + 1
+    await replay.beforeCommand('getTitle')
+    expect(steps).toEqual(['fire timer', 'fire timer'])
+    expect(sent).toEqual(['answer /user'])
+    expect(notes).toHaveBeenCalledWith(
+      'warn',
+      'ordered replay: skipped answer GET http://127.0.0.1:4570/user: its page was left'
+    )
+  })
+
+  it('notes an event the page reports it did not see', async () => {
+    const notes = vi.fn()
+    const replay = new OrderedReplay(
+      {
+        events: [timer(1, 3)],
+        commands: [{ command: 'getText', pageSeq: { doc: DOC, seq: 1 } }]
+      },
+      notes
+    )
+    const { page } = fakePage()
+    await replay.armPage(page)
+    page.step
+      .mockResolvedValueOnce({ seen: true, settled: true, doc: PAGE_DOC })
+      .mockResolvedValueOnce({ seen: false, settled: false, doc: PAGE_DOC })
+    await replay.beforeCommand('getText')
+    await replay.stop()
+    expect(notes).toHaveBeenCalledWith(
+      'warn',
+      'ordered replay: skipped timer 3: the page did not see it'
+    )
+    expect(notes).toHaveBeenCalledWith(
+      'info',
+      'ordered replay: released 0 recorded event(s) in order, skipped 1 the replay did not reach'
+    )
+  })
+
+  it('replays nothing in order when the page cannot be prepared', async () => {
+    const notes = vi.fn()
+    const replay = new OrderedReplay(RACE, notes)
+    const { page } = fakePage()
+    page.addPreloadScript.mockRejectedValueOnce(new Error('no BiDi'))
+    expect(await replay.armPage(page)).toBe(false)
+    expect(notes).toHaveBeenCalledWith(
+      'warn',
+      expect.stringContaining('could not prepare the page (no BiDi)')
+    )
+  })
+})
