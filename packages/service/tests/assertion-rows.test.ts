@@ -442,6 +442,7 @@ describe('AssertionTracker — a plain-value failure after the session was repla
         ({ ...mockBrowser, takeScreenshot }) as unknown as WebdriverIO.Browser,
       getTestUid: () => 'test-1',
       getStepUid: () => undefined,
+      waitConditionId: () => undefined,
       sessionReplaced: () => true,
       options: { mode: 'trace' },
       actionSnapshots: []

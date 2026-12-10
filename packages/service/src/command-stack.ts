@@ -48,6 +48,24 @@ export function isServiceWork(): boolean {
   return serviceWork.getStore() === true
 }
 
+/** The row id of the `waitUntil` whose condition is running: WDIO's timer polls the condition from timers it set, which keep this context. */
+const waitCondition = new AsyncLocalStorage<number>()
+
+/** The condition, run each time inside the context of the wait with row id `waitId`. */
+export function withinWaitCondition<A extends unknown[], R>(
+  condition: (...args: A) => R,
+  waitId: number
+): (...args: A) => R {
+  return function (this: unknown, ...args: A): R {
+    return waitCondition.run(waitId, () => condition.apply(this, args))
+  }
+}
+
+/** The row id of the wait whose condition the current code runs in, if any. */
+export function waitConditionId(): number | undefined {
+  return waitCondition.getStore()
+}
+
 const noop = () => {}
 
 /** The service's own command hooks still running: one outliving its test holds WDIO's hook flag into the next test's first command. */

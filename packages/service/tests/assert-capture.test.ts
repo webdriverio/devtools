@@ -443,3 +443,15 @@ describe('plainMatcherFailureToCommandLog', () => {
     ).toBeUndefined()
   })
 })
+
+describe('specElementSelector', () => {
+  it("names a spec element's selector and nothing else", async () => {
+    const { specElementSelector } = await import('../src/assert-capture.js')
+    expect(
+      specElementSelector({ selector: '#a', waitForExist: () => true })
+    ).toBe('#a')
+    expect(specElementSelector({ selector: '#a' })).toBeUndefined()
+    expect(specElementSelector('#a')).toBeUndefined()
+    expect(specElementSelector(null)).toBeUndefined()
+  })
+})

@@ -1,9 +1,16 @@
-// Owns the expect-webdriverio matcher lifecycle for the WDIO worker: the matcher
-// nesting depth and the pending-matcher state machine that turns a matcher call
-// into a single trace row. Pure CommandLog shaping lives in ./assert-capture.
+// Owns the expect matcher lifecycle for the WDIO worker: the matcher nesting
+// depth and the pending-matcher state machine that turns an expect-webdriverio
+// matcher call into a single trace row, and the rows of jest matchers on plain
+// values. Pure CommandLog shaping lives in ./assert-capture.
 
 import logger from '@wdio/logger'
-import { errorMessage } from '@wdio/devtools-core'
+import {
+  capturedAssertToCommandLog,
+  claimMatcherCall,
+  errorMessage,
+  runningMatcherCall,
+  type CapturedAssert
+} from '@wdio/devtools-core'
 import {
   capturesTrace,
   observesPage,
@@ -33,6 +40,8 @@ export interface AssertionTrackerContext {
   getBrowser: () => WebdriverIO.Browser | undefined
   getTestUid: () => string | undefined
   getStepUid: () => string | undefined
+  /** The row id of the `waitUntil` whose condition is running the current code, if any. */
+  waitConditionId: () => number | undefined
   /** Whether the session the test's last action ran on was replaced since (a hook's `reloadSession`), so its page is gone. */
   sessionReplaced: () => boolean
   options: ServiceOptions
@@ -64,6 +73,11 @@ export class AssertionTracker {
   /** Messages of the failing matcher rows recorded for the current test: the error that ends it gets no second row when it is one of them. */
   #recordedFailures = new Set<string>()
 
+  /** Failing plain-value rows by message, recorded without the page: the one whose error ends the test gets it then. */
+  #awaitingPage = new Map<string, CommandLog>()
+  /** Per wait, the rows its condition's `expect` calls wrote, by call site, which the next poll replaces. Kept per wait, so a wait nested in a condition does not reset its outer wait's. */
+  #waitPolls = new Map<number, Map<string, CommandLog>>()
+
   constructor(ctx: AssertionTrackerContext) {
     this.#ctx = ctx
   }
@@ -86,6 +100,73 @@ export class AssertionTracker {
     this.#assertionDepth = 0
     this.#pendingAssertion = undefined
     this.#recordedFailures.clear()
+    this.#awaitingPage.clear()
+    this.#waitPolls.clear()
+  }
+
+  /**
+   * The row of a jest matcher on a plain value (`expect(text).toMatch(/x/)`),
+   * which fires none of expect-webdriverio's hooks, recorded when it settles.
+   * It is written at once, so it keeps its place among the test's commands,
+   * without a screenshot: a page capture issued from inside the spec's call
+   * would itself become a command row. A failure gets its page at test end.
+   */
+  recordPlainMatcher(cmd: CapturedAssert): void {
+    if (!this.#capturing()) {
+      return
+    }
+    const entry = capturedAssertToCommandLog(cmd, this.#ctx.getTestUid())
+    entry.stepUid = this.#ctx.getStepUid()
+    if (this.#replacedWaitPoll(entry)) {
+      return
+    }
+    const message = entry.error && failureMessageOf(entry.error)
+    if (message) {
+      this.#recordedFailures.add(message)
+    }
+    // A hookless expect-webdriverio matcher (given its own options) folds into the read its call made, as a hooked one does.
+    const capturer = this.#ctx.getCapturer()
+    const call = runningMatcherCall()
+    if (
+      call &&
+      capturer.coalesceAssertionIntoLastRead(
+        entry,
+        isMatcherReadCommand,
+        false,
+        call
+      )
+    ) {
+      return
+    }
+    capturer.captureExpectCommand(entry)
+    if (message) {
+      this.#awaitingPage.set(message, entry)
+    }
+  }
+
+  /**
+   * A `waitUntil` condition that throws is polled again, so each `expect` in it runs once per poll. Such a row nests
+   * under the wait, and the next poll's row from the same call site replaces it. The wait's error reports a timeout,
+   * so these rows are not failures awaiting the test's end. Returns true when the row was written here.
+   */
+  #replacedWaitPoll(entry: CommandLog): boolean {
+    const waitId = this.#ctx.waitConditionId()
+    if (waitId === undefined) {
+      return false
+    }
+    const rows = this.#waitPolls.get(waitId) ?? new Map<string, CommandLog>()
+    this.#waitPolls.set(waitId, rows)
+    entry.parentId = waitId
+    const signature = `${entry.command}@${entry.callSource ?? ''}`
+    const capturer = this.#ctx.getCapturer()
+    const previous = rows.get(signature)
+    if (previous) {
+      capturer.replaceExpectCommand(previous, entry)
+    } else {
+      capturer.captureExpectCommand(entry)
+    }
+    rows.set(signature, entry)
+    return true
   }
 
   /**
@@ -100,6 +181,8 @@ export class AssertionTracker {
     matcherName: string
     expectedValue?: unknown
   }): void {
+    // This matcher's row is this hook's, not the jest expect wrapper's.
+    claimMatcherCall()
     if (!this.#capturing()) {
       return
     }
@@ -128,6 +211,7 @@ export class AssertionTracker {
    * this reliable hook: no `#assertionDepth`, no stack-frame detection.
    */
   async afterAssertion(params: ExpectAssertion): Promise<void> {
+    claimMatcherCall()
     if (!this.#capturing()) {
       return
     }
@@ -164,6 +248,12 @@ export class AssertionTracker {
 
   /** Records an assertion row of its own, with the screenshot and trace snapshot an action row gets, unless its session's page is gone. */
   async #recordFreshRow(entry: CommandLog, capturePage = true): Promise<void> {
+    await this.#capturePage(entry, capturePage)
+    this.#ctx.getCapturer().captureMatcherCommand(entry)
+  }
+
+  /** Gives a row the screenshot and trace snapshot an action row gets. */
+  async #capturePage(entry: CommandLog, capturePage: boolean): Promise<void> {
     const browser = capturePage ? this.#ctx.getBrowser() : undefined
     if (browser && !isAppiumSession(browser)) {
       try {
@@ -184,14 +274,26 @@ export class AssertionTracker {
         this.#ctx.actionSnapshots
       )
     }
-    this.#ctx.getCapturer().captureMatcherCommand(entry)
+  }
+
+  /** The page for the plain-value row whose failure ended the test, sent as a replacement of the row already written. */
+  async #completeFailedRow(entry: CommandLog): Promise<void> {
+    // Mocha runs afterEach hooks first: one that reloaded the session left a page this assertion never saw.
+    if (this.#ctx.sessionReplaced()) {
+      return
+    }
+    await this.#capturePage(entry, true)
+    if (entry.screenshot !== undefined) {
+      this.#ctx.getCapturer().sendReplaceCommand(entry.timestamp, entry)
+    }
   }
 
   /** Route a test/step failure to assertion capture. A matcher that hard-threw
    *  (element never resolved) left an armed pendingAssertion because
    *  afterAssertion never fired — synthesize its failing expect row. A failed
-   *  `expect` on a plain value fires no hook at all, so its row is made from the
-   *  error. Any other failure just marks the last action with the error. */
+   *  `expect` on a plain value fires no hook: the row the expect wrapper wrote
+   *  gets its page, and one it did not see is made from the error. Any other
+   *  failure just marks the last action with the error. */
   async handleOutcome(error: unknown): Promise<void> {
     if (!this.#capturing()) {
       return
@@ -203,6 +305,11 @@ export class AssertionTracker {
     const message = failureMessageOf(error)
     if (message !== undefined && this.#recordedFailures.has(message)) {
       // The matcher that ended the test already has its failing row.
+      const row = this.#awaitingPage.get(message)
+      this.#awaitingPage.delete(message)
+      if (row) {
+        await this.#completeFailedRow(row)
+      }
       return
     }
     const plainMatcher = plainMatcherFailureToCommandLog(

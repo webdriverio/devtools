@@ -24,7 +24,11 @@ import {
 } from '@wdio/devtools-core'
 import { TypedInputReads } from './typed-input.js'
 import { getAllureSink } from './allure.js'
-import { wireAssertCapture, type ExpectAssertion } from './assert-capture.js'
+import {
+  wireSpecExpect,
+  wireAssertCapture,
+  type ExpectAssertion
+} from './assert-capture.js'
 import { AssertionTracker } from './assertion-tracker.js'
 import {
   cucumberScenarioUid,
@@ -99,6 +103,8 @@ import {
   HooksInFlight,
   isServiceWork,
   runAsServiceWork,
+  waitConditionId,
+  withinWaitCondition,
   type CommandFrame
 } from './command-stack.js'
 
@@ -153,6 +159,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
       getBrowser: () => this.#browser,
       getTestUid: () => this.#currentTestUid,
       getStepUid: () => this.#currentStepUid,
+      waitConditionId,
       sessionReplaced: () =>
         this.#lastActionSessionId !== undefined &&
         this.#browser?.sessionId !== this.#lastActionSessionId,
@@ -339,6 +346,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
         () => this.#currentTestUid
       )
     }
+    this.#captureSpecExpect()
 
     /**
      * Block until injection completes BEFORE any test commands.
@@ -493,6 +501,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     pickle?: { uri?: string; name?: string; astNodeIds?: readonly string[] }
   }) {
     this.resetStack()
+    this.#captureSpecExpect()
     this.#currentTestStartWallTime = Date.now()
     this.#sessionCapturer?.networkReplay?.startTest()
     this.#awaitingInitialCapture = true
@@ -530,6 +539,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
   /** Mocha/Jasmine hook: the beforeScenario equivalent for file-based specs. */
   beforeTest(test?: { file?: string; title?: string; fullTitle?: string }) {
     this.resetStack()
+    this.#captureSpecExpect()
     this.#currentTestStartWallTime = Date.now()
     this.#sessionCapturer?.networkReplay?.startTest()
     this.#awaitingInitialCapture = true
@@ -703,6 +713,12 @@ export default class DevToolsHookService implements Services.ServiceInstance {
       outcomes: uid ? this.#attemptTracker.forTest(uid, attempt) : [],
       attach
     })
+  }
+
+  #captureSpecExpect() {
+    wireSpecExpect(this.#options, (cmd) =>
+      this.#assertionTracker.recordPlainMatcher(cmd)
+    )
   }
 
   /** expect-webdriverio matcher hooks — delegated to the assertion tracker. */
@@ -892,6 +908,10 @@ export default class DevToolsHookService implements Services.ServiceInstance {
         : { parentId: this.#commandStack.parentId })
     })
     this.#commandStack.open(frame, id, frames, args)
+    // WDIO calls the command with this same array: the condition then runs in the wait's context, so an `expect` it polls nests here.
+    if (command === 'waitUntil' && typeof args[0] === 'function') {
+      args[0] = withinWaitCondition(args[0] as (...a: unknown[]) => unknown, id)
+    }
   }
 
   /** Shows a page-changing command in the live dashboard as soon as it starts: it waits on the page, which can take seconds. */
