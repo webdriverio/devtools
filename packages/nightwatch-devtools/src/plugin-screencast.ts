@@ -96,6 +96,11 @@ export class PluginScreencast {
     return accumulatedScreencastFrames(this.#accumulated, this.recorder)
   }
 
+  /** The frames kept from finalized recorders, which a written trace slice frees from. */
+  get accumulated(): ScreencastFrame[] {
+    return this.#accumulated
+  }
+
   /** Drain the live recorder into the run buffer, then stop and clear it. The
    *  drain has to precede the stop: `finalizeCurrentScreencast` nulls the
    *  recorder, and with it the only reference to its frames. */

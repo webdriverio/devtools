@@ -251,6 +251,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
       capturer: this.#sessionCapturer,
       actionSnapshots: this.#actionSnapshots,
       screencastFrames: this.#screencast.filmstripFramesForExport(),
+      accumulatedFrames: this.#screencast.accumulatedFrames,
       sessionId: browser.sessionId,
       capabilities: browser.capabilities,
       testMetadata: this.#testMetadata,
