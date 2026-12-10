@@ -102,3 +102,54 @@ describe('NetworkRequestCollector with an OrderRecorder', () => {
     ])
   })
 })
+
+describe('OrderRecorder: what page code sees', () => {
+  it('records an XHR answer at DONE, before the page handler added after open runs', () => {
+    const order = new OrderRecorder()
+    new NetworkRequestCollector(order)
+    const xhr = new XMLHttpRequest()
+    xhr.open('GET', 'http://127.0.0.1/user')
+    let seenByPage = -1
+    xhr.addEventListener('load', () => {
+      seenByPage = order.getArtifacts().length
+    })
+    Object.defineProperty(xhr, 'status', { value: 200, configurable: true })
+    xhr.send()
+    Object.defineProperty(xhr, 'readyState', { value: 4, configurable: true })
+    xhr.dispatchEvent(new Event('readystatechange'))
+    xhr.dispatchEvent(new Event('load'))
+    expect(seenByPage).toBe(1)
+    expect(order.getArtifacts()).toEqual([
+      expect.objectContaining({
+        kind: 'answer',
+        url: 'http://127.0.0.1/user',
+        call: 0
+      })
+    ])
+  })
+
+  it("resolves a relative URL against the document's base, once, when the request is made", () => {
+    const base = document.createElement('base')
+    base.href = 'http://127.0.0.1/api/'
+    document.head.append(base)
+    try {
+      const order = new OrderRecorder()
+      const ordered = order.callOf('GET', 'user')
+      history.pushState({}, '', '/elsewhere/')
+      order.answered('GET', ordered, true)
+      expect(order.getArtifacts()[0].url).toBe('http://127.0.0.1/api/user')
+    } finally {
+      base.remove()
+    }
+  })
+
+  it('calls an animation-frame callback with window as this, as browsers do', async () => {
+    new OrderRecorder()
+    const self = await new Promise<unknown>((resolve) =>
+      window.requestAnimationFrame(function (this: unknown) {
+        resolve(this)
+      })
+    )
+    expect(self).toBe(window)
+  })
+})

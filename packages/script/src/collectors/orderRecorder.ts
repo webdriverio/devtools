@@ -26,13 +26,20 @@ function documentId(): number {
     : 0
 }
 
-/** A request URL as the browser sends it: the page may write it relative (`/user`), a replay matches it absolute. */
+/** A request URL as the browser sends it, resolved against the document's base (`<base href>` included) the moment
+ *  the request is made: the page may write it relative (`user`), a replay matches it absolute. */
 function absoluteUrl(url: string): string {
   try {
-    return new URL(url, window.location.href).href
+    return new URL(url, document.baseURI).href
   } catch {
     return url
   }
+}
+
+/** A request's identity for its answer: its absolute URL and which call to that method and URL it was. */
+export interface OrderedCall {
+  url: string
+  call: number
 }
 
 function describeTarget(target: EventTarget | null): string | undefined {
@@ -82,19 +89,20 @@ export class OrderRecorder {
     return { doc: this.#doc, seq: this.#seq }
   }
 
-  /** The call number the next answer to `METHOD URL` gets; read when the request is made. */
-  callOf(method: string, url: string): number {
-    const key = `${method} ${absoluteUrl(url)}`
+  /** A request's absolute URL and call number, taken once when it is made and reused for its answer. */
+  callOf(method: string, url: string): OrderedCall {
+    const absolute = absoluteUrl(url)
+    const key = `${method} ${absolute}`
     const call = this.#calls.get(key) ?? 0
     this.#calls.set(key, call + 1)
-    return call
+    return { url: absolute, call }
   }
 
-  answered(method: string, url: string, call: number, ok: boolean): void {
+  answered(method: string, request: OrderedCall, ok: boolean): void {
     this.#record(ok ? 'answer' : 'answer-failed', {
       method,
-      url: absoluteUrl(url),
-      call
+      url: request.url,
+      call: request.call
     })
   }
 
@@ -154,7 +162,7 @@ export class OrderRecorder {
         let id = 0
         id = realFrame.call(window, (time: number) => {
           self.#record('frame', { timer: id })
-          callback(time)
+          callback.call(window, time)
         })
         return id
       }, realFrame)
