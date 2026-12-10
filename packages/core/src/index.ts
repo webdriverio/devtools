@@ -61,6 +61,7 @@ export * from './bidi-started-response.js'
 export * from './bidi-attach.js'
 export * from './bidi-preload.js'
 export * from './network-row-id.js'
+export * from './replayed-requests.js'
 export {
   ANSI_REGEX,
   CONSOLE_METHODS,

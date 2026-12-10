@@ -407,6 +407,11 @@ export const compareStyles = css`
   .net-status {
     font-weight: 700;
   }
+  .net-cell .marker.replayed {
+    margin-left: 0;
+    color: var(--vscode-charts-blue);
+    background: color-mix(in srgb, var(--vscode-charts-blue) 16%, transparent);
+  }
   .net-position {
     color: var(--vscode-descriptionForeground);
   }

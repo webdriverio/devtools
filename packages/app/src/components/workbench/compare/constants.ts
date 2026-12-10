@@ -32,6 +32,11 @@ export const NETWORK_DIFFERENCE_TITLE: Record<NetworkDifference, string> = {
   missing: 'Only one run made this request'
 }
 
+/** Marks a request a replayed rerun answered from the preserved run's recording (`NetworkRequest.replayed`). */
+export const REPLAYED_REQUEST_LABEL = 'replayed'
+export const REPLAYED_REQUEST_TITLE =
+  "Answered from the baseline's recording; this request did not reach the server"
+
 export function buildPopoutFeatures() {
   return `width=${POPOUT_WINDOW.width},height=${POPOUT_WINDOW.height},${POPOUT_WINDOW.features}`
 }

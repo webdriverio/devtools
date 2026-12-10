@@ -370,6 +370,8 @@ export interface NetworkRequest {
   source?: NetworkCaptureSource
   /** When the browser reported the request starting, epoch ms on the browser's own clock; set by driver-side sources only. */
   wallTime?: number
+  /** Set when a replayed rerun answered this request from the preserved run's recording, so it never reached the server. */
+  replayed?: true
 }
 
 // ─── Trace and metadata ─────────────────────────────────────────────────────

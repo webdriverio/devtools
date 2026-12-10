@@ -482,7 +482,8 @@ export default class DevToolsHookService implements Services.ServiceInstance {
         async () => wdioInterceptTransport(browser),
         (level, message) => log[level](message),
         false,
-        replaysPageLoads(browser.capabilities)
+        replaysPageLoads(browser.capabilities),
+        capturer.replayedRequests
       )
     }
   }

@@ -3,7 +3,9 @@ import type { CommandLog } from '@wdio/devtools-shared'
 
 import {
   NETWORK_DIFFERENCE_LABEL,
-  NETWORK_DIFFERENCE_TITLE
+  NETWORK_DIFFERENCE_TITLE,
+  REPLAYED_REQUEST_LABEL,
+  REPLAYED_REQUEST_TITLE
 } from './constants.js'
 import type { CompareSide, NetworkComparison, SideRequest } from './types.js'
 
@@ -56,6 +58,13 @@ function renderCell(
   return html`
     <div class="net-cell">
       <span class="net-status">${statusText(side)}</span>
+      ${
+        side.request.replayed
+          ? html`<span class="marker replayed" title="${REPLAYED_REQUEST_TITLE}"
+              >${REPLAYED_REQUEST_LABEL}</span
+            >`
+          : nothing
+      }
       ${
         target === null
           ? html`<span class="net-position"

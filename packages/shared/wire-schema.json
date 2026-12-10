@@ -704,6 +704,9 @@
         },
         "wallTime": {
           "type": "number"
+        },
+        "replayed": {
+          "const": true
         }
       },
       "required": [

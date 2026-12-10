@@ -188,6 +188,7 @@ class NetworkRequest(_NetworkRequestRequired, total=False):
     timings: NetworkTimings
     source: Literal['resource-timing']
     wallTime: float
+    replayed: Literal[True]
 
 
 class NetworkRequestResponse(TypedDict):

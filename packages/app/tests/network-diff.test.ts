@@ -255,3 +255,14 @@ describe('positionLabel', () => {
     ).toBe('never finished')
   })
 })
+
+describe('collapseDuplicateRows and replayed requests', () => {
+  it('keeps the replayed mark of the driver twin it drops', () => {
+    const [row] = collapseDuplicateRows([
+      pageCall('/api/user', 10, 20),
+      driverRow('http://127.0.0.1:4567/api/user', 10, 20, { replayed: true })
+    ])
+    expect(row.request.replayed).toBe(true)
+    expect(row.request.wallTime).toBeUndefined()
+  })
+})

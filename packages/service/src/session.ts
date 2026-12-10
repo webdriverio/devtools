@@ -794,9 +794,10 @@ export class SessionCapturer extends SessionCapturerBase {
       const declared = responseHeaders['content-type']?.trim()
       const contentType = declared && declared !== '-' ? declared : undefined
       const endTime = performance.now()
-      const networkRequest: NetworkRequest = {
+      const rowId = networkRowId(requestId, event.redirectCount)
+      const networkRequest = this.replayedRequests.mark(rowId, {
         // Each hop of a redirect chain is a row of its own, even when its answer lands in the same millisecond.
-        id: `${timestamp}-${networkRowId(requestId, event.redirectCount)}`,
+        id: `${timestamp}-${rowId}`,
         url: pending.url,
         method: pending.method,
         status: response.status,
@@ -810,7 +811,7 @@ export class SessionCapturer extends SessionCapturerBase {
         requestHeaders: pending.requestHeaders,
         responseHeaders,
         size: response.bytesReceived
-      }
+      })
       this.recordNetworkRequests([networkRequest])
       return networkRequest
     } catch (err) {
@@ -839,7 +840,7 @@ export class SessionCapturer extends SessionCapturerBase {
       // Closed rather than dropped, so the trace viewer shows the failed request.
       this.#pendingNetworkRequests.delete(requestId)
       const endTime = performance.now()
-      const networkRequest: NetworkRequest = {
+      const networkRequest = this.replayedRequests.mark(rowId, {
         id: `${Date.now()}-${rowId}`,
         url: pending.url,
         method: pending.method,
@@ -851,7 +852,7 @@ export class SessionCapturer extends SessionCapturerBase {
         endTime,
         time: endTime - pending.startTime,
         requestHeaders: pending.requestHeaders
-      }
+      })
       this.recordNetworkRequests([networkRequest])
     }
   }

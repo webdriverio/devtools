@@ -13,7 +13,15 @@ const registerCollectorPreload = vi.hoisted(() =>
 )
 
 const startNetworkReplay = vi.hoisted(() =>
-  vi.fn(async (_transportOf: () => Promise<unknown>) => undefined as unknown)
+  vi.fn(
+    async (
+      _transportOf: () => Promise<unknown>,
+      _log?: unknown,
+      _testRunning?: boolean,
+      _pageLoads?: boolean,
+      _replayed?: unknown
+    ) => undefined as unknown
+  )
 )
 const seleniumInterceptTransport = vi.hoisted(() =>
   vi.fn(async (driver: unknown) => ({ driver }))
@@ -58,6 +66,7 @@ interface FakeCapturer {
   consoleLogs: unknown[]
   networkRequests: unknown[]
   networkReplay?: unknown
+  replayedRequests: object
 }
 
 function makeCtx(
@@ -70,7 +79,8 @@ function makeCtx(
     loadsListedByLog: ['load-1'],
     commandsLog: ['cmd-1', 'cmd-2'],
     consoleLogs: ['log-1'],
-    networkRequests: ['req-1']
+    networkRequests: ['req-1'],
+    replayedRequests: {}
   }
   const ctx: RearmCtx = {
     armedSessionId: overrides.armedSessionId ?? 'session-1',
@@ -187,6 +197,8 @@ describe('rearmCaptureForSession', () => {
       attachBidiHandlers.mock.invocationCallOrder[0]
     )
     expect(capturer.networkReplay).toBe(responder)
+    // The session's capturer marks the rows of what the replay answered.
+    expect(startNetworkReplay.mock.calls[0][4]).toBe(capturer.replayedRequests)
     const transportOf = startNetworkReplay.mock.calls[0][0]
     await expect(transportOf()).resolves.toEqual({
       driver: { id: 'session-2' }

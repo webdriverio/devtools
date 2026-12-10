@@ -342,7 +342,8 @@ async function armReplay(
     () => seleniumInterceptTransport((browser as { driver?: unknown }).driver),
     (level, message) => log[level](message),
     false,
-    replaysPageLoads(browser.capabilities)
+    replaysPageLoads(browser.capabilities),
+    ctx.sessionCapturer.replayedRequests
   )
 }
 

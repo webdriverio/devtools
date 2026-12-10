@@ -90,6 +90,47 @@ class ArmAndAnswerTest(unittest.TestCase):
             [c["method"] for c in self.sent[1:]], ["network.provideResponse", "network.continueRequest"]
         )
 
+    def test_notes_each_hop_it_answers_before_sending_the_answer_and_none_it_lets_through(self):
+        self.arm(test_running=True)
+        noted_when_sent = []
+
+        def provide(cmd):
+            command = next(cmd)
+            self.sent.append(command)
+            if command["method"] == "network.provideResponse":
+                noted_when_sent.append(network_replay.replayed(self.stats, "r1"))
+            return {}
+
+        self.network._conn.execute.side_effect = provide
+        network_replay.handle_request_sent(self.stats, self.held("r1"))
+        network_replay.handle_request_sent(self.stats, self.held("r2"))
+        self.assertEqual(noted_when_sent, [True])
+        self.assertTrue(network_replay.replayed(self.stats, "r1"))
+        self.assertFalse(network_replay.replayed(self.stats, "r2"))
+
+    def test_notes_a_redirect_hop_by_its_row(self):
+        self.arm(test_running=True)
+        network_replay.handle_request_sent(self.stats, {**self.held("r1"), "redirectCount": 1})
+        self.assertTrue(network_replay.replayed(self.stats, "r1#1"))
+        self.assertFalse(network_replay.replayed(self.stats, "r1"))
+
+    def test_forgets_a_hop_whose_recorded_response_the_browser_refused(self):
+        self.arm(test_running=True)
+
+        def refuse_provide(cmd):
+            command = next(cmd)
+            if command["method"] == "network.provideResponse":
+                raise RuntimeError("invalid argument")
+            return {}
+
+        self.network._conn.execute.side_effect = refuse_provide
+        network_replay.handle_request_sent(self.stats, self.held("r1"))
+        self.assertFalse(network_replay.replayed(self.stats, "r1"))
+
+    def test_nothing_is_replayed_outside_a_replayed_rerun(self):
+        self.assertFalse(network_replay.replayed({}, "r1"))
+        self.assertFalse(network_replay.replayed(None, "r1"))
+
     def test_answers_a_request_held_before_the_intercept_id_came_back(self):
         def add_intercept_while_a_request_is_held(cmd):
             command = next(cmd)

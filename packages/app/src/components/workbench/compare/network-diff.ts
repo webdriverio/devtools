@@ -77,6 +77,10 @@ export function collapseDuplicateRows(
     if (match) {
       dropped.add(match.request)
       call.key = match.key
+      // Only the driver saw the replay answer the request.
+      if (match.request.replayed) {
+        call.request = { ...call.request, replayed: true }
+      }
     }
   }
   return entries
