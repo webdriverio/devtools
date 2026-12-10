@@ -97,6 +97,12 @@ export const FAILED_STATUS_LABEL = 'ERR'
 /** The list's and the detail card's glyph for a value the capture never had. */
 export const NO_VALUE = '—'
 
+/** The request detail's General row for a request a replayed rerun answered from the preserved run's recording. */
+export const REPLAYED_ROW = {
+  key: 'Served from',
+  value: "The baseline's recording; this request did not reach the server"
+} as const
+
 /** Coarse status buckets used to colour the status dot/number in the list.
  *  `unknown` is a request that completed on a source that exposes no status
  *  (Resource Timing outside Chromium); `pending` is one still in flight. */

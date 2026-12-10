@@ -82,6 +82,10 @@ export function collapseDuplicateRows(
       call.key = match.key
       // The page lists a fetch as written (`/api/user`); its driver twin knows the host.
       call.host = hostOf(call.request.url) ?? hostOf(match.request.url)
+      // Only the driver saw the replay answer the request.
+      if (match.request.replayed) {
+        call.request = { ...call.request, replayed: true }
+      }
     }
   }
   return entries

@@ -26,6 +26,7 @@ import { errorMessage } from './error.js'
 import { getRequestType } from './net.js'
 import { networkRowId } from './network-row-id.js'
 import { PageBodies } from './page-bodies.js'
+import type { ReplayedRequests } from './replayed-requests.js'
 
 export { arrayHeadersToObject }
 
@@ -43,7 +44,13 @@ export interface BidiSinkTarget {
   recordNetworkRequests(reqs: NetworkRequest[]): void
   sendUpstream(event: string, data: unknown): void
   bidiNetworkObserved: boolean
+  /** The requests a replayed rerun answered from the recording; their rows are marked `replayed`. */
+  replayedRequests?: ReplayedRequests
 }
+
+// Every BiDi row passes here, its id the hop's `networkRowId`, so a row closed or re-listed with its page body keeps the mark.
+const marked = (target: BidiSinkTarget, id: string, entry: NetworkRequest) =>
+  target.replayedRequests?.mark(id, entry) ?? entry
 
 /** Route BiDi events into the target's arrays and upstream; `onConsoleEntry` runs before each console entry is kept. */
 export function buildBidiSinks(
@@ -58,11 +65,11 @@ export function buildBidiSinks(
     },
     pushNetworkRequest: (entry) => {
       target.bidiNetworkObserved = true
-      target.recordNetworkRequests([entry])
+      target.recordNetworkRequests([marked(target, entry.id, entry)])
     },
     replaceNetworkRequest: (id, entry) => {
       target.bidiNetworkObserved = true
-      target.recordNetworkRequests([{ ...entry, id }])
+      target.recordNetworkRequests([marked(target, id, { ...entry, id })])
     }
   }
 }

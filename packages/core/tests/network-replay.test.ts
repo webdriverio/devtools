@@ -12,6 +12,7 @@ import {
   type BlockedRequest,
   type InterceptTransport
 } from '../src/network-replay.js'
+import { ReplayedRequests } from '../src/replayed-requests.js'
 import { seleniumInterceptTransport } from '../src/network-replay-selenium.js'
 
 const URL_USER = 'https://site.test/api/user'
@@ -41,7 +42,7 @@ function fakeTransport(intercept = 'icpt-1') {
     continueRequest: vi.fn(async () => undefined)
   } satisfies InterceptTransport
   const block = (request: string, url = URL_USER, intercepts = [intercept]) =>
-    listener?.({ request, method: 'GET', url, intercepts })
+    listener?.({ request, method: 'GET', url, intercepts, rowId: request })
   return { transport, block }
 }
 
@@ -73,8 +74,12 @@ describe('provideResponseParams / blockedRequestOf', () => {
       request: 'r1',
       method: 'POST',
       url: URL_USER,
-      intercepts: ['i']
+      intercepts: ['i'],
+      rowId: 'r1'
     })
+    expect(
+      blockedRequestOf({ isBlocked: true, redirectCount: 2, request })?.rowId
+    ).toBe('r1#2')
     expect(blockedRequestOf({ isBlocked: false, request })).toBeUndefined()
     expect(blockedRequestOf(undefined)).toBeUndefined()
   })
@@ -235,6 +240,80 @@ describe('armNetworkReplay', () => {
     block('r1', URL_USER, ['someone-elses'])
     expect(transport.provideResponse).not.toHaveBeenCalled()
     expect(transport.continueRequest).not.toHaveBeenCalled()
+  })
+
+  it('notes each hop it answers from the recording before sending the answer, and none it lets through', async () => {
+    const { transport, block } = fakeTransport()
+    const replayed = new ReplayedRequests()
+    const row = (id: string) => ({
+      id,
+      url: URL_USER,
+      method: 'GET',
+      timestamp: 0,
+      startTime: 0,
+      type: 'fetch' as const
+    })
+    let markedWhenSent: unknown
+    transport.provideResponse.mockImplementationOnce(async () => {
+      markedWhenSent = replayed.mark('r1', row('r1')).replayed
+    })
+    const responder = new ReplayResponder([response(0, 'a')])
+    responder.startTest()
+    await armNetworkReplay(transport, responder, log, true, replayed)
+    block('r1')
+    block('r2')
+    expect(markedWhenSent).toBe(true)
+    expect(replayed.mark('r1', row('r1'))).toEqual({
+      ...row('r1'),
+      replayed: true
+    })
+    expect(replayed.mark('r2', row('r2'))).toEqual(row('r2'))
+  })
+
+  it('forgets a hop whose recorded response the browser refused, since it then reaches the server', async () => {
+    const { transport, block } = fakeTransport()
+    transport.provideResponse.mockRejectedValueOnce(
+      new Error('invalid argument')
+    )
+    const replayed = new ReplayedRequests()
+    const responder = new ReplayResponder([response(0, 'a')])
+    responder.startTest()
+    await armNetworkReplay(transport, responder, log, true, replayed)
+    block('r1')
+    await vi.waitFor(() =>
+      expect(transport.continueRequest).toHaveBeenCalledWith('r1')
+    )
+    const row = {
+      id: 'r1',
+      url: URL_USER,
+      method: 'GET',
+      timestamp: 0,
+      startTime: 0,
+      type: 'fetch' as const
+    }
+    expect(replayed.mark('r1', row).replayed).toBeUndefined()
+  })
+
+  it("starts a re-armed session's record afresh, since a reloaded session numbers its requests again", async () => {
+    const replayed = new ReplayedRequests()
+    replayed.answering('1')
+    const responder = new ReplayResponder([response(0, 'a')])
+    await armNetworkReplay(
+      fakeTransport().transport,
+      responder,
+      log,
+      true,
+      replayed
+    )
+    const row = {
+      id: '1',
+      url: URL_USER,
+      method: 'GET',
+      timestamp: 0,
+      startTime: 0,
+      type: 'fetch' as const
+    }
+    expect(replayed.mark('1', row).replayed).toBeUndefined()
   })
 
   it('intercepts nothing when the recording has no responses, or the intercept is refused', async () => {

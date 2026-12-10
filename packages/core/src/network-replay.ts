@@ -11,6 +11,8 @@ import {
   type CaptureCallLog
 } from './capture-call-guard.js'
 import { errorMessage } from './error.js'
+import { networkRowId } from './network-row-id.js'
+import type { ReplayedRequests } from './replayed-requests.js'
 import { withTimeout } from './with-timeout.js'
 
 /** A request the browser holds at `beforeRequestSent` until an intercept answers it. */
@@ -19,6 +21,8 @@ export interface BlockedRequest {
   method: string
   url: string
   intercepts: readonly string[]
+  /** The network row this hop lands on (`networkRowId`), so an answer from the recording can mark it. */
+  rowId: string
 }
 
 /** BiDi `network.addIntercept` parameters. */
@@ -133,6 +137,7 @@ export function blockedRequestOf(params: unknown): BlockedRequest | undefined {
   const event = params as {
     isBlocked?: boolean
     intercepts?: string[]
+    redirectCount?: number
     request?: { request?: string; method?: string; url?: string }
   }
   if (!event?.isBlocked || !event.request?.request) {
@@ -142,7 +147,8 @@ export function blockedRequestOf(params: unknown): BlockedRequest | undefined {
     request: event.request.request,
     method: event.request.method || 'GET',
     url: event.request.url ?? '',
-    intercepts: event.intercepts ?? []
+    intercepts: event.intercepts ?? [],
+    rowId: networkRowId(event.request.request, event.redirectCount)
   }
 }
 
@@ -186,7 +192,8 @@ function answerHeld(
   transport: InterceptTransport,
   responder: ReplayResponder,
   blocked: BlockedRequest,
-  log: CaptureCallLog
+  log: CaptureCallLog,
+  replayed?: ReplayedRequests
 ): void {
   const unanswered = (err: unknown) =>
     log(
@@ -198,11 +205,14 @@ function answerHeld(
     transport.continueRequest(blocked.request).catch(unanswered)
     return
   }
+  // Noted before the answer is sent, so the row it closes is marked whichever socket its events arrive on.
+  replayed?.answering(blocked.rowId)
   // A held request must be released either way, so a response the browser refuses goes to the server instead.
   transport
     .provideResponse(provideResponseParams(blocked.request, response))
     .catch((err) => {
       unanswered(err)
+      replayed?.refused(blocked.rowId)
       return transport.continueRequest(blocked.request)
     })
     .catch(unanswered)
@@ -254,7 +264,8 @@ function onHeld(
   responder: ReplayResponder,
   log: CaptureCallLog,
   early: BlockedRequest[],
-  current: () => InterceptState
+  current: () => InterceptState,
+  replayed?: ReplayedRequests
 ): (blocked: BlockedRequest) => void {
   return (blocked) => {
     const state = current()
@@ -263,7 +274,7 @@ function onHeld(
       early.push(blocked)
     } else if (blocked.intercepts.includes(ours)) {
       if (state.kind === 'armed') {
-        answerHeld(transport, responder, blocked, log)
+        answerHeld(transport, responder, blocked, log, replayed)
       } else {
         release(transport, blocked, log)
       }
@@ -276,8 +287,11 @@ export async function armNetworkReplay(
   transport: InterceptTransport,
   responder: ReplayResponder,
   log: CaptureCallLog,
-  pageLoads = true
+  pageLoads = true,
+  /** Where each answered hop is noted, so the session's capture marks its row `replayed`. */
+  replayed?: ReplayedRequests
 ): Promise<boolean> {
+  replayed?.clear()
   const urls = responder.urls(pageLoads)
   if (!pageLoads && responder.pageLoadUrlCount() > 0) {
     log(
@@ -293,7 +307,7 @@ export async function armNetworkReplay(
   let state: InterceptState = { kind: 'arming' }
   const early: BlockedRequest[] = []
   transport.onBlockedRequest(
-    onHeld(transport, responder, log, early, () => state)
+    onHeld(transport, responder, log, early, () => state, replayed)
   )
   const adding = transport.addIntercept(addInterceptParams(urls))
   const id = await withTimeout(adding, BIDI_SETUP_TIMEOUT_MS, undefined).catch(
@@ -316,7 +330,9 @@ export async function armNetworkReplay(
   early
     .splice(0)
     .filter((blocked) => blocked.intercepts.includes(id))
-    .forEach((blocked) => answerHeld(transport, responder, blocked, log))
+    .forEach((blocked) =>
+      answerHeld(transport, responder, blocked, log, replayed)
+    )
   log(
     'info',
     `replay: serving ${urls.length} recorded URL(s) from the preserved run`
@@ -336,7 +352,9 @@ export class NetworkReplaySession {
     /** A session a test opens (a driver built in a hook) arms after its start, so counting begins at once. */
     testRunning = false,
     /** False for a ChromeDriver session (`replaysPageLoads`), whose page loads are never held. */
-    pageLoads = true
+    pageLoads = true,
+    /** The session's capturer's record of answered hops (`SessionCapturerBase.replayedRequests`). */
+    replayed?: ReplayedRequests
   ): Promise<ReplayResponder | undefined> {
     this.#responder ??= fetchReplayResponses(log).then((responses) =>
       responses ? new ReplayResponder(responses) : undefined
@@ -364,7 +382,8 @@ export class NetworkReplaySession {
         this.#tracked(transport),
         responder,
         log,
-        pageLoads
+        pageLoads,
+        replayed
       )
     } else {
       log(
@@ -414,9 +433,10 @@ export function startNetworkReplay(
   transportOf: () => Promise<InterceptTransport | undefined>,
   log: CaptureCallLog,
   testRunning = false,
-  pageLoads = true
+  pageLoads = true,
+  replayed?: ReplayedRequests
 ): Promise<ReplayResponder | undefined> {
-  return processReplay.start(transportOf, log, testRunning, pageLoads)
+  return processReplay.start(transportOf, log, testRunning, pageLoads, replayed)
 }
 
 /** At the end of a replayed run: removes the intercepts it added, which would otherwise outlive the run in a session kept open. */

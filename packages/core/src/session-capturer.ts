@@ -38,6 +38,7 @@ import { TestCapture } from './test-capture.js'
 import { nativeAppOf, type NativeApp } from './action-snapshot.js'
 import { PageResourceStore } from './page-resource-store.js'
 import type { ReplayResponder } from './network-replay.js'
+import { ReplayedRequests } from './replayed-requests.js'
 import { NetworkTwinLinker } from './network-twins.js'
 import {
   CONSOLE_METHODS,
@@ -128,6 +129,8 @@ export abstract class SessionCapturerBase {
   networkRequests: NetworkRequest[] = []
   /** Set in a rerun that replays a preserved run's recorded responses; told when each test starts. */
   networkReplay: ReplayResponder | undefined
+  /** The requests that rerun answered from the recording, which this session's BiDi rows are marked by. */
+  readonly replayedRequests = new ReplayedRequests()
   mutations: TraceMutation[] = []
   traceLogs: string[] = []
   metadata?: Metadata

@@ -16,6 +16,7 @@ import { attachBidiHandlers } from '../src/bidi-attach.js'
 import type { NetworkRequest } from '@wdio/devtools-shared'
 import { CaptureCallGuard } from '../src/capture-call-guard.js'
 import { PageBodies } from '../src/page-bodies.js'
+import { ReplayedRequests } from '../src/replayed-requests.js'
 
 function makeSinks() {
   const consoleLogs: any[] = []
@@ -843,6 +844,41 @@ describe('buildBidiSinks', () => {
     )
     expect(target.bidiNetworkObserved).toBe(true)
     expect(recorded).toEqual([[request('a', 'https://done/')]])
+  })
+
+  it('marks the rows of a hop a replayed rerun answered from the recording, and no other', () => {
+    const { target, recorded } = makeTarget()
+    target.replayedRequests = new ReplayedRequests()
+    const sinks = buildBidiSinks(target)
+    const rows = new Map<string, NetworkRequest>()
+    const sent = (id: string, redirectCount = 0) =>
+      handleBidiRequestSent(
+        { redirectCount, request: { request: id, url: 'https://x/api' } },
+        rows,
+        sinks,
+        silentLog
+      )
+    const completed = (id: string, redirectCount = 0) =>
+      handleBidiResponseCompleted(
+        { redirectCount, request: { request: id }, response: { status: 200 } },
+        rows,
+        sinks,
+        silentLog
+      )
+    sent('served')
+    target.replayedRequests.answering('served')
+    sent('live')
+    sent('hop', 1)
+    target.replayedRequests.answering('hop#1')
+    completed('served')
+    completed('live')
+    completed('hop', 1)
+    const closed = recorded.flat().filter((row) => row.status === 200)
+    expect(closed.map((row) => [row.id, row.replayed ?? false])).toEqual([
+      ['served', true],
+      ['live', false],
+      ['hop#1', true]
+    ])
   })
 })
 

@@ -41,6 +41,11 @@ export const MAX_LINE_CHARS = 2000
 /** Characters of the failure value the row's marker names; the bodies show it whole. */
 export const MAX_MARKER_VALUE_CHARS = 40
 
+/** Marks a request a replayed rerun answered from the preserved run's recording (`NetworkRequest.replayed`). */
+export const REPLAYED_REQUEST_LABEL = 'replayed'
+export const REPLAYED_REQUEST_TITLE =
+  "Answered from the baseline's recording; this request did not reach the server"
+
 export function buildPopoutFeatures() {
   return `width=${POPOUT_WINDOW.width},height=${POPOUT_WINDOW.height},${POPOUT_WINDOW.features}`
 }
