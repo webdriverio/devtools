@@ -40,6 +40,21 @@ describe('BidiNetworkEvents', () => {
     expect(rows.get('R1')).toMatchObject({ status: 404 })
   })
 
+  it('times a cache hit by its own events, not by the fetch that filled the cache', () => {
+    const { rows, sinks } = recordingSinks()
+    const events = new BidiNetworkEvents(sinks, () => {})
+    const fillingFetch = { requestTime: 0, responseEnd: 891 }
+
+    events.requestSent({ ...sent, timestamp: 1_000 })
+    events.responseCompleted({
+      request: { request: 'R1', timings: fillingFetch },
+      response: { status: 200, headers: [], fromCache: true },
+      timestamp: 1_003
+    })
+
+    expect(rows.get('R1')).toMatchObject({ time: 3, endTime: 1_003 })
+  })
+
   it("keeps a hop's started answer for a failure after it", () => {
     const { rows, sinks } = recordingSinks()
     const events = new BidiNetworkEvents(sinks, () => {})

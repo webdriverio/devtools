@@ -43,6 +43,7 @@ interface ResponseCompletedEvent {
     headers?: unknown
     mimeType?: string
     bytesReceived?: number
+    fromCache?: boolean
   }
 }
 
@@ -130,8 +131,9 @@ export function handleBidiResponseCompleted(
     if (!previous || !event?.response) {
       return
     }
+    // Chrome reports a cache hit with the timings of the fetch that filled the cache.
     const { endTime, time } = bidiResponseTiming(
-      event?.request?.timings,
+      event.response.fromCache ? undefined : event?.request?.timings,
       previous.startTime,
       event?.timestamp
     )
