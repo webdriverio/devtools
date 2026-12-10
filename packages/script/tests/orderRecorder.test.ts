@@ -53,6 +53,17 @@ describe('OrderRecorder', () => {
     expect(events.every((e) => e.doc === events[0].doc)).toBe(true)
   })
 
+  it('records the delay a timer was given as a number, as the browser reads it', async () => {
+    const set = window.setTimeout as unknown as (
+      handler: () => void,
+      delay?: unknown
+    ) => number
+    await new Promise<void>((resolve) => set(resolve, '5'))
+    await new Promise<void>((resolve) => set(resolve, 'soon'))
+    await new Promise<void>((resolve) => set(resolve))
+    expect(order.getArtifacts().map((e) => e.delay)).toEqual([5, 0, 0])
+  })
+
   it('records trusted input events with their target, and ignores page-dispatched ones', () => {
     const button = document.createElement('button')
     button.id = 'continue'

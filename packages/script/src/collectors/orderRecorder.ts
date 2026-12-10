@@ -60,6 +60,12 @@ function keepReal<T extends object>(wrapper: T, real: unknown): T {
   return wrapper
 }
 
+/** The delay a browser actually uses: a page may pass a string or nothing, which it converts to a number, and anything not a positive finite number is 0. */
+function timerDelay(delay: unknown): number {
+  const ms = Number(delay)
+  return Number.isFinite(ms) && ms > 0 ? ms : 0
+}
+
 /** `setTimeout` / `setInterval` as a browser has them: a handler, a delay, and a numeric id back. */
 type BrowserTimer = (
   handler: unknown,
@@ -138,7 +144,7 @@ export class OrderRecorder {
         }
         let id = 0
         const fired = function (this: unknown, ...callArgs: unknown[]) {
-          self.#record('timer', { timer: id, delay: delay ?? 0, repeat })
+          self.#record('timer', { timer: id, delay: timerDelay(delay), repeat })
           return (handler as Callback).apply(this, callArgs)
         }
         id = real.call(window, fired, delay, ...args)
