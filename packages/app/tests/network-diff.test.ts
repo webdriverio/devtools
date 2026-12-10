@@ -339,3 +339,164 @@ describe('collapseDuplicateRows and replayed requests', () => {
     expect(row.request.wallTime).toBeUndefined()
   })
 })
+
+describe('compareNetwork: the order fetch and XHR answers arrived in', () => {
+  const api = (path: string, start: number, duration: number) =>
+    driverRow(`http://127.0.0.1:4570${path}`, start, duration)
+  const run = (...requests: NetworkRequest[]) => ({
+    commands: COMMANDS,
+    requests
+  })
+
+  it('marks the two requests whose answers swapped places, naming each other', () => {
+    const rows = compareNetwork(
+      run(api('/user', 10, 150), api('/settings', 12, 40)),
+      run(api('/user', 10, 40), api('/settings', 12, 150))
+    )
+    const byKey = new Map(rows.map((row) => [row.key, row]))
+    expect(byKey.get('GET /settings')).toMatchObject({
+      differences: ['answerOrder'],
+      answerOrder: {
+        examples: [{ other: 'GET /user', firstInBaseline: true }],
+        total: 1
+      }
+    })
+    expect(byKey.get('GET /user')).toMatchObject({
+      differences: ['answerOrder'],
+      answerOrder: {
+        examples: [{ other: 'GET /settings', firstInBaseline: false }],
+        total: 1
+      }
+    })
+  })
+
+  it('marks nothing when the answers came in the same order', () => {
+    const rows = compareNetwork(
+      run(api('/user', 10, 30), api('/settings', 12, 90)),
+      run(api('/user', 10, 50), api('/settings', 12, 60))
+    )
+    expect(rows.every((row) => row.differences.length === 0)).toBe(true)
+  })
+
+  it('leaves out requests page code does not await, such as a script', () => {
+    const script = (start: number, duration: number) =>
+      driverRow('http://127.0.0.1:4570/app.js', start, duration, {
+        type: 'script'
+      })
+    const rows = compareNetwork(
+      run(script(0, 100), api('/user', 10, 30)),
+      run(script(0, 10), api('/user', 10, 30))
+    )
+    expect(rows.every((row) => row.differences.length === 0)).toBe(true)
+  })
+
+  it('counts a tie as no change', () => {
+    const rows = compareNetwork(
+      run(api('/user', 10, 50), api('/settings', 20, 40)),
+      run(api('/user', 10, 50), api('/settings', 20, 50))
+    )
+    expect(rows.every((row) => row.differences.length === 0)).toBe(true)
+  })
+
+  it('orders a page row against a driver row of the same run on one clock', () => {
+    const page = (path: string, start: number, duration: number) =>
+      pageCall(`http://127.0.0.1:4570${path}`, start, duration)
+    const rows = compareNetwork(
+      run(page('/user', 10, 150), api('/settings', 12, 40)),
+      run(page('/user', 10, 40), api('/settings', 12, 150))
+    )
+    expect(
+      rows.find((row) => row.key === 'GET /settings')?.answerOrder
+    ).toEqual({
+      examples: [{ other: 'GET /user', firstInBaseline: true }],
+      total: 1
+    })
+  })
+
+  it('names a repeated call by its call number', () => {
+    const rows = compareNetwork(
+      run(api('/poll', 0, 10), api('/poll', 20, 200), api('/user', 30, 40)),
+      run(api('/poll', 0, 10), api('/poll', 20, 5), api('/user', 30, 40))
+    )
+    expect(rows.find((row) => row.key === 'GET /user')?.answerOrder).toEqual({
+      examples: [{ other: 'GET /poll (call 2)', firstInBaseline: true }],
+      total: 1
+    })
+  })
+
+  it('leaves out a failed request and another site', () => {
+    const failed = (start: number, duration: number) =>
+      driverRow('http://127.0.0.1:4570/aborted', start, duration, {
+        error: 'net::ERR_ABORTED'
+      })
+    const tracker = (start: number, duration: number) =>
+      driverRow('https://tracker.example.net/collect', start, duration)
+    const page = driverRow('http://127.0.0.1:4570/', 0, 5, { type: 'document' })
+    const rows = compareNetwork(
+      run(page, api('/user', 10, 40), failed(12, 100), tracker(14, 100)),
+      run(page, api('/user', 10, 200), failed(12, 10), tracker(14, 10))
+    )
+    expect(rows.some((row) => row.differences.includes('answerOrder'))).toBe(
+      false
+    )
+  })
+
+  it('keeps the order of two answers in one millisecond on their shared clock', () => {
+    // A failed run and its replayed rerun, as recorded: the replay answered /user 0.36 ms before /settings, both stamped
+    // with the same whole-millisecond epoch start.
+    const row = (path: string, wall: number, start: number, end: number) =>
+      driverRow(`http://127.0.0.1:4570${path}`, 0, 0, {
+        timestamp: wall,
+        wallTime: wall,
+        startTime: start,
+        endTime: end
+      })
+    const rows = compareNetwork(
+      run(
+        row('/settings', 1796887814256, 2022.829083, 2095.9245),
+        row('/user', 1796887814256, 2022.764125, 2212.665708)
+      ),
+      run(
+        row('/settings', 1796887820631, 1194.663875, 1265.360458),
+        row('/user', 1796887820631, 1194.178458, 1264.999708)
+      )
+    )
+    expect(rows.find((r) => r.key === 'GET /settings')?.answerOrder).toEqual({
+      examples: [{ other: 'GET /user', firstInBaseline: true }],
+      total: 1
+    })
+  })
+  it('orders driver rows on their shared clock when one coarse wallTime stamps both', () => {
+    // A second recorded pair: /user and /settings carry one wallTime though they started 4 ms apart; the replay
+    // answered /user 0.99 ms before /settings.
+    const row = (path: string, wall: number, start: number, end: number) =>
+      driverRow(`http://127.0.0.1:4570${path}`, 0, 0, {
+        timestamp: wall,
+        wallTime: wall,
+        startTime: start,
+        endTime: end
+      })
+    const rows = compareNetwork(
+      run(
+        row('/settings', 1796890821849, 2344.843083, 2437.357333),
+        row('/user', 1796890821849, 2340.893458, 2608.507041)
+      ),
+      run(
+        row('/settings', 1796890849837, 2421.860042, 2479.9985),
+        row('/user', 1796890849837, 2419.074417, 2479.010917)
+      )
+    )
+    expect(rows.find((r) => r.key === 'GET /user')?.answerOrder).toEqual({
+      examples: [{ other: 'GET /settings', firstInBaseline: false }],
+      total: 1
+    })
+    expect(rows.find((r) => r.key === 'GET /user')?.answerRank).toEqual({
+      baseline: 2,
+      latest: 1
+    })
+    expect(rows.find((r) => r.key === 'GET /settings')?.answerRank).toEqual({
+      baseline: 1,
+      latest: 2
+    })
+  })
+})
