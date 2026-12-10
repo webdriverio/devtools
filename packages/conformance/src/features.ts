@@ -376,8 +376,8 @@ export const FEATURES = [
     tables: ['readme-dashboard', 'cross-framework'],
     cells: {
       'devtools-service': covered(`${WDIO}order-mark.test.ts`),
-      'selenium-devtools': partial(REASONS.ORDER_EVENTS_ONLY, 'events only'),
-      'nightwatch-devtools': partial(REASONS.ORDER_EVENTS_ONLY, 'events only'),
+      'selenium-devtools': covered(`${SELENIUM}order-mark.test.ts`),
+      'nightwatch-devtools': covered(`${NIGHTWATCH}order-mark.test.ts`),
       'selenium-devtools-py': unsupported(REASONS.PYTHON_NO_ORDER)
     }
   },

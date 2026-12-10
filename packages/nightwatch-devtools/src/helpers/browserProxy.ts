@@ -17,6 +17,7 @@ import { WaitRows } from './waitRows.js'
 import { beginCommandWindow } from './commandWindow.js'
 import { wrapNavigation } from './navigationWrap.js'
 import { observeTyping } from './typed-input.js'
+import { markBeforeCommand } from './order-mark.js'
 import {
   RetryTracker,
   clearReadValues,
@@ -497,7 +498,8 @@ export class BrowserProxy {
             startTime: cmd.invokedAt,
             sequence: cmd.sequence,
             selector: commandRowSelector(methodName, logArgs),
-            parentId: cmd.parent?.row.id
+            parentId: cmd.parent?.row.id,
+            pageSeq: cmd.pageSeq
           },
           serializedResult,
           commandError
@@ -584,6 +586,8 @@ export class BrowserProxy {
     }
     const modifiedArgs = [...this.waits.args(cmd), gatedCallback]
     observeTyping(browser, cmd, this.sessionCapturer)
+    // Queued last, so the mark is read the closest it can be to the command.
+    markBeforeCommand(browser, cmd, this.sessionCapturer)
     try {
       return originalMethod(...modifiedArgs)
     } catch (error) {

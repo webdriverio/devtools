@@ -25,6 +25,10 @@ function applyCapturedFields(
   if (cmd.selector) {
     entry.selector = cmd.selector
   }
+  // The attempt that produced the row places it; an attempt the page gave no mark for leaves the earlier one.
+  if (cmd.pageSeq) {
+    entry.pageSeq = cmd.pageSeq
+  }
   if (attempt) {
     entry.attempt = attempt
   }
