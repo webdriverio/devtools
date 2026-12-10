@@ -342,7 +342,7 @@ describe('AssertionTracker: a plain-value failure after the session was replaced
         ({ ...mockBrowser, takeScreenshot }) as unknown as WebdriverIO.Browser,
       getTestUid: () => 'test-1',
       getStepUid: () => undefined,
-      openWaitId: () => undefined,
+      waitConditionId: () => undefined,
       sessionReplaced: () => true,
       options: { mode: 'trace' },
       actionSnapshots: []
@@ -370,13 +370,13 @@ describe('AssertionTracker: a plain-value failure after the session was replaced
 })
 
 describe('AssertionTracker: where a plain-value row goes', () => {
-  const trackerWith = (openWaitId: () => number | undefined) =>
+  const trackerWith = (waitConditionId: () => number | undefined) =>
     new AssertionTracker({
       getCapturer: () => capturer as unknown as SessionCapturer,
       getBrowser: () => mockBrowser as unknown as WebdriverIO.Browser,
       getTestUid: () => 'test-1',
       getStepUid: () => undefined,
-      openWaitId,
+      waitConditionId,
       sessionReplaced: () => false,
       options: { mode: 'trace' },
       actionSnapshots: []
@@ -394,7 +394,7 @@ describe('AssertionTracker: where a plain-value row goes', () => {
     timestamp
   })
 
-  it("keeps one row for an expect a running wait polls, replaced by each poll's", () => {
+  it("nests a wait condition's expect under the wait, one row each poll replaces", () => {
     vi.clearAllMocks()
     const tracker = trackerWith(() => 7)
     tracker.recordPlainMatcher(call('/spec.ts:9', 1_000))
@@ -402,20 +402,34 @@ describe('AssertionTracker: where a plain-value row goes', () => {
     tracker.recordPlainMatcher(call('/spec.ts:9', 2_000))
 
     expect(capturer.captureExpectCommand).toHaveBeenCalledTimes(1)
+    expect(capturer.captureExpectCommand.mock.calls[0]![0].parentId).toBe(7)
     expect(capturer.replaceExpectCommand).toHaveBeenCalledTimes(2)
     const [previous, latest] = capturer.replaceExpectCommand.mock.calls[1]!
     expect(previous.timestamp).toBe(1_500)
-    expect(latest.timestamp).toBe(2_000)
+    expect(latest).toMatchObject({ timestamp: 2_000, parentId: 7 })
   })
 
-  it('keeps the row of another expect made while a wait runs', () => {
+  it('keeps one row per expect when a condition makes two', () => {
     vi.clearAllMocks()
     const tracker = trackerWith(() => 7)
-    tracker.recordPlainMatcher(call('/spec.ts:9', 1_000))
-    tracker.recordPlainMatcher(call('/spec.ts:12', 1_100))
+    for (const poll of [1_000, 2_000, 3_000]) {
+      tracker.recordPlainMatcher(call('/spec.ts:9', poll))
+      tracker.recordPlainMatcher(call('/spec.ts:10', poll + 10))
+    }
 
     expect(capturer.captureExpectCommand).toHaveBeenCalledTimes(2)
+    expect(capturer.replaceExpectCommand).toHaveBeenCalledTimes(4)
+  })
+
+  it('leaves an expect outside any wait condition at the top level', () => {
+    vi.clearAllMocks()
+    const tracker = trackerWith(() => undefined)
+    tracker.recordPlainMatcher(call('/spec.ts:12', 1_100))
+
     expect(capturer.replaceExpectCommand).not.toHaveBeenCalled()
+    expect(
+      capturer.captureExpectCommand.mock.calls[0]![0].parentId
+    ).toBeUndefined()
   })
 
   it("starts over for the next wait, so one wait's row is not another's", () => {

@@ -39,8 +39,8 @@ export interface AssertionTrackerContext {
   getBrowser: () => WebdriverIO.Browser | undefined
   getTestUid: () => string | undefined
   getStepUid: () => string | undefined
-  /** The innermost wait (`waitUntil`, `waitForDisplayed`...) still running, if any. */
-  openWaitId: () => number | undefined
+  /** The row id of the `waitUntil` whose condition is running the current code, if any. */
+  waitConditionId: () => number | undefined
   /** Whether the session the test's last action ran on was replaced since (a hook's `reloadSession`), so its page is gone. */
   sessionReplaced: () => boolean
   options: ServiceOptions
@@ -74,8 +74,8 @@ export class AssertionTracker {
 
   /** Failing plain-value rows by message, recorded without the page: the one whose error ends the test gets it then. */
   #awaitingPage = new Map<string, CommandLog>()
-  /** The last plain-value row written while a wait ran, which the same `expect` polled again replaces. */
-  #waitPoll: { waitId: number; signature: string; row: CommandLog } | undefined
+  /** The rows a `waitUntil` condition's `expect` calls wrote, by call site, which the next poll replaces. */
+  #waitPolls: { waitId: number; rows: Map<string, CommandLog> } | undefined
 
   constructor(ctx: AssertionTrackerContext) {
     this.#ctx = ctx
@@ -100,7 +100,7 @@ export class AssertionTracker {
     this.#pendingAssertion = undefined
     this.#recordedFailures.clear()
     this.#awaitingPage.clear()
-    this.#waitPoll = undefined
+    this.#waitPolls = undefined
   }
 
   /**
@@ -142,25 +142,28 @@ export class AssertionTracker {
   }
 
   /**
-   * A `waitUntil` condition that throws is polled again, so its `expect` runs once per poll: while a wait runs, the
-   * same `expect` replaces its own earlier row instead of adding one per poll. The wait's error reports a timeout, so
-   * these rows are not failures awaiting the test's end. Returns true when the row was written here.
+   * A `waitUntil` condition that throws is polled again, so each `expect` in it runs once per poll. Such a row nests
+   * under the wait, and the next poll's row from the same call site replaces it. The wait's error reports a timeout,
+   * so these rows are not failures awaiting the test's end. Returns true when the row was written here.
    */
   #replacedWaitPoll(entry: CommandLog): boolean {
-    const waitId = this.#ctx.openWaitId()
+    const waitId = this.#ctx.waitConditionId()
     if (waitId === undefined) {
-      this.#waitPoll = undefined
       return false
     }
+    if (this.#waitPolls?.waitId !== waitId) {
+      this.#waitPolls = { waitId, rows: new Map() }
+    }
+    entry.parentId = waitId
     const signature = `${entry.command}@${entry.callSource ?? ''}`
     const capturer = this.#ctx.getCapturer()
-    const previous = this.#waitPoll
-    if (previous?.waitId === waitId && previous.signature === signature) {
-      capturer.replaceExpectCommand(previous.row, entry)
+    const previous = this.#waitPolls.rows.get(signature)
+    if (previous) {
+      capturer.replaceExpectCommand(previous, entry)
     } else {
       capturer.captureExpectCommand(entry)
     }
-    this.#waitPoll = { waitId, signature, row: entry }
+    this.#waitPolls.rows.set(signature, entry)
     return true
   }
 

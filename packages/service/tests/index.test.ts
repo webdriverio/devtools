@@ -404,6 +404,23 @@ describe('DevtoolsService - Internal Command Filtering', () => {
       ])
     })
 
+    it("runs a waitUntil condition in its wait's context, also on a poll a timer starts", async () => {
+      const { waitConditionId } = await import('../src/command-stack.js')
+      const seen: (number | undefined)[] = []
+      const args: unknown[] = [
+        () => {
+          seen.push(waitConditionId())
+          return true
+        }
+      ]
+      await service.beforeCommand('waitUntil' as any, args as string[])
+      const condition = args[0] as () => boolean
+      await new Promise((resolve) => setTimeout(() => resolve(condition()), 1))
+
+      expect(seen).toEqual([42])
+      expect(waitConditionId()).toBeUndefined()
+    })
+
     // Service-fired commands (preload injection, Puppeteer handle for CDP,
     // post-command screenshots) must not surface as user actions.
     it.each(['scriptAddPreloadScript', 'getPuppeteer', 'takeScreenshot'])(

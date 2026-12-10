@@ -103,6 +103,8 @@ import {
   HooksInFlight,
   isServiceWork,
   runAsServiceWork,
+  waitConditionId,
+  withinWaitCondition,
   type CommandFrame
 } from './command-stack.js'
 
@@ -157,7 +159,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
       getBrowser: () => this.#browser,
       getTestUid: () => this.#currentTestUid,
       getStepUid: () => this.#currentStepUid,
-      openWaitId: () => this.#commandStack.parentId,
+      waitConditionId,
       sessionReplaced: () =>
         this.#lastActionSessionId !== undefined &&
         this.#browser?.sessionId !== this.#lastActionSessionId,
@@ -905,6 +907,10 @@ export default class DevToolsHookService implements Services.ServiceInstance {
         : { parentId: this.#commandStack.parentId })
     })
     this.#commandStack.open(frame, id, frames, args)
+    // WDIO calls the command with this same array: the condition then runs in the wait's context, so an `expect` it polls nests here.
+    if (command === 'waitUntil' && typeof args[0] === 'function') {
+      args[0] = withinWaitCondition(args[0] as (...a: unknown[]) => unknown, id)
+    }
   }
 
   /** Shows a page-changing command in the live dashboard as soon as it starts: it waits on the page, which can take seconds. */
