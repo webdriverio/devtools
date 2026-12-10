@@ -21,6 +21,8 @@ export interface TraceZipInputs {
   mutationsNdjson?: Buffer
   /** NDJSON index of stored page resources. Omitted/empty → no entry. */
   pageResourcesNdjson?: Buffer
+  /** NDJSON `OrderEvent`s recorded with `recordOrder`. Omitted/empty → no entry. */
+  orderNdjson?: Buffer
   /** Files written under `resources/` — typically screenshots + element snapshots. */
   resources: TraceZipResource[]
 }
@@ -61,6 +63,9 @@ export function buildTraceZip(inputs: TraceZipInputs): Promise<Buffer> {
         inputs.pageResourcesNdjson,
         TRACE_ZIP_ENTRIES.pageResources
       )
+    }
+    if (inputs.orderNdjson?.length) {
+      zipFile.addBuffer(inputs.orderNdjson, TRACE_ZIP_ENTRIES.order)
     }
     for (const resource of uniqueResources(inputs.resources)) {
       zipFile.addBuffer(

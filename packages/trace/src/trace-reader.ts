@@ -16,6 +16,7 @@ import { unzipSync, strFromU8 } from 'fflate'
 import {
   imageBytesDimensions,
   isMutationsTruncationMarker,
+  isPageSeq,
   TRACE_ZIP_ENTRIES,
   type CommandLog,
   type NetworkRequest,
@@ -72,6 +73,7 @@ import {
   paramsToArgs,
   responseBodyEntry,
   parseNdjson,
+  orderEventsOf,
   stackToCallSource
 } from './trace-reader-utils.js'
 
@@ -250,6 +252,9 @@ function reconstructCommand(
   const locator = before.params?.locator
   if (typeof locator === 'string') {
     command.selector = locator
+  }
+  if (isPageSeq(before.pageSeq)) {
+    command.pageSeq = { doc: before.pageSeq.doc, seq: before.pageSeq.seq }
   }
   return command
 }
@@ -534,7 +539,8 @@ export function parseTraceEntries(files: TraceEntries): TracePlayerData {
     ),
     commands,
     sources: buildSources(merged.befores.values(), entries),
-    suites: []
+    suites: [],
+    ...orderEventsOf(entries)
   }
   return {
     trace,

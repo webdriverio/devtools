@@ -11,6 +11,7 @@ import type {
   DeviceInfo,
   Metadata,
   NetworkRequest,
+  OrderEvent,
   PageResource,
   ResourceReRead,
   SecretRedactor,
@@ -54,6 +55,7 @@ import {
 import { buildPageResourceEntries } from './trace-page-resources.js'
 import { buildNetworkEntries } from './trace-network.js'
 import { buildMutationsNdjson } from './trace-mutations.js'
+import { buildOrderNdjson } from './trace-order.js'
 import { generateTranscript } from './trace-transcript.js'
 
 // Transcript building moved to its own module; re-exported here because this is
@@ -242,6 +244,7 @@ interface TraceBundle {
   transcriptMd: string
   mutationsNdjson: Buffer
   pageResourcesNdjson: Buffer
+  orderNdjson: Buffer
   resources: TraceZipResource[]
 }
 
@@ -285,13 +288,16 @@ function buildEventStream(
   return events
 }
 
+/** What the exporters take beside the TraceLog itself. */
+interface ExportOptions {
+  sessionId?: string
+  wallTimeOverride?: number
+  testMetadata?: TestMetadataMap
+}
+
 function buildTraceBundle(
   trace: TraceLog,
-  opts: {
-    sessionId?: string
-    wallTimeOverride?: number
-    testMetadata?: TestMetadataMap
-  } = {}
+  opts: ExportOptions = {}
 ): TraceBundle {
   // wallTime anchors monotonic offsets at the first captured command so
   // subsequent actions render at positive deltas in the trace viewer.
@@ -328,6 +334,7 @@ function buildTraceBundle(
     ),
     mutationsNdjson: buildMutationsNdjson(trace.mutations ?? []).ndjson,
     pageResourcesNdjson: pageResources.indexNdjson,
+    orderNdjson: buildOrderNdjson(trace.orderEvents),
     resources: [
       ...buildSnapshotResources(trace.actionSnapshots ?? [], pageId),
       ...dense.resources,
@@ -340,11 +347,7 @@ function buildTraceBundle(
 
 export async function exportTraceZip(
   trace: TraceLog,
-  opts: {
-    sessionId?: string
-    wallTimeOverride?: number
-    testMetadata?: TestMetadataMap
-  } = {}
+  opts: ExportOptions = {}
 ): Promise<Buffer> {
   const bundle = buildTraceBundle(trace, opts)
   return buildTraceZip({
@@ -353,18 +356,15 @@ export async function exportTraceZip(
     resources: bundle.resources,
     transcriptMd: bundle.transcriptMd,
     mutationsNdjson: bundle.mutationsNdjson,
-    pageResourcesNdjson: bundle.pageResourcesNdjson
+    pageResourcesNdjson: bundle.pageResourcesNdjson,
+    orderNdjson: bundle.orderNdjson
   })
 }
 
 async function exportTraceDirectory(
   trace: TraceLog,
   targetDir: string,
-  opts: {
-    sessionId?: string
-    wallTimeOverride?: number
-    testMetadata?: TestMetadataMap
-  } = {}
+  opts: ExportOptions = {}
 ): Promise<void> {
   const bundle = buildTraceBundle(trace, opts)
   const entry = (name: string) => path.join(targetDir, name)
@@ -374,6 +374,7 @@ async function exportTraceDirectory(
     mutations,
     transcript,
     pageResources,
+    order,
     resourcesDir
   } = TRACE_ZIP_ENTRIES
   await fs.mkdir(entry(resourcesDir), { recursive: true })
@@ -388,6 +389,9 @@ async function exportTraceDirectory(
       : Promise.resolve(),
     bundle.pageResourcesNdjson.length
       ? fs.writeFile(entry(pageResources), bundle.pageResourcesNdjson)
+      : Promise.resolve(),
+    bundle.orderNdjson.length
+      ? fs.writeFile(entry(order), bundle.orderNdjson)
       : Promise.resolve(),
     ...uniqueResources(bundle.resources).map((r) =>
       fs.writeFile(
@@ -411,6 +415,8 @@ export interface TraceCapturer {
   /** The whole run's stored stylesheets and fonts; the writer keeps what this trace's DOM uses. */
   pageResources?: readonly PageResource[]
   resourceReReads?: readonly ResourceReRead[]
+  /** With `recordOrder`: the events each page saw, in the order it saw them. */
+  orderEvents?: readonly OrderEvent[]
 }
 
 export interface WriteTraceZipOptions {
@@ -498,6 +504,9 @@ function traceLogFrom(
       : {}),
     ...(capturer.resourceReReads?.length
       ? { resourceReReads: [...capturer.resourceReReads] }
+      : {}),
+    ...(capturer.orderEvents?.length
+      ? { orderEvents: [...capturer.orderEvents] }
       : {})
   }
   return opts.redactor?.redact(traceLog) ?? traceLog

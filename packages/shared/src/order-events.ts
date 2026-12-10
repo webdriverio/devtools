@@ -64,6 +64,44 @@ export function isPageSeq(value: unknown): value is PageSeq {
   )
 }
 
+const ORDER_EVENT_KINDS: ReadonlySet<string> = new Set<OrderEventKind>([
+  'answer',
+  'answer-failed',
+  'timer',
+  'frame',
+  'input'
+])
+
+const OPTIONAL_FIELD_TYPES: Record<string, 'string' | 'number' | 'boolean'> = {
+  method: 'string',
+  url: 'string',
+  call: 'number',
+  timer: 'number',
+  delay: 'number',
+  repeat: 'boolean',
+  input: 'string',
+  target: 'string'
+}
+
+/** Whether a value read back from a trace is an `OrderEvent`: a trace zip is untrusted input, so each line is checked, not cast. */
+export function isOrderEvent(value: unknown): value is OrderEvent {
+  const candidate = value as Record<string, unknown> | null
+  return (
+    typeof candidate === 'object' &&
+    candidate !== null &&
+    Number.isFinite(candidate.doc) &&
+    Number.isInteger(candidate.seq) &&
+    (candidate.seq as number) >= 1 &&
+    Number.isFinite(candidate.t) &&
+    typeof candidate.kind === 'string' &&
+    ORDER_EVENT_KINDS.has(candidate.kind) &&
+    Object.entries(OPTIONAL_FIELD_TYPES).every(
+      ([field, type]) =>
+        candidate[field] === undefined || typeof candidate[field] === type
+    )
+  )
+}
+
 /** When an event happened on the epoch: its document's start plus its page-clock time. On the browser's machine clock,
  *  as page timestamps are, so it slices alongside mutations rather than with runner-clock commands on a skewed grid. */
 export function orderEventTime(event: Pick<OrderEvent, 'doc' | 't'>): number {

@@ -5,17 +5,21 @@ import { strFromU8 } from 'fflate'
 import { sourceResourceName } from './trace-sources.js'
 import {
   isDeviceInfo,
+  isOrderEvent,
   isRequestType,
   isTestRunnerId,
   NETWORK_CAPTURE_SOURCE,
   NETWORK_TIMING_PHASES,
+  TRACE_ZIP_ENTRIES,
   TraceType,
   type ConsoleLog,
   type LogLevel,
   type Metadata,
   type NetworkRequest,
   type NetworkTimings,
+  type OrderEvent,
   type RequestType,
+  type TraceLog,
   type Viewport
 } from '@wdio/devtools-shared'
 
@@ -28,7 +32,8 @@ import type {
   HarContent,
   HarSnapshot,
   SidecarStacks,
-  StdioEvent
+  StdioEvent,
+  TraceZipEntries
 } from './trace-reader-types.js'
 
 export function parseNdjson(text: string): Record<string, unknown>[] {
@@ -36,6 +41,35 @@ export function parseNdjson(text: string): Record<string, unknown>[] {
     .split('\n')
     .filter((line) => line.trim().length > 0)
     .map((line) => JSON.parse(line) as Record<string, unknown>)
+}
+
+/** The `trace.order` lines that are `OrderEvent`s. A line this reader cannot read (a kind a newer writer added, or a
+ *  damaged line) is skipped rather than failing the trace: the sequence is an extra, the actions are the trace. */
+function parseOrderEvents(text: string): OrderEvent[] {
+  const events: OrderEvent[] = []
+  for (const line of text.split('\n')) {
+    if (!line.trim()) {
+      continue
+    }
+    try {
+      const parsed: unknown = JSON.parse(line)
+      if (isOrderEvent(parsed)) {
+        events.push(parsed)
+      }
+    } catch {
+      // Skipped, as above.
+    }
+  }
+  return events
+}
+
+/** The `trace.order` sequence a zip carries, as a TraceLog field; nothing when it carries none. */
+export function orderEventsOf(
+  entries: TraceZipEntries
+): Pick<TraceLog, 'orderEvents'> {
+  const entry = entries[TRACE_ZIP_ENTRIES.order]
+  const orderEvents = entry ? parseOrderEvents(strFromU8(entry)) : []
+  return orderEvents.length ? { orderEvents } : {}
 }
 
 // Reverse of buildActionEvents' params encoding: rebuild a positional args

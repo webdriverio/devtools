@@ -318,7 +318,8 @@ describe('finalizeTraceExport', () => {
       consoleStartIdx: 0,
       networkStartIdx: 0,
       mutationStartIdx: 0,
-      traceLogStartIdx: 0
+      traceLogStartIdx: 0,
+      orderStartIdx: 0
     }
     await writeTestSliceTrace({
       range,
@@ -354,7 +355,8 @@ describe('finalizeTraceExport', () => {
               consoleStartIdx: 0,
               networkStartIdx: 0,
               mutationStartIdx: 0,
-              traceLogStartIdx: 0
+              traceLogStartIdx: 0,
+              orderStartIdx: 0
             }
           ]
         })
