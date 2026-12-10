@@ -1,3 +1,4 @@
+import { networkRowId } from '@wdio/devtools-core'
 import {
   NETWORK_CAPTURE_SOURCE,
   type NetworkRequest,
@@ -72,7 +73,12 @@ interface CdpEventParams {
   wallTime?: number
   encodedDataLength?: number
   errorText?: string
+  /** On a redirect: the answer that ended the earlier hop of this request id. */
+  redirectResponse?: CdpResponse
 }
+
+/** Each pending entry's redirect hop, so every hop gets its own row id. */
+const hopOf = new WeakMap<NetworkEntry, number>()
 
 function applyResponseReceived(p: NetworkEntry, response: CdpResponse): void {
   const responseHeaders: Record<string, string> = {}
@@ -99,15 +105,25 @@ function eventTimeMs(params: CdpEventParams, entry: PerfLogEntry): number {
 function startPendingRequest(
   params: CdpEventParams,
   entry: PerfLogEntry,
-  pending: Map<string, NetworkEntry>
+  pending: Map<string, NetworkEntry>,
+  completed: NetworkEntry[]
 ): void {
   const { requestId, request: req, timestamp } = params
   if (!req || typeof timestamp !== 'number') {
     return
   }
   const startTime = eventTimeMs(params, entry)
-  pending.set(requestId, {
-    id: `${entry.timestamp}-${requestId}`,
+  // A redirect reuses the request id: its answer ends the earlier hop.
+  const earlier = pending.get(requestId)
+  if (earlier && params.redirectResponse) {
+    applyResponseReceived(earlier, params.redirectResponse)
+    earlier.endTime = startTime
+    earlier.time = Math.max(0, startTime - earlier.startTime)
+    completed.push({ ...earlier })
+  }
+  const hop = earlier ? (hopOf.get(earlier) ?? 0) + 1 : 0
+  const started: NetworkEntry = {
+    id: `${entry.timestamp}-${networkRowId(requestId, hop)}`,
     url: req.url,
     method: req.method,
     requestHeaders: req.headers ?? {},
@@ -121,7 +137,9 @@ function startPendingRequest(
       ? { wallTime: Math.round(params.wallTime * 1000) }
       : {}),
     startTime
-  })
+  }
+  hopOf.set(started, hop)
+  pending.set(requestId, started)
 }
 
 function handlePerfLogEvent(
@@ -132,7 +150,7 @@ function handlePerfLogEvent(
   completed: NetworkEntry[]
 ): void {
   if (method === 'Network.requestWillBeSent') {
-    startPendingRequest(params, entry, pending)
+    startPendingRequest(params, entry, pending, completed)
     return
   }
   if (method === 'Network.responseReceived') {

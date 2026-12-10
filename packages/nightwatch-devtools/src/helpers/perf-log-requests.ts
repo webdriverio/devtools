@@ -79,10 +79,13 @@ export class PerfLogRequests {
     return { finished, completed, unreported, opened }
   }
 
-  /** The loads listed open: the page reports each when it finishes, and that row must not list the load twice. */
+  /** The loads listed open whose page row is not held yet: the page reports each when it finishes, and that row must not list the load twice. */
   openLoads(): OpenLoad[] {
     return [...this.#inFlight.values()]
-      .filter((entry) => this.#listedOpen.has(entry.id))
+      .filter(
+        (entry) =>
+          this.#listedOpen.has(entry.id) && !this.#pageRows.has(entry.id)
+      )
       .map(({ id, url, timestamp }) => ({ id, url, timestamp }))
   }
 

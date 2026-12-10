@@ -128,6 +128,94 @@ describe('PerfLogRequests', () => {
     })
   })
 
+  it('closes an open hop with its redirect answer, and completes the next hop on its own row', () => {
+    const requests = new PerfLogRequests()
+    const { opened } = requests.read([sent()])
+
+    const redirected = requests.read([
+      event(
+        'Network.requestWillBeSent',
+        {
+          requestId: 'R1',
+          request: { url: `${URL}/v2`, method: 'GET' },
+          redirectResponse: { status: 302, statusText: 'Found', headers: {} },
+          timestamp: 1.5,
+          wallTime: 1.5
+        },
+        2_000
+      )
+    ])
+    const answeredHop = requests.read(answered())
+
+    expect(redirected.completed).toEqual([
+      expect.objectContaining({ id: opened[0].id, url: URL, status: 302 })
+    ])
+    expect(redirected.opened).toHaveLength(1)
+    expect(redirected.opened[0].id).not.toBe(opened[0].id)
+    expect(answeredHop.completed).toEqual([
+      expect.objectContaining({
+        id: redirected.opened[0].id,
+        url: `${URL}/v2`,
+        status: 200
+      })
+    ])
+    expect(requests.openLoads()).toEqual([])
+  })
+
+  it('gives each hop of a redirect in one log batch its own row', () => {
+    const requests = new PerfLogRequests()
+
+    const { finished } = requests.read([
+      sent(),
+      event('Network.requestWillBeSent', {
+        requestId: 'R1',
+        request: { url: `${URL}/v2`, method: 'GET' },
+        redirectResponse: { status: 301, headers: {} },
+        timestamp: 1.5,
+        wallTime: 1.5
+      }),
+      ...answered()
+    ])
+
+    expect(finished.map(({ url, status }) => ({ url, status }))).toEqual([
+      { url: URL, status: 301 },
+      { url: `${URL}/v2`, status: 200 }
+    ])
+    expect(new Set(finished.map(({ id }) => id)).size).toBe(2)
+  })
+
+  it('takes one page row per open load, however many drains pass before it finishes', () => {
+    const requests = new PerfLogRequests()
+    requests.read([sent()])
+    const pageRow = (id: string, time: number): NetworkRequest => ({
+      id,
+      url: URL,
+      method: 'GET',
+      type: 'fetch',
+      timestamp: 1_005,
+      startTime: 40,
+      time,
+      source: 'resource-timing'
+    })
+    const first = requests.openLoads()
+    requests.holdPageRows(
+      first,
+      takeLoadsTheLogListed(
+        { networkRequests: [pageRow('rt-1', 25_000)] },
+        first
+      ).taken
+    )
+
+    const second = takeLoadsTheLogListed(
+      { networkRequests: [pageRow('rt-2', 30)] },
+      requests.openLoads()
+    )
+    const { completed } = requests.read(answered())
+
+    expect(second.payload.networkRequests).toHaveLength(1)
+    expect(completed[0]).toMatchObject({ time: 25_000, status: 200 })
+  })
+
   it('forgets every open request when the session is replaced', () => {
     const requests = new PerfLogRequests()
     requests.read([sent()])
