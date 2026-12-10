@@ -7,7 +7,6 @@ import type {
 
 import {
   OrderedReplay,
-  waitsOnPage,
   type HeldRequest,
   type OrderPage
 } from '../src/ordered-replay.js'
@@ -89,16 +88,6 @@ function held(url: string, log: string[]): HeldRequest {
 }
 
 const log = vi.fn()
-
-describe('waitsOnPage', () => {
-  it('is true for the waits that poll the page, false for other commands', () => {
-    expect(waitsOnPage('waitForEnabled')).toBe(true)
-    expect(waitsOnPage('waitUntil')).toBe(true)
-    expect(waitsOnPage('waitForExist')).toBe(true)
-    expect(waitsOnPage('click')).toBe(false)
-    expect(waitsOnPage('waitress')).toBe(false)
-  })
-})
 
 describe('OrderedReplay', () => {
   it('claims only the requests the recording answered in its order', () => {

@@ -1,6 +1,5 @@
-import { keepReal } from '../utils.js'
-import { pageNow } from '../own-clock.js'
-import type { OrderReplay } from './orderReplay.js'
+import { keepReal, pageNow } from '../own-clock.js'
+import type { OrderReplay } from './order-replay.js'
 import {
   type OrderEvent,
   type OrderEventKind,

@@ -1,5 +1,6 @@
 import {
   compareOrderPlace,
+  replaysInOrder,
   type CommandLog,
   type OrderedCommand,
   type PreservedAttempt,
@@ -12,10 +13,10 @@ import {
 export function replayOrder(
   attempt: Pick<PreservedAttempt, 'orderEvents' | 'commands'>
 ): ReplayOrder | undefined {
-  const events = [...(attempt.orderEvents ?? [])].sort(compareOrderPlace)
-  if (events.length === 0) {
+  if (!replaysInOrder(attempt)) {
     return undefined
   }
+  const events = [...(attempt.orderEvents ?? [])].sort(compareOrderPlace)
   const started = (row: CommandLog) => row.startTime ?? row.timestamp
   const commands = [...attempt.commands]
     .sort(
@@ -24,6 +25,5 @@ export function replayOrder(
     .flatMap((row): OrderedCommand[] =>
       row.pageSeq ? [{ command: row.command, pageSeq: row.pageSeq }] : []
     )
-  // With no command placed among them, a replay would hold every recorded request with no turn to release it on.
-  return commands.length > 0 ? { events, commands } : undefined
+  return { events, commands }
 }

@@ -1,8 +1,5 @@
-import {
-  orderedReplay,
-  prepareOrderedReplay,
-  waitsOnPage
-} from '@wdio/devtools-core'
+import { orderedReplay, prepareOrderedReplay } from '@wdio/devtools-core'
+import { isWaitCommand } from '@wdio/devtools-shared'
 import logger from '@wdio/logger'
 
 import { wdioOrderPage } from './network-replay.js'
@@ -44,7 +41,7 @@ export class OrderedReplayHooks {
       return
     }
     if (topLevel && !this.#inAssertion) {
-      this.#topLevelWaits = waitsOnPage(command)
+      this.#topLevelWaits = isWaitCommand(command)
       await ordered.beforeCommand(command)
       if (PAGE_SCRIPTS.has(command)) {
         this.#script = command
@@ -53,7 +50,7 @@ export class OrderedReplayHooks {
     } else if (
       this.#inAssertion ||
       this.#topLevelWaits ||
-      waitsOnPage(command)
+      isWaitCommand(command)
     ) {
       await ordered.whileWaiting()
     }

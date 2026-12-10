@@ -1,5 +1,6 @@
 import {
   compareOrderPlace,
+  ORDER_REPLAY_SETTLE_MS,
   orderReplayPreload,
   type OrderEvent,
   type OrderReplayResult,
@@ -9,8 +10,13 @@ import {
   type ReplayOrder
 } from '@wdio/devtools-shared'
 
-import type { CaptureCallLog } from './capture-call-guard.js'
+import {
+  BIDI_SETUP_TIMEOUT_MS,
+  type CaptureCallLog
+} from './capture-call-guard.js'
 import { errorMessage } from './error.js'
+import { replayRequestKey, withoutFragment } from './replay-request-key.js'
+import { withTimeout } from './with-timeout.js'
 
 /** The page calls an ordered replay makes, through whichever client the framework drives. */
 export interface OrderPage {
@@ -42,15 +48,6 @@ const isAnswer = (event: OrderEvent) =>
   event.kind === 'answer' || event.kind === 'answer-failed'
 /** How many recorded commands ahead a replayed command is looked for, past rows the run folded or did not place. */
 const COMMAND_LOOKAHEAD = 5
-
-/** Whether a command keeps polling the page until something happens: events recorded while it ran are released
- *  while it waits, rather than after it. */
-export function waitsOnPage(command: string): boolean {
-  return /^waitFor[A-Z]/.test(command) || command === 'waitUntil'
-}
-
-const requestKey = (method: string, url: string) =>
-  `${method.toUpperCase()} ${url.split('#')[0]}`
 
 const sleep = (ms: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, ms))
@@ -97,7 +94,7 @@ export class OrderedReplay {
     this.#answered = new Set(
       this.#events
         .filter(isAnswer)
-        .map((e) => requestKey(e.method ?? 'GET', e.url ?? ''))
+        .map((e) => replayRequestKey(e.method ?? 'GET', e.url ?? ''))
     )
   }
 
@@ -124,7 +121,7 @@ export class OrderedReplay {
 
   /** Whether a held request is one the recording answered in its order, so it waits for its turn. */
   claims(method: string, url: string): boolean {
-    return this.#answered.has(requestKey(method, url))
+    return this.#answered.has(replayRequestKey(method, url))
   }
 
   /** The URLs whose answers or failures the recording ordered, for the intercept. */
@@ -133,7 +130,7 @@ export class OrderedReplay {
       ...new Set(
         this.#events
           .filter(isAnswer)
-          .map((event) => (event.url ?? '').split('#')[0])
+          .map((event) => withoutFragment(event.url ?? ''))
       )
     ]
   }
@@ -146,7 +143,7 @@ export class OrderedReplay {
   /** Holds a request for its turn. While a test script runs in the page it may wait on its own request, and no command
    *  comes to release it until it ends: it is answered at once, and keeps its place so later calls still match. */
   hold(request: HeldRequest): void {
-    const key = requestKey(request.method, request.url)
+    const key = replayRequestKey(request.method, request.url)
     const queue = this.#held.get(key) ?? []
     if (this.#passThrough) {
       void request.answer()
@@ -202,9 +199,19 @@ export class OrderedReplay {
       `ordered replay: released ${this.#released} recorded event(s) in order${skipped > 0 ? `, skipped ${skipped} the replay did not reach` : ''}`
     )
     await Promise.all(
-      this.#preloads
-        .splice(0)
-        .map(({ page, id }) => page.removePreloadScript(id).catch(() => {}))
+      this.#preloads.splice(0).map(({ page, id }) =>
+        withTimeout(
+          page.removePreloadScript(id),
+          BIDI_SETUP_TIMEOUT_MS,
+          undefined
+        ).catch((err) =>
+          // A session that has gone took its preload with it.
+          this.#log(
+            'info',
+            `ordered replay: preload ${id} not removed (${errorMessage(err)})`
+          )
+        )
+      )
     )
   }
 
@@ -235,8 +242,8 @@ export class OrderedReplay {
     }
     const doc = await this.#pageDocOf(page, event)
     const outcome =
-      doc === undefined
-        ? 'no page of the replay took its page’s place'
+      typeof doc === 'string'
+        ? doc
         : await this.#releaseIn(page, event, doc).catch(errorMessage)
     if (outcome === RELEASED) {
       this.#released++
@@ -282,7 +289,7 @@ export class OrderedReplay {
       if (!result.settled) {
         this.#log(
           'warn',
-          `ordered replay: ${describeEvent(event)} still had handlers reading a body after 2 s; the next event is released anyway`
+          `ordered replay: ${describeEvent(event)} still had handlers reading a body after ${ORDER_REPLAY_SETTLE_MS / 1000} s; the next event is released anyway`
         )
       }
       return RELEASED
@@ -297,23 +304,27 @@ export class OrderedReplay {
   async #pageDocOf(
     page: OrderPage,
     event: OrderEvent
-  ): Promise<number | undefined> {
+  ): Promise<number | string> {
     const mapped = this.#docs.get(event.doc)
     if (mapped !== undefined) {
       return mapped
     }
     const deadline = Date.now() + REQUEST_WITHIN_MS
+    let lastError: string | undefined
     for (;;) {
       const reported = await page
         .step({ step: 'expect', event })
-        .catch(() => undefined)
+        .catch((err: unknown) => {
+          lastError = errorMessage(err)
+          return undefined
+        })
       if (reported && !this.#pageDocs.has(reported.doc)) {
         this.#docs.set(event.doc, reported.doc)
         this.#pageDocs.add(reported.doc)
         return reported.doc
       }
       if (Date.now() > deadline) {
-        return undefined
+        return `no page of the replay took its page’s place${lastError ? ` (${lastError})` : ''}`
       }
       await sleep(DOC_POLL_MS)
     }
@@ -329,7 +340,7 @@ export class OrderedReplay {
   /** The held request the event's call stands for: the page makes a document's calls to one URL in call order, so
    *  call `n` is the held one after the earlier calls still held. Undefined while it has not been made yet. */
   #heldNow(event: OrderEvent): HeldRequest | undefined {
-    const key = requestKey(event.method ?? 'GET', event.url ?? '')
+    const key = replayRequestKey(event.method ?? 'GET', event.url ?? '')
     const queue = this.#held.get(key)
     const call = event.call ?? 0
     const taken = this.#takenCalls.get(`${event.doc} ${key}`) ?? new Set()

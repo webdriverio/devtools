@@ -5,7 +5,7 @@ import { NetworkRequestCollector } from './collectors/networkRequests.js'
 import { ResourceTimingCollector } from './collectors/resourceTiming.js'
 import { PageResourceCollector } from './collectors/pageResources.js'
 import { OrderRecorder, recordsOrder } from './collectors/orderRecorder.js'
-import { OrderReplay, replaysOrder } from './collectors/orderReplay.js'
+import { OrderReplay, replaysOrder } from './collectors/order-replay.js'
 import {
   TRACE_DRAIN_MAX_BYTES,
   type OrderReplayResult,

@@ -1,16 +1,15 @@
 import {
+  ORDER_REPLAY_SETTLE_MS,
   REPLAY_ORDER_GLOBAL,
   type OrderEvent,
   type OrderReplayResult,
   type OrderReplayStep
 } from '@wdio/devtools-shared'
 
-import { keepReal, unwrapped } from '../utils.js'
+import { keepReal, ownSetTimeout, unwrapped } from '../own-clock.js'
 
 /** How long the page waits to see an answer or input released to it before it reports it missing. */
 const SEEN_WITHIN_MS = 1500
-/** How long a released event's handlers may keep reading bodies before the page reports it unsettled. */
-const SETTLE_WITHIN_MS = 2000
 const POLL_MS = 5
 /** Body readers a page's handlers wait on after an answer; one still pending means the page has not settled. */
 const BODY_READERS = [
@@ -30,6 +29,7 @@ const RANDOM_SEED = 0x5eed
 /** Set by an ordered replay's own preload script, registered ahead of the collector's (`orderReplayPreload`). */
 export function replaysOrder(): boolean {
   return (
+    // The global is set by a preload script, so the Window type does not declare it.
     (window as unknown as Record<string, unknown>)[REPLAY_ORDER_GLOBAL] === true
   )
 }
@@ -58,17 +58,8 @@ interface HeldTimer {
   fallback?: number
 }
 
-/** The browser's own timer functions, read before the recorder wraps them. */
-const realTimeout = (callback: () => void, delay: number): number =>
-  (
-    unwrapped(window.setTimeout) as unknown as (
-      callback: () => void,
-      delay: number
-    ) => number
-  ).call(window, callback, delay)
-
 const sleep = (ms: number) =>
-  new Promise<void>((resolve) => realTimeout(resolve, ms))
+  new Promise<void>((resolve) => ownSetTimeout(resolve, ms))
 
 /**
  * The page's side of an ordered replay: timers and animation frames are held until the replay fires them, the clock
@@ -144,7 +135,7 @@ export class OrderReplay {
     made: number,
     entry: HeldTimer
   ): void {
-    entry.fallback = realTimeout(
+    entry.fallback = ownSetTimeout(
       () => {
         if (held.get(made) !== entry) {
           return
@@ -240,7 +231,7 @@ export class OrderReplay {
     }
     // In a task of its own, as a timer runs, so the microtasks it queues run before the settle check.
     await new Promise<void>((resolve) =>
-      realTimeout(() => {
+      ownSetTimeout(() => {
         try {
           held.run()
         } finally {
@@ -271,7 +262,7 @@ export class OrderReplay {
   /** Settled: a task has passed with no body read pending that started since `readsBefore`, so the handlers chained on
    *  the event have run. A read started earlier (a stream the page keeps open) is not this event's. */
   async #settle(readsBefore: number): Promise<boolean> {
-    const deadline = this.#realNow() + SETTLE_WITHIN_MS
+    const deadline = this.#realNow() + ORDER_REPLAY_SETTLE_MS
     const pending = () =>
       [...this.#pendingReads].some((read) => read >= readsBefore)
     await sleep(0)
@@ -291,7 +282,7 @@ export class OrderReplay {
 
   #reserveTimerId(): number {
     // An id the browser handed out and will not hand out again in this document.
-    const id = realTimeout(() => {}, 0)
+    const id = ownSetTimeout(() => {}, 0)
     unwrapped(window.clearTimeout).call(window, id)
     return id
   }
@@ -328,6 +319,7 @@ export class OrderReplay {
       writable: true,
       configurable: true
     })
+    // A plain function standing in for the Date class: callable and constructible as Date is, which TS cannot express.
     window.Date = PinnedDate as unknown as DateConstructor
     Math.random = keepReal(seeded(RANDOM_SEED), Math.random)
   }
@@ -339,6 +331,7 @@ export class OrderReplay {
     }
     const self = this
     for (const name of BODY_READERS) {
+      // Read by name: Response.prototype has no index signature.
       const real = (proto as unknown as Record<string, unknown>)[name]
       if (typeof real !== 'function') {
         continue

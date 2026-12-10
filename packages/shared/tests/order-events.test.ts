@@ -8,6 +8,7 @@ import {
   compareOrderPlace,
   isOrderReplayResult,
   orderReplayPreload,
+  replaysInOrder,
   REPLAY_ORDER_GLOBAL
 } from '../src/order-events.js'
 
@@ -67,5 +68,24 @@ describe('ordered replay contract', () => {
     const frame = { top } as Record<string, unknown>
     new Function('window', `(${preload})()`)(frame)
     expect(frame[REPLAY_ORDER_GLOBAL]).toBeUndefined()
+  })
+})
+
+describe('replaysInOrder', () => {
+  const event = { doc: 1, seq: 1, t: 0, kind: 'timer' as const, made: 0 }
+  it('is true with page events and a command placed among them', () => {
+    expect(
+      replaysInOrder({
+        orderEvents: [event],
+        commands: [{}, { pageSeq: { doc: 1, seq: 1 } }]
+      })
+    ).toBe(true)
+  })
+
+  it('is false without events, or with no command placed', () => {
+    expect(
+      replaysInOrder({ commands: [{ pageSeq: { doc: 1, seq: 0 } }] })
+    ).toBe(false)
+    expect(replaysInOrder({ orderEvents: [event], commands: [{}] })).toBe(false)
   })
 })

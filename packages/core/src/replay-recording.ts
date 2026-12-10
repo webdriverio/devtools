@@ -2,6 +2,7 @@ import {
   BASELINE_RESPONSES_TIMEOUT_MS,
   baselineResponsesPath,
   REUSE_ENV,
+  replaysInOrder,
   type BaselineResponsesResponse,
   type ReplayOrder,
   type ReplayResponse
@@ -44,7 +45,13 @@ export async function fetchReplayRecording(
     }
     return {
       responses: body.responses,
-      ...(body.order?.events?.length ? { order: body.order } : {})
+      ...(body.order &&
+      replaysInOrder({
+        orderEvents: body.order.events,
+        commands: body.order.commands ?? []
+      })
+        ? { order: body.order }
+        : {})
     }
   } catch (err) {
     log(

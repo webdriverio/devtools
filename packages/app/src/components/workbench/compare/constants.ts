@@ -56,3 +56,9 @@ export const REPLAYED_REQUEST_TITLE =
 export function buildPopoutFeatures() {
   return `width=${POPOUT_WINDOW.width},height=${POPOUT_WINDOW.height},${POPOUT_WINDOW.features}`
 }
+
+/** Replay network's title, and its title when the baseline replays in its recorded order (`replaysInOrder`). */
+export const REPLAY_TITLE =
+  "Rerun this test with this baseline's recorded network responses, so a difference cannot come from them"
+export const ORDERED_REPLAY_TITLE =
+  "Rerun this test with this baseline's recorded network responses, released with its timers in the order its page saw them, so neither the data nor their order can differ"

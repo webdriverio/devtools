@@ -7,6 +7,7 @@ import {
 import { errorMessage } from './error.js'
 import { networkRowId } from './network-row-id.js'
 import { OrderedReplay, type OrderPage } from './ordered-replay.js'
+import { replayRequestKey, withoutFragment } from './replay-request-key.js'
 import {
   fetchReplayRecording,
   type ReplayRecording
@@ -52,8 +53,6 @@ export interface InterceptTransport {
   failRequest?(request: string): Promise<unknown>
 }
 
-const keyOf = (method: string, url: string) => `${method.toUpperCase()} ${url}`
-
 /** Picks the recorded response for each request, counting calls per method and URL from the first test's start. */
 export class ReplayResponder {
   #byKey = new Map<string, Map<number, ReplayResponse>>()
@@ -64,9 +63,9 @@ export class ReplayResponder {
   constructor(responses: readonly ReplayResponse[]) {
     for (const response of responses) {
       if (response.pageLoad) {
-        this.#pageLoadUrls.add(response.url)
+        this.#pageLoadUrls.add(withoutFragment(response.url))
       }
-      const key = keyOf(response.method, response.url)
+      const key = replayRequestKey(response.method, response.url)
       const byOccurrence = this.#byKey.get(key) ?? new Map()
       byOccurrence.set(response.occurrence, response)
       this.#byKey.set(key, byOccurrence)
@@ -84,7 +83,7 @@ export class ReplayResponder {
 
   /** Whether the recording loaded a page from this URL, which a session that holds no page loads must not intercept. */
   isPageLoad(url: string): boolean {
-    return this.#pageLoadUrls.has(url)
+    return this.#pageLoadUrls.has(withoutFragment(url))
   }
 
   /** How many recorded page-load URLs a session that holds no page loads leaves to the server. */
@@ -102,7 +101,7 @@ export class ReplayResponder {
     if (!this.#counting) {
       return undefined
     }
-    const key = keyOf(method, url)
+    const key = replayRequestKey(method, url)
     const call = this.#calls.get(key) ?? 0
     this.#calls.set(key, call + 1)
     return this.#byKey.get(key)?.get(call)
@@ -210,6 +209,26 @@ function failHeld(
   )
 }
 
+/** The URLs to intercept: every recorded response's, and in an ordered replay every URL its order answered or failed
+ *  (a failed request has no response to serve, but is held to fail in turn), less page loads a session leaves alone. */
+function interceptUrls(
+  responder: ReplayResponder,
+  pageLoads: boolean,
+  ordered: OrderedReplay | undefined,
+  log: CaptureCallLog
+): string[] {
+  if (!pageLoads && responder.pageLoadUrlCount() > 0) {
+    log(
+      'info',
+      `replay: ${responder.pageLoadUrlCount()} page-load URL(s) reach the server: ChromeDriver cannot answer a page load held while a click or other WebDriver command waits for it`
+    )
+  }
+  const orderedUrls = (ordered?.urls() ?? []).filter(
+    (url) => pageLoads || !responder.isPageLoad(url)
+  )
+  return [...new Set([...responder.urls(pageLoads), ...orderedUrls])]
+}
+
 /** Answers each held request from the recording at once, or, in an ordered replay, holds it for its turn. */
 function answerOrHold(
   transport: InterceptTransport,
@@ -311,17 +330,7 @@ export async function armNetworkReplay(
 ): Promise<boolean> {
   replayed?.clear()
   const answer = answerOrHold(transport, responder, log, replayed, ordered)
-  // The order's URLs too: a request the recording saw fail has no response to serve, but is held to fail in turn.
-  const orderedUrls = (ordered?.urls() ?? []).filter(
-    (url) => pageLoads || !responder.isPageLoad(url)
-  )
-  const urls = [...new Set([...responder.urls(pageLoads), ...orderedUrls])]
-  if (!pageLoads && responder.pageLoadUrlCount() > 0) {
-    log(
-      'info',
-      `replay: ${responder.pageLoadUrlCount()} page-load URL(s) reach the server: ChromeDriver cannot answer a page load held while a click or other WebDriver command waits for it`
-    )
-  }
+  const urls = interceptUrls(responder, pageLoads, ordered, log)
   if (urls.length === 0) {
     log('info', 'replay: the preserved run recorded no responses to serve')
     return false

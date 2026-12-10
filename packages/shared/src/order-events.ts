@@ -85,6 +85,21 @@ export interface ReplayOrder {
   commands: OrderedCommand[]
 }
 
+/** How long a replayed event's handlers may keep reading bodies before the page reports it unsettled. */
+export const ORDER_REPLAY_SETTLE_MS = 2000
+
+/** Whether a run recorded an order a replay can follow: page events, and at least one command placed among them.
+ *  Without a placed command, a replay would hold every recorded request with no turn to release it on. */
+export function replaysInOrder(run: {
+  orderEvents?: readonly OrderEvent[]
+  commands: readonly { pageSeq?: PageSeq }[]
+}): boolean {
+  return (
+    (run.orderEvents?.length ?? 0) > 0 &&
+    run.commands.some((command) => command.pageSeq !== undefined)
+  )
+}
+
 /** The global a replaying session's own preload script sets, ahead of the collector, to switch its recorder to replay. */
 export const REPLAY_ORDER_GLOBAL = '__wdioReplayOrder'
 

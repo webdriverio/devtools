@@ -207,8 +207,8 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     }
   }
 
-  /** Which commands are rows: top-level user commands, and the commands an open wait issued. */
   #orderedReplay = new OrderedReplayHooks()
+  /** Which commands are rows: top-level user commands, and the commands an open wait issued. */
   #commandStack = new CommandStack()
   #hooksInFlight = new HooksInFlight()
 

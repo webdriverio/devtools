@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import type { CommandLog, OrderEvent } from '@wdio/devtools-shared'
 
-import { replaysInOrder } from '../src/components/workbench/compare/rerun-controls.js'
+import { replaysInOrder } from '@wdio/devtools-shared'
 
 const EVENT: OrderEvent = { doc: 1, seq: 1, t: 4, kind: 'timer', made: 0 }
 const row = (pageSeq?: CommandLog['pageSeq']): CommandLog => ({

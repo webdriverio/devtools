@@ -153,7 +153,7 @@ describe('fetchReplayRecording', () => {
           call: 0
         }
       ],
-      commands: []
+      commands: [{ command: 'getText', pageSeq: { doc: 1, seq: 1 } }]
     }
     const withOrder = vi.fn(async () =>
       Response.json({ testUid: 'spec::test', responses: [], order })
@@ -165,7 +165,7 @@ describe('fetchReplayRecording', () => {
       Response.json({
         testUid: 'spec::test',
         responses: [],
-        order: { events: [], commands: [] }
+        order: { events: order.events, commands: [] }
       })
     )
     expect(
@@ -236,6 +236,49 @@ describe('armNetworkReplay', () => {
       navigation: true
     })
     expect(transport.continueRequest).toHaveBeenCalledWith('nav')
+  })
+
+  it('keys a request without its fragment in both the hold and the responder, so the held request is the one answered', async () => {
+    const { transport, block } = fakeTransport()
+    const responder = new ReplayResponder([
+      response(0, 'ada', { url: `${URL_USER}#top` })
+    ])
+    responder.startTest()
+    const ordered = new OrderedReplay(
+      {
+        events: [
+          {
+            doc: 1,
+            seq: 1,
+            t: 5,
+            kind: 'answer',
+            method: 'GET',
+            url: `${URL_USER}#profile`,
+            call: 0
+          }
+        ],
+        commands: [{ command: 'getText', pageSeq: { doc: 1, seq: 1 } }]
+      },
+      log
+    )
+    await ordered.armPage({
+      step: async () => ({ seen: true, settled: true, doc: 7 }),
+      addPreloadScript: async () => 'p',
+      removePreloadScript: async () => undefined
+    })
+    await armNetworkReplay(transport, responder, log, true, undefined, ordered)
+    expect(transport.addIntercept).toHaveBeenCalledWith(
+      addInterceptParams([URL_USER])
+    )
+    block('r-user')
+    expect(transport.provideResponse).not.toHaveBeenCalled()
+    await ordered.beforeCommand('getText')
+    expect(transport.provideResponse).toHaveBeenCalledWith(
+      expect.objectContaining({
+        request: 'r-user',
+        body: { type: 'string', value: 'ada' }
+      })
+    )
   })
 
   it('in an ordered replay, holds a request the recording answered in order until its turn', async () => {

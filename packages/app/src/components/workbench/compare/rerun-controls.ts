@@ -1,6 +1,7 @@
 import { html, nothing } from 'lit'
-import type { PreservedAttempt } from '@wdio/devtools-shared'
+import { replaysInOrder, type PreservedAttempt } from '@wdio/devtools-shared'
 import { requestBaselineRerun } from '../../../controller/baseline-api.js'
+import { ORDERED_REPLAY_TITLE, REPLAY_TITLE } from './constants.js'
 import { rerunVerdict } from './rerun-verdict.js'
 
 /** Which rerun the latest run was launched as, where it cannot be rerun from (the pop-out). */
@@ -33,21 +34,6 @@ function rerunButton(
   >
     ${label}
   </button>`
-}
-
-const REPLAY_TITLE =
-  "Rerun this test with this baseline's recorded network responses, so a difference cannot come from them"
-const ORDERED_REPLAY_TITLE =
-  "Rerun this test with this baseline's recorded network responses, released with its timers in the order its page saw them, so neither the data nor their order can differ"
-
-/** Whether a replay of this baseline follows its recorded order: it recorded its page events and placed its commands in them (`recordOrder`). */
-export function replaysInOrder(
-  baseline: Pick<PreservedAttempt, 'orderEvents' | 'commands'>
-): boolean {
-  return (
-    (baseline.orderEvents?.length ?? 0) > 0 &&
-    baseline.commands.some((row) => row.pageSeq !== undefined)
-  )
 }
 
 // The pair shows which way the latest run went, and each reruns that way again.

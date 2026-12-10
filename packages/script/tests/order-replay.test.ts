@@ -3,8 +3,8 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import type { OrderEvent } from '@wdio/devtools-shared'
 
 import { OrderRecorder } from '../src/collectors/orderRecorder.js'
-import { OrderReplay, replaysOrder } from '../src/collectors/orderReplay.js'
-import { unwrapped } from '../src/utils.js'
+import { OrderReplay, replaysOrder } from '../src/collectors/order-replay.js'
+import { unwrapped } from '../src/own-clock.js'
 
 const real = {
   setTimeout: window.setTimeout,
