@@ -736,6 +736,21 @@ export interface PreservedStep {
   error?: TestError
 }
 
+/** How one rerun against a baseline ended. */
+export interface RerunOutcome {
+  status: Extract<TestStatus, 'passed' | 'failed'>
+  /** When the rerun's test ended, in ms since the epoch on the test runner's clock. */
+  finishedAt: number
+}
+
+/** The most recent finished rerun of each kind against one baseline. Compare reads them together: failing only when replayed means the recorded data caused it. */
+export interface RerunOutcomes {
+  /** Launched to replay the baseline's recorded responses. */
+  replayed?: RerunOutcome
+  /** Launched against the live server. */
+  live?: RerunOutcome
+}
+
 export interface PreservedAttempt {
   testUid: string
   scope: 'test' | 'suite'
@@ -763,6 +778,8 @@ export interface PreservedAttempt {
   browserName?: string
   /** Whether the rerun compared with this baseline was launched to replay the baseline's recorded responses (true) or against the live server (false). A replay the browser cannot intercept (no WebDriver BiDi) reaches the server; the adapter logs that, the backend cannot see it. */
   networkReplayed?: boolean
+  /** The latest finished rerun of each kind against this baseline, recorded by kind as launched (see `networkReplayed`). Absent until a rerun of that test finishes; a new or cleared baseline starts without them. */
+  rerunOutcomes?: RerunOutcomes
 }
 
 // ─── Test reporter stats (nightwatch + selenium adapters) ───────────────────

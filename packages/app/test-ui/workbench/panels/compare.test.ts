@@ -74,6 +74,7 @@ const REPLAY_BUTTON =
   'button[title^="Rerun this test with this baseline\'s recorded network"]'
 const RERUN_BAR = '.rerun-bar'
 const NETWORK_BADGE = '.network-badge'
+const RERUN_VERDICT = '.rerun-verdict'
 const ERROR_BANNER = '.error-banner'
 const ERROR_BANNER_TITLE = '.error-banner-title'
 const ERROR_BANNER_MESSAGE = '.error-banner-message'
@@ -211,7 +212,10 @@ async function mountCompare(input: CompareInput): Promise<DevtoolsCompare> {
     contexts.push({ context: commandContext, value: input.liveCommands })
   }
   if (input.liveRequests) {
-    contexts.push({ context: networkRequestContext, value: input.liveRequests })
+    contexts.push({
+      context: networkRequestContext,
+      value: input.liveRequests
+    })
   }
   if (input.liveSuites) {
     contexts.push({ context: suiteContext, value: input.liveSuites })
@@ -241,7 +245,11 @@ function mountPair(
 ): Promise<DevtoolsCompare> {
   return mountCompare({
     baselines: baselineMap(
-      preservedAttempt({ commands: baseline, steps, test: { state: 'failed' } })
+      preservedAttempt({
+        commands: baseline,
+        steps,
+        test: { state: 'failed' }
+      })
     ),
     selectedTestUid: SELECTED_UID,
     liveCommands: latest
@@ -441,6 +449,42 @@ describe('wdio-devtools-compare', () => {
         ['Replay network', true, 'true'],
         ['Rerun live', false, 'false']
       ])
+    })
+
+    it('reads the replayed and live reruns together under the latest run, once either has finished', async () => {
+      expect(shadow(await mountLogin(), RERUN_VERDICT)).toBeNull()
+
+      const oneSided = await mountLogin({
+        baselines: baselineMap(
+          preservedAttempt({
+            rerunOutcomes: {
+              replayed: { status: 'failed', finishedAt: RERUN_END }
+            }
+          })
+        )
+      })
+      expect(text(shadow(oneSided, RERUN_VERDICT))).toBe(
+        'Failed when replayed. Rerun live to see whether the recorded data caused it.'
+      )
+
+      const both = await mountLogin({
+        baselines: baselineMap(
+          preservedAttempt({
+            rerunOutcomes: {
+              replayed: { status: 'failed', finishedAt: RERUN_END },
+              live: { status: 'passed', finishedAt: RERUN_END }
+            }
+          })
+        )
+      })
+      expect(text(shadow(both, RERUN_VERDICT))).toBe(
+        'Failed when replayed, passed live: the recorded data caused it.'
+      )
+      expect(
+        shadow(both, RERUN_BAR)?.nextElementSibling?.classList.contains(
+          'rerun-verdict'
+        )
+      ).toBe(true)
     })
 
     it('puts the reruns in their own row, so the toolbar keeps its pills', async () => {

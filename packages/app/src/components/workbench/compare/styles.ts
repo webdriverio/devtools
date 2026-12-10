@@ -161,6 +161,13 @@ export const compareStyles = css`
     flex: 0 0 auto;
     white-space: nowrap;
   }
+  .rerun-verdict {
+    flex: 0 0 auto;
+    padding: 6px 14px;
+    font-size: 11px;
+    color: var(--vscode-descriptionForeground);
+    border-bottom: 1px solid var(--vscode-panel-border);
+  }
 
   /* ── Error banner ── */
   /* Capped so a long assertion message cannot take the steps' height; it scrolls in its own box. */
