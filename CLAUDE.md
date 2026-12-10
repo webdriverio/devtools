@@ -30,6 +30,8 @@ Run from repo root unless noted.
 | `pnpm player:hosted` | Build and serve the hosted trace player at `http://localhost:4173`. Details: .claude/rules/hosted-player.md |
 | `pnpm player:e2e [--headed] [--port N]` | Hosted-player check in headless Chrome. Details: packages/conformance/CLAUDE.md, .claude/rules/hosted-player.md |
 | `pnpm docs:capabilities` | Render the capability tables into `README.md` (`--website`, `--check`, `--parity`). Details: .claude/rules/capability-tables.md |
+| `pnpm measure:live <label> examples/wdio <wdio args>` / `pnpm measure:reset` | Time the live dashboard's first row and reruns, from a clean start. Details: examples/CLAUDE.md |
+| `pnpm --filter @wdio/selenium-devtools measure:memory` | Sample a long Selenium trace-mode run's memory into a CSV. Details: examples/CLAUDE.md |
 | `python3 packages/selenium-devtools-py/scripts/changes.py next-version` | Version a Python-adapter release would publish. Details: .claude/rules/releasing.md |
 
 `selenium-devtools` per-runner variants: `pnpm --filter @wdio/selenium-devtools example:mocha` / `:mocha:allure` / `:jest` / `:cucumber`.

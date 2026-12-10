@@ -35,6 +35,7 @@
     "lint": "eslint .",
     "prepublishOnly": "pnpm build",
     "example": "pnpm example:cucumber",
+    "measure:memory": "node --expose-gc ./node_modules/mocha/bin/mocha.js --exit ../../examples/selenium-js/measure/memory.spec.js",
     "example:mocha": "mocha --require @wdio/selenium-devtools --timeout 60000 ../../examples/selenium-js/mocha/example.js",
     "example:mobile": "mocha --require @wdio/selenium-devtools --timeout 180000 \"../../examples/selenium-js/mobile/${DEVTOOLS_MOBILE_PLATFORM:-android}/\"*.test.js",
     "example:mocha:allure": "mocha --require @wdio/selenium-devtools --reporter allure-mocha --reporter-options resultsDir=../../examples/selenium-js/mocha/allure-results --timeout 60000 ../../examples/selenium-js/mocha/example.js",
