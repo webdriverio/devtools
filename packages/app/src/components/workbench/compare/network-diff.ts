@@ -6,6 +6,7 @@ import {
 
 import { DUPLICATE_REQUEST_TOLERANCE_MS, ORIGINLESS_BASE } from './constants.js'
 import { bodyCarries } from './failure-value.js'
+import { answerOrderChanges, answerRanks } from './answer-order.js'
 import { hostOf, pageSiteOf, siteOf } from './network-origin.js'
 import type {
   CompareRun,
@@ -206,6 +207,12 @@ export function compareNetwork(
         ...origins(listA[i], listB[i], pageSite, failureValue)
       })
     }
+  }
+  const ranks = answerRanks(out)
+  for (const [comparison, changes] of answerOrderChanges(out)) {
+    comparison.differences.push('answerOrder')
+    comparison.answerOrder = changes
+    comparison.answerRank = ranks.get(comparison)
   }
   return out.sort(
     (x, y) =>

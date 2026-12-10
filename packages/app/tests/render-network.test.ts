@@ -79,4 +79,94 @@ describe('renderNetworkSection', () => {
     expect(rendered).toHaveLength(2)
     expect(rendered.some((cell) => cell.querySelector('.replayed'))).toBe(false)
   })
+
+  it('names the request an answer swapped places with in its marker title', () => {
+    const host = document.createElement('div')
+    render(
+      renderNetworkSection({
+        comparisons: [
+          {
+            key: 'GET /settings',
+            occurrence: 0,
+            baseline: { request: request(), finishedBefore: 0 },
+            latest: { request: request(), finishedBefore: 0 },
+            differences: ['answerOrder'],
+            answerOrder: [{ other: 'GET /user', firstInBaseline: true }],
+            thirdParty: false,
+            carriesFailureValue: false
+          }
+        ],
+        columns: ['baseline', 'latest'],
+        commands: { baseline: [], latest: [] },
+        onSelectCommand: () => {},
+        differencesOnly: false,
+        expanded: new Set(),
+        onToggleBodies: () => {}
+      }),
+      host
+    )
+    const marker = [...host.querySelectorAll('.marker.command')].find(
+      (el) => el.textContent?.trim() === 'answer order'
+    )
+    expect(marker?.getAttribute('title')).toBe(
+      'Answered before GET /user in the baseline, after it in the latest run'
+    )
+  })
+
+  it("shows each run's answer rank in its own column, also swapped", () => {
+    const ranks = (
+      columns: ['baseline', 'latest'] | ['latest', 'baseline']
+    ) => {
+      const host = document.createElement('div')
+      render(
+        renderNetworkSection({
+          comparisons: [
+            {
+              key: 'GET /settings',
+              occurrence: 0,
+              baseline: { request: request(), finishedBefore: 0 },
+              latest: { request: request(), finishedBefore: 0 },
+              differences: ['answerOrder'],
+              answerOrder: [{ other: 'GET /user', firstInBaseline: true }],
+              answerRank: { baseline: 1, latest: 2 },
+              thirdParty: false,
+              carriesFailureValue: false
+            }
+          ],
+          columns,
+          commands: { baseline: [], latest: [] },
+          onSelectCommand: () => {},
+          differencesOnly: false,
+          expanded: new Set(),
+          onToggleBodies: () => {}
+        }),
+        host
+      )
+      return [...host.querySelectorAll('.net-cell')].map((cell) =>
+        cell.querySelector('.net-answer-rank')?.textContent?.trim()
+      )
+    }
+    expect(ranks(['baseline', 'latest'])).toEqual([
+      'answered 1st',
+      'answered 2nd'
+    ])
+    expect(ranks(['latest', 'baseline'])).toEqual([
+      'answered 2nd',
+      'answered 1st'
+    ])
+  })
+
+  it('shows no answer rank on a row whose answer order did not change', () => {
+    expect(
+      cells({
+        key: 'GET /',
+        occurrence: 0,
+        baseline: { request: request(), finishedBefore: 0 },
+        latest: { request: request(), finishedBefore: 0 },
+        differences: [],
+        thirdParty: false,
+        carriesFailureValue: false
+      }).some((cell) => cell.querySelector('.net-answer-rank'))
+    ).toBe(false)
+  })
 })

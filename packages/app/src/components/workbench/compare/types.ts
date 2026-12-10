@@ -2,7 +2,16 @@ import type { CommandLog, NetworkRequest } from '@wdio/devtools-shared'
 
 export type CompareSide = 'baseline' | 'latest'
 
-export type NetworkDifference = 'order' | 'status' | 'body' | 'missing'
+export type NetworkDifference =
+  'order' | 'answerOrder' | 'status' | 'body' | 'missing'
+
+/** A fetch or XHR that this request was answered before in one run and after in the other. */
+export interface AnswerOrderChange {
+  /** The other request's key, with its call number past the first. */
+  other: string
+  /** This request was answered first in the baseline. */
+  firstInBaseline: boolean
+}
 
 export interface SideRequest {
   request: NetworkRequest
@@ -19,6 +28,10 @@ export interface NetworkComparison {
   baseline?: SideRequest
   latest?: SideRequest
   differences: NetworkDifference[]
+  /** Set with an `answerOrder` difference: the requests it swapped places with. */
+  answerOrder?: AnswerOrderChange[]
+  /** Set with an `answerOrder` difference: its place among each run's fetch and XHR answers, 1 for the first. */
+  answerRank?: Record<CompareSide, number>
   /** The host the request went to, for display: the key leaves it out because a test server's port changes per run. */
   host?: string
   /** Sent to another site than the page under test's (ads, analytics, fonts). */

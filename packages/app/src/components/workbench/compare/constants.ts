@@ -18,8 +18,13 @@ export const DUPLICATE_REQUEST_TOLERANCE_MS = 1000
 /** Resolves a relative page URL so origin-less and absolute URLs share a path. */
 export const ORIGINLESS_BASE = 'http://origin.invalid'
 
+/** A cell's answer rank: its place among that run's fetch and XHR answers. */
+export const ANSWER_RANK_TITLE =
+  "This request's place among the fetch and XHR answers of this run"
+
 export const NETWORK_DIFFERENCE_LABEL: Record<NetworkDifference, string> = {
   order: 'order',
+  answerOrder: 'answer order',
   status: 'status',
   body: 'body',
   missing: 'one run only'
@@ -27,6 +32,8 @@ export const NETWORK_DIFFERENCE_LABEL: Record<NetworkDifference, string> = {
 
 export const NETWORK_DIFFERENCE_TITLE: Record<NetworkDifference, string> = {
   order: 'Finished at a different point among the commands',
+  answerOrder:
+    'Answered before another fetch or XHR in one run and after it in the other',
   status: 'Different response status',
   body: 'Different response body',
   missing: 'Only one run made this request'
