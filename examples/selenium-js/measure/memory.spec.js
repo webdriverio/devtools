@@ -22,7 +22,9 @@
  *
  * The adapter and selenium-webdriver resolve from this file's checkout, so run
  * it from the checkout being measured: one checkout's runner with another's
- * spec measures the wrong adapter.
+ * spec measures the wrong adapter. Don't add mocha's `--exit`: the adapter
+ * writes a session trace after the run ends, and `--exit` ends the process
+ * before that write finishes.
  */
 
 import { strict as assert } from 'node:assert'

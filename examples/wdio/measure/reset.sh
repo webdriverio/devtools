@@ -29,7 +29,9 @@ is_kind() {
   case "$2:$comm" in
     node:*node) return 0 ;;
     driver:*chromedriver) return 0 ;;
+    # macOS names the app; Linux reports the binary, often lowercase.
     browser:*"Google Chrome"*|browser:*Chromium*|browser:*chrome-headless-shell*) return 0 ;;
+    browser:*chrome|browser:*chromium|browser:*chromium-browser) return 0 ;;
   esac
   return 1
 }
@@ -57,7 +59,9 @@ else
   echo "Leftover processes: none"
 fi
 
-tsx_cache="${TMPDIR%/}/tsx-$(id -u)"
+# tsx keeps its cache in os.tmpdir(), which falls back to /tmp where TMPDIR is unset (common on Linux).
+tmp_dir="${TMPDIR:-/tmp}"
+tsx_cache="${tmp_dir%/}/tsx-$(id -u)"
 port_owner=$(lsof -nP -iTCP:3000 -sTCP:LISTEN -t 2>/dev/null)
 
 if (( dry )); then
