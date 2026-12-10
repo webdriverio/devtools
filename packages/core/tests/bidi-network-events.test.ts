@@ -1,0 +1,75 @@
+import { describe, expect, it } from 'vitest'
+import type { NetworkRequest } from '@wdio/devtools-shared'
+
+import type { BidiHandlerSinks } from '../src/bidi.js'
+import { BidiNetworkEvents } from '../src/bidi-network-events.js'
+
+function recordingSinks() {
+  const rows = new Map<string, NetworkRequest>()
+  const sinks: BidiHandlerSinks = {
+    pushConsoleLog: () => {},
+    pushNetworkRequest: (entry) => rows.set(entry.id, entry),
+    replaceNetworkRequest: (id, entry) => rows.set(id, entry)
+  }
+  return { rows, sinks }
+}
+
+const sent = { request: { request: 'R1', url: 'https://site.test/app.js' } }
+const started = {
+  request: { request: 'R1' },
+  response: { status: 404, statusText: 'Not Found', headers: [] }
+}
+const completed = {
+  request: { request: 'R1' },
+  response: { status: 404, statusText: 'Not Found', headers: [] },
+  timestamp: 5
+}
+const failed = { request: { request: 'R1' }, errorText: 'net::ERR_ABORTED' }
+
+describe('BidiNetworkEvents', () => {
+  it('lists a request when it is sent and closes that row in place on its answer', () => {
+    const { rows, sinks } = recordingSinks()
+    const events = new BidiNetworkEvents(sinks, () => {})
+
+    events.requestSent(sent)
+    const listed = rows.get('R1')
+    events.responseCompleted(completed)
+
+    expect(listed?.status).toBeUndefined()
+    expect([...rows.keys()]).toEqual(['R1'])
+    expect(rows.get('R1')).toMatchObject({ status: 404 })
+  })
+
+  it("keeps a hop's started answer for a failure after it", () => {
+    const { rows, sinks } = recordingSinks()
+    const events = new BidiNetworkEvents(sinks, () => {})
+
+    events.requestSent(sent)
+    events.responseStarted(started)
+    events.fetchError(failed)
+
+    expect(rows.get('R1')).toMatchObject({
+      status: 404,
+      error: 'net::ERR_ABORTED'
+    })
+  })
+
+  it('frees the started answer once the hop completes, and closeAnswered alone leaves it', () => {
+    const closedOnly = recordingSinks()
+    const kept = new BidiNetworkEvents(closedOnly.sinks, () => {})
+    kept.requestSent(sent)
+    kept.responseStarted(started)
+    kept.closeAnswered(completed)
+    kept.fetchError(failed)
+
+    const completedSinks = recordingSinks()
+    const freed = new BidiNetworkEvents(completedSinks.sinks, () => {})
+    freed.requestSent(sent)
+    freed.responseStarted(started)
+    freed.responseCompleted(completed)
+    freed.fetchError(failed)
+
+    expect(closedOnly.rows.get('R1')?.status).toBe(404)
+    expect(completedSinks.rows.get('R1')?.status).toBe(0)
+  })
+})

@@ -8,7 +8,7 @@ import {
 
 import type { CaptureCallLog } from './capture-call-guard.js'
 import { errorMessage } from './error.js'
-import { networkRowId } from './network-row-id.js'
+import { hopRowId } from './network-row-id.js'
 import { withTimeout } from './with-timeout.js'
 
 /** BiDi `network.BytesValue`. */
@@ -118,16 +118,20 @@ export class PageBodies {
     replace: (id: string, row: NetworkRequest) => void
   ): void {
     const shape = event as
-      | { request?: { request?: string }; id?: string; redirectCount?: number }
-      | undefined
+      { request?: { request?: string }; id?: string } | undefined
     const request = String(shape?.request?.request ?? shape?.id ?? '')
-    const rowId = networkRowId(request, shape?.redirectCount)
+    const rowId = hopRowId(event)
+    if (!rowId) {
+      return
+    }
     this.attach(
       event,
       request,
       () => rows.get(rowId),
       (row) => {
-        rows.set(row.id, row)
+        // The tracked row keeps no HTML: the capturer holds it, and frees it with the test's rows.
+        const { responseBody: _html, ...tracked } = row
+        rows.set(row.id, tracked)
         replace(row.id, row)
       }
     )

@@ -1,11 +1,10 @@
 import { describe, it, expect } from 'vitest'
 import type { NetworkRequest } from '@wdio/devtools-shared'
+import { attachNetworkInspector, type BidiHandlerSinks } from '../src/bidi.js'
 import {
-  attachNetworkInspector,
   handleBidiFetchError,
-  handleBidiRequestSent,
-  type BidiHandlerSinks
-} from '../src/bidi.js'
+  handleBidiRequestSent
+} from '../src/bidi-network-events.js'
 import {
   forgetStartedResponse,
   handleBidiResponseStarted,

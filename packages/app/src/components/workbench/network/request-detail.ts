@@ -21,7 +21,7 @@ import {
 } from '../../../utils/network-constants.js'
 
 // The capture side reports a transport failure as status 0 carrying the failure
-// text in `statusText` (service's `handleNetworkFetchError`), so 0 is a failure
+// text in `statusText` (core's `handleBidiFetchError`), so 0 is a failure
 // that happened — never a status still on its way.
 const TRANSPORT_FAILURE_STATUS = 0
 

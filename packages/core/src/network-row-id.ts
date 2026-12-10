@@ -9,3 +9,12 @@ export function networkRowId(
     ? `${requestId}#${redirectCount}`
     : requestId
 }
+
+/** The row id of the hop a BiDi network event names, or undefined when the event names no request. */
+export function hopRowId(event: unknown): string | undefined {
+  const shape = event as
+    | { request?: { request?: unknown }; id?: unknown; redirectCount?: unknown }
+    | undefined
+  const requestId = String(shape?.request?.request ?? shape?.id ?? '')
+  return requestId ? networkRowId(requestId, shape?.redirectCount) : undefined
+}

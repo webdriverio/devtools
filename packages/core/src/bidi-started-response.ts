@@ -2,7 +2,7 @@ import type { NetworkRequest } from '@wdio/devtools-shared'
 import { arrayHeadersToObject } from './bidi-headers.js'
 import { errorMessage } from './error.js'
 import { getRequestType } from './net.js'
-import { networkRowId } from './network-row-id.js'
+import { hopRowId } from './network-row-id.js'
 
 interface ResponseStartedEvent {
   redirectCount?: number
@@ -30,12 +30,6 @@ export interface StartedResponse {
 /** Started responses kept per session. Only hops still loading are kept, so
  *  the cap is reached only by this many unfinished responses at once. */
 const MAX_STARTED_RESPONSES = 256
-
-/** The row id of the hop a responseStarted or responseCompleted event names, or undefined without a request id. */
-function hopRowId(event: ResponseStartedEvent): string | undefined {
-  const requestId = String(event?.request?.request ?? event?.id ?? '')
-  return requestId ? networkRowId(requestId, event?.redirectCount) : undefined
-}
 
 /** Keep a hop's started response, whether or not its request row exists yet:
  *  Chrome can deliver `responseStarted` before `beforeRequestSent`. */
@@ -72,7 +66,7 @@ export function forgetStartedResponse(
   rawEvent: unknown,
   started: Map<string, StartedResponse>
 ): void {
-  const rowId = hopRowId(rawEvent as ResponseStartedEvent)
+  const rowId = hopRowId(rawEvent)
   if (rowId) {
     started.delete(rowId)
   }
