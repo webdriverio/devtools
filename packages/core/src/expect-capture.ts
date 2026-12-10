@@ -243,6 +243,11 @@ interface MatcherCall {
 const matcherCall = new AsyncLocalStorage<MatcherCall>()
 const softFailureCall = new WeakMap<object, MatcherCall>()
 
+/** The user matcher call the current code runs in, if any: a command a matcher issues runs inside it, so its row can name the call. */
+export function runningMatcherCall(): object | undefined {
+  return matcherCall.getStore()
+}
+
 /**
  * Leaves the running matcher call's row to the caller, which records it another
  * way: expect-webdriverio fires its assertion hooks inside the matcher, so the

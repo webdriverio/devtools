@@ -246,16 +246,15 @@ describe('DevtoolsService: expect on a plain value', () => {
   it('folds an element matcher that fired no hook into the read it made, and only one made during the call', async () => {
     capturer.coalesceAssertionIntoLastRead.mockReturnValue(true)
     await startService()
-    const before = Date.now()
 
     await (
       specExpect(specElement) as unknown as ElementMatchers
     ).toShowTextUnhooked()
 
-    const [entry, , , notBefore] =
+    const [entry, , , ownCall] =
       capturer.coalesceAssertionIntoLastRead.mock.calls[0]!
     expect(entry.command).toBe('expect.toShowTextUnhooked')
-    expect(notBefore).toBeGreaterThanOrEqual(before)
+    expect(ownCall).toBeTypeOf('object')
     expect(capturer.captureExpectCommand).not.toHaveBeenCalled()
   })
 
@@ -444,15 +443,27 @@ describe('AssertionTracker: where a plain-value row goes', () => {
     expect(capturer.replaceExpectCommand).not.toHaveBeenCalled()
   })
 
-  it('folds a hookless browser matcher into the read it made during the call', () => {
+  it("keeps an outer wait's rows across a wait nested in its condition", () => {
     vi.clearAllMocks()
-    capturer.coalesceAssertionIntoLastRead.mockReturnValueOnce(true)
+    let wait = 7
+    const tracker = trackerWith(() => wait)
+    for (const poll of [1_000, 2_000]) {
+      wait = 7
+      tracker.recordPlainMatcher(call('/spec.ts:9', poll))
+      wait = 8
+      tracker.recordPlainMatcher(call('/spec.ts:11', poll + 10))
+    }
+
+    expect(capturer.captureExpectCommand).toHaveBeenCalledTimes(2)
+    expect(capturer.replaceExpectCommand).toHaveBeenCalledTimes(2)
+  })
+
+  it('folds nothing for a call made outside a wrapped matcher, which issued no read', () => {
+    vi.clearAllMocks()
     trackerWith(() => undefined).recordPlainMatcher(
       call('/spec.ts:9', 1_000, 'expect.toHaveTitle')
     )
-    expect(capturer.coalesceAssertionIntoLastRead.mock.calls[0]?.[3]).toBe(
-      1_000
-    )
-    expect(capturer.captureExpectCommand).not.toHaveBeenCalled()
+    expect(capturer.coalesceAssertionIntoLastRead).not.toHaveBeenCalled()
+    expect(capturer.captureExpectCommand).toHaveBeenCalledTimes(1)
   })
 })

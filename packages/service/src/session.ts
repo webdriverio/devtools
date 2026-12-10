@@ -37,6 +37,7 @@ import {
   networkRowId,
   rememberReadValue,
   RetryTracker,
+  runningMatcherCall,
   SessionCapturerBase,
   type SessionCapturerOptions,
   type StartedResponse
@@ -89,6 +90,8 @@ export class SessionCapturer extends SessionCapturerBase {
   #lastResolvedSelector: string | undefined
   /** Collapses internal command retries onto a single entry (see #captureOrReplace). */
   #retryTracker = new RetryTracker()
+  /** The matcher call each row was issued from, for the rows a matcher issued. */
+  #matcherReads = new WeakMap<CommandLog, object>()
   #waitRows = new WaitRows({
     log: () => this.commandsLog,
     nextId: () => this.commandCounter++,
@@ -292,6 +295,7 @@ export class SessionCapturer extends SessionCapturerBase {
    * previous entry in place — mirroring the nightwatch and selenium adapters.
    */
   #captureOrReplace(entry: CommandLog & { _id?: number }) {
+    const call = runningMatcherCall()
     const sig = RetryTracker.signature(
       entry.command,
       entry.args,
@@ -310,13 +314,24 @@ export class SessionCapturer extends SessionCapturerBase {
       } else {
         this.commandsLog.push(entry)
       }
+      this.#noteMatcherRead(prev ?? entry, call)
       this.sendReplaceCommand(oldTimestamp, entry)
       this.#retryTracker.recordCapture(sig, entry._id ?? null)
       return
     }
     this.commandsLog.push(entry)
+    this.#noteMatcherRead(entry, call)
     const id = this.sendCommand(entry)
     this.#retryTracker.recordCapture(sig, id)
+  }
+
+  /** Remembers which matcher call issued a row, so a hookless matcher folds only into its own read. */
+  #noteMatcherRead(row: CommandLog, call: object | undefined): void {
+    if (call) {
+      this.#matcherReads.set(row, call)
+    } else {
+      this.#matcherReads.delete(row)
+    }
   }
 
   /** Closes a wait or page load left running when its test or step ended, with that test's failure or as passed; an assertion failure stays on its own row. */
@@ -440,8 +455,8 @@ export class SessionCapturer extends SessionCapturerBase {
     entry: CommandLog,
     isRead: (command: string) => boolean,
     foldErrored = false,
-    /** Only a read that started at or after this time is the matcher's own. */
-    notBefore?: number
+    /** A hookless matcher's call: only a read that call issued is its own. */
+    ownCall?: object
   ): boolean {
     const log = this.commandsLog as (CommandLog & { _id?: number })[]
     const last = log[log.length - 1]
@@ -451,8 +466,7 @@ export class SessionCapturer extends SessionCapturerBase {
       !isRead(last.command) ||
       last.parentId !== undefined ||
       (last.error && !foldErrored) ||
-      (notBefore !== undefined &&
-        (last.startTime ?? last.timestamp) < notBefore)
+      (ownCall !== undefined && this.#matcherReads.get(last) !== ownCall)
     ) {
       return false
     }
@@ -468,15 +482,15 @@ export class SessionCapturer extends SessionCapturerBase {
       // The matcher's `args` become the expected value on fold, so record which
       // element the assertion targeted — the selector expect() resolved during
       // this matcher — so the player's overlay can box e.g. `#flash`.
-      // A hookless matcher (`notBefore`) named its target from its own args: a browser matcher has none to borrow.
+      // A hookless matcher (`ownCall`) named its target from its own args: a browser matcher has none to borrow.
       selector:
-        notBefore === undefined
+        ownCall === undefined
           ? (entry.selector ?? this.#lastResolvedSelector)
           : entry.selector
     }
     log[log.length - 1] = merged
     this.sendReplaceCommand(last.timestamp, merged)
-    if (notBefore !== undefined) {
+    if (ownCall !== undefined) {
       // The next call's read is its own, not a retry to fold into this assertion row.
       this.#retryTracker.reset()
     }

@@ -9,13 +9,39 @@ import {
 } from 'vitest'
 import {
   CAPTURE_PERFORMANCE_SCRIPT,
-  configureInputMasking
+  captureExpect,
+  configureInputMasking,
+  runningMatcherCall
 } from '@wdio/devtools-core'
+import { expect as jestExpect } from 'expect'
 import { resourceUrlKey, type CommandLog } from '@wdio/devtools-shared'
 import { SessionCapturer } from '../src/session.js'
 import { WebSocket } from 'ws'
 import fs from 'node:fs/promises'
 import { LOG_SOURCES } from '../src/constants.js'
+
+/** Runs `work` inside one wrapped matcher call, as a hookless matcher's own reads run, and returns that call. */
+async function insideMatcherCall(work: () => Promise<void>): Promise<object> {
+  let call: object | undefined
+  jestExpect.extend({
+    async toIssueReads() {
+      await work()
+      call = runningMatcherCall()
+      return { pass: true, message: () => '' }
+    }
+  })
+  const wrapped = captureExpect(jestExpect, {
+    record: () => {},
+    isActive: () => true
+  })
+  await (
+    wrapped(undefined) as unknown as { toIssueReads(): Promise<void> }
+  ).toIssueReads()
+  if (!call) {
+    throw new Error('the matcher ran outside a wrapped call')
+  }
+  return call
+}
 
 // Mirrors the shape `SessionCapturer` itself reads the log as — `_id` is
 // internal dedup bookkeeping that never reaches the public CommandLog.
@@ -1104,15 +1130,17 @@ describe('SessionCapturer', () => {
       const capturer = new SessionCapturer()
       const isRead = (c: string) => c === 'getText'
       for (const start of [1_000, 2_000]) {
-        await capturer.afterCommand(
-          mockBrowser,
-          'getText' as any,
-          [],
-          'Item',
-          undefined,
-          '/spec.ts:13:5',
-          start
-        )
+        const call = await insideMatcherCall(async () => {
+          await capturer.afterCommand(
+            mockBrowser,
+            'getText' as any,
+            [],
+            'Item',
+            undefined,
+            '/spec.ts:13:5',
+            start
+          )
+        })
         const assertion = {
           command: 'expect.toHaveText',
           args: ['/./'],
@@ -1122,12 +1150,7 @@ describe('SessionCapturer', () => {
           callSource: '/spec.ts:13:5'
         } as any
         expect(
-          capturer.coalesceAssertionIntoLastRead(
-            assertion,
-            isRead,
-            false,
-            start
-          )
+          capturer.coalesceAssertionIntoLastRead(assertion, isRead, false, call)
         ).toBe(true)
       }
       expect(capturer.commandsLog.map((row) => row.command)).toEqual([
@@ -1141,15 +1164,17 @@ describe('SessionCapturer', () => {
     it('borrows no element an earlier command resolved', async () => {
       const capturer = new SessionCapturer()
       capturer.noteResolvedSelector('#a')
-      await capturer.afterCommand(
-        mockBrowser,
-        'getTitle' as any,
-        [],
-        'Home',
-        undefined,
-        '/spec.ts:13:5',
-        1_000
-      )
+      const call = await insideMatcherCall(async () => {
+        await capturer.afterCommand(
+          mockBrowser,
+          'getTitle' as any,
+          [],
+          'Home',
+          undefined,
+          '/spec.ts:13:5',
+          1_000
+        )
+      })
       const assertion = {
         command: 'expect.toHaveTitle',
         args: ['Home'],
@@ -1163,7 +1188,7 @@ describe('SessionCapturer', () => {
           assertion,
           (c) => c === 'getTitle',
           false,
-          1_000
+          call
         )
       ).toBe(true)
       expect(capturer.commandsLog[0].selector).toBeUndefined()
@@ -1274,16 +1299,22 @@ describe('SessionCapturer', () => {
       expect(capturer.commandsLog[0].timestamp).toBe(10_000)
     })
 
-    it('leaves a read that started before the matcher, which is not its own', () => {
+    it('leaves a read its call did not make, also one made while the matcher waited', async () => {
       const capturer = new SessionCapturer()
-      capturer.commandsLog.push({
-        command: 'getText',
-        args: [],
-        timestamp: 1_050,
-        startTime: 1_000
-      } as never)
+      const read = (start: number) =>
+        capturer.afterCommand(
+          mockBrowser,
+          'getText' as any,
+          [],
+          'x',
+          undefined,
+          '/spec.ts:5:1',
+          start
+        )
+      const ownCall = await insideMatcherCall(() => read(1_000))
+      const otherCall = await insideMatcherCall(async () => {})
       const assertion = {
-        command: 'expect.toBeDefined',
+        command: 'expect.toHaveText',
         args: [],
         timestamp: 2_000,
         startTime: 2_000,
@@ -1291,11 +1322,54 @@ describe('SessionCapturer', () => {
       } as never
 
       expect(
-        capturer.coalesceAssertionIntoLastRead(assertion, isRead, false, 2_000)
+        capturer.coalesceAssertionIntoLastRead(
+          assertion,
+          isRead,
+          false,
+          otherCall
+        )
       ).toBe(false)
+      await read(3_000)
       expect(
-        capturer.coalesceAssertionIntoLastRead(assertion, isRead, false, 900)
+        capturer.coalesceAssertionIntoLastRead(
+          assertion,
+          isRead,
+          false,
+          ownCall
+        )
+      ).toBe(false)
+    })
+
+    it('folds a hookless matcher into the read its own call made', async () => {
+      const capturer = new SessionCapturer()
+      const ownCall = await insideMatcherCall(async () => {
+        await capturer.afterCommand(
+          mockBrowser,
+          'getText' as any,
+          [],
+          'x',
+          undefined,
+          '/spec.ts:5:1',
+          1_000
+        )
+      })
+      const assertion = {
+        command: 'expect.toHaveText',
+        args: [],
+        timestamp: 2_000,
+        startTime: 1_000,
+        result: 'passed'
+      } as never
+
+      expect(
+        capturer.coalesceAssertionIntoLastRead(
+          assertion,
+          isRead,
+          false,
+          ownCall
+        )
       ).toBe(true)
+      expect(capturer.commandsLog[0].command).toBe('expect.toHaveText')
     })
 
     it('folds the assertion into the trailing matcher read, in place', () => {

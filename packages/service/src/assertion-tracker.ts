@@ -8,6 +8,7 @@ import {
   capturedAssertToCommandLog,
   claimMatcherCall,
   errorMessage,
+  runningMatcherCall,
   type CapturedAssert
 } from '@wdio/devtools-core'
 import {
@@ -74,8 +75,8 @@ export class AssertionTracker {
 
   /** Failing plain-value rows by message, recorded without the page: the one whose error ends the test gets it then. */
   #awaitingPage = new Map<string, CommandLog>()
-  /** The rows a `waitUntil` condition's `expect` calls wrote, by call site, which the next poll replaces. */
-  #waitPolls: { waitId: number; rows: Map<string, CommandLog> } | undefined
+  /** Per wait, the rows its condition's `expect` calls wrote, by call site, which the next poll replaces. Kept per wait, so a wait nested in a condition does not reset its outer wait's. */
+  #waitPolls = new Map<number, Map<string, CommandLog>>()
 
   constructor(ctx: AssertionTrackerContext) {
     this.#ctx = ctx
@@ -100,7 +101,7 @@ export class AssertionTracker {
     this.#pendingAssertion = undefined
     this.#recordedFailures.clear()
     this.#awaitingPage.clear()
-    this.#waitPolls = undefined
+    this.#waitPolls.clear()
   }
 
   /**
@@ -123,14 +124,16 @@ export class AssertionTracker {
     if (message) {
       this.#recordedFailures.add(message)
     }
-    // A hookless expect-webdriverio matcher (given its own options) folds into the read it made during the call, as a hooked one does.
+    // A hookless expect-webdriverio matcher (given its own options) folds into the read its call made, as a hooked one does.
     const capturer = this.#ctx.getCapturer()
+    const call = runningMatcherCall()
     if (
+      call &&
       capturer.coalesceAssertionIntoLastRead(
         entry,
         isMatcherReadCommand,
         false,
-        cmd.timestamp
+        call
       )
     ) {
       return
@@ -151,19 +154,18 @@ export class AssertionTracker {
     if (waitId === undefined) {
       return false
     }
-    if (this.#waitPolls?.waitId !== waitId) {
-      this.#waitPolls = { waitId, rows: new Map() }
-    }
+    const rows = this.#waitPolls.get(waitId) ?? new Map<string, CommandLog>()
+    this.#waitPolls.set(waitId, rows)
     entry.parentId = waitId
     const signature = `${entry.command}@${entry.callSource ?? ''}`
     const capturer = this.#ctx.getCapturer()
-    const previous = this.#waitPolls.rows.get(signature)
+    const previous = rows.get(signature)
     if (previous) {
       capturer.replaceExpectCommand(previous, entry)
     } else {
       capturer.captureExpectCommand(entry)
     }
-    this.#waitPolls.rows.set(signature, entry)
+    rows.set(signature, entry)
     return true
   }
 
