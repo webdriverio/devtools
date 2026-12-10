@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Literal, Optional, TypedDict, Union
 
-__all__ = ['AccessibilityNode', 'ActionSnapshot', 'BaselineClearedWsPayload', 'BaselineResponsesResponse', 'BaselineSavedWsPayload', 'ClearExecutionDataWsPayload', 'CommandLog', 'CommandLogPoint', 'ConsoleLog', 'DeviceInfo', 'DocumentInfo', 'DocumentInfoDocumentInfo', 'DocumentInfoHeaders', 'ElementScriptsResponse', 'Metadata', 'NetworkRequest', 'NetworkRequestResponse', 'NetworkTimings', 'OrderEvent', 'PageResource', 'PageScriptsResponse', 'PageSeq', 'PerformanceData', 'PerformanceDataNavigation', 'PerformanceDataNavigationTiming', 'PerformanceDataResources', 'PreservedAttempt', 'PreservedAttemptTest', 'PreservedAttemptWindow', 'PreservedStep', 'ReplaceCommandWsPayload', 'ReplayResponse', 'RerunOutcome', 'RerunOutcomes', 'ResourceReRead', 'ScreencastFrame', 'ScreencastInfo', 'SerializedError', 'SuiteStats', 'TestError', 'TestErrorMatcherResult', 'TestStats', 'TestStoppedWsPayload', 'TraceExportRequest', 'TraceExportResult', 'TraceMutation', 'Viewport']
+__all__ = ['AccessibilityNode', 'ActionSnapshot', 'BaselineClearedWsPayload', 'BaselineResponsesResponse', 'BaselineSavedWsPayload', 'ClearExecutionDataWsPayload', 'CommandLog', 'CommandLogPoint', 'ConsoleLog', 'DeviceInfo', 'DocumentInfo', 'DocumentInfoDocumentInfo', 'DocumentInfoHeaders', 'ElementScriptsResponse', 'Metadata', 'NetworkRequest', 'NetworkRequestResponse', 'NetworkTimings', 'OrderEvent', 'OrderedCommand', 'PageResource', 'PageScriptsResponse', 'PageSeq', 'PerformanceData', 'PerformanceDataNavigation', 'PerformanceDataNavigationTiming', 'PerformanceDataResources', 'PreservedAttempt', 'PreservedAttemptTest', 'PreservedAttemptWindow', 'PreservedStep', 'ReplaceCommandWsPayload', 'ReplayOrder', 'ReplayResponse', 'RerunOutcome', 'RerunOutcomes', 'ResourceReRead', 'ScreencastFrame', 'ScreencastInfo', 'SerializedError', 'SuiteStats', 'TestError', 'TestErrorMatcherResult', 'TestStats', 'TestStoppedWsPayload', 'TraceExportRequest', 'TraceExportResult', 'TraceMutation', 'Viewport']
 
 
 class _AccessibilityNodeRequired(TypedDict):
@@ -46,9 +46,13 @@ class BaselineClearedWsPayload(TypedDict):
     testUid: str
 
 
-class BaselineResponsesResponse(TypedDict):
+class _BaselineResponsesResponseRequired(TypedDict):
     testUid: str
     responses: List[ReplayResponse]
+
+
+class BaselineResponsesResponse(_BaselineResponsesResponseRequired, total=False):
+    order: ReplayOrder
 
 
 class BaselineSavedWsPayload(TypedDict):
@@ -223,8 +227,14 @@ class OrderEvent(_OrderEventRequired, total=False):
     timer: float
     delay: float
     repeat: bool
+    made: float
     input: str
     target: str
+
+
+class OrderedCommand(TypedDict):
+    command: str
+    pageSeq: PageSeq
 
 
 class PageResource(TypedDict):
@@ -333,6 +343,11 @@ class PreservedStep(_PreservedStepRequired, total=False):
 class ReplaceCommandWsPayload(TypedDict):
     oldTimestamp: float
     command: CommandLog
+
+
+class ReplayOrder(TypedDict):
+    events: List[OrderEvent]
+    commands: List[OrderedCommand]
 
 
 class _ReplayResponseRequired(TypedDict):

@@ -4,7 +4,11 @@ import {
   RECORD_ORDER_GLOBAL,
   isPageSeq,
   orderEventTime,
-  orderRecordingPrelude
+  orderRecordingPrelude,
+  compareOrderPlace,
+  isOrderReplayResult,
+  orderReplayPreload,
+  REPLAY_ORDER_GLOBAL
 } from '../src/order-events.js'
 
 describe('orderRecordingPrelude', () => {
@@ -29,5 +33,35 @@ describe('isPageSeq', () => {
 describe('orderEventTime', () => {
   it("adds the page-clock time to its document's start", () => {
     expect(orderEventTime({ doc: 1_000, t: 250.5 })).toBe(1_250.5)
+  })
+})
+
+describe('ordered replay contract', () => {
+  it('reads a page step result only when it is well formed', () => {
+    expect(isOrderReplayResult({ seen: true, settled: false, doc: 5 })).toBe(
+      true
+    )
+    expect(isOrderReplayResult({ seen: true, settled: false })).toBe(false)
+    expect(isOrderReplayResult({ seen: 'yes', settled: true, doc: 5 })).toBe(
+      false
+    )
+    expect(isOrderReplayResult(null)).toBe(false)
+  })
+
+  it('orders places by document start, then place in the document', () => {
+    expect(
+      compareOrderPlace({ doc: 1, seq: 9 }, { doc: 2, seq: 1 })
+    ).toBeLessThan(0)
+    expect(
+      compareOrderPlace({ doc: 2, seq: 3 }, { doc: 2, seq: 1 })
+    ).toBeGreaterThan(0)
+    expect(compareOrderPlace({ doc: 2, seq: 1 }, { doc: 2, seq: 1 })).toBe(0)
+  })
+
+  it('switches a document to replay through its own preload', () => {
+    const preload = orderReplayPreload()
+    const scope = {} as Record<string, unknown>
+    new Function('window', `(${preload})()`)(scope)
+    expect(scope[REPLAY_ORDER_GLOBAL]).toBe(true)
   })
 })
