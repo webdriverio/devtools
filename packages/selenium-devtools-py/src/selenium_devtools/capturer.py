@@ -18,6 +18,7 @@ from ._contract import (
     SCOPE_CONSOLE_LOGS,
     SCOPE_METADATA,
     SCOPE_MUTATIONS,
+    SCOPE_ORDER_EVENTS,
     SCOPE_NETWORK_REQUESTS,
     SCOPE_PAGE_RESOURCES,
     SCOPE_REPLACE_COMMAND,
@@ -26,7 +27,7 @@ from ._contract import (
     SCOPE_SOURCES,
     SCOPE_SUITES,
 )
-from .types import CommandLog, SuiteStats, Viewport
+from .types import CommandLog, PageSeq, SuiteStats, Viewport
 from .utils import now_ms, to_jsonable
 
 
@@ -95,6 +96,7 @@ class SessionCapturer:
         parent_id: Optional[int] = None,
         timestamp: Optional[int] = None,
         running: bool = False,
+        page_seq: Optional[PageSeq] = None,
     ) -> CommandLog:
         """Report a command, or with ``replaces`` swap that row for this one,
         keeping its id, which is how a wait's repeated poll stays one row.
@@ -121,6 +123,7 @@ class SessionCapturer:
             test_uid=self.test_uid,
             parent_id=parent_id,
             running=running,
+            page_seq=page_seq,
         )
         if replaces is not None:
             self.send_replace_command(replaces["timestamp"], entry)
@@ -196,6 +199,11 @@ class SessionCapturer:
         (packages/script) — the UI renders them into the snapshot iframe."""
         if mutations:
             self._tx.send_json(SCOPE_MUTATIONS, mutations)
+
+    def send_order_events(self, events: List[Any]) -> None:
+        """Forward the page events a ``record_order`` run's collector numbered."""
+        if events:
+            self._tx.send_json(SCOPE_ORDER_EVENTS, events)
 
     def send_network_requests(self, requests: List[Any]) -> None:
         """Forward network entries the injected browser script captured (its

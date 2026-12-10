@@ -8,7 +8,8 @@ import os
 import re
 import threading
 import urllib.request
-from typing import Any, Callable, Dict, List, Mapping, Optional
+import weakref
+from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
 from urllib.parse import quote
 
 from ._contract import (
@@ -17,10 +18,19 @@ from ._contract import (
     ENV_REPLAY_FROM,
     ENV_REUSE_HOST,
     ENV_REUSE_PORT,
+    ORDER_REPLAY_EXPRESSION,
 )
 from .capture_calls import BIDI_SETUP_TIMEOUT_S, call_with_timeout
 from .constants import LOGGER_NAME
 from .frames import network_row_id
+from .ordered_replay import (
+    HeldRequest,
+    OrderedReplay,
+    is_order_replay_result,
+    replay_request_key,
+    replays_in_order,
+    without_fragment,
+)
 
 _log = logging.getLogger(LOGGER_NAME)
 
@@ -35,10 +45,6 @@ def responses_path(test_uid: str) -> str:
     return BASELINE_RESPONSES_PATH.replace(":testUid", quote(test_uid, safe=_URI_COMPONENT_SAFE))
 
 
-def _key(method: str, url: str) -> str:
-    return f"{method.upper()} {url}"
-
-
 class ReplayResponder:
     """Picks the recorded response for each request, counting calls per method and URL from the first test's start."""
 
@@ -48,15 +54,19 @@ class ReplayResponder:
         self._counting = False
         # Selenium runs each event callback on a thread of its own.
         self._lock = threading.Lock()
-        self._page_load_urls = {response["url"] for response in responses if response.get("pageLoad")}
+        self._page_load_urls = {without_fragment(r["url"]) for r in responses if r.get("pageLoad")}
         for response in responses:
-            key = _key(response["method"], response["url"])
+            key = replay_request_key(response["method"], response["url"])
             self._by_key.setdefault(key, {})[response["occurrence"]] = response
 
     def urls(self, page_loads: bool = True) -> List[str]:
         """The URLs worth intercepting, once each in recorded order, without a page load's where ``page_loads`` is False."""
         urls = dict.fromkeys(key.split(" ", 1)[1] for key in self._by_key)
         return [url for url in urls if page_loads or url not in self._page_load_urls]
+
+    def is_page_load(self, url: str) -> bool:
+        """Whether the recording loaded a page from this URL, which a session that holds no page loads must not intercept."""
+        return without_fragment(url) in self._page_load_urls
 
     def page_load_url_count(self) -> int:
         return len(self._page_load_urls)
@@ -68,7 +78,7 @@ class ReplayResponder:
         with self._lock:
             if not self._counting:
                 return None
-            key = _key(method, url)
+            key = replay_request_key(method, url)
             call = self._calls.get(key, 0)
             self._calls[key] = call + 1
             return self._by_key.get(key, {}).get(call)
@@ -113,34 +123,45 @@ def blocked_request_of(params: Any) -> Optional[Dict[str, Any]]:
     request = params.get("request") or {}
     if not request.get("request"):
         return None
-    return {
+    blocked = {
         "request": request["request"],
         "method": request.get("method") or "GET",
         "url": request.get("url") or "",
         "intercepts": params.get("intercepts") or [],
         "rowId": network_row_id(request["request"], params.get("redirectCount")),
     }
+    # A page load or form submit: the command that started it waits for it, so no later turn can release it.
+    if params.get("navigation"):
+        blocked["navigation"] = True
+    return blocked
 
 
-def fetch_replay_responses(
+def fetch_replay_recording(
     env: Mapping[str, str] = os.environ,
     opener: Callable[..., Any] = urllib.request.urlopen,
-) -> Optional[List[Dict[str, Any]]]:
-    """The preserved run's responses when this process is a replayed rerun; None otherwise or when unreachable."""
+) -> Optional[Dict[str, Any]]:
+    """The preserved run's recording when this process is a replayed rerun: its ``responses``, and the ``order`` to
+    release them in when it recorded one a replay can follow. None otherwise or when unreachable; mirrors core
+    ``fetchReplayRecording``."""
     test_uid, host, port = env.get(ENV_REPLAY_FROM), env.get(ENV_REUSE_HOST), env.get(ENV_REUSE_PORT)
     if not (test_uid and host and port):
         return None
     try:
         url = f"http://{host}:{port}{responses_path(test_uid)}"
         with opener(url, timeout=BASELINE_RESPONSES_TIMEOUT_S) as res:
-            responses = json.loads(res.read().decode("utf-8")).get("responses")
+            body = json.loads(res.read().decode("utf-8"))
     except Exception as exc:  # noqa: BLE001 — replay is best-effort; the run goes to the server
         _log.warning("replay: could not read the recorded responses (%s); requests go to the server", exc)
         return None
+    responses = body.get("responses") if isinstance(body, dict) else None
     if not isinstance(responses, list):
         _log.warning("replay: the backend has no recorded responses; requests go to the server")
         return None
-    return responses
+    recording: Dict[str, Any] = {"responses": responses}
+    order = body.get("order")
+    if isinstance(order, dict) and replays_in_order(order.get("events"), order.get("commands")):
+        recording["order"] = order
+    return recording
 
 
 def _execute(network: Any, method: str, params: Dict[str, Any]) -> Any:
@@ -167,21 +188,103 @@ def _send(replay: Dict[str, Any], blocked: Dict[str, Any], response: Optional[Di
         _log.warning("replay: %s %s was not answered (%s)", blocked["method"], blocked["url"], exc)
 
 
+def _fail(replay: Dict[str, Any], blocked: Dict[str, Any]) -> None:
+    """Fails a held request, as the recorded run's request failed."""
+    try:
+        _execute(replay["network"], "network.failRequest", {"request": blocked["request"]})
+    except Exception as exc:  # noqa: BLE001, a request the browser no longer holds needs nothing more
+        _log.warning("replay: %s %s was not failed (%s)", blocked["method"], blocked["url"], exc)
+
+
+def _answer_or_hold(replay: Dict[str, Any], blocked: Dict[str, Any], response: Optional[Dict[str, Any]]) -> None:
+    """Answers a held request from the recording at once, or, in an ordered replay, holds it for its turn. ``response``
+    was picked as the request started, in start order as the recording numbered its calls, whenever it is released."""
+    ordered: Optional[OrderedReplay] = replay.get("ordered")
+    if ordered is None or blocked.get("navigation") or not ordered.claims(blocked["method"], blocked["url"]):
+        _send(replay, blocked, response)
+        return
+    ordered.hold(
+        HeldRequest(
+            blocked["method"],
+            blocked["url"],
+            lambda: _send(replay, blocked, response),
+            lambda: _fail(replay, blocked),
+        )
+    )
+
+
+class _DriverOrderPage:
+    """The page calls an ordered replay makes, through one driver: steps as page scripts, preloads over BiDi. The driver
+    is held weakly, as the capture's own page scripts hold it, so a driver that quit is not kept for the replay."""
+
+    def __init__(self, driver: Any, run_script: Callable[..., Any]) -> None:
+        try:
+            self._driver: Callable[[], Any] = weakref.ref(driver)
+        except TypeError:  # not weak-referenceable; the closure holds it directly
+            self._driver = lambda: driver
+        self._run_script = run_script
+
+    def step(self, step: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        # The page is untrusted, so its answer is checked rather than trusted.
+        result = self._run_script(ORDER_REPLAY_EXPRESSION, step)
+        return result if is_order_replay_result(result) else None
+
+    def add_preload_script(self, function_declaration: str) -> Any:
+        driver = self._driver()
+        if driver is None:
+            raise RuntimeError("the driver has gone")
+
+        def unpin_late(pinned: Optional[Tuple[Any]]) -> None:
+            if pinned is not None:
+                driver.script.unpin(pinned[0])
+
+        # Boxed, so a pin that answers None still reads as registered; bounded like the collector's own preload.
+        pinned = call_with_timeout(
+            driver,
+            lambda _cancelled: (driver.script.pin(function_declaration),),
+            BIDI_SETUP_TIMEOUT_S,
+            None,
+            "ordered replay preload",
+            undo=unpin_late,
+        )
+        if pinned is None:
+            raise RuntimeError("the preload was not registered in time")
+        return pinned[0]
+
+    def remove_preload_script(self, script_id: Any) -> None:
+        driver = self._driver()
+        if driver is not None:
+            call_with_timeout(
+                driver,
+                lambda _cancelled: driver.script.unpin(script_id),
+                BIDI_SETUP_TIMEOUT_S,
+                None,
+                "ordered replay preload removal",
+            )
+
+
 class _ProcessReplay:
     """One responder per process, since the backend numbers a suite's calls across tests whichever driver made them."""
 
     def __init__(self) -> None:
         self._fetched = False
+        self._recording: Optional[Dict[str, Any]] = None
         self._responder: Optional[ReplayResponder] = None
+        self.ordered: Optional[OrderedReplay] = None
         # A test can start before any driver exists (a fixture builds it), so the start is kept for the responder.
         self.test_started = False
 
-    def responder(self) -> Optional[ReplayResponder]:
+    def recording(self) -> Optional[Dict[str, Any]]:
         if not self._fetched:
             self._fetched = True
-            responses = fetch_replay_responses()
-            self._responder = ReplayResponder(responses) if responses is not None else None
-            if self._responder is not None and self.test_started:
+            self._recording = fetch_replay_recording()
+        return self._recording
+
+    def responder(self) -> Optional[ReplayResponder]:
+        recording = self.recording()
+        if self._responder is None and recording is not None:
+            self._responder = ReplayResponder(recording["responses"])
+            if self.test_started:
                 self._responder.start_test()
         return self._responder
 
@@ -192,6 +295,48 @@ class _ProcessReplay:
 
 
 _process = _ProcessReplay()
+
+
+def prepare_ordered(driver: Any, run_script: Callable[..., Any]) -> Optional[OrderedReplay]:
+    """In a replayed rerun of a run that recorded its order: switches this session's pages to replay mode, so ``arm``
+    holds the requests the recording answered until their turn. Before the collector's preload, so the replay's runs
+    ahead of it; mirrors core ``NetworkReplaySession.prepareOrdered``."""
+    recording = _process.recording()
+    order = recording.get("order") if recording else None
+    if not order:
+        return None
+    ordered = _process.ordered
+    if ordered is None:
+        ordered = _process.ordered = OrderedReplay(order)
+        _log.info(
+            "ordered replay: following %d recorded event(s) and %d placed command(s)",
+            len(order.get("events") or []),
+            len(order.get("commands") or []),
+        )
+    if ordered.arm_page(_DriverOrderPage(driver, run_script)):
+        return ordered
+    # Never armed, so nothing is held yet: its requests are answered at once.
+    if not ordered.armed:
+        _process.ordered = None
+    return None
+
+
+def ordered_replay() -> Optional[OrderedReplay]:
+    """The process's ordered replay, when one is running."""
+    return _process.ordered
+
+
+def end_test() -> None:
+    """At a test's end: whatever the ordered replay still holds is answered, so nothing waits on a turn that will not come."""
+    if _process.ordered is not None:
+        _process.ordered.release_held()
+
+
+def stop() -> None:
+    """At the run's end: the ordered replay reports what it released and removes its preloads."""
+    ordered, _process.ordered = _process.ordered, None
+    if ordered is not None:
+        ordered.stop()
 
 
 def _release(network: Any, blocked: Dict[str, Any]) -> None:
@@ -209,7 +354,10 @@ def arm(driver: Any, stats: Dict[str, Any], test_running: bool) -> bool:
     if test_running:
         responder.start_test()
     page_loads = replays_page_loads(getattr(driver, "caps", None))
-    urls = responder.urls(page_loads)
+    ordered = _process.ordered
+    # In an ordered replay every URL its order answered or failed is held too: a failed request has no response to serve.
+    ordered_urls = [url for url in (ordered.urls() if ordered else []) if page_loads or not responder.is_page_load(url)]
+    urls = list(dict.fromkeys([*responder.urls(page_loads), *ordered_urls]))
     if not page_loads and responder.page_load_url_count():
         _log.info(
             "replay: %d page-load URL(s) reach the server: ChromeDriver cannot answer a page load held while a "
@@ -230,6 +378,7 @@ def arm(driver: Any, stats: Dict[str, Any], test_running: bool) -> bool:
         "lock": threading.Lock(),
         # The rows (network_row_id) of the hops answered from the recording, marked replayed when they close.
         "answered": set(),
+        "ordered": ordered,
     }
     stats["replay"] = replay
 
@@ -275,7 +424,7 @@ def arm(driver: Any, stats: Dict[str, Any], test_running: bool) -> bool:
         ]
         replay["early"] = []
     for blocked, response in held:
-        _send(replay, blocked, response)
+        _answer_or_hold(replay, blocked, response)
     _log.info("replay: serving %d recorded URL(s) from the preserved run", len(urls))
     return True
 
@@ -305,6 +454,6 @@ def handle_request_sent(stats: Optional[Dict[str, Any]], params: Any) -> None:
         ours = bool(intercept) and intercept in blocked["intercepts"]
         response = replay["responder"].answer(blocked["method"], blocked["url"]) if ours else None
     if ours:
-        _send(replay, blocked, response)
+        _answer_or_hold(replay, blocked, response)
     elif abandoned and abandoned in blocked["intercepts"]:
         _release(replay["network"], blocked)

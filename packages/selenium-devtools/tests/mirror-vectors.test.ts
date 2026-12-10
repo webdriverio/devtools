@@ -36,7 +36,13 @@ import {
   RUNNER_ENV,
   skipsCapture,
   typedText,
-  type CaptureMaskOptions
+  isPageSeq,
+  orderRecordingPrelude,
+  orderReplayPreload,
+  replaysInOrder,
+  type CaptureMaskOptions,
+  type OrderReplayStep,
+  type ReplayOrder
 } from '@wdio/devtools-shared'
 import {
   applyPerformanceData,
@@ -61,6 +67,7 @@ import {
   resolveRunId,
   SessionCapturerBase,
   summarizeCaptureTiming,
+  OrderedReplay,
   type BidiHandlerSinks,
   type CapturedPerformancePayload,
   type CaptureTimingSummary,
@@ -145,7 +152,10 @@ const RUNNERS = [
   'pageLoadNavigation',
   'networkRowId',
   'failedAfterResponse',
-  'drainRounds'
+  'drainRounds',
+  'orderScripts',
+  'orderPlaces',
+  'orderedReplayRelease'
 ]
 
 it('runs every section the vectors file declares', () => {
@@ -945,6 +955,79 @@ describe('captureGate', () => {
         async () => null
       )
       expect(queued !== undefined).toBe(c.expect.capture)
+    })
+  }
+})
+
+describe('orderScripts', () => {
+  const fns: Record<string, () => string> = {
+    orderRecordingPrelude,
+    orderReplayPreload
+  }
+  for (const c of section<Named & { fn: string; expect: string }>(
+    'orderScripts'
+  ).cases) {
+    it(c.name, () => {
+      expect(fns[c.fn]()).toBe(c.expect)
+    })
+  }
+})
+
+describe('orderPlaces', () => {
+  for (const c of section<
+    Named & { fn: string; input: never; expect: boolean }
+  >('orderPlaces').cases) {
+    it(c.name, () => {
+      const got =
+        c.fn === 'isPageSeq' ? isPageSeq(c.input) : replaysInOrder(c.input)
+      expect(got).toBe(c.expect)
+    })
+  }
+})
+
+describe('orderedReplayRelease', () => {
+  type Call = ['command', string] | ['waiting']
+  for (const c of section<
+    Named & {
+      order: ReplayOrder
+      held: [string, string][]
+      calls: Call[]
+      expect: string[][]
+    }
+  >('orderedReplayRelease').cases) {
+    it(c.name, async () => {
+      const seen: string[] = []
+      const ordered = new OrderedReplay(c.order, () => {})
+      await ordered.armPage({
+        async step(step: OrderReplayStep) {
+          if (step.step !== 'expect') {
+            seen.push(`${step.step} ${step.event.seq}`)
+          }
+          return {
+            seen: step.step !== 'expect',
+            settled: true,
+            doc: step.event.doc
+          }
+        },
+        addPreloadScript: async () => 'preload',
+        removePreloadScript: async () => undefined
+      })
+      for (const [method, url] of c.held) {
+        ordered.hold({
+          method,
+          url,
+          answer: async () => void seen.push(`answer ${url}`),
+          fail: async () => void seen.push(`fail ${url}`)
+        })
+      }
+      const released: string[][] = []
+      for (const call of c.calls) {
+        await (call[0] === 'command'
+          ? ordered.beforeCommand(call[1])
+          : ordered.whileWaiting())
+        released.push(seen.splice(0))
+      }
+      expect(released).toEqual(c.expect)
     })
   }
 })

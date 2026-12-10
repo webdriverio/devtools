@@ -16,6 +16,7 @@ from .types import (
     ConsoleLog,
     Metadata,
     NetworkRequest,
+    PageSeq,
     ScreencastInfo,
     SuiteStats,
     TestStats,
@@ -72,6 +73,7 @@ def command_log(
     test_uid: Optional[str] = None,
     parent_id: Optional[int] = None,
     running: bool = False,
+    page_seq: Optional[PageSeq] = None,
 ) -> CommandLog:
     entry: CommandLog = {
         "command": command,
@@ -95,6 +97,9 @@ def command_log(
         entry["parentId"] = parent_id
     if running:
         entry["running"] = True
+    # Where the command fell in its page's recorded order (`record_order`).
+    if page_seq is not None:
+        entry["pageSeq"] = page_seq
     if error is not None:
         entry["error"] = {
             "name": type(error).__name__,

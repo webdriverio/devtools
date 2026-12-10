@@ -29,6 +29,7 @@ from . import (
     interceptor_network,
     network_replay,
     network_twins,
+    order_hooks,
     page_resources,
     performance,
     read_value_locators,
@@ -818,6 +819,7 @@ def _flush_page_collector(capturer: SessionCapturer, entry: dict) -> None:
         else:
             capturer.send_network_requests(payload.network_requests)
     capturer.send_page_resources(payload.page_resources, payload.resource_re_reads)
+    capturer.send_order_events(payload.order_events)
 
 
 def _enable_bidi_capability(params: Any) -> None:
@@ -964,6 +966,14 @@ def _viewport(driver: Any) -> Optional[Viewport]:
     }
 
 
+def _prepare_ordered_replay(driver: Any) -> None:
+    """A recorded order the replay cannot follow loses only its order: the responses are still served without it."""
+    try:
+        network_replay.prepare_ordered(driver, _guarded_execute_script(driver))
+    except Exception as exc:  # noqa: BLE001, capture must never break the test
+        _log.warning("ordered replay: could not prepare it (%s); responses are replayed without their order", exc)
+
+
 def _ensure_session_setup(driver: Any, capturer: SessionCapturer) -> Optional[dict]:
     """Bring capture up for this driver, once, and return its state.
 
@@ -1017,6 +1027,8 @@ def _ensure_session_setup(driver: Any, capturer: SessionCapturer) -> Optional[di
         if bidi.attach(driver, capturer, entry["network"]):
             _log.info("BiDi attached — capturing console + network")
         if entry["network"].get("attached"):
+            # Before the intercept and the collector's preload: a run that recorded its order replays in it.
+            _prepare_ordered_replay(driver)
             # Held requests are answered by the network handler; a plain script counts from here, pytest from its test start.
             network_replay.arm(driver, entry["network"], test_running=not _external_suites)
     except Exception as exc:  # noqa: BLE001 — capture must never break the test
@@ -1112,6 +1124,8 @@ def _on_quit(capturer: SessionCapturer, driver: Any) -> None:
         entry = None
     if entry is None:
         return  # this driver never armed capture; nothing of its own to close
+    # Its session is going: whatever an ordered replay still holds for it is answered first.
+    network_replay.end_test()
     _close_entry(capturer, entry)
     _capture_unwinding_assertion(capturer)
     if not len(sessions) and _state.get("default_suite") is not None:
@@ -1298,9 +1312,15 @@ def install(
         target = element_locators.selector_for_command(driver_command, params)
         poll = wait_tracking.poll_of(driver_command, params, target)
         _note_typed_input(self, capturer, orig_execute, driver_command, params)
+        polled = poll is not None
+        page_seq = order_hooks.before_command(
+            self, driver_command, polled, _guarded_execute_script(self),
+            has_page=entry is not None and entry.get("snapshot") is not None,
+        )
         try:
             result = orig_execute(self, driver_command, params)
         except BaseException as exc:  # capture then re-raise unchanged
+            order_hooks.after_command(driver_command, polled)
             failed = capturer.capture_command(
                 command=driver_command,
                 args=params,
@@ -1310,6 +1330,7 @@ def install(
                 selector=target,
                 replaces=wait_tracking.folds_into(poll),
                 parent_id=wait_tracking.parent_of(poll),
+                page_seq=page_seq,
             )
             wait_tracking.note_poll_row(poll, failed)
             _note_final_frame_driver(self)
@@ -1318,6 +1339,7 @@ def install(
             )
             raise
 
+        order_hooks.after_command(driver_command, polled)
         # WebDriver.execute returns the full response dict; the useful payload
         # is response["value"].
         value = result.get("value") if isinstance(result, dict) else result
@@ -1344,6 +1366,7 @@ def install(
             selector=selector,
             replaces=wait_tracking.folds_into(poll),
             parent_id=wait_tracking.parent_of(poll),
+            page_seq=page_seq,
         )
         wait_tracking.note_poll_row(poll, row)
         stamp = row.get("timestamp", start)
@@ -1402,6 +1425,8 @@ def uninstall() -> None:
     # every line the process runs afterwards, for nothing.
     stop_assertion_tracing()
     wait_tracking.uninstall()
+    # Reports what an ordered replay released and removes its preloads, while a session may still be open.
+    network_replay.stop()
     # The collector is cached per backend for the run's lifetime; a re-enable
     # may point at a different one, so the cache goes with the rest of the
     # per-run state.
