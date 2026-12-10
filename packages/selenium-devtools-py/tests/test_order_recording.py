@@ -127,5 +127,36 @@ class HooksTest(unittest.TestCase):
         self.assertEqual(place, {"doc": 1000, "seq": 2})
 
 
+
+class WaitPlacementTest(unittest.TestCase):
+    def setUp(self):
+        from selenium_devtools import instrumentation, wait_tracking
+        from selenium_devtools.capturer import SessionCapturer
+
+        from wire_contract import RecordingTransport
+
+        instrumentation.uninstall()
+        self.tx = RecordingTransport()
+        self.place = mock.Mock(return_value={"doc": 1000, "seq": 2})
+        wait_tracking.install(SessionCapturer(self.tx), lambda: (), place_wait=self.place)
+        self.addCleanup(wait_tracking.uninstall)
+
+    def test_a_top_level_wait_is_placed_and_keeps_its_place_when_it_ends(self):
+        from selenium.webdriver.support.wait import WebDriverWait
+
+        driver = mock.Mock()
+        WebDriverWait(driver, 1).until(lambda d: WebDriverWait(d, 1).until(lambda _: True))
+        self.place.assert_called_once()
+        rows = [d for s, d in self.tx.sent if s == "commands"] + [
+            [d["command"]] for s, d in self.tx.sent if s == "replaceCommand"
+        ]
+        outer = [row for batch in rows for row in batch if "parentId" not in row]
+        self.assertTrue(outer)
+        self.assertTrue(all(row["pageSeq"] == {"doc": 1000, "seq": 2} for row in outer))
+        nested = [row for batch in rows for row in batch if "parentId" in row]
+        self.assertTrue(nested)
+        self.assertTrue(all("pageSeq" not in row for row in nested))
+
+
 if __name__ == "__main__":
     unittest.main()

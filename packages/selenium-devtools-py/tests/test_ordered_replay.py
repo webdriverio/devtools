@@ -91,6 +91,13 @@ class SchedulerTest(unittest.TestCase):
         self.assertEqual(log, ["answer"])
         refusing.step.assert_not_called()
 
+    def test_after_stop_a_request_is_answered_at_once(self):
+        log = []
+        ordered = ordered_replay.OrderedReplay(ORDER)
+        ordered.stop()
+        ordered.hold(self.held(log))
+        self.assertEqual(log, ["answer"])
+
     def test_claims_only_what_the_recording_answered(self):
         ordered = ordered_replay.OrderedReplay(ORDER)
         self.assertTrue(ordered.claims("get", URL + "#x"))
@@ -125,7 +132,7 @@ class HoldAtTheInterceptTest(unittest.TestCase):
         self.stats = {}
         with mock.patch.object(network_replay, "fetch_replay_recording", return_value={"responses": [RESPONSE], "order": ORDER}):
             self.ordered = network_replay.prepare_ordered(self.driver, self.run_script)
-            network_replay.arm(self.driver, self.stats, test_running=True)
+            network_replay.arm(self.driver, self.stats, test_running=True, ordered=self.ordered)
 
     @staticmethod
     def blocked(url=URL, navigation=None):
@@ -146,6 +153,12 @@ class HoldAtTheInterceptTest(unittest.TestCase):
         self.ordered.before_command("clickElement")
         self.assertEqual(self.methods(), ["network.addIntercept", "network.provideResponse"])
         self.assertEqual(self.run_script.call_args_list[-1].args[0], ORDER_REPLAY_EXPRESSION)
+
+    def test_a_session_that_did_not_take_the_preload_answers_at_once(self):
+        stats = {}
+        network_replay.arm(self.driver, stats, test_running=True, ordered=None)
+        network_replay.handle_request_sent(stats, self.blocked())
+        self.assertEqual(self.methods()[-1], "network.provideResponse")
 
     def test_a_page_load_is_never_held(self):
         network_replay.handle_request_sent(self.stats, self.blocked(navigation="n1"))

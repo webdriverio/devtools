@@ -133,6 +133,8 @@ class OrderedReplay:
         self._page_docs: Set[float] = set()
         self._taken_calls: Dict[str, Set[int]] = {}
         self._pass_through = False
+        #: Set once the replay has stopped: a request still reaching a live intercept is answered at once.
+        self._stopped = False
         # Core runs its releases one after another (`#serially`); here a test's threads may each drive a browser, so
         # the scheduler's own state is released under a lock of its own, which the BiDi threads never take.
         self._releasing = threading.RLock()
@@ -174,7 +176,9 @@ class OrderedReplay:
         key = replay_request_key(request.method, request.url)
         with self._lock:
             queue = self._held.setdefault(key, [])
-            if self._pass_through:
+            if self._stopped:
+                pass
+            elif self._pass_through:
                 queue.append(HeldRequest(request.method, request.url, _nothing, _nothing))
             else:
                 queue.append(request)
@@ -216,7 +220,10 @@ class OrderedReplay:
             request.answer()
 
     def stop(self) -> None:
-        """At the run's end: logs what the replay released and skipped, and removes its preload from every session."""
+        """At the run's end: logs what the replay released and skipped, and removes its preload from every session. A
+        browser left open keeps its intercept, so what it asks for from now on is answered at once."""
+        with self._lock:
+            self._stopped = True
         self.release_held()
         skipped = len(self.skipped)
         self._log.info(

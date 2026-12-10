@@ -176,8 +176,16 @@ def _safe_row_name(method: Any, negated: bool) -> Tuple[str, Optional[str]]:
         return "wait", None
 
 
+#: Called as a top-level wait starts, with the wait and its row's command; returns the wait's place in its page's
+#: recorded order (``record_order``), or None. Set by ``install``.
+PlaceWait = Callable[[Any, str], Optional[Dict[str, Any]]]
+
+
 def install(
-    capturer: Any, skip_frames: Callable[[], Iterable[str]], wait_cls: Optional[type] = None
+    capturer: Any,
+    skip_frames: Callable[[], Iterable[str]],
+    wait_cls: Optional[type] = None,
+    place_wait: Optional[PlaceWait] = None,
 ) -> None:
     """Patch ``WebDriverWait.until``/``until_not``; a no-op without selenium."""
     if _installed:
@@ -191,7 +199,7 @@ def install(
     originals = {name: getattr(wait_cls, name, None) for name in ("until", "until_not")}
     for name, original in originals.items():
         if callable(original):
-            setattr(wait_cls, name, _tracked(original, capturer, skip_frames, name == "until_not"))
+            setattr(wait_cls, name, _tracked(original, capturer, skip_frames, name == "until_not", place_wait))
     _installed.update(cls=wait_cls, originals=originals)
 
 
@@ -209,11 +217,12 @@ def _tracked(
     capturer: Any,
     skip_frames: Callable[[], Iterable[str]],
     negated: bool,
+    place_wait: Optional[PlaceWait] = None,
 ) -> Callable[..., Any]:
     def wait(self: Any, method: Any, message: str = "") -> Any:
         outer = _current()
         scope = _scope_for(outer, method, skip_frames)
-        _send_running(capturer, self, method, scope, outer, call_source(skip_frames()), negated)
+        _send_running(capturer, self, method, scope, outer, call_source(skip_frames()), negated, place_wait)
         try:
             result = original(self, _in_poll(method, scope), message)
         except BaseException as exc:
@@ -275,6 +284,7 @@ def _send_running(
     outer: Optional[_Poll],
     src: Optional[str],
     negated: bool,
+    place_wait: Optional[PlaceWait] = None,
 ) -> None:
     """Send the wait's row before its first poll, so what the polls issue has a
     row to nest under while it runs. A wait nested in another's condition runs
@@ -285,6 +295,14 @@ def _send_running(
         label = f"not {label}"
     command, selector = _safe_row_name(method, negated)
     timeout = getattr(wait, "_timeout", None)
+    # A top-level wait is a test command of its own: placed in its page's order like one, and, in an ordered replay,
+    # where what the page saw before it is released. A nested wait runs inside its outer wait's polls.
+    page_seq = None
+    if outer is None and place_wait is not None:
+        try:
+            page_seq = place_wait(wait, command)
+        except Exception as place_exc:  # noqa: BLE001 - placing a wait must never stop it
+            _log.debug("could not place a wait: %s", place_exc)
     start = now_ms()
     try:
         scope.row = capturer.capture_command(
@@ -297,6 +315,7 @@ def _send_running(
             replaces=scope.row,
             parent_id=outer.scope.row["id"] if outer and outer.scope.row else None,
             running=True,
+            page_seq=page_seq,
         )
     except Exception as row_exc:  # noqa: BLE001 - a row must never stop the wait
         _log.debug("could not report a wait: %s", row_exc)
@@ -331,6 +350,7 @@ def _conclude(
             selector=row.get("selector"),
             replaces=row,
             parent_id=row.get("parentId"),
+            page_seq=row.get("pageSeq"),
         )
     except Exception as row_exc:  # noqa: BLE001 - a row must never replace the wait's own error
         _log.debug("could not conclude a wait's row: %s", row_exc)

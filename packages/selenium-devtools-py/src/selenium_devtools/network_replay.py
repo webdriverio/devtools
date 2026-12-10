@@ -346,15 +346,15 @@ def _release(network: Any, blocked: Dict[str, Any]) -> None:
         _log.warning("replay: %s %s was not released (%s)", blocked["method"], blocked["url"], exc)
 
 
-def arm(driver: Any, stats: Dict[str, Any], test_running: bool) -> bool:
-    """In a replayed rerun, intercept the recorded URLs on this driver; the BiDi request handler answers them."""
+def arm(driver: Any, stats: Dict[str, Any], test_running: bool, ordered: Optional[OrderedReplay] = None) -> bool:
+    """In a replayed rerun, intercept the recorded URLs on this driver; the BiDi request handler answers them. With
+    ``ordered`` (this driver's session took the ordered replay's preload), the recording's answers wait for their turn."""
     responder = _process.responder()
     if responder is None:
         return False
     if test_running:
         responder.start_test()
     page_loads = replays_page_loads(getattr(driver, "caps", None))
-    ordered = _process.ordered
     # In an ordered replay every URL its order answered or failed is held too: a failed request has no response to serve.
     ordered_urls = [url for url in (ordered.urls() if ordered else []) if page_loads or not responder.is_page_load(url)]
     urls = list(dict.fromkeys([*responder.urls(page_loads), *ordered_urls]))

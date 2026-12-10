@@ -966,12 +966,29 @@ def _viewport(driver: Any) -> Optional[Viewport]:
     }
 
 
-def _prepare_ordered_replay(driver: Any) -> None:
-    """A recorded order the replay cannot follow loses only its order: the responses are still served without it."""
+def _prepare_ordered_replay(driver: Any) -> Optional[Any]:
+    """The ordered replay this driver's session replays in, or None. A recorded order the replay cannot follow loses
+    only its order: the responses are still served without it."""
     try:
-        network_replay.prepare_ordered(driver, _guarded_execute_script(driver))
+        return network_replay.prepare_ordered(driver, _guarded_execute_script(driver))
     except Exception as exc:  # noqa: BLE001, capture must never break the test
         _log.warning("ordered replay: could not prepare it (%s); responses are replayed without their order", exc)
+        return None
+
+
+def _place_wait(wait: Any, command: str) -> Optional[dict]:
+    """A top-level ``WebDriverWait`` starts: placed like a command, and released before like one in an ordered replay."""
+    driver = getattr(wait, "_driver", None)
+    if driver is None:
+        return None
+    try:
+        entry = _state["sessions"].get(driver)
+    except TypeError:  # unhashable driver: capture is skipped for it
+        return None
+    return order_hooks.before_command(
+        driver, command, False, _guarded_execute_script(driver),
+        has_page=entry is not None and entry.get("snapshot") is not None,
+    )
 
 
 def _ensure_session_setup(driver: Any, capturer: SessionCapturer) -> Optional[dict]:
@@ -1028,9 +1045,9 @@ def _ensure_session_setup(driver: Any, capturer: SessionCapturer) -> Optional[di
             _log.info("BiDi attached — capturing console + network")
         if entry["network"].get("attached"):
             # Before the intercept and the collector's preload: a run that recorded its order replays in it.
-            _prepare_ordered_replay(driver)
+            ordered = _prepare_ordered_replay(driver)
             # Held requests are answered by the network handler; a plain script counts from here, pytest from its test start.
-            network_replay.arm(driver, entry["network"], test_running=not _external_suites)
+            network_replay.arm(driver, entry["network"], test_running=not _external_suites, ordered=ordered)
     except Exception as exc:  # noqa: BLE001 — capture must never break the test
         _log.warning("BiDi attach threw: %s", exc)
     entry["interceptor"] = interceptor_network.start(
@@ -1395,7 +1412,7 @@ def install(
         return result
 
     webdriver_cls.execute = patched_execute  # type: ignore[assignment]
-    wait_tracking.install(capturer, _skip_frames)
+    wait_tracking.install(capturer, _skip_frames, place_wait=_place_wait)
     _sources_sent.clear()
     _state.update(
         installed=True, cls=webdriver_cls, orig=orig_execute,
