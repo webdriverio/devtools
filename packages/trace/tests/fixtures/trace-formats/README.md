@@ -14,8 +14,9 @@ The hosted player always runs the newest reader, while the zips people open were
 | `selenium-mocha-2026-11-10-ee505b9c` | Selenium adapter, mocha example | Same format; a failed wait row, a failed `node:assert` row, and JPEG screencast frames |
 | `nightwatch-bdd-2026-11-10-ee505b9c` | Nightwatch adapter, BDD example | Same format; a failed native assert row |
 | `python-pytest-2026-11-10-ee505b9c` | Python adapter, pytest example | Same format; several frame-snapshots sharing one stored screenshot |
+| `wdio-race-2026-12-10-cd987102` | WDIO service, race example with `recordOrder` | Adds `trace.order` and `pageSeq` on placed actions; a failing run in which `/settings` answered before `/user` |
 
-The `14977b93` fixtures come from one `examples-smoke` CI artifact (run 40774299701 at `14977b93`, 2026-10-28); the two earlier smoke artifacts (2026-10-27) wrote the same format, so they add nothing a reader could break separately. The `ee505b9c` fixtures come from run 42769524119 at `ee505b9c` (2026-11-10), whose writer is main's after #508 and #533.
+The `14977b93` fixtures come from one `examples-smoke` CI artifact (run 40774299701 at `14977b93`, 2026-10-28); the two earlier smoke artifacts (2026-10-27) wrote the same format, so they add nothing a reader could break separately. The `ee505b9c` fixtures come from run 42769524119 at `ee505b9c` (2026-11-10), whose writer is main's after #508 and #533. The `cd987102` fixture comes from a local headless Chrome run of the race example in trace mode with `recordOrder` (no CI job records the order); its run had no stylesheet, so it adds `trace.order` coverage rather than a current-format fixture for WDIO.
 
 Each `<name>.json` is the fixture's manifest: counts and key fields taken from the zip's raw entries when it was reduced, not through the reader, so a reader bug cannot write itself into the expectation.
 

@@ -23,4 +23,6 @@ export interface TraceFormatManifest {
   snapshotScreenshots: string[]
   /** Stored stylesheets and fonts listed in `page-resources.ndjson` (#533) whose bytes the zip holds. */
   pageResources: { url: string; kind: string; mimeType: string; size: number }[]
+  /** `trace.order` (`recordOrder`): its events' kinds in line order, and how many `before` events carry a `pageSeq`. Absent before it existed. */
+  order?: { kinds: string[]; placedActions: number }
 }

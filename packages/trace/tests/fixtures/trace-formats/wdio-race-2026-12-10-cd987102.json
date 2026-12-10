@@ -1,0 +1,69 @@
+{
+  "source": "Local headless Chrome run of examples/wdio/mocha race example (wdio.race.conf.ts with mode trace, recordOrder, traceGranularity test) at cd987102, 2026-12-10; a failing run, /settings answered before /user",
+  "runner": "mocha",
+  "browserName": "chrome",
+  "commands": {
+    "count": 10,
+    "failed": 1,
+    "titles": [
+      "Browser.waitForFunction(\"function(...n) {\n\t\treturn tv.run(t, () => e.apply(this, n));\n\t}\")",
+      "Element.click(\"#continue\")",
+      "Element.getText(\"#greeting\")",
+      "Element.getText(\"#greeting\")",
+      "Element.getText(\"#welcome\")",
+      "Element.isEnabled()",
+      "Element.waitForEnabled(\"#continue\")",
+      "Page.navigate(\"/\")",
+      "expect.toBe(\"Hello Ada\")",
+      "expect.toBe(\"Welcome, Ada\")"
+    ],
+    "withSnapshotText": 10,
+    "withCallSource": 9
+  },
+  "consoleLogs": 0,
+  "networkRequests": {
+    "count": 4,
+    "urls": [
+      "http://127.0.0.1:4572/",
+      "http://127.0.0.1:4572/app.js",
+      "http://127.0.0.1:4572/settings",
+      "http://127.0.0.1:4572/user"
+    ]
+  },
+  "mutations": {
+    "count": 4,
+    "documentAnchors": 1
+  },
+  "frames": [
+    "73151b13e263052b9a8d82c9deb177018ebf150e",
+    "84aef8c6b2246dfe87915353fbf5c9015ea64a9a",
+    "04889b26c8f8915e5129274bb1d74d7dce0d71a5"
+  ],
+  "sourceFiles": [
+    "/private/tmp/claude-502/s/768964807773/scratchpad/fx/examples/wdio/mocha/race/racy-page.e2e.ts"
+  ],
+  "transcript": true,
+  "inlineScreenshots": 0,
+  "snapshotScreenshots": [
+    "resources/page@racy-pag-1796899736206.png",
+    "resources/page@racy-pag-1796899736206.png",
+    "resources/page@racy-pag-1796899736206.png",
+    "resources/page@racy-pag-1796899737065.png",
+    "resources/page@racy-pag-1796899737065.png",
+    "resources/page@racy-pag-1796899737065.png",
+    "resources/page@racy-pag-1796899737065.png",
+    "resources/page@racy-pag-1796899737065.png",
+    "resources/page@racy-pag-1796899737065.png",
+    "resources/page@racy-pag-1796899737997.png"
+  ],
+  "pageResources": [],
+  "order": {
+    "kinds": [
+      "answer",
+      "timer",
+      "answer",
+      "input"
+    ],
+    "placedActions": 5
+  }
+}
