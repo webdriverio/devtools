@@ -39,8 +39,8 @@ export interface AssertionTrackerContext {
   getBrowser: () => WebdriverIO.Browser | undefined
   getTestUid: () => string | undefined
   getStepUid: () => string | undefined
-  /** Whether a wait (`waitUntil`, `waitForDisplayed`...) is still running. */
-  insideWait: () => boolean
+  /** The innermost wait (`waitUntil`, `waitForDisplayed`...) still running, if any. */
+  openWaitId: () => number | undefined
   /** Whether the session the test's last action ran on was replaced since (a hook's `reloadSession`), so its page is gone. */
   sessionReplaced: () => boolean
   options: ServiceOptions
@@ -74,6 +74,8 @@ export class AssertionTracker {
 
   /** Failing plain-value rows by message, recorded without the page: the one whose error ends the test gets it then. */
   #awaitingPage = new Map<string, CommandLog>()
+  /** The last plain-value row written while a wait ran, which the same `expect` polled again replaces. */
+  #waitPoll: { waitId: number; signature: string; row: CommandLog } | undefined
 
   constructor(ctx: AssertionTrackerContext) {
     this.#ctx = ctx
@@ -98,6 +100,7 @@ export class AssertionTracker {
     this.#pendingAssertion = undefined
     this.#recordedFailures.clear()
     this.#awaitingPage.clear()
+    this.#waitPoll = undefined
   }
 
   /**
@@ -108,12 +111,14 @@ export class AssertionTracker {
    * would itself become a command row. A failure gets its page at test end.
    */
   recordPlainMatcher(cmd: CapturedAssert): void {
-    // A `waitUntil` condition that throws is polled again: its expects are the wait's polls, and the wait's row reports the outcome.
-    if (!this.#capturing() || this.#ctx.insideWait()) {
+    if (!this.#capturing()) {
       return
     }
     const entry = capturedAssertToCommandLog(cmd, this.#ctx.getTestUid())
     entry.stepUid = this.#ctx.getStepUid()
+    if (this.#replacedWaitPoll(entry)) {
+      return
+    }
     const message = entry.error && failureMessageOf(entry.error)
     if (message) {
       this.#recordedFailures.add(message)
@@ -134,6 +139,29 @@ export class AssertionTracker {
     if (message) {
       this.#awaitingPage.set(message, entry)
     }
+  }
+
+  /**
+   * A `waitUntil` condition that throws is polled again, so its `expect` runs once per poll: while a wait runs, the
+   * same `expect` replaces its own earlier row instead of adding one per poll. The wait's error reports a timeout, so
+   * these rows are not failures awaiting the test's end. Returns true when the row was written here.
+   */
+  #replacedWaitPoll(entry: CommandLog): boolean {
+    const waitId = this.#ctx.openWaitId()
+    if (waitId === undefined) {
+      this.#waitPoll = undefined
+      return false
+    }
+    const signature = `${entry.command}@${entry.callSource ?? ''}`
+    const capturer = this.#ctx.getCapturer()
+    const previous = this.#waitPoll
+    if (previous?.waitId === waitId && previous.signature === signature) {
+      capturer.replaceExpectCommand(previous.row, entry)
+    } else {
+      capturer.captureExpectCommand(entry)
+    }
+    this.#waitPoll = { waitId, signature, row: entry }
+    return true
   }
 
   /**

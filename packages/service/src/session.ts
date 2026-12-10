@@ -398,6 +398,18 @@ export class SessionCapturer extends SessionCapturerBase {
     this.#retryTracker.reset()
   }
 
+  /** Replaces a plain-value row with the same `expect`'s later run, keeping the first run's start. */
+  replaceExpectCommand(previous: CommandLog, entry: CommandLog): void {
+    const index = this.commandsLog.indexOf(previous)
+    if (index === -1) {
+      this.captureExpectCommand(entry)
+      return
+    }
+    entry.startTime = foldedStartTime(previous.startTime, entry.startTime)
+    this.commandsLog[index] = entry
+    this.sendReplaceCommand(previous.timestamp, entry)
+  }
+
   /** Ingest a synthesized expect row that had no read to fold into. The matcher
    *  resolved its own element (cleared at the matcher's start), so it still
    *  carries the element it targeted. */
@@ -456,7 +468,11 @@ export class SessionCapturer extends SessionCapturerBase {
       // The matcher's `args` become the expected value on fold, so record which
       // element the assertion targeted — the selector expect() resolved during
       // this matcher — so the player's overlay can box e.g. `#flash`.
-      selector: entry.selector ?? this.#lastResolvedSelector
+      // A hookless matcher (`notBefore`) named its target from its own args: a browser matcher has none to borrow.
+      selector:
+        notBefore === undefined
+          ? (entry.selector ?? this.#lastResolvedSelector)
+          : entry.selector
     }
     log[log.length - 1] = merged
     this.sendReplaceCommand(last.timestamp, merged)

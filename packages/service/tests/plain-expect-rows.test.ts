@@ -26,6 +26,7 @@ const capturer = vi.hoisted(() => ({
   },
   captureAssertCommand: vi.fn(),
   captureExpectCommand: vi.fn(),
+  replaceExpectCommand: vi.fn(),
   captureMatcherCommand: vi.fn(),
   coalesceAssertionIntoLastRead: vi.fn(),
   sendReplaceCommand: vi.fn(),
@@ -341,7 +342,7 @@ describe('AssertionTracker: a plain-value failure after the session was replaced
         ({ ...mockBrowser, takeScreenshot }) as unknown as WebdriverIO.Browser,
       getTestUid: () => 'test-1',
       getStepUid: () => undefined,
-      insideWait: () => false,
+      openWaitId: () => undefined,
       sessionReplaced: () => true,
       options: { mode: 'trace' },
       actionSnapshots: []
@@ -369,37 +370,72 @@ describe('AssertionTracker: a plain-value failure after the session was replaced
 })
 
 describe('AssertionTracker: where a plain-value row goes', () => {
-  const trackerWith = (insideWait: boolean) =>
+  const trackerWith = (openWaitId: () => number | undefined) =>
     new AssertionTracker({
       getCapturer: () => capturer as unknown as SessionCapturer,
       getBrowser: () => mockBrowser as unknown as WebdriverIO.Browser,
       getTestUid: () => 'test-1',
       getStepUid: () => undefined,
-      insideWait: () => insideWait,
+      openWaitId,
       sessionReplaced: () => false,
       options: { mode: 'trace' },
       actionSnapshots: []
     })
-  const call: CapturedAssert = {
-    command: 'expect.toHaveTitle',
-    args: ['Home'],
+  const call = (
+    callSource: string,
+    timestamp: number,
+    command = 'expect.toBe'
+  ): CapturedAssert => ({
+    command,
+    args: ['Done'],
     result: 'passed',
     error: undefined,
-    callSource: '/spec.ts:9',
-    timestamp: 1_000
-  }
+    callSource,
+    timestamp
+  })
 
-  it('records nothing for an expect a running wait polls', () => {
+  it("keeps one row for an expect a running wait polls, replaced by each poll's", () => {
     vi.clearAllMocks()
-    trackerWith(true).recordPlainMatcher(call)
-    expect(capturer.coalesceAssertionIntoLastRead).not.toHaveBeenCalled()
-    expect(capturer.captureExpectCommand).not.toHaveBeenCalled()
+    const tracker = trackerWith(() => 7)
+    tracker.recordPlainMatcher(call('/spec.ts:9', 1_000))
+    tracker.recordPlainMatcher(call('/spec.ts:9', 1_500))
+    tracker.recordPlainMatcher(call('/spec.ts:9', 2_000))
+
+    expect(capturer.captureExpectCommand).toHaveBeenCalledTimes(1)
+    expect(capturer.replaceExpectCommand).toHaveBeenCalledTimes(2)
+    const [previous, latest] = capturer.replaceExpectCommand.mock.calls[1]!
+    expect(previous.timestamp).toBe(1_500)
+    expect(latest.timestamp).toBe(2_000)
+  })
+
+  it('keeps the row of another expect made while a wait runs', () => {
+    vi.clearAllMocks()
+    const tracker = trackerWith(() => 7)
+    tracker.recordPlainMatcher(call('/spec.ts:9', 1_000))
+    tracker.recordPlainMatcher(call('/spec.ts:12', 1_100))
+
+    expect(capturer.captureExpectCommand).toHaveBeenCalledTimes(2)
+    expect(capturer.replaceExpectCommand).not.toHaveBeenCalled()
+  })
+
+  it("starts over for the next wait, so one wait's row is not another's", () => {
+    vi.clearAllMocks()
+    let wait = 7
+    const tracker = trackerWith(() => wait)
+    tracker.recordPlainMatcher(call('/spec.ts:9', 1_000))
+    wait = 8
+    tracker.recordPlainMatcher(call('/spec.ts:9', 3_000))
+
+    expect(capturer.captureExpectCommand).toHaveBeenCalledTimes(2)
+    expect(capturer.replaceExpectCommand).not.toHaveBeenCalled()
   })
 
   it('folds a hookless browser matcher into the read it made during the call', () => {
     vi.clearAllMocks()
     capturer.coalesceAssertionIntoLastRead.mockReturnValueOnce(true)
-    trackerWith(false).recordPlainMatcher(call)
+    trackerWith(() => undefined).recordPlainMatcher(
+      call('/spec.ts:9', 1_000, 'expect.toHaveTitle')
+    )
     expect(capturer.coalesceAssertionIntoLastRead.mock.calls[0]?.[3]).toBe(
       1_000
     )

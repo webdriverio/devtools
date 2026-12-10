@@ -1137,6 +1137,69 @@ describe('SessionCapturer', () => {
     })
   })
 
+  describe('a hookless browser matcher folded into its read', () => {
+    it('borrows no element an earlier command resolved', async () => {
+      const capturer = new SessionCapturer()
+      capturer.noteResolvedSelector('#a')
+      await capturer.afterCommand(
+        mockBrowser,
+        'getTitle' as any,
+        [],
+        'Home',
+        undefined,
+        '/spec.ts:13:5',
+        1_000
+      )
+      const assertion = {
+        command: 'expect.toHaveTitle',
+        args: ['Home'],
+        timestamp: 1_010,
+        startTime: 1_000,
+        result: 'passed',
+        callSource: '/spec.ts:13:5'
+      } as any
+      expect(
+        capturer.coalesceAssertionIntoLastRead(
+          assertion,
+          (c) => c === 'getTitle',
+          false,
+          1_000
+        )
+      ).toBe(true)
+      expect(capturer.commandsLog[0].selector).toBeUndefined()
+    })
+  })
+
+  describe('replaceExpectCommand', () => {
+    it("puts the later run in the earlier row's place, from the earlier start", () => {
+      const capturer = new SessionCapturer()
+      const first = {
+        command: 'expect.toBe',
+        args: ['Done'],
+        timestamp: 1_000,
+        startTime: 1_000,
+        result: 'failed'
+      } as any
+      capturer.captureExpectCommand(first)
+      const later = {
+        ...first,
+        timestamp: 2_000,
+        startTime: 2_000,
+        result: 'passed'
+      }
+
+      capturer.replaceExpectCommand(first, later)
+
+      expect(capturer.commandsLog).toEqual([
+        expect.objectContaining({
+          timestamp: 2_000,
+          startTime: 1_000,
+          result: 'passed'
+        })
+      ])
+    })
+  })
+
   describe('captureExpectCommand', () => {
     const plainRow = () =>
       ({
