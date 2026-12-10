@@ -19,6 +19,12 @@ import {
 } from './helpers/element-locators.js'
 import { getCallSourceFromStack } from './helpers/utils.js'
 import { inputGate } from './helpers/input-gate.js'
+import {
+  inOrderSlot,
+  newOrderSlot,
+  patchExecuteForOrder,
+  type OrderSlot
+} from './order-placement.js'
 import type {
   CapturedCommand,
   DriverOriginals,
@@ -140,7 +146,8 @@ function emitCommand(hooks: DriverPatcherHooks, cmd: CapturedCommand): void {
 function makeSettle(
   hooks: DriverPatcherHooks,
   meta: Omit<CapturedCommand, 'result' | 'rawResult' | 'error' | 'timestamp'>,
-  closeCommandWindow: () => void
+  closeCommandWindow: () => void,
+  slot: OrderSlot | undefined
 ): (result: unknown, error: Error | undefined) => void {
   return (result, error) => {
     closeCommandWindow()
@@ -151,6 +158,8 @@ function makeSettle(
     }
     emitCommand(hooks, {
       ...meta,
+      // Filled before the command's first request left, so it is read here, at settle.
+      ...(slot?.pageSeq ? { pageSeq: slot.pageSeq } : {}),
       result: error ? undefined : safeSerialize(result),
       rawResult: error ? undefined : result,
       error,
@@ -204,7 +213,8 @@ function settleCall(
   methodName: string,
   args: unknown[],
   fromElement: boolean,
-  target: unknown
+  target: unknown,
+  slot: OrderSlot | undefined
 ): (result: unknown, error: Error | undefined) => void {
   // Before the instrumentation below: serializing args and walking the stack
   // both cost time that would otherwise land inside the row's own duration.
@@ -230,7 +240,8 @@ function settleCall(
   return makeSettle(
     hooks,
     describeCall(methodName, args, fromElement, target, startTime),
-    closeCommandWindow
+    closeCommandWindow,
+    slot
   )
 }
 
@@ -244,16 +255,17 @@ export function makeWrappedMethod(
     !fromElement &&
     (ELEMENT_LOCATOR_METHODS as readonly string[]).includes(methodName)
   return function (this: unknown, ...args: unknown[]): unknown {
-    const settle = settleCall(hooks, methodName, args, fromElement, this)
+    const slot = newOrderSlot()
+    const settle = settleCall(hooks, methodName, args, fromElement, this, slot)
 
     let result: unknown
     try {
       const gate = fromElement
         ? inputGate(hooks, methodName, this, args)
         : undefined
-      result = gate
-        ? gate.then(() => original.apply(this, args))
-        : original.apply(this, args)
+      // The slot opens after the gate, so the gate's own requests do not take the mark.
+      const send = () => inOrderSlot(slot, () => original.apply(this, args))
+      result = gate ? gate.then(send) : send()
     } catch (err) {
       settle(undefined, err as Error)
       throw err
@@ -566,6 +578,9 @@ export function patchSelenium(hooks: DriverPatcherHooks): boolean {
   log.info(`Wrapped ${wrappedDriver.length} WebDriver method(s)`)
 
   patchActions(WebDriver, hooks)
+  if (hooks.orderMark) {
+    patchExecuteForOrder(WebDriver.prototype as Patchable, hooks.orderMark)
+  }
   patchDriverQuit(WebDriver.prototype as Patchable, hooks)
   if (WebElement) {
     patchWebElement(WebElement, hooks)

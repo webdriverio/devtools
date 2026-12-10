@@ -19,6 +19,7 @@ import {
   observesPage
 } from '@wdio/devtools-shared'
 import { registerProcessHooks } from './helpers/processHooks.js'
+import { readPageOrder } from './order-placement.js'
 import { patchSelenium } from './driverPatcher.js'
 import { ensureBidiCapability, ensureHeadlessChrome } from './bidi.js'
 import type { SessionCapturer } from './session.js'
@@ -732,6 +733,8 @@ const patched = patchSelenium({
         )
       : Promise.resolve(),
   afterActions: (driver) => plugin.onActionsPerformed(driver),
+  orderMark: (driver) =>
+    readPageOrder(plugin.sessionCapturer, driver, plugin.options.mode),
   // Per-scenario cleanup ONLY here (finalizes that driver's screencast,
   // clears per-driver state). The session-wide teardown — set-finalized,
   // session summary, capturer cleanup, interactive shutdown — lives in
