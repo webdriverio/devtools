@@ -149,8 +149,14 @@ export const SLOW_BODY_NOTICE_MS = 10_000
 /** The real timer under one `recordOrder` wrapped: the collector's own timers are not page events to order by. */
 export const UNWRAPPED = '__wdioUnwrapped'
 
-function unwrapped<T>(fn: T): T {
+export function unwrapped<T>(fn: T): T {
   return (fn as { [UNWRAPPED]?: T })[UNWRAPPED] ?? fn
+}
+
+/** The wrapper, carrying the real function for the collector's own use (`unwrapped`). */
+export function keepReal<T extends object>(wrapper: T, real: unknown): T {
+  Object.defineProperty(wrapper, UNWRAPPED, { value: real })
+  return wrapper
 }
 
 const ownSetTimeout = (callback: () => void, delay: number): number =>
