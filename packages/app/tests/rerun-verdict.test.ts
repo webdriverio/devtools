@@ -61,3 +61,27 @@ describe('rerunVerdict', () => {
     expect(rerunVerdict({ replayed: failed }, undefined)).toBeUndefined()
   })
 })
+
+describe('rerunVerdict after a replay in the recorded order', () => {
+  it('names the order beside the data when only the replay fails', () => {
+    expect(
+      rerunVerdict({ replayed: failed, live: passed }, 'failed', true)
+    ).toBe(
+      'Failed when replayed in order, passed live: the recorded data, or the order its page saw it in, caused it.'
+    )
+  })
+
+  it('no longer calls passing both ways a timing race the replay could have held', () => {
+    expect(
+      rerunVerdict({ replayed: passed, live: passed }, 'failed', true)
+    ).toBe(
+      'Passed when replayed in order and live: a race the replay does not hold, such as one inside the browser.'
+    )
+  })
+
+  it('names the order in the rerun still to try', () => {
+    expect(rerunVerdict({ replayed: failed }, 'failed', true)).toBe(
+      'Failed when replayed. Rerun live to see whether the recorded data or its order caused it.'
+    )
+  })
+})

@@ -35,8 +35,27 @@ function rerunButton(
   </button>`
 }
 
+const REPLAY_TITLE =
+  "Rerun this test with this baseline's recorded network responses, so a difference cannot come from them"
+const ORDERED_REPLAY_TITLE =
+  "Rerun this test with this baseline's recorded network responses, released with its timers in the order its page saw them, so neither the data nor their order can differ"
+
+/** Whether a replay of this baseline follows its recorded order: it recorded its page events and placed its commands in them (`recordOrder`). */
+export function replaysInOrder(
+  baseline: Pick<PreservedAttempt, 'orderEvents' | 'commands'>
+): boolean {
+  return (
+    (baseline.orderEvents?.length ?? 0) > 0 &&
+    baseline.commands.some((row) => row.pageSeq !== undefined)
+  )
+}
+
 // The pair shows which way the latest run went, and each reruns that way again.
-function renderRerunButtons(testUid: string, replayed: boolean) {
+function renderRerunButtons(
+  testUid: string,
+  replayed: boolean,
+  inOrder: boolean
+) {
   return html`
     <div
       class="rerun-actions"
@@ -48,7 +67,7 @@ function renderRerunButtons(testUid: string, replayed: boolean) {
         true,
         replayed,
         'Replay network',
-        "Rerun this test with this baseline's recorded network responses, so a difference cannot come from them"
+        inOrder ? ORDERED_REPLAY_TITLE : REPLAY_TITLE
       )}
       ${rerunButton(
         testUid,
@@ -72,13 +91,18 @@ export function renderRerunBar(
   testUid: string | undefined
 ) {
   const replayed = baseline.networkReplayed === true
-  const verdict = rerunVerdict(baseline.rerunOutcomes, baseline.test.state)
+  const inOrder = replaysInOrder(baseline)
+  const verdict = rerunVerdict(
+    baseline.rerunOutcomes,
+    baseline.test.state,
+    inOrder
+  )
   return html`
     <div class="rerun-bar">
       <span class="rerun-label">Latest run</span>
       ${
         testUid
-          ? renderRerunButtons(testUid, replayed)
+          ? renderRerunButtons(testUid, replayed, inOrder)
           : renderLatestKind(replayed)
       }
     </div>
