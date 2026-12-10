@@ -36,7 +36,9 @@ function cells(comparison: NetworkComparison): Element[] {
       columns: ['baseline', 'latest'],
       commands: { baseline: [], latest: [] },
       onSelectCommand: () => {},
-      differencesOnly: false
+      differencesOnly: false,
+      expanded: new Set(),
+      onToggleBodies: () => {}
     }),
     host
   )
@@ -53,7 +55,9 @@ describe('renderNetworkSection', () => {
         request: request({ replayed: true }),
         finishedBefore: 0
       },
-      differences: []
+      differences: [],
+      thirdParty: false,
+      carriesFailureValue: false
     })
     expect(baseline.querySelector('.marker.replayed')).toBeNull()
     const marker = latest.querySelector('.marker.replayed')
@@ -68,7 +72,9 @@ describe('renderNetworkSection', () => {
       occurrence: 0,
       baseline: { request: request({ type: 'document' }), finishedBefore: 0 },
       latest: { request: request({ type: 'document' }), finishedBefore: 0 },
-      differences: ['body']
+      differences: ['body'],
+      thirdParty: false,
+      carriesFailureValue: false
     })
     expect(rendered).toHaveLength(2)
     expect(rendered.some((cell) => cell.querySelector('.replayed'))).toBe(false)

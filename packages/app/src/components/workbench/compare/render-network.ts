@@ -2,11 +2,13 @@ import { html, nothing } from 'lit'
 import type { CommandLog } from '@wdio/devtools-shared'
 
 import {
+  MAX_MARKER_VALUE_CHARS,
   NETWORK_DIFFERENCE_LABEL,
   NETWORK_DIFFERENCE_TITLE,
   REPLAYED_REQUEST_LABEL,
   REPLAYED_REQUEST_TITLE
 } from './constants.js'
+import { renderNetworkBodies } from './render-network-body.js'
 import type { CompareSide, NetworkComparison, SideRequest } from './types.js'
 
 export interface NetworkSectionInput {
@@ -17,6 +19,16 @@ export interface NetworkSectionInput {
   onSelectCommand: (index: number) => void
   /** The toolbar's Differences only: list only the requests that differ, as the steps do. */
   differencesOnly: boolean
+  /** What the baseline's failed assertion received, marked where a response holds it. */
+  failureValue?: string
+  /** Rows (by `networkComparisonId`) whose bodies are open. */
+  expanded: ReadonlySet<string>
+  onToggleBodies: (id: string) => void
+}
+
+/** A row's identity across renders: its key and which call of it. */
+function networkComparisonId(comparison: NetworkComparison): string {
+  return `${comparison.key}#${comparison.occurrence}`
 }
 
 export function positionLabel(
@@ -82,15 +94,57 @@ function renderCell(
   `
 }
 
+function markerValue(value: string | undefined): string {
+  const flat = (value ?? '').replace(/\s+/g, ' ')
+  return flat.length > MAX_MARKER_VALUE_CHARS
+    ? `${flat.slice(0, MAX_MARKER_VALUE_CHARS)}…`
+    : flat
+}
+
+function renderMarkers(
+  comparison: NetworkComparison,
+  input: NetworkSectionInput
+) {
+  return html`${
+    comparison.carriesFailureValue
+      ? html`<span
+          class="marker error"
+          title="The baseline failed on this value, and this response holds it"
+          >has "${markerValue(input.failureValue)}"</span
+        >`
+      : nothing
+  }${comparison.differences.map(
+    (d) =>
+      html`<span class="marker command" title="${NETWORK_DIFFERENCE_TITLE[d]}"
+        >${NETWORK_DIFFERENCE_LABEL[d]}</span
+      >`
+  )}`
+}
+
 function renderComparison(
   comparison: NetworkComparison,
   input: NetworkSectionInput
 ) {
   const [left, right] = input.columns
+  const id = networkComparisonId(comparison)
+  const open = input.expanded.has(id)
   return html`
-    <div class="net-row" data-network-key="${comparison.key}">
-      <div class="net-key">
+    <div
+      class="net-row ${comparison.carriesFailureValue ? 'carries' : ''}"
+      data-network-key="${comparison.key}"
+    >
+      <button
+        class="net-key"
+        aria-expanded="${open}"
+        title="${open ? 'Hide' : 'Show'} the response bodies"
+        @click="${() => input.onToggleBodies(id)}"
+      >
         <code>${comparison.key}</code>
+        ${
+          comparison.host
+            ? html`<span class="net-host">${comparison.host}</span>`
+            : nothing
+        }
         ${
           comparison.occurrence > 0
             ? html`<span class="net-occurrence"
@@ -98,38 +152,59 @@ function renderComparison(
               >`
             : nothing
         }
-        ${comparison.differences.map(
-          (d) =>
-            html`<span
-              class="marker command"
-              title="${NETWORK_DIFFERENCE_TITLE[d]}"
-              >${NETWORK_DIFFERENCE_LABEL[d]}</span
-            >`
-        )}
-      </div>
+        ${renderMarkers(comparison, input)}
+      </button>
       ${renderCell(comparison[left], input.commands[left], input.onSelectCommand)}
       ${renderCell(comparison[right], input.commands[right], input.onSelectCommand)}
+      ${open ? renderNetworkBodies(comparison, input.columns, input.failureValue) : nothing}
     </div>
   `
 }
 
+function summary(comparisons: readonly NetworkComparison[]): string {
+  const differing = comparisons.filter((c) => c.differences.length > 0).length
+  return `${differing} differ · ${comparisons.length - differing} match`
+}
+
+// The response holding the failure's value stays under Differences only: replayed, it matches by design.
+function shown(
+  comparisons: readonly NetworkComparison[],
+  differencesOnly: boolean
+): NetworkComparison[] {
+  return comparisons.filter(
+    (c) => !differencesOnly || c.differences.length > 0 || c.carriesFailureValue
+  )
+}
+
+/** The page's own requests first; requests to other sites (ads, analytics, fonts) folded below, since they differ on every run. */
 export function renderNetworkSection(input: NetworkSectionInput) {
   if (input.comparisons.length === 0) {
     return nothing
   }
-  const differing = input.comparisons.filter((c) => c.differences.length > 0)
-  const matching = input.comparisons.length - differing.length
+  const thirdParty = input.comparisons.filter(
+    (c) => c.thirdParty && !c.carriesFailureValue
+  )
+  const own = input.comparisons.filter((c) => !thirdParty.includes(c))
   return html`
     <section class="net-section" aria-label="Network differences">
       <div class="net-head">
         <span class="net-title">Network</span>
-        <span class="net-summary"
-          >${differing.length} differ · ${matching} match</span
-        >
+        <span class="net-summary">${summary(own)}</span>
       </div>
-      ${(input.differencesOnly ? differing : input.comparisons).map((c) =>
-        renderComparison(c, input)
-      )}
+      ${shown(own, input.differencesOnly).map((c) => renderComparison(c, input))}
+      ${
+        thirdParty.length > 0
+          ? html`<details class="net-third-party">
+              <summary>
+                <span class="net-title">Other sites</span>
+                <span class="net-summary">${summary(thirdParty)}</span>
+              </summary>
+              ${shown(thirdParty, input.differencesOnly).map((c) =>
+                renderComparison(c, input)
+              )}
+            </details>`
+          : nothing
+      }
     </section>
   `
 }

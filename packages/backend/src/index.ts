@@ -17,6 +17,7 @@ import { DEFAULT_PORT } from './constants.js'
 import { testRunner } from './runner.js'
 import { baselineStore } from './baselineStore.js'
 import { replayResponses } from './baseline/replay-responses.js'
+import { baselineSavedMessage } from './baseline/saved-message.js'
 import { createWorkerMessageHandler } from './worker-message-handler.js'
 import { resolveByteRange } from './video-range.js'
 import { registerTraceRoutes, type TraceServe } from './trace-routes.js'
@@ -44,7 +45,6 @@ import {
   type BaselineGetParams,
   type BaselineGetQuery,
   type BaselineResponsesResponse,
-  type BaselineSavedWsPayload,
   type BaselineClearedWsPayload,
   type PreservedAttempt,
   type RunnerRequestBody,
@@ -210,11 +210,14 @@ async function handleTestRun(
       )
     }
   }
+  // Tracked before the run starts, so a rerun that ends quickly still records its outcome.
+  baselineStore.trackRerun(body.uid, rerunKind(body))
   try {
     await testRunner.run({ ...body, devtoolsHost: host, devtoolsPort: port })
     markRerunKind(body)
     return reply.send({ ok: true })
   } catch (error) {
+    baselineStore.untrackRerun()
     log.error(`Failed to start test run: ${(error as Error).message}`)
     return reply.code(500).send({ error: (error as Error).message })
   }
@@ -274,26 +277,26 @@ async function handleBaselinePreserve(
 
 /** Once a rerun of a preserved test has started, its baseline says on every dashboard whether that rerun was launched to replay the network (requested, not confirmed: the worker falls back to the server without telling the backend). */
 function markRerunKind(body: RunnerRequestBody): void {
-  if (!body.preserveBaseline && !body.replayFrom) {
+  const replayed = rerunKind(body)
+  if (replayed === undefined) {
     return
   }
-  const marked = baselineStore.setNetworkReplayed(
-    body.uid,
-    Boolean(body.replayFrom)
-  )
+  const marked = baselineStore.setNetworkReplayed(body.uid, replayed)
   if (marked) {
     broadcastBaselineSaved(marked)
   }
 }
 
-function broadcastBaselineSaved(attempt: PreservedAttempt): void {
-  const payload: BaselineSavedWsPayload = {
-    testUid: attempt.testUid,
-    attempt
+/** Whether a run against a baseline replays its network; undefined for a plain run. */
+function rerunKind(body: RunnerRequestBody): boolean | undefined {
+  if (!body.preserveBaseline && !body.replayFrom) {
+    return undefined
   }
-  broadcastToClients(
-    JSON.stringify({ scope: BASELINE_WS_SCOPE.saved, data: payload })
-  )
+  return Boolean(body.replayFrom)
+}
+
+function broadcastBaselineSaved(attempt: PreservedAttempt): void {
+  broadcastToClients(baselineSavedMessage(attempt))
 }
 
 async function handleBaselineClear(
@@ -422,6 +425,7 @@ function registerWorkerWebSocket(s: FastifyInstance): void {
       if (!isRerunChild && !isReconnect && !isSameRun) {
         messageBuffer.length = 0
         baselineStore.resetActiveRun()
+        baselineStore.untrackRerun()
         // Rerun children report their own id; leaving it unrecorded keeps the
         // parent run's identity, so its later workers still read as same-run.
         activeRunId = runId

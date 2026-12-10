@@ -74,6 +74,7 @@ const REPLAY_BUTTON =
   'button[title^="Rerun this test with this baseline\'s recorded network"]'
 const RERUN_BAR = '.rerun-bar'
 const NETWORK_BADGE = '.network-badge'
+const RERUN_VERDICT = '.rerun-verdict'
 const ERROR_BANNER = '.error-banner'
 const ERROR_BANNER_TITLE = '.error-banner-title'
 const ERROR_BANNER_MESSAGE = '.error-banner-message'
@@ -211,7 +212,10 @@ async function mountCompare(input: CompareInput): Promise<DevtoolsCompare> {
     contexts.push({ context: commandContext, value: input.liveCommands })
   }
   if (input.liveRequests) {
-    contexts.push({ context: networkRequestContext, value: input.liveRequests })
+    contexts.push({
+      context: networkRequestContext,
+      value: input.liveRequests
+    })
   }
   if (input.liveSuites) {
     contexts.push({ context: suiteContext, value: input.liveSuites })
@@ -241,7 +245,11 @@ function mountPair(
 ): Promise<DevtoolsCompare> {
   return mountCompare({
     baselines: baselineMap(
-      preservedAttempt({ commands: baseline, steps, test: { state: 'failed' } })
+      preservedAttempt({
+        commands: baseline,
+        steps,
+        test: { state: 'failed' }
+      })
     ),
     selectedTestUid: SELECTED_UID,
     liveCommands: latest
@@ -441,6 +449,42 @@ describe('wdio-devtools-compare', () => {
         ['Replay network', true, 'true'],
         ['Rerun live', false, 'false']
       ])
+    })
+
+    it('reads the replayed and live reruns together under the latest run, once either has finished', async () => {
+      expect(shadow(await mountLogin(), RERUN_VERDICT)).toBeNull()
+
+      const oneSided = await mountLogin({
+        baselines: baselineMap(
+          preservedAttempt({
+            rerunOutcomes: {
+              replayed: { status: 'failed', finishedAt: RERUN_END }
+            }
+          })
+        )
+      })
+      expect(text(shadow(oneSided, RERUN_VERDICT))).toBe(
+        'Failed when replayed. Rerun live to see whether the recorded data caused it.'
+      )
+
+      const both = await mountLogin({
+        baselines: baselineMap(
+          preservedAttempt({
+            rerunOutcomes: {
+              replayed: { status: 'failed', finishedAt: RERUN_END },
+              live: { status: 'passed', finishedAt: RERUN_END }
+            }
+          })
+        )
+      })
+      expect(text(shadow(both, RERUN_VERDICT))).toBe(
+        'Failed when replayed, passed live: the recorded data caused it.'
+      )
+      expect(
+        shadow(both, RERUN_BAR)?.nextElementSibling?.classList.contains(
+          'rerun-verdict'
+        )
+      ).toBe(true)
     })
 
     it('puts the reruns in their own row, so the toolbar keeps its pills', async () => {
@@ -1618,6 +1662,82 @@ describe('wdio-devtools-compare', () => {
       expect(
         scrolled[scrolled.length - 1]?.getAttribute('data-row-index')
       ).toBe('1')
+    })
+
+    describe('reading a data-dependent failure', () => {
+      const page = request('https://randomuser.me/', 0, 10, {
+        type: 'document'
+      })
+      const userApi = (password: string) =>
+        request('https://randomuser.me/api/?nat=us', 20, 30, {
+          type: 'xhr',
+          responseBody: JSON.stringify({ results: [{ login: { password } }] })
+        })
+      const ad = (body: string) =>
+        request('https://pagead2.googlesyndication.com/pagead/ads', 30, 10, {
+          responseBody: body
+        })
+
+      function mountFailure(latestPassword: string): Promise<DevtoolsCompare> {
+        return mountCompare({
+          baselines: baselineMap(
+            preservedAttempt({
+              commands: raceCommands,
+              steps: [],
+              networkRequests: [page, ad('a'), userApi('playa')],
+              test: {
+                state: 'failed',
+                error: {
+                  message:
+                    'expect(received).toMatch(expected)\n\nExpected pattern: /^.{6,}$/\nReceived string:  "playa"'
+                }
+              }
+            })
+          ),
+          selectedTestUid: SELECTED_UID,
+          liveCommands: raceCommands,
+          liveRequests: [page, ad('b'), userApi(latestPassword)]
+        })
+      }
+
+      it('lists first, even under Differences only, the response holding the value the baseline failed on', async () => {
+        const panel = await mountFailure('playa')
+        await showDifferencesOnly(panel)
+
+        const [row] = networkRows(panel)
+        expect(text(shadow(row, 'code'))).toBe('GET /api/')
+        expect(text(shadow(row, '.net-host'))).toBe('randomuser.me')
+        expect(texts(row, MARKER)).toEqual(['has "playa"'])
+      })
+
+      it('folds requests to other sites under their own summary', async () => {
+        const panel = await mountFailure('sunshine')
+
+        const folded = shadow(panel, '.net-third-party')
+        expect(folded).not.toBeNull()
+        expect(texts(folded!, NETWORK_SUMMARY)).toEqual(['1 differ · 0 match'])
+        expect(texts(folded!, 'code')).toEqual(['GET /pagead/ads'])
+        expect(text(shadow(panel, NETWORK_SUMMARY))).toBe('1 differ · 1 match')
+      })
+
+      it('opens both response bodies with the changed line marked when a request is clicked', async () => {
+        const panel = await mountFailure('sunshine')
+        const [row] = networkRows(panel)
+        shadow<HTMLButtonElement>(row, 'button.net-key')?.click()
+        await settle(panel)
+
+        const bodies = shadowAll(row, '.net-body')
+        expect(bodies).toHaveLength(2)
+        expect(texts(bodies[0], '.net-line.changed')).toEqual([
+          '"password": "playa"'
+        ])
+        expect(texts(bodies[1], '.net-line.changed')).toEqual([
+          '"password": "sunshine"'
+        ])
+        expect(texts(bodies[0], '.net-line.carries')).toEqual([
+          '"password": "playa"'
+        ])
+      })
     })
   })
 })

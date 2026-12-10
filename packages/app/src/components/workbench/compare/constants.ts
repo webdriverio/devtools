@@ -32,6 +32,15 @@ export const NETWORK_DIFFERENCE_TITLE: Record<NetworkDifference, string> = {
   missing: 'Only one run made this request'
 }
 
+/** Lines of one response body the Compare row shows; the rest is counted. */
+export const MAX_BODY_LINES = 400
+
+/** Characters of one body line shown, so a minified script stays readable to scroll. */
+export const MAX_LINE_CHARS = 2000
+
+/** Characters of the failure value the row's marker names; the bodies show it whole. */
+export const MAX_MARKER_VALUE_CHARS = 40
+
 /** Marks a request a replayed rerun answered from the preserved run's recording (`NetworkRequest.replayed`). */
 export const REPLAYED_REQUEST_LABEL = 'replayed'
 export const REPLAYED_REQUEST_TITLE =

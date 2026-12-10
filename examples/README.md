@@ -26,6 +26,7 @@ one is comparable with a trace from another.
 | `pnpm demo:wdio`             | WebdriverIO + Cucumber                                           |
 | `pnpm demo:wdio:mocha`       | WebdriverIO + Mocha                                              |
 | `pnpm demo:wdio:retry`       | WebdriverIO + Mocha, with a flaky test for retry-aware retention |
+| `pnpm demo:wdio:replay`      | WebdriverIO + Mocha, live, with a test that flakes on its server's data, for network replay |
 | `pnpm demo:nightwatch`       | Nightwatch, BDD interface                                        |
 | `pnpm demo:nightwatch:retry` | The same, with `--retries 1`                                     |
 | `pnpm demo:selenium`         | Selenium + Cucumber                                              |
@@ -40,7 +41,7 @@ one is comparable with a trace from another.
 
 `pnpm --filter @wdio/selenium-devtools example:mocha`, `example:mocha:allure` (the Allure variant), `example:jest` or `example:cucumber` runs one Selenium runner directly.
 
-`demo:wdio`, `demo:wdio:mocha`, `demo:selenium`, `demo:python`, `demo:python:login` and `demo:python:pytest` default to live. `demo:nightwatch`, `demo:nightwatch:retry`, the `:mobile` demos, `demo:wdio:native` and the Selenium `example:mocha` and `example:mocha:allure` default to trace; `demo:wdio:retry`, `demo:wdio:retention` and `example:jest` always trace. The JavaScript demos read `DEVTOOLS_MODE=live`, `trace` or `telemetry`; pytest reads only `trace` (the Python adapter has no telemetry mode), `demo:python:mobile` only `live`, and `demo:python` and `demo:python:login` not at all.
+`demo:wdio`, `demo:wdio:mocha`, `demo:selenium`, `demo:python`, `demo:python:login` and `demo:python:pytest` default to live. `demo:nightwatch`, `demo:nightwatch:retry`, the `:mobile` demos, `demo:wdio:native` and the Selenium `example:mocha` and `example:mocha:allure` default to trace; `demo:wdio:retry`, `demo:wdio:retention` and `example:jest` always trace. `demo:wdio:replay` always runs live. The JavaScript demos read `DEVTOOLS_MODE=live`, `trace` or `telemetry`; pytest reads only `trace` (the Python adapter has no telemetry mode), `demo:python:mobile` only `live`, and `demo:python` and `demo:python:login` not at all.
 The Python adapter does not read it, so the pytest example's `conftest.py`
 translates it into the plugin's own options.
 `DEVTOOLS_TRACE_GRANULARITY` and `DEVTOOLS_TRACE_POLICY` walk the rest of the
@@ -110,10 +111,30 @@ and against a remote Appium a name is passed straight through.
 
 [MOBILE.md](./MOBILE.md) has the prerequisites and the switches.
 
+## Replaying a flaky test's network
+
+`pnpm demo:wdio:replay` opens the dashboard on one test against
+[randomuser.me](https://randomuser.me/), whose profile card loads a random
+user with an XHR. The test expects that user's password to have at least six
+characters, which about a quarter of the users fail, so the test fails about
+one run in four on the data the server sends.
+
+1. Rerun the test from the dashboard until it fails.
+2. Preserve & Rerun it. The rerun is answered from the failed attempt's
+   recorded responses, so it gets the same user and fails again.
+3. In the Compare tab, Replay network reruns it against those responses as
+   often as needed (it fails every time), and Rerun live reruns it against the
+   server (it mostly passes). Compare's network section shows the `api/`
+   response that differed between the failed attempt and a passing live rerun.
+
+Failing only when replayed means the recorded data caused it. The other
+readings: failing only live, it was not the data; passing both ways, a timing
+race; failing both ways, the test or app is broken.
+
 ## Per-adapter notes
 
-**`wdio/`** — `mocha/` carries the spec variants (`specs/`, and `retry/` for the
-flaky test), each with its own `wdio.*.conf.ts`. `cucumber/` carries the feature
+**`wdio/`** — `mocha/` carries the spec variants (`specs/`, `retry/` for the
+flaky test, and `replay/` for the network-replay test), each with its own `wdio.*.conf.ts`. `cucumber/` carries the feature
 files. `pageobjects/` is shared by both, which is why it sits beside them rather
 than inside either.
 
