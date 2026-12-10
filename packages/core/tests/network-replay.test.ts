@@ -186,6 +186,58 @@ describe('fetchReplayRecording', () => {
 })
 
 describe('armNetworkReplay', () => {
+  it('in an ordered replay, never holds a navigation, nor intercepts a page-load URL a ChromeDriver session leaves alone', async () => {
+    const { transport } = fakeTransport()
+    let listener: ((blocked: BlockedRequest) => void) | undefined
+    transport.onBlockedRequest.mockImplementation((cb) => {
+      listener = cb
+    })
+    const page = 'https://site.test/'
+    const responder = new ReplayResponder([
+      response(0, '<p>', { url: page, pageLoad: true })
+    ])
+    responder.startTest()
+    const ordered = new OrderedReplay(
+      {
+        events: [
+          {
+            doc: 1,
+            seq: 1,
+            t: 5,
+            kind: 'answer',
+            method: 'GET',
+            url: page,
+            call: 0
+          },
+          {
+            doc: 1,
+            seq: 2,
+            t: 6,
+            kind: 'answer',
+            method: 'GET',
+            url: URL_USER,
+            call: 0
+          }
+        ],
+        commands: [{ command: 'getText', pageSeq: { doc: 1, seq: 2 } }]
+      },
+      log
+    )
+    await armNetworkReplay(transport, responder, log, false, undefined, ordered)
+    expect(transport.addIntercept).toHaveBeenCalledWith(
+      addInterceptParams([URL_USER])
+    )
+    listener?.({
+      request: 'nav',
+      method: 'GET',
+      url: URL_USER,
+      intercepts: ['icpt-1'],
+      rowId: 'nav',
+      navigation: true
+    })
+    expect(transport.continueRequest).toHaveBeenCalledWith('nav')
+  })
+
   it('in an ordered replay, holds a request the recording answered in order until its turn', async () => {
     const { transport, block } = fakeTransport()
     const responder = new ReplayResponder([

@@ -736,7 +736,10 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     expectedValue?: unknown
   }): Promise<void> {
     this.#assertionTracker.beforeAssertion(params)
-    return this.#orderedReplay.beginAssertion(params.matcherName)
+    // As service work, so the page calls the release makes are not taken for the matcher's own reads.
+    return runAsServiceWork(() =>
+      this.#orderedReplay.beginAssertion(params.matcherName)
+    )
   }
 
   afterAssertion(params: ExpectAssertion): Promise<void> {

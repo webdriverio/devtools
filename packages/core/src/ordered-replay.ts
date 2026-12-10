@@ -122,10 +122,9 @@ export class OrderedReplay {
     }
   }
 
-  /** Whether a held request is one the recording answered in its order, so it waits for its turn. Not while a test
-   *  script runs in the page: it may wait on its own request, and no command comes to release it until it ends. */
+  /** Whether a held request is one the recording answered in its order, so it waits for its turn. */
   claims(method: string, url: string): boolean {
-    return !this.#passThrough && this.#answered.has(requestKey(method, url))
+    return this.#answered.has(requestKey(method, url))
   }
 
   /** The URLs whose answers or failures the recording ordered, for the intercept. */
@@ -139,15 +138,23 @@ export class OrderedReplay {
     ]
   }
 
-  /** While a test script runs in the page (`execute`, `executeAsync`): its requests are answered at once. */
+  /** While a test script runs in the page (`execute`, `executeAsync`): its requests are answered at once (`hold`). */
   passThrough(on: boolean): void {
     this.#passThrough = on
   }
 
+  /** Holds a request for its turn. While a test script runs in the page it may wait on its own request, and no command
+   *  comes to release it until it ends: it is answered at once, and keeps its place so later calls still match. */
   hold(request: HeldRequest): void {
     const key = requestKey(request.method, request.url)
     const queue = this.#held.get(key) ?? []
-    queue.push(request)
+    if (this.#passThrough) {
+      void request.answer()
+      const done = async () => {}
+      queue.push({ ...request, answer: done, fail: done })
+    } else {
+      queue.push(request)
+    }
     this.#held.set(key, queue)
   }
 

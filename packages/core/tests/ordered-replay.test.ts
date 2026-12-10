@@ -187,10 +187,32 @@ describe('OrderedReplay', () => {
       log
     )
     expect(replay.urls()).toEqual([SETTINGS, USER])
+  })
+
+  it("answers a test script's request at once, keeping its call's place for the calls after it", async () => {
+    const replay = new OrderedReplay(
+      {
+        events: [answer(1, USER), { ...answer(2, USER), call: 1 }],
+        commands: [{ command: 'getText', pageSeq: { doc: DOC, seq: 2 } }]
+      },
+      log
+    )
+    const { page } = fakePage()
+    await replay.armPage(page)
+    const sent: string[] = []
+    const call = (n: number): HeldRequest => ({
+      ...held(USER, sent),
+      answer: vi.fn(async () => {
+        sent.push(`call ${n}`)
+      })
+    })
     replay.passThrough(true)
-    expect(replay.claims('GET', USER)).toBe(false)
+    replay.hold(call(0))
     replay.passThrough(false)
-    expect(replay.claims('GET', USER)).toBe(true)
+    expect(sent).toEqual(['call 0'])
+    replay.hold(call(1))
+    await replay.beforeCommand('getText')
+    expect(sent).toEqual(['call 0', 'call 1'])
   })
 
   it('warns when the page was still reading a body after an event, and goes on', async () => {

@@ -22,6 +22,8 @@ export interface BlockedRequest {
   intercepts: readonly string[]
   /** The network row this hop lands on (`networkRowId`), so an answer from the recording can mark it. */
   rowId: string
+  /** A page load or form submit: the command that started it waits for it, so no later turn can release it. */
+  navigation?: boolean
 }
 
 /** BiDi `network.addIntercept` parameters. */
@@ -78,6 +80,11 @@ export class ReplayResponder {
         [...this.#byKey.keys()].map((key) => key.slice(key.indexOf(' ') + 1))
       )
     ].filter((url) => pageLoads || !this.#pageLoadUrls.has(url))
+  }
+
+  /** Whether the recording loaded a page from this URL, which a session that holds no page loads must not intercept. */
+  isPageLoad(url: string): boolean {
+    return this.#pageLoadUrls.has(url)
   }
 
   /** How many recorded page-load URLs a session that holds no page loads leaves to the server. */
@@ -139,6 +146,7 @@ export function blockedRequestOf(params: unknown): BlockedRequest | undefined {
     isBlocked?: boolean
     intercepts?: string[]
     redirectCount?: number
+    navigation?: string | null
     request?: { request?: string; method?: string; url?: string }
   }
   if (!event?.isBlocked || !event.request?.request) {
@@ -149,7 +157,8 @@ export function blockedRequestOf(params: unknown): BlockedRequest | undefined {
     method: event.request.method || 'GET',
     url: event.request.url ?? '',
     intercepts: event.intercepts ?? [],
-    rowId: networkRowId(event.request.request, event.redirectCount)
+    rowId: networkRowId(event.request.request, event.redirectCount),
+    ...(event.navigation ? { navigation: true } : {})
   }
 }
 
@@ -213,7 +222,7 @@ function answerOrHold(
     // Picked as the request starts, in start order as the recording numbered its calls, whenever it is released.
     const response = responder.answer(blocked.method, blocked.url)
     const answer = () => answerWith(transport, response, blocked, log, replayed)
-    if (!ordered?.claims(blocked.method, blocked.url)) {
+    if (blocked.navigation || !ordered?.claims(blocked.method, blocked.url)) {
       void answer()
       return
     }
@@ -303,9 +312,10 @@ export async function armNetworkReplay(
   replayed?.clear()
   const answer = answerOrHold(transport, responder, log, replayed, ordered)
   // The order's URLs too: a request the recording saw fail has no response to serve, but is held to fail in turn.
-  const urls = [
-    ...new Set([...responder.urls(pageLoads), ...(ordered?.urls() ?? [])])
-  ]
+  const orderedUrls = (ordered?.urls() ?? []).filter(
+    (url) => pageLoads || !responder.isPageLoad(url)
+  )
+  const urls = [...new Set([...responder.urls(pageLoads), ...orderedUrls])]
   if (!pageLoads && responder.pageLoadUrlCount() > 0) {
     log(
       'info',
