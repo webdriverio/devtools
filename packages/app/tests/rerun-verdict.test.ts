@@ -1,0 +1,63 @@
+import { describe, expect, it } from 'vitest'
+import type { RerunOutcome } from '@wdio/devtools-shared'
+
+import { rerunVerdict } from '../src/components/workbench/compare/rerun-verdict.js'
+
+const passed: RerunOutcome = { status: 'passed', finishedAt: 2000 }
+const failed: RerunOutcome = { status: 'failed', finishedAt: 3000 }
+
+describe('rerunVerdict', () => {
+  it('blames the recorded data when only the replay fails', () => {
+    expect(rerunVerdict({ replayed: failed, live: passed }, 'failed')).toBe(
+      'Failed when replayed, passed live: the recorded data caused it.'
+    )
+  })
+
+  it('clears the recorded data when only the live rerun fails', () => {
+    expect(rerunVerdict({ replayed: passed, live: failed }, 'failed')).toBe(
+      'Passed when replayed, failed live: it was not the recorded data.'
+    )
+  })
+
+  it('reads a pass both ways as a timing race', () => {
+    expect(rerunVerdict({ replayed: passed, live: passed }, 'failed')).toBe(
+      'Passed when replayed and live: a timing race.'
+    )
+  })
+
+  it('reads a failure both ways as a broken test or app', () => {
+    expect(rerunVerdict({ replayed: failed, live: failed }, 'failed')).toBe(
+      'Failed when replayed and live: the test or app is broken.'
+    )
+  })
+
+  it('names Rerun live when only a replay has finished', () => {
+    expect(rerunVerdict({ replayed: failed }, 'failed')).toBe(
+      'Failed when replayed. Rerun live to see whether the recorded data caused it.'
+    )
+    expect(rerunVerdict({ replayed: passed }, 'failed')).toBe(
+      'Passed when replayed. Rerun live to see whether the recorded data caused it.'
+    )
+  })
+
+  it('names Replay network when only a live rerun has finished', () => {
+    expect(rerunVerdict({ live: failed }, 'failed')).toBe(
+      'Failed live. Replay network to see whether the recorded data caused it.'
+    )
+    expect(rerunVerdict({ live: passed }, 'failed')).toBe(
+      'Passed live. Replay network to see whether the recorded data caused it.'
+    )
+  })
+
+  it('says nothing before either rerun has finished', () => {
+    expect(rerunVerdict(undefined, 'failed')).toBeUndefined()
+    expect(rerunVerdict({}, 'failed')).toBeUndefined()
+  })
+
+  it('reads nothing for a baseline that did not fail', () => {
+    expect(
+      rerunVerdict({ replayed: passed, live: passed }, 'passed')
+    ).toBeUndefined()
+    expect(rerunVerdict({ replayed: failed }, undefined)).toBeUndefined()
+  })
+})

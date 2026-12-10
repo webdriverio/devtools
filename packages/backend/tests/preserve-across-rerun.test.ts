@@ -21,9 +21,11 @@ import { WebSocket } from 'ws'
 import type { FastifyInstance } from 'fastify'
 import {
   BASELINE_API,
+  BASELINE_WS_SCOPE,
   TESTS_API,
   WORKER_WS_QUERY,
-  WS_PATHS
+  WS_PATHS,
+  type BaselineSavedWsPayload
 } from '@wdio/devtools-shared'
 import { start } from '../src/index.js'
 import { baselineStore } from '../src/baselineStore.js'
@@ -380,6 +382,54 @@ describe('preserve and rerun across the run boundary', () => {
     expect(sibling.statusCode).toBe(200)
     expect(JSON.parse(sibling.body).attempt.test.state).toBe('failed')
 
+    await closeWorker(rerun)
+  })
+
+  it("records the rerun's outcome under its kind and tells every dashboard, so Compare can read it", async () => {
+    const { server: target, port } = await boot()
+    const first = await connectWorker(port, 'run-1')
+    await reportAttempt(first, {
+      start: 1000,
+      state: 'failed',
+      command: 'clickElement'
+    })
+    await target.inject({
+      method: 'POST',
+      url: BASELINE_API.preserve,
+      payload: { testUid: TEST_UID, scope: 'test' }
+    })
+    const dashboard = new WebSocket(`ws://localhost:${port}${WS_PATHS.client}`)
+    const told = new Promise<BaselineSavedWsPayload>((resolve) =>
+      dashboard.on('message', (raw) => {
+        const message = JSON.parse(String(raw))
+        if (
+          message.scope === BASELINE_WS_SCOPE.saved &&
+          message.data.attempt.rerunOutcomes
+        ) {
+          resolve(message.data)
+        }
+      })
+    )
+    await new Promise((resolve) => dashboard.once('open', resolve))
+    await requestRun(target, true)
+    await closeWorker(first)
+
+    const rerun = await connectWorker(port, 'run-2-spawned-by-the-rerun')
+    await reportAttempt(rerun, {
+      start: 5000,
+      state: 'passed',
+      command: 'clickElement'
+    })
+
+    const payload = await told
+    dashboard.close()
+    expect(payload.testUid).toBe(TEST_UID)
+    expect(payload.attempt.rerunOutcomes).toEqual({
+      live: { status: 'passed', finishedAt: 5100 }
+    })
+    expect(baselineStore.get(TEST_UID)?.rerunOutcomes).toEqual(
+      payload.attempt.rerunOutcomes
+    )
     await closeWorker(rerun)
   })
 })
