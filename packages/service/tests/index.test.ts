@@ -48,6 +48,7 @@ vi.mock('stack-trace', () => ({
   parse: () => stackMock.frames
 }))
 const mockSessionCapturerInstance = {
+  replayedRequests: {},
   pageResourceStore: {
     configure: vi.fn(),
     settle: vi.fn().mockResolvedValue(undefined)
@@ -821,6 +822,10 @@ describe('DevtoolsService - Screencast Integration', () => {
     service = new DevToolsHookService({})
     await service.before({} as any, [], mockBrowser)
     expect(startNetworkReplay).toHaveBeenCalledTimes(1)
+    // The session's capturer marks the rows of what the replay answered.
+    expect(vi.mocked(startNetworkReplay).mock.calls[0][4]).toBe(
+      mockSessionCapturerInstance.replayedRequests
+    )
     vi.mocked(startNetworkReplay).mockClear()
 
     await service.onReload('old-session', 'new-session')

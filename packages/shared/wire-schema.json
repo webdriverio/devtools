@@ -704,6 +704,9 @@
         },
         "wallTime": {
           "type": "number"
+        },
+        "replayed": {
+          "const": true
         }
       },
       "required": [
@@ -995,6 +998,9 @@
         },
         "networkReplayed": {
           "type": "boolean"
+        },
+        "rerunOutcomes": {
+          "$ref": "#/$defs/RerunOutcomes"
         }
       },
       "required": [
@@ -1103,6 +1109,39 @@
         "headers",
         "body"
       ],
+      "additionalProperties": false
+    },
+    "RerunOutcome": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "passed",
+            "failed"
+          ]
+        },
+        "finishedAt": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "status",
+        "finishedAt"
+      ],
+      "additionalProperties": false
+    },
+    "RerunOutcomes": {
+      "type": "object",
+      "properties": {
+        "replayed": {
+          "$ref": "#/$defs/RerunOutcome"
+        },
+        "live": {
+          "$ref": "#/$defs/RerunOutcome"
+        }
+      },
+      "required": [],
       "additionalProperties": false
     },
     "ResourceReRead": {

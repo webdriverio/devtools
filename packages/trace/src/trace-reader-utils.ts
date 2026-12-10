@@ -209,7 +209,8 @@ export function harToNetworkRequest(
     type: isRequestType(snapshot._resourceType)
       ? snapshot._resourceType
       : mimeToType(mimeType),
-    ...(timings ? { timings } : {})
+    ...(timings ? { timings } : {}),
+    ...(snapshot._replayed === true ? { replayed: true as const } : {})
   }
   // A Resource Timing entry saw no response: HAR's required `status` was
   // written as 0, which read back as-is would render as a transport failure.

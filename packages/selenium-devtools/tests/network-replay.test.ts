@@ -12,7 +12,9 @@ const startNetworkReplay = vi.hoisted(() =>
     async (
       _transportOf: () => Promise<unknown>,
       _log: unknown,
-      _testRunning?: boolean
+      _testRunning?: boolean,
+      _pageLoads?: boolean,
+      _replayed?: unknown
     ) => undefined as unknown
   )
 )
@@ -94,6 +96,11 @@ describe('selenium network replay', () => {
       attachBidiHandlers.mock.invocationCallOrder[0]
     )
     expect(ctx.sessionCapturer?.networkReplay).toBe(responder)
+    // The session's capturer marks the rows of what the replay answered.
+    expect(startNetworkReplay.mock.calls[0][4]).toBeDefined()
+    expect(startNetworkReplay.mock.calls[0][4]).toBe(
+      ctx.sessionCapturer?.replayedRequests
+    )
     await expect(startNetworkReplay.mock.calls[0][0]()).resolves.toEqual({
       driver
     })

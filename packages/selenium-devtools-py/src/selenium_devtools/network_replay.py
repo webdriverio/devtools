@@ -20,6 +20,7 @@ from ._contract import (
 )
 from .capture_calls import BIDI_SETUP_TIMEOUT_S, call_with_timeout
 from .constants import LOGGER_NAME
+from .frames import network_row_id
 
 _log = logging.getLogger(LOGGER_NAME)
 
@@ -117,6 +118,7 @@ def blocked_request_of(params: Any) -> Optional[Dict[str, Any]]:
         "method": request.get("method") or "GET",
         "url": request.get("url") or "",
         "intercepts": params.get("intercepts") or [],
+        "rowId": network_row_id(request["request"], params.get("redirectCount")),
     }
 
 
@@ -152,10 +154,13 @@ def _send(replay: Dict[str, Any], blocked: Dict[str, Any], response: Optional[Di
     network = replay["network"]
     try:
         if response is not None:
+            # Noted before the answer is sent: the hop's closing event, handled on a thread of its own, can only follow it.
+            replay["answered"].add(blocked["rowId"])
             try:
                 _execute(network, "network.provideResponse", provide_response_params(blocked["request"], response))
                 return
             except Exception as exc:  # noqa: BLE001 — a held request must be released, so it goes to the server
+                replay["answered"].discard(blocked["rowId"])
                 _log.warning("replay: %s %s was not answered (%s)", blocked["method"], blocked["url"], exc)
         _execute(network, "network.continueRequest", {"request": blocked["request"]})
     except Exception as exc:  # noqa: BLE001 — a request the browser no longer holds needs nothing more
@@ -223,6 +228,8 @@ def arm(driver: Any, stats: Dict[str, Any], test_running: bool) -> bool:
         "abandoned": None,
         "early": [],
         "lock": threading.Lock(),
+        # The rows (network_row_id) of the hops answered from the recording, marked replayed when they close.
+        "answered": set(),
     }
     stats["replay"] = replay
 
@@ -271,6 +278,12 @@ def arm(driver: Any, stats: Dict[str, Any], test_running: bool) -> bool:
         _send(replay, blocked, response)
     _log.info("replay: serving %d recorded URL(s) from the preserved run", len(urls))
     return True
+
+
+def replayed(stats: Optional[Dict[str, Any]], row_id: str) -> bool:
+    """Whether this session's rerun answered the hop with this row id from the recording; mirrors core ``ReplayedRequests``."""
+    replay = (stats or {}).get("replay")
+    return bool(replay) and row_id in replay["answered"]
 
 
 def start_test() -> None:

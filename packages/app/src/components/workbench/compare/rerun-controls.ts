@@ -1,6 +1,7 @@
-import { html } from 'lit'
+import { html, nothing } from 'lit'
 import type { PreservedAttempt } from '@wdio/devtools-shared'
 import { requestBaselineRerun } from '../../../controller/baseline-api.js'
+import { rerunVerdict } from './rerun-verdict.js'
 
 /** Which rerun the latest run was launched as, where it cannot be rerun from (the pop-out). */
 function renderLatestKind(replayed: boolean) {
@@ -64,13 +65,14 @@ function renderRerunButtons(testUid: string, replayed: boolean) {
  * The row under the toolbar for rerunning against this baseline: which rerun
  * the latest run was launched as, highlighted on the rerun that produced it where a run can
  * be launched, so a replay and a live rerun can be read side by side. Its own
- * row keeps the toolbar's pills readable.
+ * row keeps the toolbar's pills readable. Under it, what the replayed and live reruns say together.
  */
 export function renderRerunBar(
   baseline: PreservedAttempt,
   testUid: string | undefined
 ) {
   const replayed = baseline.networkReplayed === true
+  const verdict = rerunVerdict(baseline.rerunOutcomes, baseline.test.state)
   return html`
     <div class="rerun-bar">
       <span class="rerun-label">Latest run</span>
@@ -80,5 +82,6 @@ export function renderRerunBar(
           : renderLatestKind(replayed)
       }
     </div>
+    ${verdict ? html`<div class="rerun-verdict">${verdict}</div>` : nothing}
   `
 }
