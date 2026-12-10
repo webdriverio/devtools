@@ -1099,6 +1099,90 @@ describe('SessionCapturer', () => {
     })
   })
 
+  describe('a hookless matcher repeated from one line', () => {
+    it('keeps each call its own row, folded into its own read', async () => {
+      const capturer = new SessionCapturer()
+      const isRead = (c: string) => c === 'getText'
+      for (const start of [1_000, 2_000]) {
+        await capturer.afterCommand(
+          mockBrowser,
+          'getText' as any,
+          [],
+          'Item',
+          undefined,
+          '/spec.ts:13:5',
+          start
+        )
+        const assertion = {
+          command: 'expect.toHaveText',
+          args: ['/./'],
+          timestamp: start + 10,
+          startTime: start,
+          result: 'passed',
+          callSource: '/spec.ts:13:5'
+        } as any
+        expect(
+          capturer.coalesceAssertionIntoLastRead(
+            assertion,
+            isRead,
+            false,
+            start
+          )
+        ).toBe(true)
+      }
+      expect(capturer.commandsLog.map((row) => row.command)).toEqual([
+        'expect.toHaveText',
+        'expect.toHaveText'
+      ])
+    })
+  })
+
+  describe('captureExpectCommand', () => {
+    const plainRow = () =>
+      ({
+        command: 'expect.toMatch',
+        args: ['/^.{6,}$/'],
+        result: 'passed',
+        callSource: '/spec.ts:9',
+        timestamp: 1_000
+      }) as any
+
+    it('keeps each run of the same expect in a loop as its own row', () => {
+      const capturer = new SessionCapturer()
+      capturer.captureExpectCommand(plainRow())
+      capturer.captureExpectCommand(plainRow())
+      expect(capturer.commandsLog).toHaveLength(2)
+    })
+
+    it('does not let the command after the row fold into the one before it', async () => {
+      const capturer = new SessionCapturer()
+      const read = () =>
+        capturer.afterCommand(
+          mockBrowser,
+          'getText' as any,
+          [],
+          'secret',
+          undefined,
+          '/spec.ts:8:5'
+        )
+      await read()
+      capturer.captureExpectCommand(plainRow())
+      await read()
+      expect(capturer.commandsLog.map((c) => c.command)).toEqual([
+        'getText',
+        'expect.toMatch',
+        'getText'
+      ])
+    })
+
+    it('names no element the last command resolved', () => {
+      const capturer = new SessionCapturer()
+      capturer.noteResolvedSelector('#flash')
+      capturer.captureExpectCommand(plainRow())
+      expect(capturer.commandsLog[0].selector).toBeUndefined()
+    })
+  })
+
   describe('coalesceAssertionIntoLastRead', () => {
     const isRead = (c: string) => c === 'getText'
 
@@ -1125,6 +1209,30 @@ describe('SessionCapturer', () => {
 
       expect(capturer.commandsLog[0].startTime).toBe(1_000)
       expect(capturer.commandsLog[0].timestamp).toBe(10_000)
+    })
+
+    it('leaves a read that started before the matcher, which is not its own', () => {
+      const capturer = new SessionCapturer()
+      capturer.commandsLog.push({
+        command: 'getText',
+        args: [],
+        timestamp: 1_050,
+        startTime: 1_000
+      } as never)
+      const assertion = {
+        command: 'expect.toBeDefined',
+        args: [],
+        timestamp: 2_000,
+        startTime: 2_000,
+        result: 'passed'
+      } as never
+
+      expect(
+        capturer.coalesceAssertionIntoLastRead(assertion, isRead, false, 2_000)
+      ).toBe(false)
+      expect(
+        capturer.coalesceAssertionIntoLastRead(assertion, isRead, false, 900)
+      ).toBe(true)
     })
 
     it('folds the assertion into the trailing matcher read, in place', () => {

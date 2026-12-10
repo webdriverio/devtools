@@ -87,6 +87,7 @@
     "@wdio/protocols": "10.2.0",
     "@wdio/reporter": "10.2.0",
     "@wdio/types": "10.2.0",
+    "expect": "^30.5.2",
     "typescript": "6.0.3",
     "tsup": "^8.5.1",
     "vite": "^8.3.2",

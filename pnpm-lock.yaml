@@ -423,6 +423,9 @@ importers:
       '@wdio/devtools-trace':
         specifier: workspace:^
         version: link:../trace
+      expect:
+        specifier: ^30.5.2
+        version: 30.5.2
       stacktrace-parser:
         specifier: ^0.1.11
         version: 0.1.11
@@ -741,6 +744,9 @@ importers:
       '@wdio/types':
         specifier: 10.2.0
         version: 10.2.0
+      expect:
+        specifier: ^30.5.2
+        version: 30.5.2
       tsup:
         specifier: ^8.5.1
         version: 8.5.1(@microsoft/api-extractor@7.60.1(@types/node@26.6.4))(@swc/core@1.16.13)(jiti@2.7.0)(postcss@8.5.32)(tsx@4.23.15)(typescript@6.0.3)(yaml@2.9.1)

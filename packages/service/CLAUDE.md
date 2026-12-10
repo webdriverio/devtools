@@ -12,6 +12,13 @@ In trace mode the per-action snapshot is captured in `beforeCommand`, stamped at
 Don't add an eager post-action capture, a `readyState` poll without that gate, or a document tag: the outgoing document already reports `complete` right after a click, so an ungated poll captures the page the test just left.
 Accepted residual: a navigation that has not committed when the anchor is read still reads as "no navigation".
 
+### Plain-value `expect` rows
+
+- `assert-capture.ts` `captureSpecExpect` wraps the `expect` a spec reaches with core's `captureExpect`: `globalThis.expect` and the `expect` entry of `globalThis._wdioGlobals`, which `import { expect } from '@wdio/globals'` reads on every call. Wrapping `globalThis.expect` alone misses that import, and under `injectGlobals: false` the registry is the only home. It runs in `before()` and again at each test or scenario start.
+- An element, browser or mock matcher fires expect-webdriverio's hooks inside the matcher call, and `beforeAssertion`/`afterAssertion` call core `claimMatcherCall`, so the wrapper writes no second row for it. Telling the two apart by the received value instead misses a jest matcher on an element (`expect(el).toBeDefined()`) and a hookless expect-webdriverio matcher (`toMatchSnapshot`).
+- The row is written when the matcher settles (`AssertionTracker.recordPlainMatcher`, `SessionCapturer.captureExpectCommand`, never folded as a retry) and carries no screenshot: a capture issued from inside the spec's call has the spec frame on its stack and would become a command row. The failure that ends a test gets its screenshot and trace snapshot at `afterTest`/`afterStep`, sent as a replacement of the same row, unless a hook replaced the session.
+- `plainMatcherFailureToCommandLog` stays for a failing matcher the wrapper did not see: an `expect` a spec imports from `expect-webdriverio` or `expect` directly. A passing one of those has no row. Jasmine's hybrid `expect` is not jest's and is not wrapped; its plain-value matchers are Jasmine's own.
+
 ### Command hooks and wait rows
 
 - Hook methods are deliberately not `async`. WDIO keeps one module-global `inCommandHook` flag and skips every command's hooks while any hook runs, so a hook that settles later drops a concurrent command's hooks (the submit click lost its row).
@@ -25,14 +32,14 @@ Accepted residual: a navigation that has not committed when the anchor is read s
   The policy types and capture/slice logic (`core/screenshot-artifact.ts`, `core/video-slice.ts`) are shared, and Selenium and Nightwatch wire them on their own options. Gated to `traceGranularity:'test'`. Non-Chrome polling floods `@wdio/allure-reporter`: pair it with `disableWebdriverStepsReporting`.
 - **expect-webdriverio matchers fold into the value read.** `beforeAssertion` arms a depth-counted pending matcher; `afterAssertion` coalesces the synthesized `expect.<matcher>` row into the read's row, replaced by timestamp, because a top-level read carries no `id`. A matcher that hard-throws is synthesized at `afterTest`/`afterStep` from the throwing read.
   Don't fold a matcher into a read that a wait issued.
-  Where: `src/assert-capture.ts` `MATCHER_READ_COMMANDS`, a hand-maintained allowlist. Why unfixed: an unlisted read stays visible beside the `expect.*` row. A synthesized row carries the read's error (`Can't call getText on …`), not an assertion message. Plain jest `expect(x).toBe(y)` fires no hooks: a failing one gets its row from the test's error at `afterTest`/`afterStep` (`plainMatcherFailureToCommandLog`), and a passing one has none.
+  Where: `src/assert-capture.ts` `MATCHER_READ_COMMANDS`, a hand-maintained allowlist. Why unfixed: an unlisted read stays visible beside the `expect.*` row. A synthesized row carries the read's error (`Can't call getText on …`), not an assertion message. Plain jest `expect(x).toBe(y)` fires no hooks, so its row comes from core's jest `expect` wrapper (see below).
 
 ## File size
 
 Caps are eslint `warn`, not a CI gate.
 
 - `packages/service/src/index.ts` is over the cap. The command-hook family (`beforeCommand`/`afterCommand`/`#commandStack`/`#drainAfterLiveCommand`) is the next extraction; `before()` is also over the function cap.
-- `packages/service/src/session.ts` is over the cap (655 lines by eslint's max-lines, 155 over 500).
+- `packages/service/src/session.ts` is over the cap (666 lines by eslint's max-lines, 166 over 500).
 
 ## Test coverage gaps
 

@@ -390,6 +390,14 @@ export class SessionCapturer extends SessionCapturerBase {
     this.#captureOrReplace(entry)
   }
 
+  /** Ingest the row of a jest matcher on a plain value. Never folded as a retry: its args leave out the value it checked, so the same `expect` in a loop would show as one row. Its target is what the value registry named, as for node:assert. */
+  captureExpectCommand(entry: CommandLog): void {
+    this.commandsLog.push(entry)
+    this.sendCommand(entry)
+    // The next command is not a retry of the one before this row.
+    this.#retryTracker.reset()
+  }
+
   /** Ingest a synthesized expect row that had no read to fold into. The matcher
    *  resolved its own element (cleared at the matcher's start), so it still
    *  carries the element it targeted. */
@@ -419,7 +427,9 @@ export class SessionCapturer extends SessionCapturerBase {
   coalesceAssertionIntoLastRead(
     entry: CommandLog,
     isRead: (command: string) => boolean,
-    foldErrored = false
+    foldErrored = false,
+    /** Only a read that started at or after this time is the matcher's own. */
+    notBefore?: number
   ): boolean {
     const log = this.commandsLog as (CommandLog & { _id?: number })[]
     const last = log[log.length - 1]
@@ -428,7 +438,9 @@ export class SessionCapturer extends SessionCapturerBase {
       !last ||
       !isRead(last.command) ||
       last.parentId !== undefined ||
-      (last.error && !foldErrored)
+      (last.error && !foldErrored) ||
+      (notBefore !== undefined &&
+        (last.startTime ?? last.timestamp) < notBefore)
     ) {
       return false
     }
@@ -448,6 +460,10 @@ export class SessionCapturer extends SessionCapturerBase {
     }
     log[log.length - 1] = merged
     this.sendReplaceCommand(last.timestamp, merged)
+    if (notBefore !== undefined) {
+      // The next call's read is its own, not a retry to fold into this assertion row.
+      this.#retryTracker.reset()
+    }
     return true
   }
 
