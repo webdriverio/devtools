@@ -14,6 +14,7 @@ const side = (end: number) => ({
     url: 'http://127.0.0.1/x',
     method: 'GET',
     type: 'fetch' as const,
+    status: 200,
     timestamp: 1_000,
     startTime: 0,
     endTime: end
@@ -40,10 +41,14 @@ describe('answerOrderChanges', () => {
     const b = comparison('GET /b', 20, 10)
     const c = comparison('GET /c', 40, 40)
     const changes = answerOrderChanges([a, b, c])
-    expect(changes.get(a)).toEqual([{ other: 'GET /b', firstInBaseline: true }])
-    expect(changes.get(b)).toEqual([
-      { other: 'GET /a', firstInBaseline: false }
-    ])
+    expect(changes.get(a)).toEqual({
+      examples: [{ other: 'GET /b', firstInBaseline: true }],
+      total: 1
+    })
+    expect(changes.get(b)).toEqual({
+      examples: [{ other: 'GET /a', firstInBaseline: false }],
+      total: 1
+    })
     expect(changes.has(c)).toBe(false)
   })
 
@@ -54,30 +59,34 @@ describe('answerOrderChanges', () => {
       thirdParty: true,
       carriesFailureValue: true
     }
-    expect(answerOrderChanges([own, offSite]).get(own)).toEqual([
-      { other: 'GET /b', firstInBaseline: true }
-    ])
+    expect(answerOrderChanges([own, offSite]).get(own)).toEqual({
+      examples: [{ other: 'GET /b', firstInBaseline: true }],
+      total: 1
+    })
   })
 })
 
 describe('answerOrderTitle', () => {
   it('says which request it swapped places with, in which run', () => {
     expect(
-      answerOrderTitle([
-        { other: 'GET /user', firstInBaseline: true },
-        { other: 'GET /poll (call 2)', firstInBaseline: false }
-      ])
+      answerOrderTitle({
+        examples: [
+          { other: 'GET /user', firstInBaseline: true },
+          { other: 'GET /poll (call 2)', firstInBaseline: false }
+        ],
+        total: 2
+      })
     ).toBe(
       'Answered before GET /user in the baseline, after it in the latest run; Answered after GET /poll (call 2) in the baseline, before it in the latest run'
     )
   })
 
   it('names three requests, counts the rest and says when the latest run was replayed', () => {
-    const changes = ['/a', '/b', '/c', '/d', '/e'].map((path) => ({
+    const examples = ['/a', '/b', '/c'].map((path) => ({
       other: `GET ${path}`,
       firstInBaseline: true
     }))
-    const title = answerOrderTitle(changes, true)
+    const title = answerOrderTitle({ examples, total: 5 }, true)
     expect(title).toContain('GET /c in the baseline')
     expect(title).not.toContain('GET /d')
     expect(title).toContain('and 2 more')
@@ -111,5 +120,28 @@ describe('ordinal', () => {
       '22nd',
       '101st'
     ])
+  })
+})
+
+describe('answerOrderChanges: what it keeps', () => {
+  it('names the first three flips of a call and counts the rest', () => {
+    const own = comparison('GET /own', 10, 100)
+    const others = ['/a', '/b', '/c', '/d', '/e'].map((path, i) =>
+      comparison(`GET ${path}`, 20 + i, 50 + i)
+    )
+    const flips = answerOrderChanges([own, ...others]).get(own)
+    expect(flips?.examples).toHaveLength(3)
+    expect(flips?.total).toBe(5)
+  })
+
+  it('does not count as answered a call with no response status, as Resource Timing leaves an aborted one', () => {
+    const a = comparison('GET /a', 10, 30)
+    const aborted = comparison('GET /b', 20, 10)
+    const noStatus = (s: NonNullable<NetworkComparison['baseline']>) => ({
+      ...s,
+      request: { ...s.request, status: undefined }
+    })
+    aborted.baseline = noStatus(aborted.baseline!)
+    expect(answerOrderChanges([a, aborted]).size).toBe(0)
   })
 })

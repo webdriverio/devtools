@@ -40,7 +40,7 @@ import {
   isFailureSite
 } from './compare/stepResolution.js'
 import { renderDetailBlock } from './compare/renderDetailBlock.js'
-import { compareNetwork } from './compare/network-diff.js'
+import { memoizedCompareNetwork } from './compare/memo-network.js'
 import { failureValue } from './compare/failure-value.js'
 import { renderNetworkSection } from './compare/render-network.js'
 import type { CompareSide } from './compare/types.js'
@@ -342,6 +342,9 @@ export class DevtoolsCompare extends Element {
     `
   }
 
+  /** Reuses the last network comparison while the runs hold the same rows. */
+  #compareNetwork = memoizedCompareNetwork()
+
   #renderNetwork(
     baseline: PreservedAttempt,
     baselineCommands: CommandLog[],
@@ -349,7 +352,7 @@ export class DevtoolsCompare extends Element {
   ) {
     const received = failureValue(baseline.test.error)
     return renderNetworkSection({
-      comparisons: compareNetwork(
+      comparisons: this.#compareNetwork(
         { commands: baselineCommands, requests: baseline.networkRequests },
         {
           commands: latestCommands,

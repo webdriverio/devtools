@@ -356,11 +356,17 @@ describe('compareNetwork: the order fetch and XHR answers arrived in', () => {
     const byKey = new Map(rows.map((row) => [row.key, row]))
     expect(byKey.get('GET /settings')).toMatchObject({
       differences: ['answerOrder'],
-      answerOrder: [{ other: 'GET /user', firstInBaseline: true }]
+      answerOrder: {
+        examples: [{ other: 'GET /user', firstInBaseline: true }],
+        total: 1
+      }
     })
     expect(byKey.get('GET /user')).toMatchObject({
       differences: ['answerOrder'],
-      answerOrder: [{ other: 'GET /settings', firstInBaseline: false }]
+      answerOrder: {
+        examples: [{ other: 'GET /settings', firstInBaseline: false }],
+        total: 1
+      }
     })
   })
 
@@ -401,7 +407,10 @@ describe('compareNetwork: the order fetch and XHR answers arrived in', () => {
     )
     expect(
       rows.find((row) => row.key === 'GET /settings')?.answerOrder
-    ).toEqual([{ other: 'GET /user', firstInBaseline: true }])
+    ).toEqual({
+      examples: [{ other: 'GET /user', firstInBaseline: true }],
+      total: 1
+    })
   })
 
   it('names a repeated call by its call number', () => {
@@ -409,9 +418,10 @@ describe('compareNetwork: the order fetch and XHR answers arrived in', () => {
       run(api('/poll', 0, 10), api('/poll', 20, 200), api('/user', 30, 40)),
       run(api('/poll', 0, 10), api('/poll', 20, 5), api('/user', 30, 40))
     )
-    expect(rows.find((row) => row.key === 'GET /user')?.answerOrder).toEqual([
-      { other: 'GET /poll (call 2)', firstInBaseline: true }
-    ])
+    expect(rows.find((row) => row.key === 'GET /user')?.answerOrder).toEqual({
+      examples: [{ other: 'GET /poll (call 2)', firstInBaseline: true }],
+      total: 1
+    })
   })
 
   it('leaves out a failed request and another site', () => {
@@ -451,9 +461,10 @@ describe('compareNetwork: the order fetch and XHR answers arrived in', () => {
         row('/user', 1796887820631, 1194.178458, 1264.999708)
       )
     )
-    expect(rows.find((r) => r.key === 'GET /settings')?.answerOrder).toEqual([
-      { other: 'GET /user', firstInBaseline: true }
-    ])
+    expect(rows.find((r) => r.key === 'GET /settings')?.answerOrder).toEqual({
+      examples: [{ other: 'GET /user', firstInBaseline: true }],
+      total: 1
+    })
   })
   it('orders driver rows on their shared clock when one coarse wallTime stamps both', () => {
     // A second recorded pair: /user and /settings carry one wallTime though they started 4 ms apart; the replay
@@ -475,9 +486,10 @@ describe('compareNetwork: the order fetch and XHR answers arrived in', () => {
         row('/user', 1796890849837, 2419.074417, 2479.010917)
       )
     )
-    expect(rows.find((r) => r.key === 'GET /user')?.answerOrder).toEqual([
-      { other: 'GET /settings', firstInBaseline: false }
-    ])
+    expect(rows.find((r) => r.key === 'GET /user')?.answerOrder).toEqual({
+      examples: [{ other: 'GET /settings', firstInBaseline: false }],
+      total: 1
+    })
     expect(rows.find((r) => r.key === 'GET /user')?.answerRank).toEqual({
       baseline: 2,
       latest: 1

@@ -6,7 +6,9 @@ import type {
   NetworkComparison
 } from './types.js'
 
-/** Rows typed fetch or XHR; page loads, scripts and images race on every load and would bury the race that matters. */
+/** Rows typed fetch or XHR; page loads, scripts and images race on every load and would bury the race that matters. A
+ *  row counts as answered only with a response status: a Resource Timing row of an aborted call carries an end and no
+ *  error, only no status. */
 const ANSWERED_TO_PAGE_CODE = new Set(['fetch', 'xhr'])
 
 /** Other requests a title names before it counts the rest. */
@@ -36,7 +38,8 @@ function answeredAt(
     !request ||
     !ANSWERED_TO_PAGE_CODE.has(request.type ?? '') ||
     request.endTime === undefined ||
-    request.error
+    request.error ||
+    !(request.status && request.status > 0)
   ) {
     return undefined
   }
@@ -80,15 +83,22 @@ function answeredCalls(comparisons: readonly NetworkComparison[]) {
   })
 }
 
+/** The flips of one call: the first few, named in its title, and how many there were. */
+export interface AnswerOrderFlips {
+  examples: AnswerOrderChange[]
+  total: number
+}
+
 /**
  * For each fetch or XHR answered in both runs, the others it was answered on the other side of in the latest run than in
- * the baseline. Answer times are only ever compared within a run (`compareAnswers`); a tie counts as no change.
+ * the baseline: the first few named, the rest counted. Answer times are only ever compared within a run
+ * (`compareAnswers`); a tie counts as no change.
  */
 export function answerOrderChanges(
   comparisons: readonly NetworkComparison[]
-): Map<NetworkComparison, AnswerOrderChange[]> {
+): Map<NetworkComparison, AnswerOrderFlips> {
   const calls = answeredCalls(comparisons)
-  const changes = new Map<NetworkComparison, AnswerOrderChange[]>()
+  const flips = new Map<NetworkComparison, AnswerOrderFlips>()
   for (const own of calls) {
     for (const other of calls) {
       const inBaseline = compareAnswers(own.baseline, other.baseline)
@@ -98,13 +108,19 @@ export function answerOrderChanges(
       }
       const firstInBaseline = inBaseline < 0
       if (firstInBaseline !== inLatest < 0) {
-        const list = changes.get(own.comparison) ?? []
-        list.push({ other: labelOf(other.comparison), firstInBaseline })
-        changes.set(own.comparison, list)
+        const entry = flips.get(own.comparison) ?? { examples: [], total: 0 }
+        if (entry.examples.length < MAX_NAMED) {
+          entry.examples.push({
+            other: labelOf(other.comparison),
+            firstInBaseline
+          })
+        }
+        entry.total++
+        flips.set(own.comparison, entry)
       }
     }
   }
-  return changes
+  return flips
 }
 
 /** Each answered call's place among the run's fetch and XHR answers, 1 for the first, per run. */
@@ -140,17 +156,15 @@ export function ordinal(n: number): string {
 
 /** The marker's title: which requests it swapped places with, and how; a replayed rerun answers in the order the page asked. */
 export function answerOrderTitle(
-  changes: readonly AnswerOrderChange[],
+  flips: AnswerOrderFlips,
   latestReplayed = false
 ): string {
-  const named = changes
-    .slice(0, MAX_NAMED)
-    .map(({ other, firstInBaseline }) =>
-      firstInBaseline
-        ? `Answered before ${other} in the baseline, after it in the latest run`
-        : `Answered after ${other} in the baseline, before it in the latest run`
-    )
-  const more = changes.length - named.length
+  const named = flips.examples.map(({ other, firstInBaseline }) =>
+    firstInBaseline
+      ? `Answered before ${other} in the baseline, after it in the latest run`
+      : `Answered after ${other} in the baseline, before it in the latest run`
+  )
+  const more = flips.total - named.length
   const lines = more > 0 ? [...named, `and ${more} more`] : named
   const replayed = latestReplayed
     ? [

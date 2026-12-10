@@ -28,8 +28,8 @@ export interface NetworkComparison {
   baseline?: SideRequest
   latest?: SideRequest
   differences: NetworkDifference[]
-  /** Set with an `answerOrder` difference: the requests it swapped places with. */
-  answerOrder?: AnswerOrderChange[]
+  /** Set with an `answerOrder` difference: the first requests it swapped places with, and how many it did. */
+  answerOrder?: { examples: AnswerOrderChange[]; total: number }
   /** Set with an `answerOrder` difference: its place among each run's fetch and XHR answers, 1 for the first. */
   answerRank?: Record<CompareSide, number>
   /** The host the request went to, for display: the key leaves it out because a test server's port changes per run. */

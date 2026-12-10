@@ -91,7 +91,10 @@ describe('renderNetworkSection', () => {
             baseline: { request: request(), finishedBefore: 0 },
             latest: { request: request(), finishedBefore: 0 },
             differences: ['answerOrder'],
-            answerOrder: [{ other: 'GET /user', firstInBaseline: true }],
+            answerOrder: {
+              examples: [{ other: 'GET /user', firstInBaseline: true }],
+              total: 1
+            },
             thirdParty: false,
             carriesFailureValue: false
           }
@@ -127,7 +130,10 @@ describe('renderNetworkSection', () => {
               baseline: { request: request(), finishedBefore: 0 },
               latest: { request: request(), finishedBefore: 0 },
               differences: ['answerOrder'],
-              answerOrder: [{ other: 'GET /user', firstInBaseline: true }],
+              answerOrder: {
+                examples: [{ other: 'GET /user', firstInBaseline: true }],
+                total: 1
+              },
               answerRank: { baseline: 1, latest: 2 },
               thirdParty: false,
               carriesFailureValue: false
