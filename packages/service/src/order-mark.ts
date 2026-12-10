@@ -1,4 +1,7 @@
-import { readOrderMark as readMarkWith } from '@wdio/devtools-core'
+import {
+  errorMessage,
+  readOrderMark as readMarkWith
+} from '@wdio/devtools-core'
 import type { PageSeq } from '@wdio/devtools-shared'
 import logger from '@wdio/logger'
 
@@ -14,6 +17,6 @@ export function readOrderMark(
     // Bounded like the other pre-command probes: a tab whose BiDi never answers must not hold the command.
     (expression) =>
       readWithin(browser, () => browser.execute(expression), 'order mark'),
-    (error) => log.debug(`order mark not read: ${(error as Error).message}`)
+    (error) => log.debug(`order mark not read: ${errorMessage(error)}`)
   )
 }

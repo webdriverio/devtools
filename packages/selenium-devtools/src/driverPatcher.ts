@@ -22,11 +22,11 @@ import { inputGate } from './helpers/input-gate.js'
 import {
   inOrderSlot,
   newOrderSlot,
-  patchExecuteForOrder,
-  type OrderSlot
-} from './order-placement.js'
+  patchExecuteForOrder
+} from './order-mark.js'
 import type {
   CapturedCommand,
+  OrderSlot,
   DriverOriginals,
   DriverPatcherHooks,
   ElementOriginals,

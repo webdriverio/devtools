@@ -147,6 +147,12 @@ export interface CapturedCommand {
   pageSeq?: PageSeq
 }
 
+/** One user command's mark, filled before the first request that command sends. */
+export interface OrderSlot {
+  claimed: boolean
+  pageSeq?: PageSeq
+}
+
 export interface DriverPatcherHooks {
   onBeforeBuild?: (builder: unknown) => void
   onDriverCreated: (driver: SeleniumDriverLike) => void | Promise<void>

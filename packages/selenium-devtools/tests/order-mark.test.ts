@@ -8,7 +8,7 @@ import {
   newOrderSlot,
   patchExecuteForOrder,
   readPageOrder
-} from '../src/order-placement.js'
+} from '../src/order-mark.js'
 import type { SessionCapturer } from '../src/session.js'
 import type {
   CapturedCommand,

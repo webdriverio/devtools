@@ -4,24 +4,23 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import logger from '@wdio/logger'
 import {
   errorMessage,
+  isThenable,
   marksCommand,
   readOrderMark,
   recordsOrder
 } from '@wdio/devtools-core'
-import { observesPage, type PageSeq } from '@wdio/devtools-shared'
+import {
+  observesPage,
+  type DevToolsMode,
+  type PageSeq
+} from '@wdio/devtools-shared'
 
 import { pageScript } from './capture-calls.js'
 import { PATCHED_SYMBOL } from './constants.js'
 import type { SessionCapturer } from './session.js'
-import type { Patchable, SeleniumDriverLike } from './types.js'
+import type { OrderSlot, Patchable, SeleniumDriverLike } from './types.js'
 
 const log = logger('@wdio/selenium-devtools:order')
-
-/** One user command's mark, filled before the first request that command sends. */
-export interface OrderSlot {
-  claimed: boolean
-  pageSeq?: PageSeq
-}
 
 const slots = new AsyncLocalStorage<OrderSlot>()
 
@@ -34,9 +33,6 @@ export function newOrderSlot(): OrderSlot | undefined {
 export function inOrderSlot<T>(slot: OrderSlot | undefined, run: () => T): T {
   return slot ? slots.run(slot, run) : run()
 }
-
-const isThenable = (value: unknown): value is PromiseLike<unknown> =>
-  typeof (value as PromiseLike<unknown> | null)?.then === 'function'
 
 /** Every pending value in a command's parameters, nested too (`executeScript(s, driver.findElement(x))`), as Selenium resolves them all before sending. */
 function pendingIn(
@@ -116,7 +112,7 @@ export function patchExecuteForOrder(
 export function readPageOrder(
   capturer: SessionCapturer | undefined,
   driver: SeleniumDriverLike,
-  mode: Parameters<typeof observesPage>[0]
+  mode: DevToolsMode | undefined
 ): Promise<PageSeq | undefined> {
   if (!observesPage(mode) || !capturer || capturer.isNativeAppSession) {
     return Promise.resolve(undefined)

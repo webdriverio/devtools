@@ -19,7 +19,7 @@ import {
   observesPage
 } from '@wdio/devtools-shared'
 import { registerProcessHooks } from './helpers/processHooks.js'
-import { readPageOrder } from './order-placement.js'
+import { readPageOrder } from './order-mark.js'
 import { patchSelenium } from './driverPatcher.js'
 import { ensureBidiCapability, ensureHeadlessChrome } from './bidi.js'
 import type { SessionCapturer } from './session.js'
