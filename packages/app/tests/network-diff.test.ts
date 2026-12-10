@@ -87,6 +87,14 @@ describe('collapseDuplicateRows', () => {
     expect(kept([bidi, page])).toEqual([page])
   })
 
+  it('gives the kept page row its twin’s host when the page listed it by path', () => {
+    const page = pageCall('/api/user', 100, 50, { responseBody: '{}' })
+    const bidi = driverRow('https://shop.test/api/user', 102, 40)
+    expect(collapseDuplicateRows([bidi, page])).toEqual([
+      { request: page, key: 'GET /api/user', host: 'shop.test' }
+    ])
+  })
+
   it('keeps a driver row with no page twin, and twins too far apart', () => {
     const bidi = driverRow('http://localhost/app.css', 100, 10)
     const far = driverRow('http://localhost/api/user', 5000, 10)
@@ -110,7 +118,7 @@ describe('collapseDuplicateRows', () => {
     const page = pageCall('api/user', 100, 50)
     const bidi = driverRow('http://localhost/account/api/user', 101, 40)
     expect(collapseDuplicateRows([bidi, page])).toEqual([
-      { request: page, key: 'GET /account/api/user' }
+      { request: page, key: 'GET /account/api/user', host: 'localhost' }
     ])
   })
 

@@ -48,7 +48,7 @@ export function failureValue(error: TestError | undefined): string | undefined {
 const WORD_CHAR = /\w/
 const NUMBER_CHAR = /[\d.]/
 
-// A value must not run on into the text around it, so 100 is not found in 1000 or 1.005, nor Log in Login.
+// A value must not run on into the text around it, so 100 is not found in 1000, 1.005 or -100, nor Log in Login.
 function holdsStandalone(text: string, form: string): boolean {
   const numeric = form !== '' && !Number.isNaN(Number(form))
   const joins = (char: string | undefined) =>
@@ -61,7 +61,8 @@ function holdsStandalone(text: string, form: string): boolean {
     at !== -1;
     at = text.indexOf(form, at + 1)
   ) {
-    const before = guardStart && joins(text[at - 1])
+    const signed = numeric && text[at - 1] === '-'
+    const before = guardStart && (joins(text[at - 1]) || signed)
     const after = guardEnd && joins(text[at + form.length])
     if (!before && !after) {
       return true

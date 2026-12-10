@@ -8,6 +8,8 @@ export interface SideRequest {
   request: NetworkRequest
   /** First command that started after the request finished; the command count if none did, null if it never finished. */
   finishedBefore: number | null
+  /** The host of a page row listed by path, taken from its driver twin. */
+  host?: string
 }
 
 /** One request matched across the runs by key and occurrence (0-based, in start order). */
@@ -29,6 +31,8 @@ export interface NetworkComparison {
 export interface KeyedRequest {
   request: NetworkRequest
   key: string
+  /** The host of a page row listed by path, taken from its driver twin. */
+  host?: string
 }
 
 export interface CompareRun {

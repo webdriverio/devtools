@@ -57,6 +57,7 @@ export function collapseDuplicateRows(
   const entries = rows.map((request) => ({
     request,
     key: requestKey(request),
+    host: undefined as string | undefined,
     start: networkRequestWindow(request).start
   }))
   const drivers = entries.filter((entry) => isDriverRow(entry.request))
@@ -79,11 +80,17 @@ export function collapseDuplicateRows(
     if (match) {
       dropped.add(match.request)
       call.key = match.key
+      // The page lists a fetch as written (`/api/user`); its driver twin knows the host.
+      call.host = hostOf(call.request.url) ?? hostOf(match.request.url)
     }
   }
   return entries
     .filter((entry) => !dropped.has(entry.request))
-    .map(({ request, key }) => ({ request, key }))
+    .map(({ request, key, host }) => ({
+      request,
+      key,
+      ...(host ? { host } : {})
+    }))
 }
 
 export function finishedBefore(
@@ -113,10 +120,11 @@ function byOccurrence(run: CompareRun): Map<string, SideRequest[]> {
     (a, b) => startOf(a.request) - startOf(b.request)
   )
   const out = new Map<string, SideRequest[]>()
-  for (const { request, key } of rows) {
+  for (const { request, key, host } of rows) {
     const entry = {
       request,
-      finishedBefore: finishedBefore(request, run.commands)
+      finishedBefore: finishedBefore(request, run.commands),
+      ...(host ? { host } : {})
     }
     out.set(key, [...(out.get(key) ?? []), entry])
   }
@@ -160,8 +168,8 @@ function origins(
   pageSite: string | undefined,
   failureValue: string | undefined
 ): Pick<NetworkComparison, 'host' | 'thirdParty' | 'carriesFailureValue'> {
-  const url = (baseline ?? latest)?.request.url
-  const host = url ? hostOf(url) : undefined
+  const side = baseline ?? latest
+  const host = side?.host ?? (side ? hostOf(side.request.url) : undefined)
   return {
     host,
     thirdParty: Boolean(pageSite && host && siteOf(host) !== pageSite),

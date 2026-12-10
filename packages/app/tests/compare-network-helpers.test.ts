@@ -53,6 +53,8 @@ describe('bodyCarries', () => {
     expect(bodyCarries('{"version":"1.005"}', '1.00')).toBe(false)
     expect(bodyCarries('<a>Login</a>', 'Log')).toBe(false)
     expect(bodyCarries('{"count":100}', '100')).toBe(true)
+    expect(bodyCarries('{"amount":-100}', '100')).toBe(false)
+    expect(bodyCarries('{"amount":-100}', '-100')).toBe(true)
     expect(bodyCarries('Your password is abc12.', 'abc12')).toBe(true)
   })
 })
