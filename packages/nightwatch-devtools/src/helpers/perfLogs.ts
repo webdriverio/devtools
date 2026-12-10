@@ -165,8 +165,13 @@ function handlePerfLogEvent(
   }
 }
 
-export function parseNetworkFromPerfLogs(logs: PerfLogEntry[]): NetworkEntry[] {
-  const pending = new Map<string, NetworkEntry>()
+/** The requests these entries saw finish. `pending` holds the ones still in
+ *  flight, by request id: pass the same map to the next read, since the log
+ *  returns each event once and a request can finish reads after it started. */
+export function parseNetworkFromPerfLogs(
+  logs: PerfLogEntry[],
+  pending = new Map<string, NetworkEntry>()
+): NetworkEntry[] {
   const completed: NetworkEntry[] = []
   for (const entry of logs) {
     let parsed: unknown
@@ -238,7 +243,10 @@ function takeNearestResourceTimingRow(
 
 /** What the log saw that the page could not, laid over the page's row: its
  *  clock, its measured phases and its id stay the row's. */
-function overlay(row: NetworkRequest, entry: NetworkEntry): NetworkRequest {
+export function overlay(
+  row: NetworkRequest,
+  entry: NetworkEntry
+): NetworkRequest {
   const merged: NetworkRequest = {
     ...row,
     method: entry.method,
@@ -256,6 +264,11 @@ function overlay(row: NetworkRequest, entry: NetworkEntry): NetworkRequest {
   return merged
 }
 
+/** The row a log entry lists: one that never saw its response event carries no type, so it takes the vocabulary's residual. */
+export function perfLogRow(entry: NetworkEntry): NetworkRequest {
+  return { ...entry, type: entry.type ?? 'other' }
+}
+
 /** A load the log listed before the page could: the log is read after the
  *  drain, so the page's row for it arrives a drain later. */
 export interface LoadListedByLog {
@@ -270,29 +283,43 @@ export function withoutLoadsTheLogListed(
   payload: Record<string, unknown>,
   listed: LoadListedByLog[]
 ): Record<string, unknown> {
+  return takeLoadsTheLogListed(payload, listed).payload
+}
+
+/** As `withoutLoadsTheLogListed`, and the row each load took, by the load's
+ *  index: for a load still open, the row its answer is laid over. */
+export function takeLoadsTheLogListed(
+  payload: Record<string, unknown>,
+  listed: LoadListedByLog[]
+): { payload: Record<string, unknown>; taken: (NetworkRequest | undefined)[] } {
   const requests = payload.networkRequests
   if (!Array.isArray(requests) || listed.length === 0) {
-    return payload
+    return { payload, taken: [] }
   }
   const rows = requests as NetworkRequest[]
   const rowsByUrl = resourceTimingRowsByUrl(rows)
-  const taken = new Set<number>()
-  for (const load of listed) {
+  const takenIndexes = new Set<number>()
+  const taken = listed.map((load) => {
     const index = takeNearestResourceTimingRow(
       rowsByUrl.get(load.url) ?? [],
       rows,
       load.timestamp
     )
-    if (index !== undefined) {
-      taken.add(index)
+    if (index === undefined) {
+      return undefined
     }
-  }
-  if (taken.size === 0) {
-    return payload
+    takenIndexes.add(index)
+    return rows[index]
+  })
+  if (takenIndexes.size === 0) {
+    return { payload, taken }
   }
   return {
-    ...payload,
-    networkRequests: rows.filter((_, index) => !taken.has(index))
+    payload: {
+      ...payload,
+      networkRequests: rows.filter((_, index) => !takenIndexes.has(index))
+    },
+    taken
   }
 }
 
