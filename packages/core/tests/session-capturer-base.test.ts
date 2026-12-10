@@ -31,6 +31,7 @@ class TestSessionCapturer extends SessionCapturerBase {
       pageResources?: unknown
       resourceReReads?: unknown
       pendingResources?: unknown
+      orderEvents?: unknown
     },
     opts?: {
       skipConsoleLogs?: boolean
@@ -682,5 +683,43 @@ describe('recordNetworkRequests: one row per fetch when BiDi and the page both r
     cap.process({ networkRequests: [pageRow()] })
 
     expect(cap.networkRequests.map((r) => r.id)).toEqual(['bidi-7', 'page-1'])
+  })
+})
+
+describe('processTracePayload: order events', () => {
+  it('forwards the order events a drain carries', () => {
+    const capturer = new TestSessionCapturer()
+    const events = [
+      {
+        doc: 1,
+        seq: 1,
+        t: 10,
+        kind: 'answer',
+        method: 'GET',
+        url: '/user',
+        call: 0
+      },
+      {
+        doc: 1,
+        seq: 2,
+        t: 12,
+        kind: 'timer',
+        timer: 3,
+        delay: 150,
+        repeat: false
+      }
+    ]
+    capturer.process({ orderEvents: events })
+    expect(capturer.upstream).toContainEqual({
+      scope: 'orderEvents',
+      data: events
+    })
+  })
+
+  it('sends nothing for a drain without order events', () => {
+    const capturer = new TestSessionCapturer()
+    capturer.process({ orderEvents: [] })
+    capturer.process({})
+    expect(capturer.upstream.some((m) => m.scope === 'orderEvents')).toBe(false)
   })
 })

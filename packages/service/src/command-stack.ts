@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { mapCommandToAction, withTimeout } from '@wdio/devtools-core'
+import type { PageSeq } from '@wdio/devtools-shared'
 
 import { INTERNAL_COMMANDS } from './constants.js'
 
@@ -9,6 +10,8 @@ export type CommandFrame = {
   startTimestamp: number
   /** The running row sent when it started, which its finished row replaces. */
   rowId?: number
+  /** With `recordOrder`: where the command started in its page's event order. */
+  pageSeq?: PageSeq
 }
 
 /** Where a captured row sits: `id` is the wait it closes, `parentId` the wait that issued it. */

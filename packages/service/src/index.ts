@@ -6,6 +6,8 @@ import {
   captureAndAttachScreenshot,
   clearReadValues,
   configureInputMasking,
+  configureOrderRecording,
+  recordsOrder,
   configureSecretRedaction,
   errorMessage,
   FINAL_SNAPSHOT_COMMAND,
@@ -107,6 +109,7 @@ import {
   withinWaitCondition,
   type CommandFrame
 } from './command-stack.js'
+import { marksCommand, readOrderMark } from './order-mark.js'
 
 export * from './types.js'
 export const launcher = DevToolsAppLauncher
@@ -188,6 +191,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
   /** Applies the masking and redaction options, and warns about any the run's mode ignores. */
   #applyOptions(options: ServiceOptions) {
     configureInputMasking(options)
+    configureOrderRecording(options.recordOrder)
     for (const warning of configureSecretRedaction(
       options,
       process.env,
@@ -939,7 +943,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     command: string,
     args: string[],
     issuedByService: boolean
-  ): boolean {
+  ): CommandFrame | undefined {
     // Process-wide, and the capturer's own stack reads still depend on it.
     Error.stackTraceLimit = 20
     const source = specFrameBelow(
@@ -963,7 +967,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
         this.#openIfPageChange(entered.frame, args)
       }
     }
-    return Boolean(entered) && parentId === undefined
+    return parentId === undefined ? entered?.frame : undefined
   }
 
   // Not `async`: WDIO skips every command's hooks while any hook is running, so a hook that settles even a tick later
@@ -1006,11 +1010,16 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     // Synchronous, and settled BEFORE any await below: afterCommand pops exactly
     // what this pushed, so a push stranded behind an await would let a same-tick
     // afterCommand miss the frame.
-    const topLevelUserCommand = this.#enterCommand(
-      command,
-      args,
-      issuedByService
-    )
+    const topFrame = this.#enterCommand(command, args, issuedByService)
+    const topLevelUserCommand = topFrame !== undefined
+    if (
+      topFrame &&
+      recordsOrder() &&
+      marksCommand(command) &&
+      !inPageProbesDeadlock(this.#browser, this.#sessionCapturer.currentContext)
+    ) {
+      topFrame.pageSeq = await readOrderMark(this.#browser)
+    }
     // Flush the outgoing page's buffered mutations (e.g. field edits from prior
     // fills — value/checked changes fire no page transition) BEFORE a navigating
     // command discards its collector, else the replay shows empty inputs. Runs
@@ -1189,7 +1198,8 @@ export default class DevToolsHookService implements Services.ServiceInstance {
           frame.startTimestamp,
           this.#currentTestUid,
           this.#currentStepUid,
-          nesting
+          nesting,
+          frame.pageSeq
         )
         if (this.#isActionCommand(command)) {
           this.#lastActionSessionId = this.#browser.sessionId

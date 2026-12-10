@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Literal, Optional, TypedDict, Union
 
-__all__ = ['AccessibilityNode', 'ActionSnapshot', 'BaselineClearedWsPayload', 'BaselineResponsesResponse', 'BaselineSavedWsPayload', 'ClearExecutionDataWsPayload', 'CommandLog', 'CommandLogPoint', 'ConsoleLog', 'DeviceInfo', 'DocumentInfo', 'DocumentInfoDocumentInfo', 'DocumentInfoHeaders', 'ElementScriptsResponse', 'Metadata', 'NetworkRequest', 'NetworkRequestResponse', 'NetworkTimings', 'PageResource', 'PageScriptsResponse', 'PerformanceData', 'PerformanceDataNavigation', 'PerformanceDataNavigationTiming', 'PerformanceDataResources', 'PreservedAttempt', 'PreservedAttemptTest', 'PreservedAttemptWindow', 'PreservedStep', 'ReplaceCommandWsPayload', 'ReplayResponse', 'RerunOutcome', 'RerunOutcomes', 'ResourceReRead', 'ScreencastFrame', 'ScreencastInfo', 'SerializedError', 'SuiteStats', 'TestError', 'TestErrorMatcherResult', 'TestStats', 'TestStoppedWsPayload', 'TraceExportRequest', 'TraceExportResult', 'TraceMutation', 'Viewport']
+__all__ = ['AccessibilityNode', 'ActionSnapshot', 'BaselineClearedWsPayload', 'BaselineResponsesResponse', 'BaselineSavedWsPayload', 'ClearExecutionDataWsPayload', 'CommandLog', 'CommandLogPoint', 'ConsoleLog', 'DeviceInfo', 'DocumentInfo', 'DocumentInfoDocumentInfo', 'DocumentInfoHeaders', 'ElementScriptsResponse', 'Metadata', 'NetworkRequest', 'NetworkRequestResponse', 'NetworkTimings', 'OrderEvent', 'PageResource', 'PageScriptsResponse', 'PageSeq', 'PerformanceData', 'PerformanceDataNavigation', 'PerformanceDataNavigationTiming', 'PerformanceDataResources', 'PreservedAttempt', 'PreservedAttemptTest', 'PreservedAttemptWindow', 'PreservedStep', 'ReplaceCommandWsPayload', 'ReplayResponse', 'RerunOutcome', 'RerunOutcomes', 'ResourceReRead', 'ScreencastFrame', 'ScreencastInfo', 'SerializedError', 'SuiteStats', 'TestError', 'TestErrorMatcherResult', 'TestStats', 'TestStoppedWsPayload', 'TraceExportRequest', 'TraceExportResult', 'TraceMutation', 'Viewport']
 
 
 class _AccessibilityNodeRequired(TypedDict):
@@ -75,6 +75,7 @@ class CommandLog(_CommandLogRequired, total=False):
     error: SerializedError
     startTime: float
     sequence: float
+    pageSeq: PageSeq
     callSource: str
     screenshot: str
     testUid: str
@@ -208,6 +209,24 @@ class NetworkTimings(TypedDict, total=False):
     receive: float
 
 
+class _OrderEventRequired(TypedDict):
+    doc: float
+    seq: float
+    t: float
+    kind: Literal['answer', 'answer-failed', 'timer', 'frame', 'input']
+
+
+class OrderEvent(_OrderEventRequired, total=False):
+    method: str
+    url: str
+    call: float
+    timer: float
+    delay: float
+    repeat: bool
+    input: str
+    target: str
+
+
 class PageResource(TypedDict):
     url: str
     mimeType: str
@@ -225,6 +244,11 @@ class _PageScriptsResponseRequired(TypedDict):
 
 class PageScriptsResponse(_PageScriptsResponseRequired, total=False):
     collectorDrainResources: str
+
+
+class PageSeq(TypedDict):
+    doc: float
+    seq: float
 
 
 class PerformanceData(TypedDict, total=False):
@@ -270,6 +294,7 @@ class _PreservedAttemptRequired(TypedDict):
 
 class PreservedAttempt(_PreservedAttemptRequired, total=False):
     steps: List[PreservedStep]
+    orderEvents: List[OrderEvent]
     browserName: str
     networkReplayed: bool
     rerunOutcomes: RerunOutcomes

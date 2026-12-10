@@ -65,6 +65,7 @@ import {
 import { noteTypedIntoElement } from './helpers/typed-input.js'
 import {
   configureInputMasking,
+  configureOrderRecording,
   configureSecretRedaction,
   RetryTracker,
   errorMessage,
@@ -175,6 +176,7 @@ class SeleniumDevToolsPlugin {
       openUi: options.openUi ?? true,
       captureScreenshots: options.captureScreenshots ?? true,
       captureAssertions: options.captureAssertions ?? true,
+      recordOrder: options.recordOrder ?? false,
       rerunCommand: options.rerunCommand,
       headless: options.headless ?? false,
       mode: options.mode ?? 'live',
@@ -306,6 +308,7 @@ class SeleniumDevToolsPlugin {
   // Secrets are read only when they changed, so a later configure() call never repeats their warnings.
   #applyCapturePolicy(secretsChanged = true): void {
     configureInputMasking(this.#options)
+    configureOrderRecording(this.#options.recordOrder)
     if (secretsChanged) {
       for (const warning of configureSecretRedaction(
         this.#options,

@@ -384,6 +384,42 @@ describe('DevtoolsService - Internal Command Filtering', () => {
       ])
     })
 
+    it("stamps a user command's row with its page's place in the event order when recording order", async () => {
+      const { configureOrderRecording } = await import('@wdio/devtools-core')
+      const recording = new DevToolsHookService({ recordOrder: true })
+      const browser = {
+        ...mockBrowser,
+        execute: vi.fn(async (script: unknown) =>
+          String(script).includes('orderMark')
+            ? { doc: 1_796_000_000_000, seq: 3 }
+            : { width: 1200, height: 800, offsetLeft: 0, offsetTop: 0 }
+        )
+      }
+      try {
+        await recording.before({} as any, [], browser)
+        mockSessionCapturerInstance.afterCommand.mockClear()
+        await recording.beforeCommand('click' as any, ['#continue'])
+        await recording.afterCommand('click' as any, ['#continue'], undefined)
+        const row = mockSessionCapturerInstance.afterCommand.mock.calls.find(
+          (call) => call[1] === 'click'
+        )
+        expect(row?.[10]).toEqual({ doc: 1_796_000_000_000, seq: 3 })
+      } finally {
+        configureOrderRecording(false)
+      }
+    })
+
+    it('reads no order mark without recordOrder', async () => {
+      await service.before({} as any, [], mockBrowser)
+      mockBrowser.execute.mockClear()
+      await service.beforeCommand('click' as any, ['#continue'])
+      expect(
+        mockBrowser.execute.mock.calls.some((call: unknown[]) =>
+          String(call[0]).includes('orderMark')
+        )
+      ).toBe(false)
+    })
+
     it('opens a wait as a running row and nests the commands it polls under it', () => {
       service.beforeCommand('waitUntil' as any, [expect.any(Function)])
       service.beforeCommand('isDisplayed' as any, [])

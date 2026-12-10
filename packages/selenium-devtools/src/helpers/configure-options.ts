@@ -8,6 +8,7 @@ const OPTION_KIND = {
   headless: 'boolean',
   captureScreenshots: 'boolean',
   captureAssertions: 'boolean',
+  recordOrder: 'boolean',
   filmstrip: 'boolean',
   emitArtifactsManifest: 'boolean',
   maskInputs: 'boolean',

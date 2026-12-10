@@ -1,6 +1,7 @@
 import type { Collector } from './collector.js'
 import type { NetworkRequest } from '../../types.js'
 import { resourceTimingUrl, shouldIgnoreRequest } from './network-helpers.js'
+import type { OrderRecorder } from './orderRecorder.js'
 
 /** A Resource Timing entry under a claimed URL that started within this many
  *  ms of the claim is the same request, seen from the other side. */
@@ -35,7 +36,11 @@ export class NetworkRequestCollector implements Collector<NetworkRequest> {
   #originalXhrOpen?: typeof XMLHttpRequest.prototype.open
   #originalXhrSend?: typeof XMLHttpRequest.prototype.send
 
-  constructor() {
+  /** With `recordOrder`, told of each answer the moment page code gets it. */
+  readonly #order: OrderRecorder | undefined
+
+  constructor(order?: OrderRecorder) {
+    this.#order = order
     this.#patchFetch()
     this.#patchXHR()
   }
@@ -212,10 +217,12 @@ export class NetworkRequestCollector implements Collector<NetworkRequest> {
       const id = self.#generateId()
       const startTime = performance.now()
       const claim = self.#claim(url, startTime)
+      const method = self.#fetchMethod(input, init)
+      const call = self.#order?.callOf(method, url) ?? 0
       const request: Partial<NetworkRequest> = {
         id,
         url,
-        method: self.#fetchMethod(input, init),
+        method,
         type: 'fetch',
         timestamp: Date.now(),
         startTime,
@@ -236,10 +243,12 @@ export class NetworkRequestCollector implements Collector<NetworkRequest> {
         } else {
           self.#releaseClaim(claim)
         }
+        self.#order?.answered(method, url, call, true)
         return response
       } catch (error) {
         self.#pendingRequests.delete(id)
         self.#releaseClaim(claim)
+        self.#order?.answered(method, url, call, false)
         throw error
       }
     }
@@ -334,6 +343,10 @@ export class NetworkRequestCollector implements Collector<NetworkRequest> {
       requestData.timestamp = Date.now()
       requestData.startTime = startTime
       const claim = self.#claim(requestData.url!, startTime)
+      const call =
+        self.#order?.callOf(requestData.method!, requestData.url!) ?? 0
+      const answered = (ok: boolean) =>
+        self.#order?.answered(requestData.method!, requestData.url!, call, ok)
       const xhr = this
       const listeners: Record<string, () => void> = {}
       // One send's listeners must not outlive it: a page that reuses the
@@ -351,11 +364,13 @@ export class NetworkRequestCollector implements Collector<NetworkRequest> {
         } else {
           self.#releaseClaim(claim)
         }
+        answered(true)
       }
       for (const reason of ['error', 'abort', 'timeout']) {
         listeners[reason] = () => {
           detach()
           self.#releaseClaim(claim)
+          answered(false)
         }
       }
       for (const [type, fn] of Object.entries(listeners)) {
