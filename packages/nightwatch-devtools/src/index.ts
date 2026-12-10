@@ -14,6 +14,8 @@ import {
   TestAttemptTracker,
   configureInputMasking,
   configureOrderRecording,
+  endOrderedTest,
+  stopNetworkReplay,
   configureSecretRedaction,
   type SpecRange,
   type TraceArtifact,
@@ -578,6 +580,7 @@ class NightwatchDevToolsPlugin {
   }
 
   async afterEach(browser: NightwatchBrowser) {
+    endOrderedTest()
     // Cucumber runner manages its own lifecycle via cucumberHooks.cjs
     if (this.#isCucumberRunner) {
       return
@@ -654,6 +657,8 @@ class NightwatchDevToolsPlugin {
   async after(browser?: NightwatchBrowser) {
     // The session is over, so a late drain must not reach it.
     this.sessionCapturer?.nativeNetwork.stop()
+    // A replayed run's intercepts and ordered-replay preload end with it; the ordered replay logs what it released.
+    await stopNetworkReplay((level, message) => log[level](message))
     this.browserProxy?.closeUnrunWaits()
     // Drain first: a rotation still in flight would otherwise start its new
     // recorder after this finalize and strand the poll interval.

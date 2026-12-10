@@ -1,0 +1,73 @@
+import { afterEach, describe, it, expect, vi } from 'vitest'
+
+import {
+  afterOrderedCommand,
+  beforeOrderedCommand,
+  endOrderedTest
+} from '../src/ordered-replay-commands.js'
+import { orderedReplay } from '../src/network-replay.js'
+import type { OrderedReplay } from '../src/ordered-replay.js'
+
+vi.mock('../src/network-replay.js', () => ({ orderedReplay: vi.fn() }))
+
+function replay() {
+  const calls: string[] = []
+  const ordered = {
+    passThrough: vi.fn((on: boolean) => calls.push(`passThrough ${on}`)),
+    beforeCommand: vi.fn(async (command: string) => {
+      calls.push(`before ${command}`)
+    }),
+    whileWaiting: vi.fn(async () => {
+      calls.push('while waiting')
+    }),
+    releaseHeld: vi.fn(() => calls.push('release held'))
+  }
+  vi.mocked(orderedReplay).mockReturnValue(
+    ordered as unknown as OrderedReplay // only the calls these helpers make
+  )
+  return { ordered, calls }
+}
+
+afterEach(() => {
+  vi.mocked(orderedReplay).mockReturnValue(undefined)
+})
+
+describe('beforeOrderedCommand', () => {
+  it('resolves at once outside an ordered replay', async () => {
+    await expect(beforeOrderedCommand('click')).resolves.toBeUndefined()
+    expect(() => afterOrderedCommand('execute')).not.toThrow()
+    expect(() => endOrderedTest()).not.toThrow()
+  })
+
+  it("releases the command's recorded window, and for a wait what the page saw while it ran", async () => {
+    const { calls } = replay()
+    await beforeOrderedCommand('click')
+    await beforeOrderedCommand('waitUntil', true)
+    expect(calls).toEqual([
+      'passThrough false',
+      'before click',
+      'passThrough false',
+      'before waitUntil',
+      'while waiting'
+    ])
+  })
+
+  it("answers a test script's own requests at once until the script ends", async () => {
+    const { calls } = replay()
+    await beforeOrderedCommand('executeScript')
+    afterOrderedCommand('executeScript')
+    afterOrderedCommand('click')
+    expect(calls).toEqual([
+      'passThrough false',
+      'before executeScript',
+      'passThrough true',
+      'passThrough false'
+    ])
+  })
+
+  it('answers what is still held at the end of a test', () => {
+    const { calls } = replay()
+    endOrderedTest()
+    expect(calls).toEqual(['passThrough false', 'release held'])
+  })
+})

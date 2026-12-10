@@ -1,13 +1,19 @@
-// A command's place in the page's recorded order, with recordOrder on: the mark the page gives just before the command's first driver request.
+// A command's place in the page's order, just before the command's first driver request: with recordOrder on, the mark
+// the page gives there; in an ordered replay, the wait there for the recorded events the command came after.
 
 import { AsyncLocalStorage } from 'node:async_hooks'
 import logger from '@wdio/logger'
 import {
+  afterOrderedCommand,
+  beforeOrderedCommand,
   errorMessage,
   isThenable,
   marksCommand,
+  orderedReplay,
+  prepareOrderedReplay,
   readOrderMark,
-  recordsOrder
+  recordsOrder,
+  seleniumOrderPage
 } from '@wdio/devtools-core'
 import {
   observesPage,
@@ -24,9 +30,11 @@ const log = logger('@wdio/selenium-devtools:order')
 
 const slots = new AsyncLocalStorage<OrderSlot>()
 
-/** A slot for a user command, or none when the run records no order, so a run without it pays nothing. */
-export function newOrderSlot(): OrderSlot | undefined {
-  return recordsOrder() ? { claimed: false } : undefined
+/** A slot for a user command, or none when the run neither records nor replays an order, so it pays nothing. */
+export function newOrderSlot(command: string): OrderSlot | undefined {
+  return recordsOrder() || orderedReplay()
+    ? { command, claimed: false }
+    : undefined
 }
 
 /** Runs a user command so every driver request it sends, however late, finds its slot. */
@@ -65,6 +73,17 @@ function commandName(command: unknown): string {
   return typeof name === 'string' ? name : ''
 }
 
+/** The command's place: in an ordered replay, the recorded events before it are released first; then, recording, the
+ *  page's mark is read, so a replayed run's marks follow the same order. */
+async function place(
+  slot: OrderSlot,
+  driver: SeleniumDriverLike,
+  readMark: (driver: SeleniumDriverLike) => Promise<PageSeq | undefined>
+): Promise<PageSeq | undefined> {
+  await beforeOrderedCommand(slot.command)
+  return recordsOrder() ? readMark(driver) : undefined
+}
+
 /** Wraps `WebDriver.execute`, every command's path to the driver; only a user command's first request claims its slot, so the mark's own script passes through. */
 export function patchExecuteForOrder(
   driverProto: Patchable,
@@ -91,17 +110,19 @@ export function patchExecuteForOrder(
       return original.call(this, command)
     }
     const found = elementsFound(command)
-    const mark = found
+    const placed = found
       ? found.then(
-          () => readMark(this),
+          () => place(slot, this, readMark),
           // The command fails on its own when its element is not found.
           () => undefined
         )
-      : readMark(this)
-    return mark.then((pageSeq) => {
-      slot.pageSeq = pageSeq
-      return original.call(this, command)
-    })
+      : place(slot, this, readMark)
+    return placed
+      .then((pageSeq) => {
+        slot.pageSeq = pageSeq
+        return original.call(this, command)
+      })
+      .finally(() => afterOrderedCommand(slot.command))
   }
   driverProto.execute = Object.assign(orderedExecute, {
     [PATCHED_SYMBOL]: true
@@ -123,5 +144,25 @@ export function readPageOrder(
   }
   return readOrderMark(exec, (error) =>
     log.debug(`order mark not read: ${errorMessage(error)}`)
+  )
+}
+
+/** Before the collector's preload, whose replay mode reads the switch this sets at document start: readies a replayed
+ *  rerun of a run that recorded its order to replay in it. A no-op for any other run. */
+export async function prepareOrderedDriver(
+  capturer: SessionCapturer | undefined,
+  driver: SeleniumDriverLike,
+  mode: DevToolsMode | undefined
+): Promise<void> {
+  if (!observesPage(mode) || !capturer || capturer.isNativeAppSession) {
+    return
+  }
+  const exec = pageScript(capturer.captureCalls, driver, 'ordered replay')
+  if (!exec) {
+    return
+  }
+  await prepareOrderedReplay(
+    seleniumOrderPage(driver, (script, args) => exec(script, ...args)),
+    (level, message) => log[level](message)
   )
 }

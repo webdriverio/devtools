@@ -255,7 +255,7 @@ export function makeWrappedMethod(
     !fromElement &&
     (ELEMENT_LOCATOR_METHODS as readonly string[]).includes(methodName)
   return function (this: unknown, ...args: unknown[]): unknown {
-    const slot = newOrderSlot()
+    const slot = newOrderSlot(methodName)
     const settle = settleCall(hooks, methodName, args, fromElement, this, slot)
 
     let result: unknown

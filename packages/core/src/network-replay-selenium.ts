@@ -1,4 +1,10 @@
+import {
+  isOrderReplayResult,
+  ORDER_REPLAY_EXPRESSION
+} from '@wdio/devtools-shared'
+
 import { blockedRequestOf, type InterceptTransport } from './network-replay.js'
+import type { OrderPage } from './ordered-replay.js'
 
 /** selenium-webdriver's BiDi connection (`driver.getBidi()`), cast at this boundary: the module ships no types. */
 interface SeleniumBidi {
@@ -21,13 +27,14 @@ async function sendOrThrow(
   bidi: SeleniumBidi,
   method: string,
   params: unknown
-): Promise<{ intercept?: string }> {
+): Promise<{ intercept?: string; script?: string }> {
   const reply = (await bidi.send({ method, params })) as {
     type?: string
     error?: string
     message?: string
-    result?: { intercept?: string }
+    result?: { intercept?: string; script?: string }
     intercept?: string
+    script?: string
   }
   if (reply?.type === 'error') {
     throw new Error(`${method}: ${reply.error} ${reply.message ?? ''}`.trim())
@@ -35,16 +42,23 @@ async function sendOrThrow(
   return reply?.result ?? reply ?? {}
 }
 
-/** The replay transport over a selenium-webdriver driver's BiDi connection, or undefined when it has none. */
-export async function seleniumInterceptTransport(
+async function seleniumBidi(
   driver: unknown
-): Promise<InterceptTransport | undefined> {
+): Promise<SeleniumBidi | undefined> {
   const getBidi = (driver as { getBidi?: () => Promise<unknown> })?.getBidi
   if (typeof getBidi !== 'function') {
     return undefined
   }
   const bidi = await getBidi.call(driver)
-  if (!isSeleniumBidi(bidi)) {
+  return isSeleniumBidi(bidi) ? bidi : undefined
+}
+
+/** The replay transport over a selenium-webdriver driver's BiDi connection, or undefined when it has none. */
+export async function seleniumInterceptTransport(
+  driver: unknown
+): Promise<InterceptTransport | undefined> {
+  const bidi = await seleniumBidi(driver)
+  if (!bidi) {
     return undefined
   }
   return {
@@ -83,5 +97,45 @@ export async function seleniumInterceptTransport(
       sendOrThrow(bidi, 'network.provideResponse', params),
     continueRequest: (request) =>
       sendOrThrow(bidi, 'network.continueRequest', { request })
+  }
+}
+
+async function bidiOf(driver: unknown): Promise<SeleniumBidi> {
+  const bidi = await seleniumBidi(driver)
+  if (!bidi) {
+    throw new Error('the session offers no WebDriver BiDi')
+  }
+  return bidi
+}
+
+/**
+ * An ordered replay's page calls on a selenium-webdriver driver: its steps through `run` (the adapter's unpatched
+ * script call, so they never become rows) and its preload over the driver's BiDi connection.
+ */
+export function seleniumOrderPage(
+  driver: unknown,
+  run: (script: string, args: unknown[]) => Promise<unknown>
+): OrderPage {
+  return {
+    async step(step) {
+      // The page is untrusted, so its answer is checked rather than cast.
+      const result = await run(ORDER_REPLAY_EXPRESSION, [step])
+      return isOrderReplayResult(result) ? result : undefined
+    },
+    async addPreloadScript(functionDeclaration) {
+      const { script } = await sendOrThrow(
+        await bidiOf(driver),
+        'script.addPreloadScript',
+        { functionDeclaration }
+      )
+      if (!script) {
+        throw new Error('script.addPreloadScript answered without a script id')
+      }
+      return script
+    },
+    removePreloadScript: async (script) =>
+      sendOrThrow(await bidiOf(driver), 'script.removePreloadScript', {
+        script
+      })
   }
 }

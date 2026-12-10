@@ -20,6 +20,7 @@ import { observeTyping } from './typed-input.js'
 import { markBeforeCommand } from './order-mark.js'
 import {
   RetryTracker,
+  afterOrderedCommand,
   clearReadValues,
   rememberReadValue,
   toError
@@ -582,6 +583,8 @@ export class BrowserProxy {
     const closeCommandWindow = beginCommandWindow(methodName)
     const gatedCallback = (callbackResult: unknown) => {
       closeCommandWindow()
+      // A test script ended: in an ordered replay, its page's requests wait for their turn again.
+      afterOrderedCommand(methodName)
       return captureCallback(callbackResult)
     }
     const modifiedArgs = [...this.waits.args(cmd), gatedCallback]

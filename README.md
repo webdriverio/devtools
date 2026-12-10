@@ -62,11 +62,11 @@ Want a portable artifact instead of a live UI (CI / agent diffing)? Switch to **
 | Reruns reuse an open browser session | ◐ ⁴ | ✕ ⁵ | ✕ ⁵ | ✕ ⁵ |
 | Replay a failed run with its recorded network responses (WebDriver BiDi) | ✓ | ✓ | ✓ | ✓ |
 | Record the order of page events and test commands (`recordOrder`) | ✓ | ✓ | ✓ | ✕ ⁶ |
-| Replay network in the recorded order (`recordOrder`) | ✓ | ✕ ⁷ | ✕ ⁷ | ✕ ⁶ |
-| Dashboard window opens by itself in live mode, and can be turned off | ◐ ⁸ | ✓ ⁹ | ◐ ¹⁰ | ✓ ¹¹ |
-| Turn off per-command screenshots (`captureScreenshots`) | ✕ ¹² | ✓ | ✕ ¹³ | ✕ ¹⁴ |
-| Force the test browser headless (`headless`) | ✕ ¹⁵ | ◐ ¹⁶ | ✕ ¹⁵ | ✕ ¹⁵ |
-| Safari kept frontmost so input lands (live mode) | ◐ ¹⁷ | ✓ ¹⁸ | ◐ ¹⁷ | ◐ ¹⁷ |
+| Replay network in the recorded order (`recordOrder`) | ✓ | ✓ | ✓ | ✕ ⁶ |
+| Dashboard window opens by itself in live mode, and can be turned off | ◐ ⁷ | ✓ ⁸ | ◐ ⁹ | ✓ ¹⁰ |
+| Turn off per-command screenshots (`captureScreenshots`) | ✕ ¹¹ | ✓ | ✕ ¹² | ✕ ¹³ |
+| Force the test browser headless (`headless`) | ✕ ¹⁴ | ◐ ¹⁵ | ✕ ¹⁴ | ✕ ¹⁴ |
+| Safari kept frontmost so input lands (live mode) | ◐ ¹⁶ | ✓ ¹⁷ | ◐ ¹⁶ | ◐ ¹⁶ |
 
 ✓ supported. ◐ partial. ✕ not supported. A number points to its note below the table. Each supported cell is backed by the cross-adapter conformance suite, a named test or a manual check, listed in [the feature list](https://github.com/webdriverio/devtools/blob/main/packages/conformance/src/features.ts).
 
@@ -82,29 +82,27 @@ Want a portable artifact instead of a live UI (CI / agent diffing)? Switch to **
 
 ⁶ Not recorded: the Python collector source carries no `recordOrder` switch.
 
-⁷ Replays the recorded responses, not their order: the order replay needs each test command placed in the page order, which this adapter does not record yet.
+⁷ The service always opens the dashboard in live mode; `devtoolsCapabilities` picks its browser but cannot skip it.
 
-⁸ The service always opens the dashboard in live mode; `devtoolsCapabilities` picks its browser but cannot skip it.
+⁸ Turn it off with `openUi: false`.
 
-⁹ Turn it off with `openUi: false`.
+⁹ Nightwatch always opens the dashboard in live mode.
 
-¹⁰ Nightwatch always opens the dashboard in live mode.
+¹⁰ Turn it off with `DEVTOOLS_OPEN=0`.
 
-¹¹ Turn it off with `DEVTOOLS_OPEN=0`.
+¹¹ No option: every command row takes a screenshot, except on Appium, where only native sessions in live mode do.
 
-¹² No option: every command row takes a screenshot, except on Appium, where only native sessions in live mode do.
+¹² No option: every command row takes a screenshot.
 
-¹³ No option: every command row takes a screenshot.
+¹³ No option: in live mode every command row takes a screenshot; in trace mode every row of a page-changing command does.
 
-¹⁴ No option: in live mode every command row takes a screenshot; in trace mode every row of a page-changing command does.
+¹⁴ No option: set headless in the browser capabilities, as for any run.
 
-¹⁵ No option: set headless in the browser capabilities, as for any run.
+¹⁵ The option adds `--headless=old` to `goog:chromeOptions` only, so other browsers stay headed; set their own headless capability.
 
-¹⁶ The option adds `--headless=old` to `goog:chromeOptions` only, so other browsers stay headed; set their own headless capability.
+¹⁶ Brings Safari to the front once after the session starts (live mode, local macOS), so a click issued after another window took the front can still land nowhere.
 
-¹⁷ Brings Safari to the front once after the session starts (live mode, local macOS), so a click issued after another window took the front can still land nowhere.
-
-¹⁸ Brings Safari to the front before each element click, type, clear and submit.
+¹⁷ Brings Safari to the front before each element click, type, clear and submit.
 
 <!-- capability-matrix:readme-dashboard:end -->
 
@@ -147,7 +145,7 @@ Want a portable artifact instead of a live UI (CI / agent diffing)? Switch to **
 - **Network differences**: Below the commands, the Compare tab lists both runs' requests and marks each one whose order, status, response body or presence differs between them; with **Differences only** on, it lists only those. Each request shows the command it finished before, so a response that arrived before a click in one run and after it in the other is marked `order`; click its position to open that command. A `fetch` or XHR answered before another in one run and after it in the other is marked `answer order`, each run's cell showing its place among that run's answers ("answered 1st") and the title naming the other request; for a test that fails on the same responses, these are the candidates for its race. Other sites' requests and failed ones are left out, and a replayed rerun answers in the order the page asked, which its titles say. Requests are matched by method, path and call count, so changing hosts, ports and query strings do not count as differences. Each request shows its host; requests to other sites than the page's (ads, analytics, fonts) are folded under **Other sites**. Click a request to open both response bodies side by side, with the lines that differ marked. When the preserved run failed on a received value, a response holding that value is marked `has "<value>"` and listed first, even with **Differences only** on
 - **Pop out**: Open the comparison in a separate, themed window for a roomier view
 - **Replays the recorded network by default**: Preserve & Rerun reruns the failure with the network it recorded: each `fetch` / `XMLHttpRequest` call is answered from the baseline's recording, matched by method, URL and how many times the test had called it (in Firefox page loads too). The Compare tab then reruns the test against that same baseline as often as needed, with **Replay network** or **Rerun live** (the server answers), and highlights the one the latest run came from; Preserve & Rerun on that test then reruns the same way, so after Rerun live it reruns live. Read the two together: fails only when replayed, the recorded data caused it; fails only live, it was not the data; passes both ways, a timing race; fails both ways, the test or app is broken. Once a replayed and a live rerun have both finished, Compare states that reading under **Latest run**; after only one, it names the rerun to try next. Replay needs WebDriver BiDi (Chrome, Edge or Firefox); in Chrome and Edge page loads always reach the server. Compare's network section marks each request answered from the recording as **replayed**; an unmarked request reached the server. Nightwatch marks them only with its `bidi: true` option, since without it its network rows do not come from WebDriver BiDi. When the baseline recorded nothing the browser can be served, Preserve & Rerun reruns live instead and Replay network does not rerun, each with a notice saying why
-- **Replays in the recorded order** (WebdriverIO, with `recordOrder: true`): when the preserved run recorded its order, Replay network replays that too. Each `fetch` / `XMLHttpRequest` answer, timer and animation frame is held, then released one at a time in the order the failed run's page saw it, before the test command that came after it in that run; the page's clock moves only to each released event's recorded time, and `Math.random` is seeded. A failure caused by the order things happened in, such as one answer arriving before another or after a click, then fails on every replay instead of one run in two. What the replay cannot follow (a request the page never makes, a timer it never sets) is skipped and logged, and the test's own assertions decide the result; only the top frame is ordered, and a held timer the replay has not released 5 s after it was due runs on its own, so a script waiting on it cannot hang. Compare's reading under **Latest run** then names the order beside the data. Selenium, Nightwatch and Python replay the recorded responses without their order. Try it with `pnpm demo:wdio:race`.
+- **Replays in the recorded order** (WebdriverIO, Selenium and Nightwatch, with `recordOrder: true`): when the preserved run recorded its order, Replay network replays that too. Each `fetch` / `XMLHttpRequest` answer, timer and animation frame is held, then released one at a time in the order the failed run's page saw it, before the test command that came after it in that run; the page's clock moves only to each released event's recorded time, and `Math.random` is seeded. A failure caused by the order things happened in, such as one answer arriving before another or after a click, then fails on every replay instead of one run in two. What the replay cannot follow (a request the page never makes, a timer it never sets) is skipped and logged, and the test's own assertions decide the result; only the top frame is ordered, and a held timer the replay has not released 5 s after it was due runs on its own, so a script waiting on it cannot hang. Compare's reading under **Latest run** then names the order beside the data. The Python adapter replays the recorded responses without their order. Try it with `pnpm demo:wdio:race`, `pnpm demo:selenium:race` or `pnpm demo:nightwatch:race`.
 
 > Available across **WebdriverIO, Selenium WebDriver, and Nightwatch.js**. The rerun mechanism differs per framework (WDIO uses `--spec` + grep, Selenium substitutes a runner-specific filter flag like `--grep`/`--testNamePattern`, Nightwatch reads `DEVTOOLS_RERUN_LABEL`); the dashboard contract is identical.
 

@@ -147,8 +147,10 @@ export interface CapturedCommand {
   pageSeq?: PageSeq
 }
 
-/** One user command's mark, filled before the first request that command sends. */
+/** One user command's place in the page order: filled, or waited for in an ordered replay, before its first request. */
 export interface OrderSlot {
+  /** The command's name as its row carries it, which an ordered replay looks up in the recording. */
+  command: string
   claimed: boolean
   pageSeq?: PageSeq
 }

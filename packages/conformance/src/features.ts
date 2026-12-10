@@ -387,8 +387,8 @@ export const FEATURES = [
     tables: ['readme-dashboard', 'cross-framework'],
     cells: {
       'devtools-service': covered(`${WDIO}ordered-replay.test.ts`),
-      'selenium-devtools': unsupported(REASONS.ORDER_REPLAY_NEEDS_PLACEMENT),
-      'nightwatch-devtools': unsupported(REASONS.ORDER_REPLAY_NEEDS_PLACEMENT),
+      'selenium-devtools': covered(`${SELENIUM}order-mark.test.ts`),
+      'nightwatch-devtools': covered(`${NIGHTWATCH}order-mark.test.ts`),
       'selenium-devtools-py': unsupported(REASONS.PYTHON_NO_ORDER)
     }
   },

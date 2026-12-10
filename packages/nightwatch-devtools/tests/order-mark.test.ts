@@ -1,5 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { configureOrderRecording } from '@wdio/devtools-core'
+import {
+  afterOrderedCommand,
+  beforeOrderedCommand,
+  configureOrderRecording,
+  orderedReplay,
+  prepareOrderedReplay,
+  type OrderedReplay,
+  type OrderPage
+} from '@wdio/devtools-core'
 import { ORDER_MARK_EXPRESSION } from '@wdio/devtools-shared'
 
 import type {
@@ -14,6 +22,13 @@ const { webdriverExecute } = vi.hoisted(() => ({
   webdriverExecute: vi.fn()
 }))
 vi.mock('../src/helpers/webdriverHttp.js', () => ({ webdriverExecute }))
+vi.mock('@wdio/devtools-core', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  orderedReplay: vi.fn(() => undefined),
+  beforeOrderedCommand: vi.fn(async () => {}),
+  afterOrderedCommand: vi.fn(),
+  prepareOrderedReplay: vi.fn(async () => undefined)
+}))
 vi.mock('../src/helpers/utils.js', () => ({
   getCallSourceFromStack: () => ({
     filePath: '/tests/spec.js',
@@ -22,7 +37,10 @@ vi.mock('../src/helpers/utils.js', () => ({
 }))
 
 import { BrowserProxy } from '../src/helpers/browserProxy.js'
-import { markBeforeCommand } from '../src/helpers/order-mark.js'
+import {
+  markBeforeCommand,
+  prepareOrderedSession
+} from '../src/helpers/order-mark.js'
 import type { SessionCapturer } from '../src/session.js'
 import type { TestManager } from '../src/helpers/testManager.js'
 
@@ -62,7 +80,13 @@ function pending(overrides: Partial<PendingCommand> = {}): PendingCommand {
 afterEach(() => {
   configureOrderRecording(false)
   webdriverExecute.mockReset()
+  vi.mocked(orderedReplay).mockReturnValue(undefined)
+  vi.clearAllMocks()
 })
+
+/** An ordered replay running in this process; the scheduler itself is core's, tested there. */
+const replaying = () =>
+  vi.mocked(orderedReplay).mockReturnValue({} as OrderedReplay)
 
 describe('markBeforeCommand', () => {
   it("reads the page's mark in the queue just before the command, not when the test queued it", async () => {
@@ -115,6 +139,67 @@ describe('markBeforeCommand', () => {
     markBeforeCommand(browser, pending({ hasUserSource: false }), PAGE)
     markBeforeCommand(browser, pending({ methodName: 'pause' }), PAGE)
     expect(browser.perform).not.toHaveBeenCalled()
+  })
+})
+
+describe('markBeforeCommand in an ordered replay', () => {
+  it('releases the recorded events in the queue just before the command, and reads no mark when not recording', async () => {
+    replaying()
+    const steps: string[] = []
+    vi.mocked(beforeOrderedCommand).mockImplementation(async (command) => {
+      steps.push(`release before ${command}`)
+    })
+    const { browser, run } = queuedBrowser()
+    markBeforeCommand(browser, pending(), PAGE)
+    await run(() => steps.push('click'))
+    expect(steps).toEqual(['release before click', 'click'])
+    expect(beforeOrderedCommand).toHaveBeenCalledWith('click', false)
+    expect(webdriverExecute).not.toHaveBeenCalled()
+  })
+
+  it('releases what the page saw while a wait ran, then reads the mark when also recording', async () => {
+    replaying()
+    configureOrderRecording(true)
+    const steps: string[] = []
+    vi.mocked(beforeOrderedCommand).mockImplementation(async () => {
+      steps.push('release')
+    })
+    webdriverExecute.mockImplementation(async () => {
+      steps.push('mark')
+      return MARK
+    })
+    const { browser, run } = queuedBrowser()
+    const wait = { row: {} as CommandLog } as OpenWait
+    markBeforeCommand(browser, pending({ methodName: 'waitUntil', wait }), PAGE)
+    await run(() => undefined)
+    expect(beforeOrderedCommand).toHaveBeenCalledWith('waitUntil', true)
+    expect(steps).toEqual(['release', 'mark'])
+  })
+})
+
+describe('prepareOrderedSession', () => {
+  it("readies the replay with a page over the session's driver, its steps sent over the raw transport", async () => {
+    webdriverExecute.mockResolvedValue({ doc: 2, seen: true, settled: true })
+    const driver = {}
+    const browser = { driver } as unknown as NightwatchBrowser // A browser stub: its driver only
+    await prepareOrderedSession(browser)
+    const page = vi.mocked(prepareOrderedReplay).mock.calls[0][0] as OrderPage
+    const step = {
+      step: 'fire' as const,
+      event: { doc: 1, seq: 1, t: 0, kind: 'timer' as const },
+      doc: 2
+    }
+    expect(await page.step(step)).toEqual({ doc: 2, seen: true, settled: true })
+    expect(webdriverExecute).toHaveBeenCalledWith(
+      browser,
+      expect.stringContaining('orderReplay'),
+      [step]
+    )
+  })
+
+  it('does nothing for a browser without a driver', async () => {
+    await prepareOrderedSession({} as NightwatchBrowser)
+    expect(prepareOrderedReplay).not.toHaveBeenCalled()
   })
 })
 
@@ -180,5 +265,7 @@ describe('BrowserProxy with recordOrder', () => {
 
     expect(rows).toHaveLength(1)
     expect(rows[0].pageSeq).toEqual(MARK)
+    // Its end reaches the replay too, which answers a test script's requests at once only while the script runs.
+    expect(afterOrderedCommand).toHaveBeenCalledWith('click')
   })
 })
