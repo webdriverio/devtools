@@ -3,16 +3,19 @@
 
 import logger from '@wdio/logger'
 import {
+  afterOrderedCommand,
   beforeOrderedCommand,
   errorMessage,
   marksCommand,
   orderedReplay,
+  PAGE_SCRIPT_COMMANDS,
   prepareOrderedReplay,
   readOrderMark,
   recordsOrder,
   seleniumOrderPage
 } from '@wdio/devtools-core'
 
+import { INTERNAL_COMMANDS_TO_IGNORE } from '../constants.js'
 import { callsBackFromDriver } from './commandWindow.js'
 import { webdriverExecute } from './webdriverHttp.js'
 import type { NightwatchBrowser, PendingCommand } from '../types.js'
@@ -81,3 +84,29 @@ export function markBeforeCommand(
     }
   })
 }
+
+/**
+ * A test script (`execute`, `executeAsync`), which the proxy leaves unwrapped and the recording does not place: in an
+ * ordered replay its page's requests are answered at once while it runs, through `perform()`s queued on either side of
+ * it, since a script waiting on a held request would otherwise wait for a command that cannot come until it ends.
+ */
+export function runPageScript(
+  browser: NightwatchBrowser,
+  methodName: string,
+  run: () => unknown
+): unknown {
+  const perform = (browser as { perform?: unknown }).perform
+  if (!orderedReplay() || typeof perform !== 'function') {
+    return run()
+  }
+  perform.call(browser, () => orderedReplay()?.passThrough(true))
+  const result = run()
+  perform.call(browser, () => afterOrderedCommand(methodName))
+  return result
+}
+
+/** Whether a command the proxy leaves unwrapped (`INTERNAL_COMMANDS_TO_IGNORE`) is a test script that `runPageScript`
+ *  still has to see. A script command the proxy wraps reaches the replay through its own command hooks. */
+export const isPageScript = (methodName: string) =>
+  PAGE_SCRIPT_COMMANDS.has(methodName) &&
+  (INTERNAL_COMMANDS_TO_IGNORE as readonly string[]).includes(methodName)

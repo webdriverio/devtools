@@ -38,8 +38,10 @@ vi.mock('../src/helpers/utils.js', () => ({
 
 import { BrowserProxy } from '../src/helpers/browserProxy.js'
 import {
+  isPageScript,
   markBeforeCommand,
-  prepareOrderedSession
+  prepareOrderedSession,
+  runPageScript
 } from '../src/helpers/order-mark.js'
 import type { SessionCapturer } from '../src/session.js'
 import type { TestManager } from '../src/helpers/testManager.js'
@@ -174,6 +176,39 @@ describe('markBeforeCommand in an ordered replay', () => {
     await run(() => undefined)
     expect(beforeOrderedCommand).toHaveBeenCalledWith('waitUntil', true)
     expect(steps).toEqual(['release', 'mark'])
+  })
+})
+
+describe('runPageScript', () => {
+  it("answers a test script's page requests at once only while the script runs, through performs on either side", async () => {
+    const passThrough = vi.fn()
+    vi.mocked(orderedReplay).mockReturnValue({
+      passThrough
+    } as unknown as OrderedReplay) // only passThrough is called here
+    const { browser, run } = queuedBrowser()
+    const steps: string[] = []
+    const queue = browser.perform as unknown as (cb: () => unknown) => void // the stub's perform, queued like a command
+    runPageScript(browser, 'executeAsync', () =>
+      queue(() =>
+        steps.push(`script with passThrough ${passThrough.mock.lastCall?.[0]}`)
+      )
+    )
+    await run(() => undefined)
+    expect(steps).toEqual(['script with passThrough true'])
+    expect(afterOrderedCommand).toHaveBeenCalledWith('executeAsync')
+  })
+
+  it('only runs the script outside an ordered replay', () => {
+    const { browser } = queuedBrowser()
+    expect(runPageScript(browser, 'execute', () => 'ran')).toBe('ran')
+    expect(browser.perform).not.toHaveBeenCalled()
+  })
+
+  it('covers only the script commands the proxy leaves unwrapped', () => {
+    expect(isPageScript('execute')).toBe(true)
+    expect(isPageScript('executeAsync')).toBe(true)
+    expect(isPageScript('executeAsyncScript')).toBe(false)
+    expect(isPageScript('click')).toBe(false)
   })
 })
 

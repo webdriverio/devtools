@@ -1,5 +1,9 @@
 import logger from '@wdio/logger'
-import { beginDriverCommand, errorMessage } from '@wdio/devtools-core'
+import {
+  beginDriverCommand,
+  errorMessage,
+  orderedReplay
+} from '@wdio/devtools-core'
 import { PATCHED_SYMBOL } from '../constants.js'
 import type {
   DriverPatcherHooks,
@@ -25,6 +29,12 @@ function patchActionsPerform(
     this: unknown
   ) => Promise<void>
   actionsProto.perform = async function patchedPerform(this: unknown) {
+    // No row places an action sequence in the recorded order, so in an ordered replay it releases what the page saw
+    // up to its next recorded input: the input these actions cause, which the next placed command then waits for.
+    const ordered = orderedReplay()
+    if (ordered) {
+      await ordered.whileWaiting()
+    }
     // perform() goes through execute(), which no wrapped method opens a window for.
     const closeInputWindow = beginDriverCommand('performActions')
     try {

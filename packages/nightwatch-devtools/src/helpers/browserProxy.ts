@@ -17,7 +17,7 @@ import { WaitRows } from './waitRows.js'
 import { beginCommandWindow } from './commandWindow.js'
 import { wrapNavigation } from './navigationWrap.js'
 import { observeTyping } from './typed-input.js'
-import { markBeforeCommand } from './order-mark.js'
+import { isPageScript, markBeforeCommand, runPageScript } from './order-mark.js'
 import {
   RetryTracker,
   afterOrderedCommand,
@@ -195,6 +195,13 @@ export class BrowserProxy {
         methodName === 'constructor' ||
         typeof browserAny[methodName] !== 'function'
       ) {
+        return
+      }
+
+      if (isPageScript(methodName)) {
+        const script = browserAny[methodName].bind(browser)
+        browserAny[methodName] = (...args: unknown[]) =>
+          runPageScript(browser, methodName, () => script(...args))
         return
       }
 

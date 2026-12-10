@@ -1,5 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { isInputDispatchInFlight } from '@wdio/devtools-core'
+import {
+  isInputDispatchInFlight,
+  orderedReplay,
+  type OrderedReplay
+} from '@wdio/devtools-core'
 import {
   isWebElementLike,
   makeWrappedMethod,
@@ -12,6 +16,11 @@ import { patchActions } from '../src/helpers/actions-patcher.js'
 import { getCallSourceFromStack } from '../src/helpers/utils.js'
 import type * as UtilsModule from '../src/helpers/utils.js'
 import type { CapturedCommand, DriverPatcherHooks } from '../src/types.js'
+
+vi.mock('@wdio/devtools-core', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  orderedReplay: vi.fn(() => undefined)
+}))
 
 vi.mock('../src/helpers/utils.js', async (importOriginal) => ({
   ...(await importOriginal<typeof UtilsModule>()),
@@ -218,6 +227,31 @@ describe('patchActions', () => {
 
     await expect(driver.actions({ fails: true }).perform()).rejects.toThrow()
     expect(isInputDispatchInFlight()).toBe(false)
+  })
+
+  it('in an ordered replay, releases what the page saw up to its next input before the sequence is sent', async () => {
+    const steps: string[] = []
+    vi.mocked(orderedReplay).mockReturnValue({
+      whileWaiting: async () => {
+        steps.push('released up to the next input')
+      }
+    } as unknown as OrderedReplay) // only whileWaiting is called here
+    class FakeActions {
+      async perform() {
+        steps.push('actions sent')
+      }
+    }
+    class FakeDriver {
+      actions() {
+        return new FakeActions()
+      }
+    }
+    patchActions(FakeDriver, hooksWith())
+
+    await new FakeDriver().actions().perform()
+
+    expect(steps).toEqual(['released up to the next input', 'actions sent'])
+    vi.mocked(orderedReplay).mockReturnValue(undefined)
   })
 })
 
