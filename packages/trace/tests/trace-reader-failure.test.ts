@@ -51,3 +51,22 @@ describe('harToNetworkRequest: a request the browser gave up on', () => {
     expect(request.error).toBe('net::ERR_BLOCKED_BY_CLIENT')
   })
 })
+
+describe('harToNetworkRequest: a request a replayed rerun answered', () => {
+  it('reads back that the recording answered it', () => {
+    const { snapshot } = networkRequestToHar({
+      ...cancelled,
+      error: undefined,
+      replayed: true
+    })
+    expect(harToNetworkRequest(snapshot as HarSnapshot, 0).replayed).toBe(true)
+  })
+
+  it('reads no mark for a request that reached the server', () => {
+    const { snapshot } = networkRequestToHar({ ...cancelled, error: undefined })
+    expect(snapshot).not.toHaveProperty('_replayed')
+    expect(
+      harToNetworkRequest(snapshot as HarSnapshot, 0).replayed
+    ).toBeUndefined()
+  })
+})

@@ -71,6 +71,8 @@ export interface ResourceSnapshotEntry {
      *  carry for a source that saw no response headers. */
     _resourceType: RequestType
     _source?: NetworkCaptureSource
+    /** A replayed rerun answered it from the baseline's recording. */
+    _replayed?: true
   }
 }
 
@@ -174,7 +176,8 @@ export function networkRequestToHar(
       cache: {},
       timings: toHarTimings(entry.timings, duration),
       _resourceType: entry.type,
-      ...(entry.source ? { _source: entry.source } : {})
+      ...(entry.source ? { _source: entry.source } : {}),
+      ...(entry.replayed ? { _replayed: true as const } : {})
     }
   }
 }

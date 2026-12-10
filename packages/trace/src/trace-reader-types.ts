@@ -121,6 +121,7 @@ export interface HarSnapshot {
   /** Our writer's extension fields; a foreign zip carries neither. */
   _resourceType?: string
   _source?: string
+  _replayed?: boolean
 }
 
 /** One stream's trace events grouped by kind for the reconstruction pipeline. */
