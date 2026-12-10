@@ -506,6 +506,80 @@ describe('recordNetworkRequests', () => {
   })
 })
 
+describe('releaseBefore', () => {
+  const row = (id: string, status?: number) => ({
+    id,
+    url: `https://x/${id}`,
+    method: 'GET',
+    type: 'fetch' as const,
+    timestamp: 1,
+    startTime: 1,
+    ...(status ? { status } : {})
+  })
+  const point = (overrides: Partial<Record<string, number>> = {}) => ({
+    commands: 0,
+    console: 0,
+    network: 0,
+    mutations: 0,
+    traceLogs: 0,
+    time: 0,
+    ...overrides
+  })
+
+  it('drops the front of each list and counts what it dropped', () => {
+    cap.commandsLog.push(
+      { command: 'a', args: [], timestamp: 1 },
+      { command: 'b', args: [], timestamp: 2 }
+    )
+    cap.consoleLogs.push(
+      { type: 'log', args: ['x'], timestamp: 1, source: 'test' },
+      { type: 'log', args: ['y'], timestamp: 2, source: 'test' }
+    )
+    cap.traceLogs.push('first', 'second')
+    cap.releaseBefore(point({ commands: 1, console: 2, traceLogs: 1 }))
+    expect(cap.commandsLog.map((c) => c.command)).toEqual(['b'])
+    expect(cap.consoleLogs).toEqual([])
+    expect(cap.traceLogs).toEqual(['second'])
+    expect(cap.released).toEqual({ commands: 1, console: 2, network: 0 })
+  })
+
+  it('updates a kept request at its new index and ignores a released one', () => {
+    cap.recordNetworkRequests([row('r1'), row('r2')])
+    cap.releaseBefore(point({ network: 1 }))
+    // r1 went out with a written slice; its late response must not join the next one.
+    cap.recordNetworkRequests([row('r1', 200), row('r2', 204), row('r3')])
+    expect(cap.networkRequests.map((r) => [r.id, r.status])).toEqual([
+      ['r2', 204],
+      ['r3', undefined]
+    ])
+    expect(cap.released.network).toBe(1)
+  })
+
+  it('keeps the released mutations as the floor for anchor attribution', () => {
+    cap.mutations.push({
+      type: 'attributes',
+      target: '7',
+      addedNodes: [],
+      removedNodes: [],
+      timestamp: 1100
+    })
+    cap.releaseBefore(point({ mutations: 1 }))
+    cap.commandsLog.push({ command: 'click', args: [], timestamp: 1000 })
+    cap.process({
+      mutations: [
+        {
+          type: 'childList',
+          url: 'https://example.com/next',
+          addedNodes: [{ tag: 'html' }],
+          removedNodes: [],
+          timestamp: 1250
+        }
+      ]
+    })
+    expect(cap.mutations[0]!.timestamp).toBe(1100)
+  })
+})
+
 describe('processTracePayload network ids at scale', () => {
   it('keeps each request one row without rescanning the recording', () => {
     class Capturer extends SessionCapturerBase {

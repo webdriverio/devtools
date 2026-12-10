@@ -473,6 +473,7 @@ export function buildTraceExportContext(
     screencastFrames: ctx.options.filmstrip
       ? [...ctx.filmstripFrames, ...(ctx.screencast?.frames ?? [])]
       : undefined,
+    accumulatedFrames: ctx.filmstripFrames,
     sessionId,
     testMetadata: collectSuiteTestMetadata(root ? [root] : []),
     // TestStats.retries carries the per-test attempt (Mocha authoritative,
@@ -646,9 +647,14 @@ async function writeTraceIfNeeded(
 }
 
 function logSessionSummary(ctx: SessionLifecycleCtx): void {
-  const cmdCount = ctx.sessionCapturer?.commandsLog.length ?? 0
-  const consoleCount = ctx.sessionCapturer?.consoleLogs.length ?? 0
-  const networkCount = ctx.sessionCapturer?.networkRequests.length ?? 0
+  const capturer = ctx.sessionCapturer
+  // A written trace slice frees its entries, so count those too.
+  const cmdCount =
+    (capturer?.commandsLog.length ?? 0) + (capturer?.released.commands ?? 0)
+  const consoleCount =
+    (capturer?.consoleLogs.length ?? 0) + (capturer?.released.console ?? 0)
+  const networkCount =
+    (capturer?.networkRequests.length ?? 0) + (capturer?.released.network ?? 0)
   log.info(
     `📊 Session summary — ${cmdCount} command(s), ${networkCount} network request(s), ${consoleCount} console log(s)`
   )

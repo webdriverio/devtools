@@ -723,6 +723,7 @@ class NightwatchDevToolsPlugin {
         screencastFrames: this.options.filmstrip
           ? this.#screencast.frames
           : undefined,
+        accumulatedFrames: this.#screencast.accumulated,
         configPath: this.#configPath,
         testFilePath:
           this.browserProxy?.getCurrentTestFullPath?.() ?? undefined,

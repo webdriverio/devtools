@@ -37,6 +37,7 @@ export interface TraceContextInput {
   artifacts: TraceArtifact[]
   traceFlushes: Promise<unknown>[]
   screencastFrames?: readonly ScreencastFrame[]
+  accumulatedFrames?: ScreencastFrame[]
   configPath: string | undefined
   testFilePath: string | undefined
   emitArtifactsManifest?: boolean
@@ -60,6 +61,7 @@ export function buildTraceContext(
     ranges: input.ranges,
     flushed: input.flushed,
     screencastFrames: input.screencastFrames,
+    accumulatedFrames: input.accumulatedFrames,
     resolveOutputDir: () =>
       resolveAdapterOutputDir({
         testFilePath: input.testFilePath,
