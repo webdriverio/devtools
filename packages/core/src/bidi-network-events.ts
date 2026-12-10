@@ -55,6 +55,9 @@ interface FetchErrorEvent {
   errorText?: string
 }
 
+const finiteOrUndefined = (value: unknown): number | undefined =>
+  typeof value === 'number' && Number.isFinite(value) ? value : undefined
+
 /** The most rows a session tracks; past it the oldest closed row goes first. */
 export const MAX_TRACKED_REQUESTS = 5000
 
@@ -145,7 +148,8 @@ export function handleBidiResponseCompleted(
       type: getRequestType(previous.url, event?.response?.mimeType),
       endTime,
       time,
-      size: Number(event?.response?.bytesReceived) || undefined
+      // A measured 0 (a 204, a cache hit) is kept: it shows as 0 B, not as unknown.
+      size: finiteOrUndefined(event?.response?.bytesReceived)
     }
     remember(rows, finalized.id, finalized)
     sinks.replaceNetworkRequest(finalized.id, finalized)

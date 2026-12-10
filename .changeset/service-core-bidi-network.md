@@ -15,4 +15,5 @@ WebdriverIO network rows are now built by the same code as Selenium's and Nightw
 For every adapter that reads WebDriver BiDi network events:
 
 - A response served from the browser's cache shows its own short duration. Chrome reports a cache hit with the timings of the download that filled the cache, so every later load of a cached script showed the first download's duration.
+- A response that received 0 bytes, such as a 204, shows a size of 0 B instead of none.
 - A page load's HTML is no longer held a second time in the list of tracked requests, so it is freed with the test's other rows.

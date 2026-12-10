@@ -781,7 +781,8 @@ describe('SessionCapturer', () => {
 
       const res2 = createResponseEvent('2', 'https://api.example.com/beacon', {
         status: 204,
-        statusText: 'No Content'
+        statusText: 'No Content',
+        size: 0
       })
       network.responseCompleted(res2)
 
@@ -789,7 +790,8 @@ describe('SessionCapturer', () => {
       expect(capturer.networkRequests[1]).toMatchObject({
         url: 'https://api.example.com/beacon',
         status: 204,
-        type: 'xhr'
+        type: 'xhr',
+        size: 0
       })
     })
 

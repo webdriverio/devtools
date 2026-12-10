@@ -55,6 +55,20 @@ describe('BidiNetworkEvents', () => {
     expect(rows.get('R1')).toMatchObject({ time: 3, endTime: 1_003 })
   })
 
+  it('keeps a measured size of 0 bytes', () => {
+    const { rows, sinks } = recordingSinks()
+    const events = new BidiNetworkEvents(sinks, () => {})
+
+    events.requestSent(sent)
+    events.responseCompleted({
+      request: { request: 'R1' },
+      response: { status: 204, headers: [], bytesReceived: 0 },
+      timestamp: 5
+    })
+
+    expect(rows.get('R1')?.size).toBe(0)
+  })
+
   it("keeps a hop's started answer for a failure after it", () => {
     const { rows, sinks } = recordingSinks()
     const events = new BidiNetworkEvents(sinks, () => {})
