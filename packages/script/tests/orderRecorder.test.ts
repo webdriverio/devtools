@@ -64,6 +64,27 @@ describe('OrderRecorder', () => {
     expect(order.getArtifacts().map((e) => e.delay)).toEqual([5, 0, 0])
   })
 
+  it('never reads an object delay itself, so its valueOf runs only for the browser', async () => {
+    let reads = 0
+    const delay = {
+      valueOf: () => {
+        reads++
+        if (reads > 1) {
+          throw new Error('read twice')
+        }
+        return 1
+      }
+    }
+    const set = window.setTimeout as unknown as (
+      handler: () => void,
+      delay?: unknown
+    ) => number
+    await new Promise<void>((resolve) => set(resolve, delay))
+    expect(order.getArtifacts().map((e) => [e.kind, e.delay])).toEqual([
+      ['timer', 0]
+    ])
+  })
+
   it('records trusted input events with their target, and ignores page-dispatched ones', () => {
     const button = document.createElement('button')
     button.id = 'continue'
