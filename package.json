@@ -39,7 +39,9 @@
     "test:debug": "node --inspect-brk ./node_modules/.bin/vitest run",
     "lint": "pnpm --parallel lint",
     "watch": "pnpm build --watch",
-    "changeset:gen": "bash .changeset/changeset-gen.sh"
+    "changeset:gen": "bash .changeset/changeset-gen.sh",
+    "measure:live": "node examples/wdio/measure/measure-live.mjs",
+    "measure:reset": "zsh examples/wdio/measure/reset.sh"
   },
   "devDependencies": {
     "@changesets/cli": "^3.0.3",

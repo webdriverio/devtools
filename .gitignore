@@ -57,6 +57,7 @@ examples/**/trace-*/
 
 # test results
 examples/**/test-results*/
+examples/**/measure/results/
 packages/conformance/**/test-results*/
 packages/conformance/out/
 
