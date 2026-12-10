@@ -734,11 +734,13 @@ export default class DevToolsHookService implements Services.ServiceInstance {
   beforeAssertion(params: {
     matcherName: string
     expectedValue?: unknown
-  }): void {
+  }): Promise<void> {
     this.#assertionTracker.beforeAssertion(params)
+    return this.#orderedReplay.beginAssertion(params.matcherName)
   }
 
   afterAssertion(params: ExpectAssertion): Promise<void> {
+    this.#orderedReplay.endAssertion()
     return this.#assertionTracker.afterAssertion(params)
   }
 
@@ -1173,6 +1175,9 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     error?: Error
   ) {
     const issuedByService = isServiceWork()
+    if (!issuedByService) {
+      this.#orderedReplay.afterCommand(command)
+    }
     return this.#hooksInFlight.track(
       runAsServiceWork(() =>
         this.#afterCommand(command, args, result, error, issuedByService)

@@ -484,6 +484,8 @@ export class SessionCapturer extends SessionCapturerBase {
       startTime: foldedStartTime(last.startTime, entry.startTime),
       callSource: entry.callSource ?? last.callSource,
       screenshot: entry.screenshot ?? last.screenshot,
+      // Where the read fell in its page's order (`recordOrder`), which an ordered replay places the assertion by.
+      pageSeq: entry.pageSeq ?? last.pageSeq,
       error: entry.error ?? last.error,
       // The matcher's `args` become the expected value on fold, so record which
       // element the assertion targeted — the selector expect() resolved during

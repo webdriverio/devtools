@@ -86,6 +86,9 @@ export class OrderedReplay {
   /** Each recorded document's stand-in in the replay, and the replay's documents already standing for one. */
   #docs = new Map<number, number>()
   #pageDocs = new Set<number>()
+  /** Calls of each recorded document's request already released, by `doc key`: which held request a call is. */
+  #takenCalls = new Map<string, Set<number>>()
+  #passThrough = false
 
   constructor(order: ReplayOrder, log: CaptureCallLog) {
     this.#events = [...order.events].sort(compareOrderPlace)
@@ -119,9 +122,26 @@ export class OrderedReplay {
     }
   }
 
-  /** Whether a held request is one the recording answered in its order, so it waits for its turn. */
+  /** Whether a held request is one the recording answered in its order, so it waits for its turn. Not while a test
+   *  script runs in the page: it may wait on its own request, and no command comes to release it until it ends. */
   claims(method: string, url: string): boolean {
-    return this.#answered.has(requestKey(method, url))
+    return !this.#passThrough && this.#answered.has(requestKey(method, url))
+  }
+
+  /** The URLs whose answers or failures the recording ordered, for the intercept. */
+  urls(): string[] {
+    return [
+      ...new Set(
+        this.#events
+          .filter(isAnswer)
+          .map((event) => (event.url ?? '').split('#')[0])
+      )
+    ]
+  }
+
+  /** While a test script runs in the page (`execute`, `executeAsync`): its requests are answered at once. */
+  passThrough(on: boolean): void {
+    this.#passThrough = on
   }
 
   hold(request: HeldRequest): void {
@@ -252,6 +272,12 @@ export class OrderedReplay {
       result = await page.step({ step: 'fire', event, doc })
     }
     if (result?.seen) {
+      if (!result.settled) {
+        this.#log(
+          'warn',
+          `ordered replay: ${describeEvent(event)} still had handlers reading a body after 2 s; the next event is released anyway`
+        )
+      }
       return RELEASED
     }
     return result && result.doc !== doc ? LEFT : 'the page did not see it'
@@ -293,10 +319,22 @@ export class OrderedReplay {
     ).length
   }
 
+  /** The held request the event's call stands for: the page makes a document's calls to one URL in call order, so
+   *  call `n` is the held one after the earlier calls still held. Undefined while it has not been made yet. */
   #heldNow(event: OrderEvent): HeldRequest | undefined {
-    return this.#held
-      .get(requestKey(event.method ?? 'GET', event.url ?? ''))
-      ?.shift()
+    const key = requestKey(event.method ?? 'GET', event.url ?? '')
+    const queue = this.#held.get(key)
+    const call = event.call ?? 0
+    const taken = this.#takenCalls.get(`${event.doc} ${key}`) ?? new Set()
+    const index = call - [...taken].filter((done) => done < call).length
+    const held = queue?.[index]
+    if (!held || !queue) {
+      return undefined
+    }
+    queue.splice(index, 1)
+    taken.add(call)
+    this.#takenCalls.set(`${event.doc} ${key}`, taken)
+    return held
   }
 
   async #take(event: OrderEvent): Promise<HeldRequest | undefined> {

@@ -88,9 +88,10 @@ export interface ReplayOrder {
 /** The global a replaying session's own preload script sets, ahead of the collector, to switch its recorder to replay. */
 export const REPLAY_ORDER_GLOBAL = '__wdioReplayOrder'
 
-/** The preload script an ordered replay registers before the collector's, and removes at the end of its run. */
+/** The preload script an ordered replay registers before the collector's, and removes at the end of its run. Only the
+ *  top frame replays in order; a frame inside it keeps its own clock and timers. */
 export function orderReplayPreload(): string {
-  return `() => { window.${REPLAY_ORDER_GLOBAL} = true }`
+  return `() => { if (window === window.top) { window.${REPLAY_ORDER_GLOBAL} = true } }`
 }
 
 /**

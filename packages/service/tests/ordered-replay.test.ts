@@ -1,9 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 const ordered = {
-  beforeCommand: vi.fn(async () => {}),
+  beforeCommand: vi.fn(async (_command: string) => {}),
   whileWaiting: vi.fn(async () => {}),
-  releaseHeld: vi.fn()
+  releaseHeld: vi.fn(),
+  passThrough: vi.fn()
 }
 let running: typeof ordered | undefined
 const prepareOrderedReplay = vi.fn(async (..._args: unknown[]) => undefined)
@@ -38,6 +39,28 @@ describe('OrderedReplayHooks', () => {
     expect(ordered.whileWaiting).not.toHaveBeenCalled()
     await hooks.beforeCommand('waitForExist', false)
     expect(ordered.whileWaiting).toHaveBeenCalledTimes(1)
+  })
+
+  it('places an expect matcher by its row, and treats its polling reads as the matcher waiting', async () => {
+    const hooks = new OrderedReplayHooks()
+    await hooks.beginAssertion('toHaveText')
+    await hooks.beforeCommand('getText', true)
+    await hooks.beforeCommand('getText', true)
+    expect(ordered.beforeCommand.mock.calls).toEqual([['expect.toHaveText']])
+    expect(ordered.whileWaiting).toHaveBeenCalledTimes(2)
+    hooks.endAssertion()
+    await hooks.beforeCommand('click', true)
+    expect(ordered.beforeCommand).toHaveBeenLastCalledWith('click')
+  })
+
+  it("answers a test script's requests at once while it runs in the page", async () => {
+    const hooks = new OrderedReplayHooks()
+    await hooks.beforeCommand('executeAsync', true)
+    expect(ordered.passThrough).toHaveBeenLastCalledWith(true)
+    hooks.afterCommand('getTitle')
+    expect(ordered.passThrough).toHaveBeenCalledTimes(1)
+    hooks.afterCommand('executeAsync')
+    expect(ordered.passThrough).toHaveBeenLastCalledWith(false)
   })
 
   it('does nothing outside an ordered replay', async () => {

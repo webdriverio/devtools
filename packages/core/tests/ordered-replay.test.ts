@@ -152,6 +152,68 @@ describe('OrderedReplay', () => {
     expect(sent).toEqual(['answer /settings', 'answer /user'])
   })
 
+  it('answers each call to one URL as the call the recording released, whatever order they were made in', async () => {
+    const second: OrderEvent = { ...answer(1, USER), call: 1 }
+    const first: OrderEvent = { ...answer(2, USER), seq: 2, call: 0 }
+    const replay = new OrderedReplay(
+      {
+        events: [second, first],
+        commands: [{ command: 'getText', pageSeq: { doc: DOC, seq: 2 } }]
+      },
+      log
+    )
+    const { page } = fakePage()
+    await replay.armPage(page)
+    const sent: string[] = []
+    const call = (n: number): HeldRequest => ({
+      ...held(USER, sent),
+      answer: vi.fn(async () => {
+        sent.push(`call ${n}`)
+      })
+    })
+    replay.hold(call(0))
+    replay.hold(call(1))
+    await replay.beforeCommand('getText')
+    expect(sent).toEqual(['call 1', 'call 0'])
+  })
+
+  it('intercepts the URLs of failed answers too, and stops holding while a test script runs', () => {
+    const failed: OrderEvent = {
+      ...answer(1, `${SETTINGS}#x`),
+      kind: 'answer-failed'
+    }
+    const replay = new OrderedReplay(
+      { events: [failed, answer(2, USER)], commands: RACE.commands },
+      log
+    )
+    expect(replay.urls()).toEqual([SETTINGS, USER])
+    replay.passThrough(true)
+    expect(replay.claims('GET', USER)).toBe(false)
+    replay.passThrough(false)
+    expect(replay.claims('GET', USER)).toBe(true)
+  })
+
+  it('warns when the page was still reading a body after an event, and goes on', async () => {
+    const notes = vi.fn()
+    const replay = new OrderedReplay(
+      {
+        events: [timer(1, 0)],
+        commands: [{ command: 'getText', pageSeq: { doc: DOC, seq: 1 } }]
+      },
+      notes
+    )
+    const { page } = fakePage()
+    await replay.armPage(page)
+    page.step
+      .mockResolvedValueOnce({ seen: true, settled: true, doc: PAGE_DOC })
+      .mockResolvedValueOnce({ seen: true, settled: false, doc: PAGE_DOC })
+    await replay.beforeCommand('getText')
+    expect(notes).toHaveBeenCalledWith(
+      'warn',
+      expect.stringContaining('still had handlers reading a body')
+    )
+  })
+
   it('finds a command past rows the recording did not place, and releases nothing for one it never ran', async () => {
     const replay = new OrderedReplay(RACE, log)
     const { page, steps } = fakePage()

@@ -58,10 +58,14 @@ describe('ordered replay contract', () => {
     expect(compareOrderPlace({ doc: 2, seq: 1 }, { doc: 2, seq: 1 })).toBe(0)
   })
 
-  it('switches a document to replay through its own preload', () => {
+  it('switches the top document to replay through its own preload, and leaves a frame inside it alone', () => {
     const preload = orderReplayPreload()
-    const scope = {} as Record<string, unknown>
-    new Function('window', `(${preload})()`)(scope)
-    expect(scope[REPLAY_ORDER_GLOBAL]).toBe(true)
+    const top = {} as Record<string, unknown>
+    top.top = top
+    new Function('window', `(${preload})()`)(top)
+    expect(top[REPLAY_ORDER_GLOBAL]).toBe(true)
+    const frame = { top } as Record<string, unknown>
+    new Function('window', `(${preload})()`)(frame)
+    expect(frame[REPLAY_ORDER_GLOBAL]).toBeUndefined()
   })
 })

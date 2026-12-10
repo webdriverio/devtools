@@ -153,9 +153,10 @@ export function blockedRequestOf(params: unknown): BlockedRequest | undefined {
   }
 }
 
-function answerHeld(
+/** Answers a held request with `response`, the one its call was recorded with, or lets it through when there is none. */
+function answerWith(
   transport: InterceptTransport,
-  responder: ReplayResponder,
+  response: ReplayResponse | undefined,
   blocked: BlockedRequest,
   log: CaptureCallLog,
   replayed?: ReplayedRequests
@@ -165,7 +166,6 @@ function answerHeld(
       'warn',
       `replay: ${blocked.method} ${blocked.url} was not answered (${errorMessage(err)})`
     )
-  const response = responder.answer(blocked.method, blocked.url)
   if (!response) {
     return transport.continueRequest(blocked.request).then(() => {}, unanswered)
   }
@@ -210,15 +210,17 @@ function answerOrHold(
   ordered?: OrderedReplay
 ): (blocked: BlockedRequest) => void {
   return (blocked) => {
-    const now = () => answerHeld(transport, responder, blocked, log, replayed)
+    // Picked as the request starts, in start order as the recording numbered its calls, whenever it is released.
+    const response = responder.answer(blocked.method, blocked.url)
+    const answer = () => answerWith(transport, response, blocked, log, replayed)
     if (!ordered?.claims(blocked.method, blocked.url)) {
-      void now()
+      void answer()
       return
     }
     ordered.hold({
       method: blocked.method,
       url: blocked.url,
-      answer: now,
+      answer,
       fail: () => failHeld(transport, blocked, log)
     })
   }
@@ -300,7 +302,10 @@ export async function armNetworkReplay(
 ): Promise<boolean> {
   replayed?.clear()
   const answer = answerOrHold(transport, responder, log, replayed, ordered)
-  const urls = responder.urls(pageLoads)
+  // The order's URLs too: a request the recording saw fail has no response to serve, but is held to fail in turn.
+  const urls = [
+    ...new Set([...responder.urls(pageLoads), ...(ordered?.urls() ?? [])])
+  ]
   if (!pageLoads && responder.pageLoadUrlCount() > 0) {
     log(
       'info',

@@ -336,6 +336,23 @@ describe('SessionCapturer', () => {
       expect(capturer.commandsLog.at(-1)!.selector).toBe('#flash')
     })
 
+    it("keeps the read's place in the page order on the assertion it folds into", () => {
+      const capturer = new SessionCapturer()
+      capturer.commandsLog.push({
+        ...assertEntry('getText'),
+        pageSeq: { doc: 1, seq: 4 }
+      })
+      capturer.coalesceAssertionIntoLastRead(
+        {
+          command: 'expect.toHaveText',
+          args: ['hi'],
+          timestamp: Date.now()
+        } as any,
+        (c) => c === 'getText'
+      )
+      expect(capturer.commandsLog.at(-1)!.pageSeq).toEqual({ doc: 1, seq: 4 })
+    })
+
     it('leaves a value assertion blank (no element resolved during it)', () => {
       const capturer = new SessionCapturer()
       capturer.noteResolvedSelector('#flash') // stale, from a prior assertion
