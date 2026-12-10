@@ -378,8 +378,79 @@ export const compareStyles = css`
     align-items: center;
     gap: 6px;
     min-width: 0;
+    padding: 0;
+    border: none;
+    background: none;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
     font-family: var(--vscode-editor-font-family, monospace);
     font-size: 12px;
+  }
+  .net-key:hover code {
+    color: var(--vscode-textLink-foreground);
+  }
+  .net-host {
+    font-size: 11px;
+    color: var(--vscode-descriptionForeground);
+  }
+  .net-row.carries .net-cell {
+    border-color: var(--vscode-errorForeground);
+  }
+  .net-bodies {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+  }
+  .net-body {
+    margin: 0;
+    max-height: 320px;
+    overflow: auto;
+    padding: 8px 12px;
+    border-radius: 8px;
+    font-family: var(--vscode-editor-font-family, monospace);
+    font-size: 11px;
+    white-space: pre-wrap;
+    word-break: break-all;
+    background: var(--vscode-editor-background);
+    border: 1px solid var(--vscode-panel-border);
+  }
+  .net-body.empty {
+    font-style: italic;
+    color: var(--vscode-descriptionForeground);
+  }
+  .net-line {
+    display: block;
+  }
+  .net-line.changed {
+    background: var(
+      --vscode-diffEditor-removedTextBackground,
+      rgba(255, 0, 0, 0.15)
+    );
+  }
+  .net-line.carries {
+    outline: 1px solid var(--vscode-errorForeground);
+  }
+  .net-line.more {
+    font-style: italic;
+    color: var(--vscode-descriptionForeground);
+  }
+  .net-third-party {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .net-third-party summary {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    padding: 8px 0 6px;
+    cursor: pointer;
+    border-bottom: 1px solid var(--vscode-panel-border);
+  }
+  .net-third-party[open] {
+    gap: 6px;
   }
   .net-key code {
     overflow: hidden;

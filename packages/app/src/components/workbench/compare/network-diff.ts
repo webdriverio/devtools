@@ -5,6 +5,8 @@ import {
 } from '@wdio/devtools-shared'
 
 import { DUPLICATE_REQUEST_TOLERANCE_MS, ORIGINLESS_BASE } from './constants.js'
+import { bodyCarries } from './failure-value.js'
+import { hostOf, pageSiteOf, siteOf } from './network-origin.js'
 import type {
   CompareRun,
   KeyedRequest,
@@ -55,6 +57,7 @@ export function collapseDuplicateRows(
   const entries = rows.map((request) => ({
     request,
     key: requestKey(request),
+    host: undefined as string | undefined,
     start: networkRequestWindow(request).start
   }))
   const drivers = entries.filter((entry) => isDriverRow(entry.request))
@@ -77,11 +80,17 @@ export function collapseDuplicateRows(
     if (match) {
       dropped.add(match.request)
       call.key = match.key
+      // The page lists a fetch as written (`/api/user`); its driver twin knows the host.
+      call.host = hostOf(call.request.url) ?? hostOf(match.request.url)
     }
   }
   return entries
     .filter((entry) => !dropped.has(entry.request))
-    .map(({ request, key }) => ({ request, key }))
+    .map(({ request, key, host }) => ({
+      request,
+      key,
+      ...(host ? { host } : {})
+    }))
 }
 
 export function finishedBefore(
@@ -111,10 +120,11 @@ function byOccurrence(run: CompareRun): Map<string, SideRequest[]> {
     (a, b) => startOf(a.request) - startOf(b.request)
   )
   const out = new Map<string, SideRequest[]>()
-  for (const { request, key } of rows) {
+  for (const { request, key, host } of rows) {
     const entry = {
       request,
-      finishedBefore: finishedBefore(request, run.commands)
+      finishedBefore: finishedBefore(request, run.commands),
+      ...(host ? { host } : {})
     }
     out.set(key, [...(out.get(key) ?? []), entry])
   }
@@ -151,13 +161,33 @@ function sortPosition(comparison: NetworkComparison): number {
   return Math.min(...positions)
 }
 
-/** Matches requests across the runs and flags a changed finishing position (the race signal), status, body or presence. */
+/** Where a request went, and whether the baseline's response holds the value its failed assertion received. */
+function origins(
+  baseline: SideRequest | undefined,
+  latest: SideRequest | undefined,
+  pageSite: string | undefined,
+  failureValue: string | undefined
+): Pick<NetworkComparison, 'host' | 'thirdParty' | 'carriesFailureValue'> {
+  const side = baseline ?? latest
+  const host = side?.host ?? (side ? hostOf(side.request.url) : undefined)
+  return {
+    host,
+    thirdParty: Boolean(pageSite && host && siteOf(host) !== pageSite),
+    carriesFailureValue: Boolean(
+      failureValue && bodyCarries(baseline?.request.responseBody, failureValue)
+    )
+  }
+}
+
+/** Matches requests across the runs and flags a changed finishing position (the race signal), status, body or presence. A response holding `failureValue`, what the baseline's failed assertion received, sorts first. */
 export function compareNetwork(
   baseline: CompareRun,
-  latest: CompareRun
+  latest: CompareRun,
+  failureValue?: string
 ): NetworkComparison[] {
   const a = byOccurrence(baseline)
   const b = byOccurrence(latest)
+  const pageSite = pageSiteOf(baseline) ?? pageSiteOf(latest)
   const out: NetworkComparison[] = []
   for (const key of new Set([...a.keys(), ...b.keys()])) {
     const listA = a.get(key) ?? []
@@ -168,9 +198,14 @@ export function compareNetwork(
         occurrence: i,
         baseline: listA[i],
         latest: listB[i],
-        differences: differencesOf(listA[i], listB[i])
+        differences: differencesOf(listA[i], listB[i]),
+        ...origins(listA[i], listB[i], pageSite, failureValue)
       })
     }
   }
-  return out.sort((x, y) => sortPosition(x) - sortPosition(y))
+  return out.sort(
+    (x, y) =>
+      Number(y.carriesFailureValue) - Number(x.carriesFailureValue) ||
+      sortPosition(x) - sortPosition(y)
+  )
 }

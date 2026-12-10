@@ -32,6 +32,15 @@ export const NETWORK_DIFFERENCE_TITLE: Record<NetworkDifference, string> = {
   missing: 'Only one run made this request'
 }
 
+/** Lines of one response body the Compare row shows; the rest is counted. */
+export const MAX_BODY_LINES = 400
+
+/** Characters of one body line shown, so a minified script stays readable to scroll. */
+export const MAX_LINE_CHARS = 2000
+
+/** Characters of the failure value the row's marker names; the bodies show it whole. */
+export const MAX_MARKER_VALUE_CHARS = 40
+
 export function buildPopoutFeatures() {
   return `width=${POPOUT_WINDOW.width},height=${POPOUT_WINDOW.height},${POPOUT_WINDOW.features}`
 }
