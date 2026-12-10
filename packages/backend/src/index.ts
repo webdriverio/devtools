@@ -212,7 +212,7 @@ async function handleTestRun(
     }
   }
   // Tracked before the run starts, so a rerun that ends quickly still records its outcome.
-  baselineStore.trackRerun(body.uid, rerunKind(body))
+  baselineStore.trackRerun(body.uid, rerunKind(body), body.replayStrict)
   try {
     await testRunner.run({ ...body, devtoolsHost: host, devtoolsPort: port })
     markRerunKind(body)
@@ -282,7 +282,11 @@ function markRerunKind(body: RunnerRequestBody): void {
   if (replayed === undefined) {
     return
   }
-  const marked = baselineStore.setNetworkReplayed(body.uid, replayed)
+  const marked = baselineStore.setNetworkReplayed(
+    body.uid,
+    replayed,
+    body.replayStrict
+  )
   if (marked) {
     broadcastBaselineSaved(marked)
   }

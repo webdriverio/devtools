@@ -7,6 +7,7 @@ import {
   type OrderReplayStep,
   type OrderedCommand,
   type PageSeq,
+  type ReplayDivergence,
   type ReplayOrder
 } from '@wdio/devtools-shared'
 
@@ -25,6 +26,13 @@ export interface OrderPage {
   /** Registers a document-start script ahead of the collector's; resolves to its id. */
   addPreloadScript(functionDeclaration: string): Promise<string>
   removePreloadScript(id: string): Promise<unknown>
+}
+
+/** How an ordered replay runs: loose (the default) or strict, and where a strict replay reports leaving its recording. */
+export interface OrderedReplayOptions {
+  /** Check each step against the recording and report the first place the replay left it (`REUSE_ENV.REPLAY_STRICT`). */
+  strict?: boolean
+  report?: (divergence: ReplayDivergence) => void
 }
 
 /** A request held at the intercept, and how to let it go. */
@@ -59,11 +67,23 @@ const describeEvent = (event: OrderEvent) =>
       ? `input ${event.input ?? ''} on ${event.target ?? 'the page'}`
       : `${event.kind} ${event.made ?? '?'}`
 
+/** Where in the recording a difference was found: after the last event released in that page, or as it loaded. */
+const afterWhat = (last: string | undefined) =>
+  last ? `after ${last}` : 'as it loaded'
+
+const didWhat = (effect: string | undefined) =>
+  effect ? `did "${effect}"` : 'did nothing more'
+
 /**
  * Replays a recorded run in its recorded order (loose mode). Each fetch or XHR the recording answered is held at the
  * intercept; before each test command, every event the page saw before that command in the recording is released
  * one at a time (an answer given, a timer or frame fired, an input awaited), each once the page has settled after the
  * last. What the replay cannot follow (a request the page never makes, a timer it never sets) is skipped and noted.
+ *
+ * In strict mode it also checks each step against the recording: what the page looked like before each released event
+ * and each command (`OrderEvent.dom`, `PageSeq.dom`), what it did between events (`OrderEvent.effects`), and that every
+ * recorded event happened. The first difference is reported (`OrderedReplayOptions.report`) and checking stops; the
+ * rest of the run replays loosely, so the test still ends.
  */
 export class OrderedReplay {
   readonly #events: OrderEvent[]
@@ -86,16 +106,33 @@ export class OrderedReplay {
   /** Calls of each recorded document's request already released, by `doc key`: which held request a call is. */
   #takenCalls = new Map<string, Set<number>>()
   #passThrough = false
+  /** Whether this replay checks its steps: strict, and the recording carries what the page looked like. */
+  readonly #strict: boolean
+  readonly #report: ((divergence: ReplayDivergence) => void) | undefined
+  #divergence: ReplayDivergence | undefined
+  /** The last event released in each of the replay's documents, to say where a difference was found. */
+  #lastReleased = new Map<number, string>()
 
-  constructor(order: ReplayOrder, log: CaptureCallLog) {
+  constructor(
+    order: ReplayOrder,
+    log: CaptureCallLog,
+    options: OrderedReplayOptions = {}
+  ) {
     this.#events = [...order.events].sort(compareOrderPlace)
     this.#commands = order.commands
     this.#log = log
+    this.#report = options.report
+    this.#strict = options.strict === true && this.#recordsFootprints(log)
     this.#answered = new Set(
       this.#events
         .filter(isAnswer)
         .map((e) => replayRequestKey(e.method ?? 'GET', e.url ?? ''))
     )
+  }
+
+  /** Where a strict replay first left its recording; undefined while it has not, or in a loose replay. */
+  get divergence(): ReplayDivergence | undefined {
+    return this.#divergence
   }
 
   /** Whether a page of this replay was switched to replay mode. */
@@ -171,7 +208,10 @@ export class OrderedReplay {
       doc: place.doc,
       seq: Number.POSITIVE_INFINITY
     }
-    return this.#serially(() => this.#releaseThrough(place, false))
+    return this.#serially(async () => {
+      await this.#releaseThrough(place, false)
+      await this.#checkBeforeCommand(command, place)
+    })
   }
 
   /** While a command waits on the page: releases what the recording's page saw while it ran, up to the next input,
@@ -194,9 +234,14 @@ export class OrderedReplay {
   async stop(): Promise<void> {
     this.releaseHeld()
     const skipped = this.#skipped.length
+    const left = this.#divergence
+      ? `; left the recording: ${this.#divergence.message}`
+      : this.#strict
+        ? '; followed the recording at every check'
+        : ''
     this.#log(
       'info',
-      `ordered replay: released ${this.#released} recorded event(s) in order${skipped > 0 ? `, skipped ${skipped} the replay did not reach` : ''}`
+      `ordered replay: released ${this.#released} recorded event(s) in order${skipped > 0 ? `, skipped ${skipped} the replay did not reach` : ''}${left}`
     )
     await Promise.all(
       this.#preloads.splice(0).map(({ page, id }) =>
@@ -247,12 +292,19 @@ export class OrderedReplay {
         : await this.#releaseIn(page, event, doc).catch(errorMessage)
     if (outcome === RELEASED) {
       this.#released++
+      if (typeof doc === 'number') {
+        this.#lastReleased.set(doc, describeEvent(event))
+      }
     } else {
       // An answer the replay could not place still has to reach the page, or its request waits until the test ends.
       if (isAnswer(event)) {
         void this.#heldNow(event)?.answer()
       }
       this.#skip(event, outcome)
+      this.#diverge({
+        check: 'event',
+        message: `The recording's ${describeEvent(event)} did not happen in the replay: ${outcome}`
+      })
     }
   }
 
@@ -286,6 +338,7 @@ export class OrderedReplay {
       result = await page.step({ step: 'fire', event, doc })
     }
     if (result?.seen) {
+      this.#checkEvent(event, result, doc)
       if (!result.settled) {
         this.#log(
           'warn',
@@ -363,6 +416,94 @@ export class OrderedReplay {
         return held
       }
       await sleep(POLL_MS)
+    }
+  }
+
+  /** Whether the recording says what its pages looked like, which strict mode needs; a recording made before strict
+   *  mode was available does not. */
+  #recordsFootprints(log: CaptureCallLog): boolean {
+    if (this.#events.some((event) => event.dom !== undefined)) {
+      return true
+    }
+    log(
+      'warn',
+      'ordered replay: the recording does not say what its pages looked like, so it replays without strict checks'
+    )
+    return false
+  }
+
+  /** Strict: the page before a released event, and what it did since the last, against the recording's. */
+  #checkEvent(event: OrderEvent, result: OrderReplayResult, doc: number): void {
+    if (!this.#strict || this.#divergence) {
+      return
+    }
+    const after = afterWhat(this.#lastReleased.get(doc))
+    const before = describeEvent(event)
+    if (event.dom && result.dom && event.dom !== result.dom) {
+      this.#diverge({
+        check: 'dom',
+        message: `The page ${after} differs from the recording (found before ${before})`
+      })
+      return
+    }
+    const recorded = event.effects ?? []
+    const replayed = result.effects ?? []
+    const at = Math.max(recorded.length, replayed.length)
+    for (let i = 0; i < at; i++) {
+      if (recorded[i] !== replayed[i]) {
+        this.#diverge({
+          check: 'effects',
+          message: `${after[0].toUpperCase()}${after.slice(1)}, the recording's page ${didWhat(recorded[i])} where the replay's page ${didWhat(replayed[i])} (before ${before})`
+        })
+        return
+      }
+    }
+  }
+
+  /** Strict: the page just before a command, against what it looked like when the recording placed the command. */
+  async #checkBeforeCommand(command: string, place: PageSeq): Promise<void> {
+    const doc = this.#docs.get(place.doc)
+    const page = this.#page
+    if (
+      !this.#strict ||
+      this.#divergence ||
+      !place.dom ||
+      doc === undefined ||
+      !page
+    ) {
+      return
+    }
+    const now = await page.step({ step: 'state', doc }).catch((err) => {
+      this.#log(
+        'info',
+        `ordered replay: could not read the page before ${command} (${errorMessage(err)})`
+      )
+      return undefined
+    })
+    if (now?.seen && now.dom && now.dom !== place.dom) {
+      this.#diverge({
+        check: 'dom',
+        message: `The page before ${command} differs from the recording (${afterWhat(this.#lastReleased.get(doc))})`
+      })
+    }
+  }
+
+  #diverge(divergence: ReplayDivergence): void {
+    if (!this.#strict || this.#divergence) {
+      return
+    }
+    this.#divergence = divergence
+    this.#log(
+      'warn',
+      `ordered replay (strict): ${divergence.message}; the rest of the run replays without checks`
+    )
+    try {
+      this.#report?.(divergence)
+    } catch (err) {
+      this.#log(
+        'warn',
+        `ordered replay: could not report where the replay left the recording (${errorMessage(err)})`
+      )
     }
   }
 

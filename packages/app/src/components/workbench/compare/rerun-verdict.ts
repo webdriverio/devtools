@@ -32,13 +32,18 @@ const ORDERED_READINGS: Record<`${Status}/${Status}`, string> = {
   'failed/failed': 'Failed when replayed and live: the test or app is broken.'
 }
 
-/** What the reruns against a failed baseline say about its failure: a reading once both kinds have run, the rerun still to try when one has, undefined before either. The readings explain a failure, so a baseline that did not fail gets none. */
+/** What the reruns against a failed baseline say about its failure: a reading once both kinds have run, the rerun still to try when one has, undefined before either. The readings explain a failure, so a baseline that did not fail gets none; a strict replay that left the recording says where, for any baseline. */
 export function rerunVerdict(
   outcomes: RerunOutcomes | undefined,
   baselineState: TestStatus | undefined,
   /** Whether Replay network follows this baseline's recorded order (`replaysInOrder`). */
   inOrder = false
 ): string | undefined {
+  const divergence = outcomes?.replayed?.divergence
+  if (divergence) {
+    // In place of a pass or fail, for any baseline: past the divergence, the replay no longer stood for the recorded run.
+    return `Left the recording when replayed strictly: ${divergence.message}. Its pass or fail is not a reading of this baseline.`
+  }
   if (baselineState !== 'failed') {
     return undefined
   }
@@ -47,11 +52,14 @@ export function rerunVerdict(
   const cause = inOrder
     ? 'the recorded data or its order caused it'
     : 'the recorded data caused it'
+  const followed = outcomes?.replayed?.strict
+    ? ' The strict replay followed the recording at every check.'
+    : ''
   if (replayed && live) {
-    return (inOrder ? ORDERED_READINGS : READINGS)[`${replayed}/${live}`]
+    return `${(inOrder ? ORDERED_READINGS : READINGS)[`${replayed}/${live}`]}${followed}`
   }
   if (replayed) {
-    return `${CAPITALISED[replayed]} when replayed. Rerun live to see whether ${cause}.`
+    return `${CAPITALISED[replayed]} when replayed.${followed} Rerun live to see whether ${cause}.`
   }
   if (live) {
     return `${CAPITALISED[live]} live. Replay network to see whether ${cause}.`

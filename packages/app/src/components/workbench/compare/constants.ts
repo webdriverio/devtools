@@ -62,3 +62,5 @@ export const REPLAY_TITLE =
   "Rerun this test with this baseline's recorded network responses, so a difference cannot come from them"
 export const ORDERED_REPLAY_TITLE =
   "Rerun this test with this baseline's recorded network responses, released with its timers in the order its page saw them, so neither the data nor their order can differ"
+export const STRICT_REPLAY_TITLE =
+  'Replay this baseline in its recorded order and check every step against it: what the page looked like before each event and command, and what it did between them. Stops checking at the first difference and shows where'

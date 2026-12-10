@@ -7,6 +7,7 @@ import {
   DRIVER_ACTIVITY_MAX_HOLD_MS,
   isDriverBusy,
   isInputDispatchInFlight,
+  prepareOrderedReplay,
   rememberReadValue,
   secretRedactor,
   selectorForReadValue
@@ -110,6 +111,7 @@ vi.mock('@wdio/devtools-core', async (importOriginal) => {
     ...actual,
     startNetworkReplay: vi.fn().mockResolvedValue(undefined),
     stopNetworkReplay: vi.fn().mockResolvedValue(undefined),
+    prepareOrderedReplay: vi.fn().mockResolvedValue(undefined),
     encodeToVideo: vi.fn().mockResolvedValue(undefined),
     finalizeScreencast: vi.fn(async (opts: any) => {
       await opts.recorder.stop()
@@ -204,6 +206,17 @@ describe('DevtoolsService - Internal Command Filtering', () => {
       })
       expect(true).toBe(true)
     })
+  })
+
+  it('sends a strict replay’s divergence to the dashboard', async () => {
+    await service.before({} as any, [], mockBrowser)
+    const report = vi.mocked(prepareOrderedReplay).mock.calls.at(-1)?.[2]
+    const divergence = { check: 'dom' as const, message: 'differs' }
+    report?.(divergence)
+    expect(mockSessionCapturerInstance.sendUpstream).toHaveBeenCalledWith(
+      'replayDivergence',
+      divergence
+    )
   })
 
   describe('getSnapshot command', () => {

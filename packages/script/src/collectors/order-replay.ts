@@ -6,7 +6,13 @@ import {
   type OrderReplayStep
 } from '@wdio/devtools-shared'
 
-import { keepReal, ownSetTimeout, unwrapped } from '../own-clock.js'
+import {
+  keepReal,
+  ownCancelFrame,
+  ownClearTimeout,
+  ownSetTimeout,
+  unwrapped
+} from '../own-clock.js'
 
 /** How long the page waits to see an answer or input released to it before it reports it missing. */
 const SEEN_WITHIN_MS = 1500
@@ -72,6 +78,8 @@ export class OrderReplay {
   #frames = new Map<number, HeldTimer>()
   #frameMade = new Map<unknown, number>()
   readonly #doc = Math.round(performance.timeOrigin)
+  /** Where `Date` counts from: this document's start, then the recorded document's once a step names it. */
+  #epoch = performance.timeOrigin
   #clock = 0
   /** Body reads started so far, and those still pending by their number: a step waits only for reads it caused. */
   #readsStarted = 0
@@ -80,6 +88,8 @@ export class OrderReplay {
   #readsMark = 0
   #answers = new Set<string>()
   #inputs = 0
+  /** The page's own record of each event it saw, by what a step names it by, for the step to report back. */
+  #records = new Map<string, OrderEvent>()
 
   constructor() {
     this.#pinClock()
@@ -162,19 +172,34 @@ export class OrderReplay {
     }
     const entry = held.get(made)
     if (entry?.fallback !== undefined) {
-      unwrapped(window.clearTimeout).call(window, entry.fallback)
+      ownClearTimeout(entry.fallback)
     }
     held.delete(made)
     byId.delete(id)
     return true
   }
 
-  sawAnswer(method: string, url: string, call: number): void {
-    this.#answers.add(answerKey(method, url, call))
+  /** The recorder numbered an event the page saw: an answer or input a step waits for, or a timer or frame it fired. */
+  saw(event: OrderEvent): void {
+    this.#records.set(this.#stepKey(event, this.#inputs), event)
+    if (event.kind === 'input') {
+      this.#inputs++
+    } else if (event.kind === 'answer' || event.kind === 'answer-failed') {
+      this.#answers.add(
+        answerKey(event.method ?? 'GET', event.url ?? '', event.call ?? 0)
+      )
+    }
   }
 
-  sawInput(): void {
-    this.#inputs++
+  /** How a step names an event: an answer by its request and call, an input by its place, a timer or frame by `made`. */
+  #stepKey(event: OrderEvent, nth: number): string {
+    if (event.kind === 'input') {
+      return `input ${nth}`
+    }
+    if (event.kind === 'answer' || event.kind === 'answer-failed') {
+      return answerKey(event.method ?? 'GET', event.url ?? '', event.call ?? 0)
+    }
+    return `${event.kind} ${event.made ?? -1}`
   }
 
   /** One step the replay asks for; see `OrderReplayStep`. A step for another document does nothing. */
@@ -185,7 +210,7 @@ export class OrderReplay {
     doc
   }: OrderReplayStep): Promise<OrderReplayResult> {
     const own = this.#doc
-    if (doc !== undefined && doc !== own) {
+    if ((doc !== undefined && doc !== own) || !event) {
       return { seen: false, settled: false, doc: own }
     }
     this.#moveClock(event)
@@ -200,16 +225,27 @@ export class OrderReplay {
       step === 'fire'
         ? await this.#fire(event)
         : await this.#seen(event, nth ?? 0)
+    // Read before settling: a repeating timer's fallback may fire again meanwhile and replace its record.
+    const record = seen
+      ? this.#records.get(this.#stepKey(event, nth ?? 0))
+      : undefined
+    const settled = seen ? await this.#settle(this.#readsMark) : false
     return {
       seen,
-      settled: seen ? await this.#settle(this.#readsMark) : false,
-      doc: own
+      settled,
+      doc: own,
+      ...(record?.dom ? { dom: record.dom } : {}),
+      ...(record?.effects ? { effects: record.effects } : {})
     }
   }
 
   #moveClock(event: OrderEvent): void {
     if (Number.isFinite(event.t) && event.t > this.#clock) {
       this.#clock = event.t
+    }
+    // The recorded document's start: Date then reads what the recorded page read at the same event.
+    if (Number.isFinite(event.doc) && event.doc > 0) {
+      this.#epoch = event.doc
     }
   }
 
@@ -224,7 +260,7 @@ export class OrderReplay {
     if (event.kind === 'frame') {
       this.cancelFrame(held.id)
     } else if (held.repeat) {
-      unwrapped(window.clearTimeout).call(window, held.fallback)
+      ownClearTimeout(held.fallback)
       this.#armFallback(this.#timers, this.#timerMade, event.made ?? -1, held)
     } else {
       this.clearTimer(held.id)
@@ -283,24 +319,23 @@ export class OrderReplay {
   #reserveTimerId(): number {
     // An id the browser handed out and will not hand out again in this document.
     const id = ownSetTimeout(() => {}, 0)
-    unwrapped(window.clearTimeout).call(window, id)
+    ownClearTimeout(id)
     return id
   }
 
   #reserveFrameId(): number {
     const real = unwrapped(window.requestAnimationFrame)
     const id = real.call(window, () => {})
-    unwrapped(window.cancelAnimationFrame).call(window, id)
+    ownCancelFrame(id)
     return id
   }
 
   #pinClock(): void {
     const realPerformanceNow = performance.now
     const realDate = Date
-    const origin = performance.timeOrigin
     const pinnedNow = () => this.#clock
     performance.now = keepReal(pinnedNow, realPerformanceNow)
-    const pinnedEpoch = () => Math.floor(origin + this.#clock)
+    const pinnedEpoch = () => Math.floor(this.#epoch + this.#clock)
     // Called with `new`: a Date at the pinned time, or the date asked for; called plainly: its string, as Date() is.
     function PinnedDate(this: unknown, ...args: unknown[]) {
       if (!new.target) {

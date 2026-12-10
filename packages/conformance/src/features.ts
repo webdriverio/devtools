@@ -393,6 +393,17 @@ export const FEATURES = [
     }
   },
   {
+    id: 'strict-replay',
+    name: 'Strict replay: report where a replay left its recording',
+    tables: ['readme-dashboard', 'cross-framework'],
+    cells: {
+      'devtools-service': covered(`${WDIO}index.test.ts`),
+      'selenium-devtools': unsupported(REASONS.ORDER_REPLAY_NEEDS_PLACEMENT),
+      'nightwatch-devtools': unsupported(REASONS.ORDER_REPLAY_NEEDS_PLACEMENT),
+      'selenium-devtools-py': unsupported(REASONS.PYTHON_NO_ORDER)
+    }
+  },
+  {
     id: 'dashboard-window',
     name: 'Dashboard window opens by itself in live mode, and can be turned off',
     tables: ['readme-dashboard', 'cross-framework'],

@@ -25,6 +25,13 @@ export const ownSetTimeout = (callback: () => void, delay: number): number =>
 export const ownFrame = (callback: FrameRequestCallback): number =>
   unwrapped(window.requestAnimationFrame).call(window, callback)
 
+/** The real `clearTimeout` and `cancelAnimationFrame`, for the collector's own: a clear is something the page did. */
+export const ownClearTimeout = (id: number | undefined): void =>
+  unwrapped(window.clearTimeout).call(window, id)
+
+export const ownCancelFrame = (id: number): void =>
+  unwrapped(window.cancelAnimationFrame).call(window, id)
+
 // An ordered replay pins the page's clock and seeds its randomness (`OrderRecorder`); the collector's own timestamps
 // and ids stay real. Read through `unwrapped`, so a collector bundle evaluated after the pin still reads the real ones.
 

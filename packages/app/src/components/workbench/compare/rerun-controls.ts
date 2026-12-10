@@ -1,7 +1,11 @@
 import { html, nothing } from 'lit'
 import { replaysInOrder, type PreservedAttempt } from '@wdio/devtools-shared'
 import { requestBaselineRerun } from '../../../controller/baseline-api.js'
-import { ORDERED_REPLAY_TITLE, REPLAY_TITLE } from './constants.js'
+import {
+  ORDERED_REPLAY_TITLE,
+  REPLAY_TITLE,
+  STRICT_REPLAY_TITLE
+} from './constants.js'
 import { rerunVerdict } from './rerun-verdict.js'
 
 /** Which rerun the latest run was launched as, where it cannot be rerun from (the pop-out). */
@@ -19,9 +23,15 @@ function renderLatestKind(replayed: boolean) {
       >`
 }
 
+/** Which rerun a button launches: a replay (strict or not) or a live rerun. */
+interface RerunKind {
+  replay: boolean
+  strict?: boolean
+}
+
 function rerunButton(
   testUid: string,
-  replay: boolean,
+  kind: RerunKind,
   active: boolean,
   label: string,
   title: string
@@ -29,17 +39,17 @@ function rerunButton(
   return html`<button
     class="action rerun ${active ? 'active' : ''}"
     aria-pressed="${active}"
-    @click="${() => requestBaselineRerun({ testUid, replay })}"
+    @click="${() => requestBaselineRerun({ testUid, ...kind })}"
     title="${title}"
   >
     ${label}
   </button>`
 }
 
-// The pair shows which way the latest run went, and each reruns that way again.
+// The buttons show which way the latest run went, and each reruns that way again. Strict needs the recorded order.
 function renderRerunButtons(
   testUid: string,
-  replayed: boolean,
+  latest: { replayed: boolean; strict: boolean },
   inOrder: boolean
 ) {
   return html`
@@ -50,15 +60,26 @@ function renderRerunButtons(
     >
       ${rerunButton(
         testUid,
-        true,
-        replayed,
+        { replay: true },
+        latest.replayed && !latest.strict,
         'Replay network',
         inOrder ? ORDERED_REPLAY_TITLE : REPLAY_TITLE
       )}
+      ${
+        inOrder
+          ? rerunButton(
+              testUid,
+              { replay: true, strict: true },
+              latest.replayed && latest.strict,
+              'Replay strict',
+              STRICT_REPLAY_TITLE
+            )
+          : nothing
+      }
       ${rerunButton(
         testUid,
-        false,
-        !replayed,
+        { replay: false },
+        !latest.replayed,
         'Rerun live',
         'Rerun this test against the live server and compare it with this baseline'
       )}
@@ -77,6 +98,7 @@ export function renderRerunBar(
   testUid: string | undefined
 ) {
   const replayed = baseline.networkReplayed === true
+  const strict = replayed && baseline.networkReplayStrict === true
   const inOrder = replaysInOrder(baseline)
   const verdict = rerunVerdict(
     baseline.rerunOutcomes,
@@ -88,7 +110,7 @@ export function renderRerunBar(
       <span class="rerun-label">Latest run</span>
       ${
         testUid
-          ? renderRerunButtons(testUid, replayed, inOrder)
+          ? renderRerunButtons(testUid, { replayed, strict }, inOrder)
           : renderLatestKind(replayed)
       }
     </div>

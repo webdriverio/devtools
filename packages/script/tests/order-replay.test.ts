@@ -89,7 +89,9 @@ describe('OrderReplay', () => {
     ).toEqual({
       seen: true,
       settled: true,
-      doc: Math.round(performance.timeOrigin)
+      doc: Math.round(performance.timeOrigin),
+      dom: expect.any(String),
+      effects: ['timer 0 ms', 'timer 0 ms']
     })
     expect(fired).toEqual(['second'])
     expect(order.getArtifacts()).toEqual([
@@ -130,7 +132,8 @@ describe('OrderReplay', () => {
       event: event({ kind: 'answer', t: 120 })
     })
     expect(performance.now()).toBe(120)
-    expect(Date.now()).toBe(Math.floor(performance.timeOrigin + 120))
+    // On the recorded document's clock: its start (the event's doc) plus the event's time.
+    expect(Date.now()).toBe(DOC + 120)
     expect(new Date().getTime()).toBe(Date.now())
     expect(new Date(5).getTime()).toBe(5)
     expect(new Date() instanceof Date).toBe(true)
@@ -163,7 +166,7 @@ describe('OrderReplay', () => {
     const reading = new Response('{"name":"Ada"}').json().then(() => {
       handled = true
     })
-    replay.sawAnswer('GET', 'http://127.0.0.1/user', 0)
+    replay.saw(answer)
     expect(await replay.run({ step: 'settle', event: answer })).toMatchObject({
       seen: true,
       settled: true
@@ -192,7 +195,14 @@ describe('OrderReplay', () => {
       step: 'expect',
       event: event({ kind: 'answer', url: 'http://127.0.0.1/a', call: 0 })
     })
-    replay.sawAnswer('GET', 'http://127.0.0.1/a', 0)
+    replay.saw(
+      event({
+        kind: 'answer',
+        method: 'GET',
+        url: 'http://127.0.0.1/a',
+        call: 0
+      })
+    )
     expect(
       await replay.run({
         step: 'settle',
@@ -232,8 +242,87 @@ describe('OrderReplay', () => {
       event: event({ kind: 'input' }),
       nth: 1
     })
-    replay.sawInput()
-    replay.sawInput()
-    expect((await pending).seen).toBe(true)
+    replay.saw(event({ kind: 'input', seq: 1 }))
+    replay.saw(event({ kind: 'input', seq: 2, dom: 'abc:1' }))
+    expect(await pending).toMatchObject({ seen: true, dom: 'abc:1' })
+  })
+})
+
+describe('the replay’s clock', () => {
+  it('reads the recorded page’s date once a step names its document', async () => {
+    const replay = new OrderReplay()
+    new OrderRecorder(replay)
+    const recordedStart = Date.UTC(2026, 11, 10, 9, 30)
+    await replay.run({
+      step: 'expect',
+      event: event({ doc: recordedStart, t: 1500, kind: 'answer', url: 'u' })
+    })
+    expect(Date.now()).toBe(recordedStart + 1500)
+    expect(new Date().toISOString()).toBe('2026-12-10T09:30:01.500Z')
+  })
+})
+
+describe('a strict replay’s footprint', () => {
+  const ownDoc = () => Math.round(performance.timeOrigin)
+
+  it('stamps each event with the page as the events before it left it, and what the page did since', () => {
+    document.body.innerHTML = '<p id="greeting"></p>'
+    const order = new OrderRecorder()
+    window.setTimeout(() => {}, 150)
+    order.answered('GET', order.callOf('GET', '/user'), true)
+    const [answer] = order.getArtifacts()
+    expect(answer.effects).toEqual([
+      'timer 150 ms',
+      `request GET ${new URL('/user', document.baseURI).href}`
+    ])
+    const before = answer.dom
+    document.getElementById('greeting')!.textContent = 'Hello Ada'
+    order.answered('GET', order.callOf('GET', '/settings'), true)
+    const settings = order.getArtifacts()[1]
+    expect(settings.dom).toMatch(/^[0-9a-f]{8}:\d+$/)
+    expect(settings.dom).not.toBe(before)
+  })
+
+  it('places a command with the page as it is, the same for the same page', () => {
+    document.body.innerHTML = '<p>same</p>'
+    const first = new OrderRecorder().mark().dom
+    expect(first).toBeDefined()
+    expect(new OrderRecorder().mark().dom).toBe(first)
+  })
+
+  it('leaves the collector’s own ref attributes out of the hash', () => {
+    document.body.innerHTML = '<p data-wdio-ref="3">same</p>'
+    const stamped = new OrderRecorder().mark().dom
+    document.body.innerHTML = '<p data-wdio-ref="41">same</p>'
+    expect(new OrderRecorder().mark().dom).toBe(stamped)
+  })
+
+  it('notes a cleared timer in a recorded run too', () => {
+    const order = new OrderRecorder()
+    window.clearTimeout(window.setTimeout(() => {}, 10))
+    order.answered('GET', order.callOf('GET', '/a'), true)
+    expect(order.getArtifacts()[0].effects).toEqual([
+      'timer 10 ms',
+      'cleared a timer',
+      `request GET ${new URL('/a', document.baseURI).href}`
+    ])
+  })
+
+  it('reports the page now for a state step, and nothing for another document', async () => {
+    document.body.innerHTML = '<p>now</p>'
+    const order = new OrderRecorder(new OrderReplay())
+    const state = await order.replay({ step: 'state', doc: ownDoc() })
+    expect(state).toEqual({
+      seen: true,
+      settled: true,
+      doc: ownDoc(),
+      dom: order.mark().dom
+    })
+    expect(await order.replay({ step: 'state', doc: ownDoc() + 1 })).toEqual({
+      seen: false,
+      settled: false,
+      doc: ownDoc()
+    })
+    expect(new OrderRecorder().replay({ step: 'state' })).toBeNull()
   })
 })

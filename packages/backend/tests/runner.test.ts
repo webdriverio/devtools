@@ -193,6 +193,38 @@ describe('TestRunner', () => {
       }
     })
 
+    it('asks for a strict replay only with a replay, and never passes an inherited one on', async () => {
+      vi.mocked(spawn).mockReturnValue(mockChild)
+      process.env[REUSE_ENV.REPLAY_STRICT] = '1'
+      const payload: RunnerRequestBody = {
+        uid: 'tests/test_a.py::test_two',
+        entryType: 'test',
+        devtoolsHost: 'localhost',
+        devtoolsPort: 3000,
+        rerunCommand: `python -m pytest ${RERUN_SLOT.testId}`
+      }
+      try {
+        for (const [extra, expected] of [
+          [{ replayFrom: payload.uid, replayStrict: true }, '1'],
+          [{ replayFrom: payload.uid }, undefined],
+          [{ replayStrict: true }, undefined]
+        ] as const) {
+          vi.mocked(spawn).mockClear()
+          const run = testRunner.run({ ...payload, ...extra })
+          await new Promise((resolve) => setTimeout(resolve, 10))
+          const env = vi.mocked(spawn).mock.calls[0][2]?.env as Record<
+            string,
+            string
+          >
+          expect(env[REUSE_ENV.REPLAY_STRICT]).toBe(expected)
+          testRunner.stop()
+          await run.catch(() => {})
+        }
+      } finally {
+        delete process.env[REUSE_ENV.REPLAY_STRICT]
+      }
+    })
+
     it('should handle spawn errors', async () => {
       const errorChild = createMockChild(false, true)
       vi.mocked(spawn).mockReturnValue(errorChild)

@@ -85,3 +85,39 @@ describe('rerunVerdict after a replay in the recorded order', () => {
     )
   })
 })
+
+describe('rerunVerdict after a strict replay', () => {
+  const divergence = {
+    check: 'dom' as const,
+    message: 'The page after answer GET /user differs from the recording'
+  }
+
+  it('says where the replay left the recording in place of a reading, for any baseline', () => {
+    const outcomes = {
+      replayed: { ...failed, strict: true, divergence },
+      live: passed
+    }
+    for (const state of ['failed', 'passed'] as const) {
+      expect(rerunVerdict(outcomes, state, true)).toBe(
+        `Left the recording when replayed strictly: ${divergence.message}. Its pass or fail is not a reading of this baseline.`
+      )
+    }
+  })
+
+  it('says a strict replay followed the recording beside its reading', () => {
+    expect(
+      rerunVerdict(
+        { replayed: { ...failed, strict: true }, live: passed },
+        'failed',
+        true
+      )
+    ).toMatch(
+      /caused it\. The strict replay followed the recording at every check\.$/
+    )
+    expect(
+      rerunVerdict({ replayed: { ...failed, strict: true } }, 'failed', true)
+    ).toBe(
+      'Failed when replayed. The strict replay followed the recording at every check. Rerun live to see whether the recorded data or its order caused it.'
+    )
+  })
+})

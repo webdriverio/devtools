@@ -38,12 +38,23 @@ export interface OrderEvent {
   /** An input event's type (`click`, `keydown`, `input`, `change`, `submit`) and a short description of its target. */
   input?: string
   target?: string
+  /** What the page looked like just before it saw the event (`orderDomHash`): the state the events before it left. Not
+   *  taken for an animation frame, which can come every 16 ms; the next other event or command covers it. */
+  dom?: string
+  /** What the page did since the event before it in its document (`OrderEffect` descriptions, in order): the requests
+   *  it made and the timers and frames it asked for or cleared. Absent when it did none of those. */
+  effects?: string[]
 }
+
+/** Effects kept per event: a page busier than this between two events is compared on the first ones and their count. */
+export const MAX_ORDER_EFFECTS = 32
 
 /** Where a command fell in its page's order: after the event numbered `seq` of document `doc` (0: before any). */
 export interface PageSeq {
   doc: number
   seq: number
+  /** What the page looked like when the command was placed (`orderDomHash`); a strict replay compares it. */
+  dom?: string
 }
 
 /** The declaration put ahead of the collector source when `recordOrder` is on. */
@@ -114,10 +125,12 @@ export function orderReplayPreload(): string {
  * - `expect`: an answer is about to be released; the page's clock moves to the event's time.
  * - `fire`: run the held timer or frame callback the event names, then wait for the page to settle.
  * - `settle`: wait until the page has seen the event (an answer, an input) and no handler is still reading a body.
+ * - `state`: report what the page looks like now (`dom`), for a strict replay to compare before a command.
  */
 export interface OrderReplayStep {
-  step: 'expect' | 'fire' | 'settle'
-  event: OrderEvent
+  step: 'expect' | 'fire' | 'settle' | 'state'
+  /** The event the step releases; a `state` step reads the page as it is and takes none. */
+  event?: OrderEvent
   /** For an input: which input of its document it is, 0 for the first. */
   nth?: number
   /** The replay's own document the step is for (its `doc` as the page reports it); a page in another does nothing. */
@@ -130,6 +143,9 @@ export interface OrderReplayResult {
   seen: boolean
   settled: boolean
   doc: number
+  /** The page's own record of the event it saw (its `dom` and `effects`), or for a `state` step the page now (`dom`). */
+  dom?: string
+  effects?: string[]
 }
 
 /** The page call each replay step makes: the collector's answer, or null when no replaying collector is there. */
@@ -146,11 +162,65 @@ export function isOrderReplayResult(
     candidate !== null &&
     typeof candidate.seen === 'boolean' &&
     typeof candidate.settled === 'boolean' &&
-    Number.isFinite(candidate.doc)
+    Number.isFinite(candidate.doc) &&
+    (candidate.dom === undefined || typeof candidate.dom === 'string') &&
+    (candidate.effects === undefined ||
+      (Array.isArray(candidate.effects) &&
+        candidate.effects.every((effect) => typeof effect === 'string')))
   )
 }
 
 /** Where an event falls in a run: documents in the order they started, then the event's place in its document. */
 export function compareOrderPlace(a: PageSeq, b: PageSeq): number {
   return a.doc === b.doc ? a.seq - b.seq : a.doc - b.doc
+}
+
+/**
+ * A hash of what a page shows, for a strict replay to compare with its recording: FNV-1a over the document's markup,
+ * without the ref attribute (`refAttr`) the collector stamps, whose numbers depend on when it ran.
+ */
+export function orderDomHash(markup: string, refAttr: string): string {
+  const text = markup
+    .split(` ${refAttr}="`)
+    .map((part, index) =>
+      index === 0 ? part : part.slice(part.indexOf('"') + 1)
+    )
+    .join('')
+  let hash = 0x811c9dc5
+  for (let i = 0; i < text.length; i++) {
+    hash ^= text.charCodeAt(i)
+    hash = Math.imul(hash, 0x01000193)
+  }
+  return `${(hash >>> 0).toString(16).padStart(8, '0')}:${text.length}`
+}
+
+/** Which check a strict replay stopped at: what the page looked like, what it did, or an event it never saw. */
+export type ReplayDivergenceCheck = 'dom' | 'effects' | 'event'
+
+/** Where a strict replay left its recording, as the rerun reports it to the dashboard (`REPLAY_DIVERGENCE_SCOPE`). */
+export interface ReplayDivergence {
+  check: ReplayDivergenceCheck
+  /** What differed and where, in a sentence: "The page after answer GET /user differs from the recording". */
+  message: string
+}
+
+/** The upstream scope a strict replay reports its first divergence under. */
+export const REPLAY_DIVERGENCE_SCOPE = 'replayDivergence'
+
+const DIVERGENCE_CHECKS: ReadonlySet<string> = new Set<ReplayDivergenceCheck>([
+  'dom',
+  'effects',
+  'event'
+])
+
+/** Whether a worker's message is a `ReplayDivergence`: it crosses the socket untyped, so it is checked, not cast. */
+export function isReplayDivergence(value: unknown): value is ReplayDivergence {
+  const candidate = value as Partial<ReplayDivergence> | null
+  return (
+    typeof candidate === 'object' &&
+    candidate !== null &&
+    typeof candidate.message === 'string' &&
+    typeof candidate.check === 'string' &&
+    DIVERGENCE_CHECKS.has(candidate.check)
+  )
 }

@@ -240,20 +240,23 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
       return
     }
     // Read before the preserve replaces it: Compare's Rerun live, chosen last, keeps this test's reruns live.
-    const replay = this.baselines?.get(detail.uid)?.networkReplayed !== false
+    const previous = this.baselines?.get(detail.uid)
+    const replay = previous?.networkReplayed !== false
+    const strict = replay && previous?.networkReplayStrict === true
     // Snapshot the current run BEFORE the rerun clears live data.
     if (!(await preserveRun(detail))) {
       return
     }
     this.#showComparison(detail.uid)
     // Rerun the failure as it happened: with its recorded network, or live when this browser can be served none of it.
-    this.#rerunAgainstBaseline(detail, replay, replay)
+    this.#rerunAgainstBaseline(detail, replay, replay, strict)
   }
 
   /** From Compare: rerun a preserved test against its existing baseline, live or with its recorded network. */
   #handleBaselineRerun = (event: Event): void => {
-    const { testUid, replay } = (event as CustomEvent<BaselineRerunDetail>)
-      .detail
+    const { testUid, replay, strict } = (
+      event as CustomEvent<BaselineRerunDetail>
+    ).detail
     const entry = this.suites && findEntry(this.#allEntries(), testUid)
     if (!entry) {
       notifyApp('This test is no longer in the run, so it cannot be rerun.')
@@ -264,7 +267,7 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
       this.#surfaceCapabilityWarning(detail)
       return
     }
-    this.#rerunAgainstBaseline(detail, replay)
+    this.#rerunAgainstBaseline(detail, replay, false, strict)
   }
 
   /** Selects the preserved test, the one Compare renders, and opens Compare as soon as its baseline shows it. */
@@ -290,7 +293,8 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
   #rerunAgainstBaseline(
     detail: TestRunDetail,
     replay: boolean,
-    liveIfNothingToReplay = false
+    liveIfNothingToReplay = false,
+    strict = false
   ): void {
     this.dispatchEvent(
       new CustomEvent<TestRunRequest>('app-test-run', {
@@ -299,6 +303,7 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
           preserveBaseline: true,
           // Set either way: the live fallback is handed the refused replay's detail.
           replayFrom: replay ? detail.uid : undefined,
+          replayStrict: replay && strict ? true : undefined,
           liveIfNothingToReplay: replay && liveIfNothingToReplay
         },
         bubbles: true,

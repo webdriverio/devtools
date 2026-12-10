@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Literal, Optional, TypedDict, Union
 
-__all__ = ['AccessibilityNode', 'ActionSnapshot', 'BaselineClearedWsPayload', 'BaselineResponsesResponse', 'BaselineSavedWsPayload', 'ClearExecutionDataWsPayload', 'CommandLog', 'CommandLogPoint', 'ConsoleLog', 'DeviceInfo', 'DocumentInfo', 'DocumentInfoDocumentInfo', 'DocumentInfoHeaders', 'ElementScriptsResponse', 'Metadata', 'NetworkRequest', 'NetworkRequestResponse', 'NetworkTimings', 'OrderEvent', 'OrderedCommand', 'PageResource', 'PageScriptsResponse', 'PageSeq', 'PerformanceData', 'PerformanceDataNavigation', 'PerformanceDataNavigationTiming', 'PerformanceDataResources', 'PreservedAttempt', 'PreservedAttemptTest', 'PreservedAttemptWindow', 'PreservedStep', 'ReplaceCommandWsPayload', 'ReplayOrder', 'ReplayResponse', 'RerunOutcome', 'RerunOutcomes', 'ResourceReRead', 'ScreencastFrame', 'ScreencastInfo', 'SerializedError', 'SuiteStats', 'TestError', 'TestErrorMatcherResult', 'TestStats', 'TestStoppedWsPayload', 'TraceExportRequest', 'TraceExportResult', 'TraceMutation', 'Viewport']
+__all__ = ['AccessibilityNode', 'ActionSnapshot', 'BaselineClearedWsPayload', 'BaselineResponsesResponse', 'BaselineSavedWsPayload', 'ClearExecutionDataWsPayload', 'CommandLog', 'CommandLogPoint', 'ConsoleLog', 'DeviceInfo', 'DocumentInfo', 'DocumentInfoDocumentInfo', 'DocumentInfoHeaders', 'ElementScriptsResponse', 'Metadata', 'NetworkRequest', 'NetworkRequestResponse', 'NetworkTimings', 'OrderEvent', 'OrderedCommand', 'PageResource', 'PageScriptsResponse', 'PageSeq', 'PerformanceData', 'PerformanceDataNavigation', 'PerformanceDataNavigationTiming', 'PerformanceDataResources', 'PreservedAttempt', 'PreservedAttemptTest', 'PreservedAttemptWindow', 'PreservedStep', 'ReplaceCommandWsPayload', 'ReplayDivergence', 'ReplayOrder', 'ReplayResponse', 'RerunOutcome', 'RerunOutcomes', 'ResourceReRead', 'ScreencastFrame', 'ScreencastInfo', 'SerializedError', 'SuiteStats', 'TestError', 'TestErrorMatcherResult', 'TestStats', 'TestStoppedWsPayload', 'TraceExportRequest', 'TraceExportResult', 'TraceMutation', 'Viewport']
 
 
 class _AccessibilityNodeRequired(TypedDict):
@@ -230,6 +230,8 @@ class OrderEvent(_OrderEventRequired, total=False):
     made: float
     input: str
     target: str
+    dom: str
+    effects: List[str]
 
 
 class OrderedCommand(TypedDict):
@@ -256,9 +258,13 @@ class PageScriptsResponse(_PageScriptsResponseRequired, total=False):
     collectorDrainResources: str
 
 
-class PageSeq(TypedDict):
+class _PageSeqRequired(TypedDict):
     doc: float
     seq: float
+
+
+class PageSeq(_PageSeqRequired, total=False):
+    dom: str
 
 
 class PerformanceData(TypedDict, total=False):
@@ -307,6 +313,7 @@ class PreservedAttempt(_PreservedAttemptRequired, total=False):
     orderEvents: List[OrderEvent]
     browserName: str
     networkReplayed: bool
+    networkReplayStrict: bool
     rerunOutcomes: RerunOutcomes
 
 
@@ -345,6 +352,11 @@ class ReplaceCommandWsPayload(TypedDict):
     command: CommandLog
 
 
+class ReplayDivergence(TypedDict):
+    check: Literal['dom', 'effects', 'event']
+    message: str
+
+
 class ReplayOrder(TypedDict):
     events: List[OrderEvent]
     commands: List[OrderedCommand]
@@ -364,9 +376,14 @@ class ReplayResponse(_ReplayResponseRequired, total=False):
     pageLoad: bool
 
 
-class RerunOutcome(TypedDict):
+class _RerunOutcomeRequired(TypedDict):
     status: Literal['passed', 'failed']
     finishedAt: float
+
+
+class RerunOutcome(_RerunOutcomeRequired, total=False):
+    strict: bool
+    divergence: ReplayDivergence
 
 
 class RerunOutcomes(TypedDict, total=False):

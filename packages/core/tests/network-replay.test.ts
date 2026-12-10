@@ -171,6 +171,10 @@ describe('fetchReplayRecording', () => {
     expect(
       (await fetchReplayRecording(log, env, emptyOrder))?.order
     ).toBeUndefined()
+    const strictEnv = { ...env, [REUSE_ENV.REPLAY_STRICT]: '1' }
+    expect(await fetchReplayRecording(log, strictEnv, withOrder)).toMatchObject(
+      { strict: true, order }
+    )
   })
 
   it('lets the run reach the server when the backend has nothing, answers garbage or cannot be reached', async () => {

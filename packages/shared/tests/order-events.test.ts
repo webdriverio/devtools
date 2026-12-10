@@ -9,7 +9,9 @@ import {
   isOrderReplayResult,
   orderReplayPreload,
   replaysInOrder,
-  REPLAY_ORDER_GLOBAL
+  REPLAY_ORDER_GLOBAL,
+  isReplayDivergence,
+  orderDomHash
 } from '../src/order-events.js'
 
 describe('orderRecordingPrelude', () => {
@@ -87,5 +89,48 @@ describe('replaysInOrder', () => {
       replaysInOrder({ commands: [{ pageSeq: { doc: 1, seq: 0 } }] })
     ).toBe(false)
     expect(replaysInOrder({ orderEvents: [event], commands: [{}] })).toBe(false)
+  })
+})
+
+describe('orderDomHash', () => {
+  it('is the same for the same markup and differs when the page does', () => {
+    const page = '<html><body><h1>Hello Ada</h1></body></html>'
+    expect(orderDomHash(page, 'data-wdio-ref')).toMatch(/^[0-9a-f]{8}:\d+$/)
+    expect(orderDomHash(page, 'data-wdio-ref')).toBe(
+      orderDomHash(page, 'data-wdio-ref')
+    )
+    expect(orderDomHash(page.replace('Ada', 'Bob'), 'data-wdio-ref')).not.toBe(
+      orderDomHash(page, 'data-wdio-ref')
+    )
+  })
+
+  it('leaves out the ref attribute, whose numbers depend on when the collector ran', () => {
+    expect(
+      orderDomHash('<p data-wdio-ref="3" id="a">x</p>', 'data-wdio-ref')
+    ).toBe(orderDomHash('<p data-wdio-ref="12" id="a">x</p>', 'data-wdio-ref'))
+    expect(orderDomHash('<p id="a">x</p>', 'data-wdio-ref')).toBe(
+      orderDomHash('<p data-wdio-ref="1" id="a">x</p>', 'data-wdio-ref')
+    )
+  })
+})
+
+describe('isOrderReplayResult with a page footprint', () => {
+  it('accepts a string dom and string effects, and rejects any other shape', () => {
+    const base = { seen: true, settled: true, doc: 1 }
+    expect(isOrderReplayResult({ ...base, dom: 'a:1', effects: ['x'] })).toBe(
+      true
+    )
+    expect(isOrderReplayResult({ ...base, dom: 4 })).toBe(false)
+    expect(isOrderReplayResult({ ...base, effects: 'x' })).toBe(false)
+    expect(isOrderReplayResult({ ...base, effects: [1] })).toBe(false)
+  })
+})
+
+describe('isReplayDivergence', () => {
+  it('accepts a divergence and rejects anything else a worker could send', () => {
+    expect(isReplayDivergence({ check: 'dom', message: 'differs' })).toBe(true)
+    expect(isReplayDivergence({ check: 'colour', message: 'x' })).toBe(false)
+    expect(isReplayDivergence({ check: 'dom' })).toBe(false)
+    expect(isReplayDivergence(null)).toBe(false)
   })
 })
