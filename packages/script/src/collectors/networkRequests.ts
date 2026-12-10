@@ -59,7 +59,9 @@ export class NetworkRequestCollector implements Collector<NetworkRequest> {
         return
       }
       this.#xhrOrder.delete(xhr)
-      this.#order?.answered(ordered.method, ordered, xhr.status !== 0)
+      // A network failure ends with status 0 and no response URL; a successful file read has status 0 too, but a URL.
+      const ok = xhr.status !== 0 || Boolean(xhr.responseURL)
+      this.#order?.answered(ordered.method, ordered, ok)
     })
   }
 

@@ -128,6 +128,29 @@ describe('OrderRecorder: what page code sees', () => {
     ])
   })
 
+  it('records a successful file read, status 0 with a response URL, as answered, and a network failure as failed', () => {
+    const order = new OrderRecorder()
+    new NetworkRequestCollector(order)
+    const done = (url: string, responseURL: string) => {
+      const xhr = new XMLHttpRequest()
+      xhr.open('GET', url)
+      Object.defineProperty(xhr, 'status', { value: 0, configurable: true })
+      xhr.send()
+      Object.defineProperty(xhr, 'readyState', { value: 4, configurable: true })
+      Object.defineProperty(xhr, 'responseURL', {
+        value: responseURL,
+        configurable: true
+      })
+      xhr.dispatchEvent(new Event('readystatechange'))
+    }
+    done('file:///tmp/data.json', 'file:///tmp/data.json')
+    done('http://127.0.0.1/down', '')
+    expect(order.getArtifacts().map((e) => e.kind)).toEqual([
+      'answer',
+      'answer-failed'
+    ])
+  })
+
   it("resolves a relative URL against the document's base, once, when the request is made", () => {
     const base = document.createElement('base')
     base.href = 'http://127.0.0.1/api/'
