@@ -12,8 +12,15 @@ export const RECORD_ORDER_GLOBAL = '__wdioRecordOrder'
  * - `frame`: a `requestAnimationFrame` callback ran.
  * - `input`: an input event (click, key, value change, submit) reached the page.
  */
-export type OrderEventKind =
-  'answer' | 'answer-failed' | 'timer' | 'frame' | 'input'
+export const ORDER_EVENT_KINDS = [
+  'answer',
+  'answer-failed',
+  'timer',
+  'frame',
+  'input'
+] as const
+
+export type OrderEventKind = (typeof ORDER_EVENT_KINDS)[number]
 
 /** One event a page saw, numbered in the order it saw them. */
 export interface OrderEvent {
@@ -64,15 +71,22 @@ export function isPageSeq(value: unknown): value is PageSeq {
   )
 }
 
-const ORDER_EVENT_KINDS: ReadonlySet<string> = new Set<OrderEventKind>([
-  'answer',
-  'answer-failed',
-  'timer',
-  'frame',
-  'input'
-])
+const ORDER_EVENT_KIND_SET: ReadonlySet<string> = new Set(ORDER_EVENT_KINDS)
 
-const OPTIONAL_FIELD_TYPES: Record<string, 'string' | 'number' | 'boolean'> = {
+type JsonTypeOf<V> = V extends string
+  ? 'string'
+  : V extends number
+    ? 'number'
+    : V extends boolean
+      ? 'boolean'
+      : never
+
+/** Every optional `OrderEvent` field and the `typeof` it must have: a new field fails typecheck until it is listed here. */
+const OPTIONAL_FIELD_TYPES: {
+  [
+    K in keyof OrderEvent as object extends Pick<OrderEvent, K> ? K : never
+  ]-?: JsonTypeOf<NonNullable<OrderEvent[K]>>
+} = {
   method: 'string',
   url: 'string',
   call: 'number',
@@ -94,7 +108,7 @@ export function isOrderEvent(value: unknown): value is OrderEvent {
     (candidate.seq as number) >= 1 &&
     Number.isFinite(candidate.t) &&
     typeof candidate.kind === 'string' &&
-    ORDER_EVENT_KINDS.has(candidate.kind) &&
+    ORDER_EVENT_KIND_SET.has(candidate.kind) &&
     Object.entries(OPTIONAL_FIELD_TYPES).every(
       ([field, type]) =>
         candidate[field] === undefined || typeof candidate[field] === type

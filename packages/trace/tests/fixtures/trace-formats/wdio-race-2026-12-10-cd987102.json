@@ -1,5 +1,5 @@
 {
-  "source": "Local headless Chrome run of examples/wdio/mocha race example (wdio.race.conf.ts with mode trace, recordOrder, traceGranularity test) at cd987102, 2026-12-10; a failing run, /settings answered before /user",
+  "source": "Local headless Chrome run of examples/wdio/mocha race example (wdio.race.conf.ts with mode trace, recordOrder, traceGranularity test) at cd987102, 2026-12-10, checkout path rewritten to /workspace/devtools; a failing run, /settings answered before /user",
   "runner": "mocha",
   "browserName": "chrome",
   "commands": {
@@ -40,7 +40,7 @@
     "04889b26c8f8915e5129274bb1d74d7dce0d71a5"
   ],
   "sourceFiles": [
-    "/private/tmp/claude-502/s/768964807773/scratchpad/fx/examples/wdio/mocha/race/racy-page.e2e.ts"
+    "/workspace/devtools/examples/wdio/mocha/race/racy-page.e2e.ts"
   ],
   "transcript": true,
   "inlineScreenshots": 0,

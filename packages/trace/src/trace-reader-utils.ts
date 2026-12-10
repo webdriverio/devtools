@@ -44,23 +44,38 @@ export function parseNdjson(text: string): Record<string, unknown>[] {
 }
 
 /** The `trace.order` lines that are `OrderEvent`s. A line this reader cannot read (a kind a newer writer added, or a
- *  damaged line) is skipped rather than failing the trace: the sequence is an extra, the actions are the trace. */
+ *  damaged line) is skipped rather than failing the trace, with one warning: the sequence is an extra, the actions are the trace. */
 function parseOrderEvents(text: string): OrderEvent[] {
   const events: OrderEvent[] = []
-  for (const line of text.split('\n')) {
-    if (!line.trim()) {
-      continue
+  const lines = text.split('\n').filter((line) => line.trim())
+  let skipped = 0
+  let firstProblem: string | undefined
+  lines.forEach((line, index) => {
+    const problem = orderLineProblem(line)
+    if (typeof problem === 'string') {
+      skipped++
+      firstProblem ??= `line ${index + 1}: ${problem}`
+    } else {
+      events.push(problem)
     }
-    try {
-      const parsed: unknown = JSON.parse(line)
-      if (isOrderEvent(parsed)) {
-        events.push(parsed)
-      }
-    } catch {
-      // Skipped, as above.
-    }
+  })
+  if (skipped) {
+    console.warn(
+      `trace.order: skipped ${skipped} of ${lines.length} lines this reader cannot read (first, ${firstProblem})`
+    )
   }
   return events
+}
+
+/** The line's event, or why it is not one. */
+function orderLineProblem(line: string): OrderEvent | string {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(line)
+  } catch (err) {
+    return err instanceof Error ? err.message : String(err)
+  }
+  return isOrderEvent(parsed) ? parsed : 'not an order event'
 }
 
 /** The `trace.order` sequence a zip carries, as a TraceLog field; nothing when it carries none. */

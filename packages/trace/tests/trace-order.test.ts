@@ -2,7 +2,7 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   TRACE_ZIP_ENTRIES,
   type CommandLog,
@@ -155,8 +155,21 @@ describe('trace.order', () => {
         JSON.stringify(EVENTS[3])
       ].join('\n')
     )
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const data = parseTraceZip(zipSync(entries))
     expect(data.trace.orderEvents).toEqual([EVENTS[0], EVENTS[3]])
+    expect(warn).toHaveBeenCalledOnce()
+    expect(warn.mock.calls[0]![0]).toMatch(
+      /^trace\.order: skipped 3 of 5 lines .*first, line 2: /
+    )
+    warn.mockRestore()
+  })
+
+  it('warns about nothing when every line reads', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    parseTraceZip(await writeZip(capturer(EVENTS, RECORDED)))
+    expect(warn).not.toHaveBeenCalled()
+    warn.mockRestore()
   })
 
   it('drops a placement that is not a page position', async () => {
