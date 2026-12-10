@@ -127,6 +127,31 @@ describe('patchExecuteForOrder', () => {
     expect(order).toEqual(['found', 'mark'])
   })
 
+  it("waits for an element nested in a script's arguments before reading the mark", async () => {
+    configureOrderRecording(true)
+    const order: string[] = []
+    let found!: (element: object) => void
+    const element = new Promise<object>((resolve) => {
+      found = resolve
+    })
+    const { driver } = orderedDriver(
+      vi.fn<ReadMark>(async () => {
+        order.push('mark')
+        return MARK
+      })
+    )
+    const command = {
+      ...named('executeScript'),
+      getParameters: () => ({ script: 'arguments[0].click()', args: [element] })
+    }
+    const sending = inOrderSlot(newOrderSlot(), () => driver.execute(command))
+    await Promise.resolve()
+    order.push('found')
+    found({})
+    await sending
+    expect(order).toEqual(['found', 'mark'])
+  })
+
   it('reads no mark for a command on an open alert, which a page script would dismiss', async () => {
     configureOrderRecording(true)
     const { driver, readMark } = orderedDriver()

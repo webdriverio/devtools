@@ -35,18 +35,30 @@ export function inOrderSlot<T>(slot: OrderSlot | undefined, run: () => T): T {
   return slot ? slots.run(slot, run) : run()
 }
 
+const isThenable = (value: unknown): value is PromiseLike<unknown> =>
+  typeof (value as PromiseLike<unknown> | null)?.then === 'function'
+
+/** Every pending value in a command's parameters, nested too (`executeScript(s, driver.findElement(x))`), as Selenium resolves them all before sending. */
+function pendingIn(
+  value: unknown,
+  seen = new WeakSet<object>()
+): PromiseLike<unknown>[] {
+  if (isThenable(value)) {
+    return [value]
+  }
+  if (!value || typeof value !== 'object' || seen.has(value)) {
+    return []
+  }
+  seen.add(value)
+  return Object.values(value).flatMap((item) => pendingIn(item, seen))
+}
+
 /** An element argument still being found (`findElement(x).click()`): the mark waits for it, or it would be read before the find ends. */
 function elementsFound(command: unknown): Promise<unknown> | undefined {
   const params = (
     command as { getParameters?: () => unknown } | null
   )?.getParameters?.()
-  const pending =
-    params && typeof params === 'object'
-      ? Object.values(params).filter(
-          (value) =>
-            typeof (value as PromiseLike<unknown> | null)?.then === 'function'
-        )
-      : []
+  const pending = pendingIn(params)
   return pending.length > 0 ? Promise.all(pending) : undefined
 }
 
