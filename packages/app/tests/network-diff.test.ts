@@ -255,3 +255,68 @@ describe('positionLabel', () => {
     ).toBe('never finished')
   })
 })
+
+describe('compareNetwork: where requests went and what the failure received', () => {
+  const page = driverRow('https://randomuser.me/', 0, 50, {
+    type: 'document',
+    responseBody: '<html></html>'
+  })
+  const userApi = (password: string) =>
+    driverRow('https://randomuser.me/api/?nat=us', 60, 40, {
+      type: 'xhr',
+      responseBody: JSON.stringify({ results: [{ login: { password } }] })
+    })
+  const ad = driverRow(
+    'https://pagead2.googlesyndication.com/pagead/ads',
+    70,
+    30
+  )
+
+  it('names the host and files another site’s request as third-party', () => {
+    const rows = compareNetwork(
+      { commands: COMMANDS, requests: [page, userApi('playa'), ad] },
+      { commands: COMMANDS, requests: [page, userApi('sunshine'), ad] }
+    )
+    const byKey = new Map(rows.map((row) => [row.key, row]))
+    expect(byKey.get('GET /api/')).toMatchObject({
+      host: 'randomuser.me',
+      thirdParty: false
+    })
+    expect(byKey.get('GET /pagead/ads')).toMatchObject({
+      host: 'pagead2.googlesyndication.com',
+      thirdParty: true
+    })
+  })
+
+  it('puts first the response that holds the value the baseline failed on', () => {
+    const rows = compareNetwork(
+      { commands: COMMANDS, requests: [page, ad, userApi('playa')] },
+      { commands: COMMANDS, requests: [page, ad, userApi('playa')] },
+      'playa'
+    )
+    expect(rows[0]).toMatchObject({
+      key: 'GET /api/',
+      carriesFailureValue: true
+    })
+    expect(rows[0].differences).toEqual([])
+    expect(rows.slice(1).every((row) => !row.carriesFailureValue)).toBe(true)
+  })
+
+  it('takes the page’s site from the URL the test opened when no page load was recorded', () => {
+    const rows = compareNetwork(
+      {
+        commands: [
+          { ...command('url', 0), args: ['https://shop.example.co.uk/'] }
+        ],
+        requests: [
+          driverRow('https://api.example.co.uk/cart', 10, 10),
+          driverRow('https://cdn.other.co.uk/lib.js', 30, 10)
+        ]
+      },
+      { commands: [], requests: [] }
+    )
+    const byHost = new Map(rows.map((row) => [row.host, row.thirdParty]))
+    expect(byHost.get('api.example.co.uk')).toBe(false)
+    expect(byHost.get('cdn.other.co.uk')).toBe(true)
+  })
+})

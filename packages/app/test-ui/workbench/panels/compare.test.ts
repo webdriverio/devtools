@@ -1619,5 +1619,81 @@ describe('wdio-devtools-compare', () => {
         scrolled[scrolled.length - 1]?.getAttribute('data-row-index')
       ).toBe('1')
     })
+
+    describe('reading a data-dependent failure', () => {
+      const page = request('https://randomuser.me/', 0, 10, {
+        type: 'document'
+      })
+      const userApi = (password: string) =>
+        request('https://randomuser.me/api/?nat=us', 20, 30, {
+          type: 'xhr',
+          responseBody: JSON.stringify({ results: [{ login: { password } }] })
+        })
+      const ad = (body: string) =>
+        request('https://pagead2.googlesyndication.com/pagead/ads', 30, 10, {
+          responseBody: body
+        })
+
+      function mountFailure(latestPassword: string): Promise<DevtoolsCompare> {
+        return mountCompare({
+          baselines: baselineMap(
+            preservedAttempt({
+              commands: raceCommands,
+              steps: [],
+              networkRequests: [page, ad('a'), userApi('playa')],
+              test: {
+                state: 'failed',
+                error: {
+                  message:
+                    'expect(received).toMatch(expected)\n\nExpected pattern: /^.{6,}$/\nReceived string:  "playa"'
+                }
+              }
+            })
+          ),
+          selectedTestUid: SELECTED_UID,
+          liveCommands: raceCommands,
+          liveRequests: [page, ad('b'), userApi(latestPassword)]
+        })
+      }
+
+      it('lists first, even under Differences only, the response holding the value the baseline failed on', async () => {
+        const panel = await mountFailure('playa')
+        await showDifferencesOnly(panel)
+
+        const [row] = networkRows(panel)
+        expect(text(shadow(row, 'code'))).toBe('GET /api/')
+        expect(text(shadow(row, '.net-host'))).toBe('randomuser.me')
+        expect(texts(row, MARKER)).toEqual(['has "playa"'])
+      })
+
+      it('folds requests to other sites under their own summary', async () => {
+        const panel = await mountFailure('sunshine')
+
+        const folded = shadow(panel, '.net-third-party')
+        expect(folded).not.toBeNull()
+        expect(texts(folded!, NETWORK_SUMMARY)).toEqual(['1 differ · 0 match'])
+        expect(texts(folded!, 'code')).toEqual(['GET /pagead/ads'])
+        expect(text(shadow(panel, NETWORK_SUMMARY))).toBe('1 differ · 1 match')
+      })
+
+      it('opens both response bodies with the changed line marked when a request is clicked', async () => {
+        const panel = await mountFailure('sunshine')
+        const [row] = networkRows(panel)
+        shadow<HTMLButtonElement>(row, 'button.net-key')?.click()
+        await settle(panel)
+
+        const bodies = shadowAll(row, '.net-body')
+        expect(bodies).toHaveLength(2)
+        expect(texts(bodies[0], '.net-line.changed')).toEqual([
+          '"password": "playa"'
+        ])
+        expect(texts(bodies[1], '.net-line.changed')).toEqual([
+          '"password": "sunshine"'
+        ])
+        expect(texts(bodies[0], '.net-line.carries')).toEqual([
+          '"password": "playa"'
+        ])
+      })
+    })
   })
 })

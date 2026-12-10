@@ -17,6 +17,12 @@ export interface NetworkComparison {
   baseline?: SideRequest
   latest?: SideRequest
   differences: NetworkDifference[]
+  /** The host the request went to, for display: the key leaves it out because a test server's port changes per run. */
+  host?: string
+  /** Sent to another site than the page under test's (ads, analytics, fonts). */
+  thirdParty: boolean
+  /** The baseline's response holds the value its failed assertion received. */
+  carriesFailureValue: boolean
 }
 
 /** A request and its cross-run key; a page row that had a driver twin takes the twin's absolute key. */
