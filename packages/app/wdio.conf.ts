@@ -21,6 +21,7 @@ import { createRequire } from 'node:module'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import { localFavicon } from './component-test-favicon.js'
 import appViteConfig from './vite.config.js'
 
 const appDir = path.dirname(fileURLToPath(import.meta.url))
@@ -163,6 +164,7 @@ const appAlias = appViteConfig.resolve?.alias as Record<string, string>
 
 const viteConfig = {
   ...appViteConfig,
+  plugins: [...(appViteConfig.plugins ?? []), localFavicon()],
   resolve: {
     ...appViteConfig.resolve,
     alias: { ...appAlias, ...cjsDepAliases() }
