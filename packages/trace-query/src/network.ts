@@ -35,10 +35,10 @@ export function rowFields(
   const maxChars = Math.min(MAX_LIST_TEXT_CHARS, cut)
   const shortText = (text: string, textKind: 'method' | 'status-text') =>
     returnedText(text, { state, kind: textKind, maxChars })
+  // The browser's reason says why a request failed; a cancelled 200 still carries 'OK' as its status text.
+  const reason = request.error || request.statusText
   const statusText =
-    kind === 'error' && request.statusText
-      ? shortText(request.statusText, 'status-text')
-      : undefined
+    kind === 'error' && reason ? shortText(reason, 'status-text') : undefined
   return {
     id: request.id,
     startMs: sinceStart(state.data, request.startTime),
@@ -70,11 +70,12 @@ function listedRow(
   }
 }
 
+/** A request with no end was still in flight when the trace was written, so it overlaps every later window. */
 function overlaps(request: NetworkRequest, range: TimeRange | undefined) {
   return (
     !range ||
     (request.startTime <= range.to &&
-      (request.endTime ?? request.startTime) >= range.from)
+      (request.endTime ?? Number.POSITIVE_INFINITY) >= range.from)
   )
 }
 

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { MAX_BODY_BYTES, MAX_LIST_TEXT_CHARS } from '../src/constants.js'
+import { traceErrors } from '../src/errors.js'
 import { traceNetwork } from '../src/network.js'
 import { traceNetworkRequest } from '../src/network-request.js'
 import { traceStateOf } from '../src/open-trace.js'
@@ -9,7 +10,8 @@ import {
   openChromeTrace,
   openHeavyRequestTrace,
   openOneRequestTrace,
-  openResourceTimingTrace
+  openResourceTimingTrace,
+  openUnfinishedTrace
 } from './console-network-traces.js'
 import { allPages, fixtures, openFixture } from './traces.js'
 
@@ -160,6 +162,42 @@ describe('traceNetwork', () => {
       expect.stringMatching(/^https:\/\/analytics\.example\.com\//)
     ])
     expect(page.items[0]!.startMs).toBeLessThan(8900)
+  })
+
+  it('keeps a request still in flight in the window of a later action', async () => {
+    const page = traceNetwork(await openUnfinishedTrace(), {
+      action: 'call@3',
+      windowMs: 100
+    })
+    expect(page.items.map((row) => [row.url, row.statusKind])).toEqual([
+      ['/api/hang', 'pending']
+    ])
+  })
+
+  it("gives the browser's reason for a request it cancelled after a 200", async () => {
+    const handle = await openUnfinishedTrace()
+    const row = traceNetwork(handle).items.find(
+      (item) => item.url === '/api/cancelled'
+    )
+    expect(row).toMatchObject({
+      status: 200,
+      statusKind: 'error',
+      statusText: 'net::ERR_ABORTED'
+    })
+    const detail = await traceNetworkRequest(handle, row!.id)
+    expect(detail.statusText).toBe('net::ERR_ABORTED')
+  })
+
+  it('lists the cancelled request among the errors with its reason, and not the one in flight', async () => {
+    const requests = traceErrors(await openUnfinishedTrace()).items.filter(
+      (error) => error.kind === 'request'
+    )
+    expect(requests.map(({ url, message }) => [url, message])).toEqual([
+      [
+        expect.stringContaining('/api/cancelled'),
+        'HTTP 200 OK, then net::ERR_ABORTED'
+      ]
+    ])
   })
 
   it('reads an empty status list as no filter', async () => {
