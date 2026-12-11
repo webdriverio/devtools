@@ -4,8 +4,13 @@ import { SessionCapturer } from '../src/session.js'
 vi.mock('ws')
 vi.mock('node:fs/promises')
 
-const sent = (id: string, url = 'https://randomuser.me/api/') => ({
+const sent = (
+  id: string,
+  url = 'https://randomuser.me/api/',
+  redirectCount = 0
+) => ({
   request: { request: id, url, method: 'GET', headers: [] },
+  redirectCount,
   timestamp: 1000
 })
 const completed = (id: string, redirectCount = 0) => ({
@@ -36,7 +41,9 @@ describe('SessionCapturer: a replayed rerun', () => {
     capturer.replayedRequests.answering('R#1')
     capturer.handleNetworkRequestStarted(sent('R'))
     capturer.handleNetworkResponseCompleted(completed('R', 0))
-    capturer.handleNetworkRequestStarted(sent('R'))
+    capturer.handleNetworkRequestStarted(
+      sent('R', 'https://randomuser.me/next', 1)
+    )
     capturer.handleNetworkResponseCompleted(completed('R', 1))
     expect(capturer.networkRequests.map((row) => row.replayed)).toEqual([
       undefined,

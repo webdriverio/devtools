@@ -47,7 +47,9 @@
       "http://127.0.0.1:4567/fonts/fixture-icons.woff2",
       "http://127.0.0.1:4567/login",
       "http://127.0.0.1:4567/secure"
-    ]
+    ],
+    "inFlight": [],
+    "failedInTransport": []
   },
   "mutations": {
     "count": 58,

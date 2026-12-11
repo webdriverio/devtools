@@ -208,11 +208,13 @@ export function compareNetwork(
       })
     }
   }
-  const ranks = answerRanks(out)
+  // Every rank is shown, so a replay that kept the failed run's order still says what that order was.
+  for (const [comparison, rank] of answerRanks(out)) {
+    comparison.answerRank = rank
+  }
   for (const [comparison, changes] of answerOrderChanges(out)) {
     comparison.differences.push('answerOrder')
     comparison.answerOrder = changes
-    comparison.answerRank = ranks.get(comparison)
   }
   return out.sort(
     (x, y) =>

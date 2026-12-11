@@ -1228,7 +1228,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
       this.#sessionCapturer.noteResolvedSelector(args[0])
     }
 
-    const settled = this.#commandStack.settle(command, issuedByService)
+    const settled = this.#commandStack.settle(command, issuedByService, error)
     if (settled) {
       const { frame, nesting } = settled
       if (this.#browser) {
@@ -1239,7 +1239,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
         const captured = await this.#sessionCapturer.afterCommand(
           this.#browser,
           command,
-          args,
+          frame.attemptArgs ?? args,
           result,
           error,
           frame.callSource,
@@ -1316,6 +1316,8 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     await finalizeTraceExport(this.#traceContext(this.#browser))
     // A kept session (watch mode, warm reruns) outlives this worker; an intercept left on it would hold the next run's requests.
     await stopNetworkReplay((level, message) => log[level](message))
+    // Its collector preload too: each new document runs every preload still registered, and the first collector stays.
+    await this.#sessionCapturer.removePreload(this.#browser)
 
     // Clean up console patching
     this.#sessionCapturer.cleanup()

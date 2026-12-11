@@ -62,6 +62,7 @@ const mockSessionCapturerInstance = {
   injectScript: vi.fn().mockResolvedValue(undefined),
   captureTrace: vi.fn().mockResolvedValue(undefined),
   resetScriptInjection: vi.fn(),
+  removePreload: vi.fn().mockResolvedValue(undefined),
   noteResolvedSelector: vi.fn(),
   resetLastSelector: vi.fn(),
   resetRetryTracker: vi.fn(),
@@ -520,6 +521,15 @@ describe('DevtoolsService - Internal Command Filtering', () => {
       expect(waitConditionId()).toBeUndefined()
     })
 
+    it("keeps the test's own condition source on a waitUntil row's args", async () => {
+      const condition = async () => (await Promise.resolve('hi')) !== ''
+      const args: unknown[] = [condition]
+      await service.beforeCommand('waitUntil' as any, args as string[])
+
+      expect(args[0]).not.toBe(condition)
+      expect(String(args[0])).toBe(condition.toString())
+    })
+
     // Service-fired commands (preload injection, Puppeteer handle for CDP,
     // post-command screenshots) must not surface as user actions.
     it.each(['scriptAddPreloadScript', 'getPuppeteer', 'takeScreenshot'])(
@@ -941,6 +951,19 @@ describe('DevtoolsService - Screencast Integration', () => {
     await service.after()
 
     expect(stopNetworkReplay).toHaveBeenCalledTimes(1)
+  })
+
+  // A kept session outlives the worker: the next run's collector, not this one's, must start in its documents.
+  it('removes its collector preload when the worker run ends', async () => {
+    service = new DevToolsHookService({})
+    await service.before({} as any, [], mockBrowser)
+    mockSessionCapturerInstance.removePreload.mockClear()
+
+    await service.after()
+
+    expect(mockSessionCapturerInstance.removePreload).toHaveBeenCalledWith(
+      mockBrowser
+    )
   })
 
   // ChromeDriver runs a BiDi command only after a running classic one returns, so a held page load would hang a click.

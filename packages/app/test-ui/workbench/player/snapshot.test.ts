@@ -340,6 +340,68 @@ describe('wdio-devtools-browser', () => {
     })
   })
 
+  describe('live run', () => {
+    /** The run's mutations arriving over the socket: the list the preview holds grows to `list`. */
+    const arrive = async (el: Browser, list: TraceMutation[]) => {
+      el.mutations = list
+      el.requestUpdate()
+      await settle(el)
+    }
+    const typedOnLogin = [
+      loginTrace.loginDocument,
+      loginTrace.usernameCleared,
+      loginTrace.usernameTyped
+    ]
+
+    it('follows the page as its mutations arrive, not the document it started as', async () => {
+      const el = await mountBrowser({ ...loginTrace, mutations: [] })
+      await arrive(el, typedOnLogin)
+      await waitUntil(
+        () =>
+          replayDoc(el)?.querySelector<HTMLInputElement>('#username')?.value ===
+          TYPED_USERNAME,
+        'the typed value the run has reached'
+      )
+
+      await arrive(el, loginTrace.mutations)
+      await waitFor(
+        () => replayDoc(el)?.querySelector('#flash'),
+        'the page the run navigated to'
+      )
+    })
+
+    it('stays on a command selected before the run captured anything', async () => {
+      const el = await mountBrowser({ ...loginTrace, mutations: [] })
+      selectCommand(loginTrace.findUsername)
+      await settle(el)
+
+      await arrive(el, loginTrace.mutations)
+      // Long enough for a follow step to have landed, had one been taken.
+      await new Promise((resolve) => setTimeout(resolve, 300))
+      expect(replayDoc(el)?.querySelector('#flash')).toBeNull()
+    })
+
+    it('stays on a selected command while the run keeps going', async () => {
+      const el = await mountBrowser({ ...loginTrace, mutations: [] })
+      await arrive(el, typedOnLogin)
+      await waitUntil(
+        () =>
+          replayDoc(el)?.querySelector<HTMLInputElement>('#username')?.value ===
+          TYPED_USERNAME,
+        'the typed value the run has reached'
+      )
+      const doc = await replayAfter(el, () =>
+        selectCommand(loginTrace.findUsername)
+      )
+
+      await arrive(el, loginTrace.mutations)
+      // Long enough for a follow step to have landed, had one been taken.
+      await new Promise((resolve) => setTimeout(resolve, 300))
+      expect(doc.querySelector('#flash')).toBeNull()
+      expect(replayDoc(el)?.querySelector('#flash')).toBeNull()
+    })
+  })
+
   describe('form state', () => {
     it('replays the text the test typed into the input', async () => {
       const el = await mountBrowser(loginTrace)
