@@ -118,6 +118,9 @@ class OrderedReplay:
             replay_request_key(e.get("method") or "GET", e.get("url") or "") for e in self._events if _is_answer(e)
         }
         self._page: Optional[OrderPage] = None
+        # Which driver's session the replay follows: one browser at a time, the first that took the preload, until it
+        # quits. Core keeps one page too (a WebdriverIO worker drives one browser); here two drivers can coexist.
+        self._page_key: Optional[int] = None
         self._next = 0
         self._command_at = 0
         self._window_end: Optional[Tuple[float, float]] = None
@@ -141,8 +144,24 @@ class OrderedReplay:
         """Whether a page of this replay was switched to replay mode."""
         return bool(self._preloads)
 
-    def arm_page(self, page: OrderPage) -> bool:
-        """Switches the session's future documents to replay mode, ahead of the collector's own preload."""
+    def follows(self, driver: Any) -> bool:
+        """Whether this driver's session is the one the replay follows: another one's commands release nothing."""
+        return self._page is not None and self._page_key == id(driver)
+
+    def forget(self, driver: Any) -> None:
+        """The followed driver quit: the next session to take the preload is followed instead."""
+        if self._page_key == id(driver):
+            self._page, self._page_key = None, None
+
+    def arm_page(self, page: OrderPage, driver: Any = None) -> bool:
+        """Switches the session's future documents to replay mode, ahead of the collector's own preload. While another
+        driver's session is followed, this one is not armed, and replays its responses without their order."""
+        key = None if driver is None else id(driver)
+        if self._page is not None and self._page_key != key:
+            self._log.info(
+                "ordered replay: follows one browser at a time; this session's responses are replayed without their order"
+            )
+            return False
         try:
             script_id = page.add_preload_script(order_replay_preload())
         except Exception as exc:  # noqa: BLE001, the data replay still answers, only not in order
@@ -151,7 +170,7 @@ class OrderedReplay:
             )
             return False
         # Only a page that took the preload replays: one that refused it must not take an armed session's place.
-        self._page = page
+        self._page, self._page_key = page, key
         self._preloads.append((page, script_id))
         return True
 

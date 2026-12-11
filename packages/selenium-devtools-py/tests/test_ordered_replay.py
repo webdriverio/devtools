@@ -91,6 +91,17 @@ class SchedulerTest(unittest.TestCase):
         self.assertEqual(log, ["answer"])
         refusing.step.assert_not_called()
 
+    def test_follows_one_browser_at_a_time(self):
+        first, second = object(), object()
+        ordered = ordered_replay.OrderedReplay(ORDER)
+        self.assertTrue(ordered.arm_page(Page(), first))
+        self.assertFalse(ordered.arm_page(Page(), second))
+        self.assertTrue(ordered.follows(first))
+        self.assertFalse(ordered.follows(second))
+        ordered.forget(first)
+        self.assertTrue(ordered.arm_page(Page(), second))
+        self.assertTrue(ordered.follows(second))
+
     def test_after_stop_a_request_is_answered_at_once(self):
         log = []
         ordered = ordered_replay.OrderedReplay(ORDER)

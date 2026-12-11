@@ -1157,8 +1157,10 @@ def _on_quit(capturer: SessionCapturer, driver: Any) -> None:
         entry = None
     if entry is None:
         return  # this driver never armed capture; nothing of its own to close
-    # Its session is going: whatever an ordered replay still holds for it is answered first.
+    # Its session is going: whatever an ordered replay still holds for it is answered first, and the replay stops
+    # following it.
     network_replay.end_test()
+    network_replay.forget_driver(driver)
     _close_entry(capturer, entry)
     _capture_unwinding_assertion(capturer)
     if not len(sessions) and _state.get("default_suite") is not None:
@@ -1367,7 +1369,7 @@ def install(
             )
             raise
         finally:
-            order_hooks.after_command(driver_command, poll is not None)
+            order_hooks.after_command(self, driver_command)
 
         # WebDriver.execute returns the full response dict; the useful payload
         # is response["value"].

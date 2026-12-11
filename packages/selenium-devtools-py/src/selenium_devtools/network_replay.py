@@ -318,7 +318,7 @@ def prepare_ordered(driver: Any, run_script: Callable[..., Any]) -> Optional[Ord
                 len(order.get("events") or []),
                 len(order.get("commands") or []),
             )
-        if ordered.arm_page(_DriverOrderPage(driver, run_script)):
+        if ordered.arm_page(_DriverOrderPage(driver, run_script), driver):
             return ordered
         # Never armed, so nothing is held yet: its requests are answered at once.
         if not ordered.armed:
@@ -329,6 +329,12 @@ def prepare_ordered(driver: Any, run_script: Callable[..., Any]) -> Optional[Ord
 def ordered_replay() -> Optional[OrderedReplay]:
     """The process's ordered replay, when one is running."""
     return _process.ordered
+
+
+def forget_driver(driver: Any) -> None:
+    """A driver quit: an ordered replay that followed it follows the next session to take its preload."""
+    if _process.ordered is not None:
+        _process.ordered.forget(driver)
 
 
 def end_test() -> None:

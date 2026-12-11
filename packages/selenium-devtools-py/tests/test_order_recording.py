@@ -107,8 +107,23 @@ class HooksTest(unittest.TestCase):
         ordered = mock.Mock()
         with mock.patch.object(order_hooks.network_replay, "ordered_replay", return_value=ordered):
             order_hooks.before_command(self.driver, "w3cExecuteScriptAsync", False, self.run_script, has_page=True)
-            order_hooks.after_command("w3cExecuteScriptAsync", False)
+            order_hooks.after_command(self.driver, "w3cExecuteScriptAsync")
         self.assertEqual(ordered.pass_through.call_args_list, [mock.call(True), mock.call(False)])
+
+    def test_a_script_polled_in_a_wait_lets_its_own_requests_through_too(self):
+        ordered = mock.Mock()
+        with mock.patch.object(order_hooks.network_replay, "ordered_replay", return_value=ordered):
+            order_hooks.before_command(self.driver, "w3cExecuteScriptAsync", True, self.run_script, has_page=True)
+            order_hooks.after_command(self.driver, "w3cExecuteScriptAsync")
+        ordered.while_waiting.assert_called_once_with()
+        self.assertEqual(ordered.pass_through.call_args_list, [mock.call(True), mock.call(False)])
+
+    def test_a_browser_the_replay_does_not_follow_releases_nothing(self):
+        ordered = mock.Mock()
+        ordered.follows.return_value = False
+        with mock.patch.object(order_hooks.network_replay, "ordered_replay", return_value=ordered):
+            order_hooks.before_command(self.driver, "clickElement", False, self.run_script, has_page=True)
+        ordered.before_command.assert_not_called()
 
     def test_an_alert_command_runs_no_page_call_at_all(self):
         ordered = mock.Mock()

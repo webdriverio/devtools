@@ -25,15 +25,16 @@ def before_command(
     if not marks_command(command):
         return None
     ordered = network_replay.ordered_replay()
-    if ordered is not None:
+    if ordered is not None and ordered.follows(driver):
         try:
             if polled:
                 ordered.while_waiting()
             else:
                 ordered.before_command(command)
-                if command in EXECUTE_SCRIPT_COMMANDS:
-                    # The test's script may wait on a request of its own, which no later command can release.
-                    ordered.pass_through(True)
+            if command in EXECUTE_SCRIPT_COMMANDS:
+                # The test's script, polled in a wait or not, may wait on a request of its own, which no later command
+                # can release while it runs.
+                ordered.pass_through(True)
         except Exception as exc:  # noqa: BLE001, a replay that cannot follow must never break the test
             _log.warning("ordered replay: could not release events before %s (%s)", command, exc)
     if polled or not has_page or not records_order():
@@ -41,8 +42,8 @@ def before_command(
     return read_order_mark(driver, run_script)
 
 
-def after_command(command: str, polled: bool) -> None:
+def after_command(driver: Any, command: str) -> None:
     """The test's script ended: its page's requests wait for their turn again."""
     ordered = network_replay.ordered_replay()
-    if ordered is not None and not polled and command in EXECUTE_SCRIPT_COMMANDS:
+    if ordered is not None and ordered.follows(driver) and command in EXECUTE_SCRIPT_COMMANDS:
         ordered.pass_through(False)
