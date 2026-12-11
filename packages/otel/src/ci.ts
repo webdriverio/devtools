@@ -2,11 +2,11 @@ type Env = Record<string, string | undefined>
 type Attributes = Record<string, string>
 type Rule = [key: string, value: (env: Env) => string | undefined]
 
-const CICD_PIPELINE_NAME = 'cicd.pipeline.name'
-const CICD_PIPELINE_RUN_ID = 'cicd.pipeline.run.id'
-const CICD_PIPELINE_RUN_URL_FULL = 'cicd.pipeline.run.url.full'
-const VCS_REF_HEAD_NAME = 'vcs.ref.head.name'
-const VCS_REF_HEAD_REVISION = 'vcs.ref.head.revision'
+export const CICD_PIPELINE_NAME = 'cicd.pipeline.name'
+export const CICD_PIPELINE_RUN_ID = 'cicd.pipeline.run.id'
+export const CICD_PIPELINE_RUN_URL_FULL = 'cicd.pipeline.run.url.full'
+export const VCS_REF_HEAD_NAME = 'vcs.ref.head.name'
+export const VCS_REF_HEAD_REVISION = 'vcs.ref.head.revision'
 
 const firstSet = (...values: (string | undefined)[]): string | undefined =>
   values.find((value) => value !== undefined && value !== '')

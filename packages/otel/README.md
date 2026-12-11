@@ -103,30 +103,48 @@ OTEL_RESOURCE_ATTRIBUTES=service.namespace=acme,deployment.environment.name=stag
 
 These become filterable resource attributes on every span. Give each project its own bucket prefix for `--artifact-base-url`, so one project's zips never sit under another's.
 
+## Stable attributes
+
+These names, carriers and value shapes are the 1.0 contract. A root span is named after the test's title, a group span after the group's title, and an action span after the command's title (its command name when it has none). The service name defaults to `devtools-tests`; `OTEL_SERVICE_NAME` overrides it. The span events are `console` and `http.request.failed`, plus `exception` (with `exception.message`) on a failed action span and on the root span for a request the browser gave up on.
+
+| Key | Carrier | Type | When present |
+|---|---|---|---|
+| `service.name` | resource | string | Always |
+| `cicd.pipeline.name`, `cicd.pipeline.run.id`, `cicd.pipeline.run.url.full`, `vcs.ref.head.name`, `vcs.ref.head.revision` | resource | string | Under GitHub Actions or GitLab CI, see CI metadata |
+| `test.case.name`, `test.suite.name`, `session.id`, `devtools.test.uid`, `devtools.run.id` | root span | string | Always |
+| `devtools.browser.name`, `devtools.browser.version`, `devtools.platform.name` | root span | string | When the manifest records them |
+| `test.case.result.status` | root span | string: `pass`, `fail`, `skipped`, or the attempt's state as recorded | Absent only when the run recorded no outcome for the test |
+| `devtools.test.attempt` | root span | number | Always |
+| `devtools.test.final_attempt` | root span | boolean | Always |
+| `devtools.time_source` | root span | `manifest`, `trace` or `manifest-file` | Always |
+| `devtools.duration_ms` | root span | number, milliseconds | When a duration source exists; see Durations |
+| `devtools.failed_action` | root span | string | Failed final attempt, with `--trace-zips` |
+| `devtools.artifact.url` | root span | string | Final attempt, with `--artifact-base-url` and a retained zip |
+| `devtools.action.key`, `devtools.action.method` | action span | string | With `--trace-zips` |
+| `devtools.action.index` | action span | number | With `--trace-zips`; the ordinal within the test |
+| `devtools.action.selector` | action span | string | With `--trace-zips`, when the command has a selector |
+| `devtools.console.type`, `devtools.console.message` | `console` event | string | With `--trace-zips` and `--console-messages`, for warn and error lines |
+| `url.path`, `http.request.method` | `http.request.failed` event | string | With `--trace-zips`, for status 0 or 400+ |
+| `http.response.status_code` | `http.request.failed` event | number | As `url.path`, when the status is not 0 |
+
+**Durations.** `devtools.duration_ms` is the framework-reported test duration on the final attempt: the manifest's `durationMs`, else its `endTime` minus `startTime`, else the attempt record's `endTime` minus `startTime`, else (with `--trace-zips`) the first action or group start to the last action or group end. An earlier attempt uses its own record's `endTime` minus `startTime`. The root span's start and end come from the same times, but under `--trace-zips` the root also covers the zip's actions, so the span's duration can differ from the attribute. A manifest that gives `durationMs` without a start or end has the attribute but no timing of its own for the root, which is zero-width at the manifest file's mtime unless `--trace-zips` gives it one. `devtools.time_source` says where the duration came from: `manifest`, `trace` or `manifest-file`.
+
+**Trace identity.** Each test is one trace, keyed by the run id and the test's uid, and each attempt is a root span in it. Without `TRACEPARENT` the trace id is derived from those two; a manifest without `attempts` gets random ids on each push. With `TRACEPARENT`, every attempt recorded under it is parented to the CI span and carries its trace id, so the whole CI job is one trace. Known limits: the same test in two browsers shares a trace, because its uid does not include the browser, and attempts are not linked to each other. Planned and additive: injecting a traceparent into the app under test, so backend spans parent to the attempt span. Nothing emits that today.
+
 ## Telemetry
 
-| Attribute | On | Meaning |
-|---|---|---|
-| `test.case.name` | root span | Test title |
-| `test.suite.name` | root span | The manifest's `specFile`, as the adapter recorded it |
-| `session.id` | root span | Session the test ran in (the manifest's `sessionId`) |
-| `devtools.test.uid` | root span | The test's uid in the manifest |
-| `devtools.browser.name`, `devtools.browser.version`, `devtools.platform.name` | root span | From the manifest's `browserName`, `browserVersion` and `platformName`; absent when the manifest does not record them |
-| `test.case.result.status` | root span | `pass` or `fail`; other states pass through. A root span takes its attempt's state |
-| `devtools.test.attempt` | root span | Attempt number |
-| `devtools.test.final_attempt` | root span | `true` on the root of the test's final attempt, `false` on each earlier attempt's root. Filter on it to count a test once |
-| `devtools.duration_ms` | root span | On the final attempt: the framework-reported duration when the manifest has one; else the test's `endTime` minus `startTime`; else its attempt record's `endTime` minus `startTime`; else first action or group start to last action or group end under `--trace-zips` (absent without any of these). On an earlier attempt: its attempt record's `endTime` minus `startTime` |
-| `devtools.time_source` | root span | Where the root's duration came from: `manifest` (the test's or its attempt record's times), `trace` (the zip's actions, with `--trace-zips`, also when the manifest gives a start but no end), or `manifest-file` (the manifest file's mtime, when neither exists). A `manifest` root with no `devtools.duration_ms` had a start and no end |
-| `error.message` | root span | For a failed final attempt: the test's error when the manifest has one, else the final attempt record's error, else the first failing action's error (with `--trace-zips`). An earlier attempt carries the error its own record kept, if any. Mocha under `@wdio/selenium-devtools` hands a plugin no error for an attempt it is about to retry, so that attempt is pushed as failed with no message. A passing test never takes an error from a caught or retried command. A longer message is truncated to 4096 characters followed by `…`; the same applies to a failing action span's status and exception message |
-| `devtools.failed_action` | root span | For a failed test: key of the first failing action in the final attempt's zip. Needs `--trace-zips`; absent on a passing test |
-| `devtools.run.id` | root span | Run identity |
-| `devtools.artifact.url` | root span | URL of the final attempt's trace zip, when `--artifact-base-url` is set and the zip was not dropped by a retain policy. At session or spec granularity the zip is shared with the other tests it covers |
-| `devtools.action.key` | action span | Method plus its normalized selector; stable across runs, so passing and failing runs line up |
-| `devtools.action.index` | action span | Ordinal of the action within the test |
-| `devtools.action.method` | action span | The command the action ran |
-| `devtools.action.selector` | action span | The selector the action ran on, normalized, when it has one |
+Every key, its carrier and when it is present is in [Stable attributes](#stable-attributes). The meanings the table cannot show:
+
+- `test.suite.name` is the manifest's `specFile`, as the adapter recorded it. `session.id` is the manifest's `sessionId`. The `devtools.browser.*` keys come from `browserName`, `browserVersion` and `platformName`.
+- A root's `test.case.result.status` is its attempt's state.
+- `devtools.test.final_attempt` is `true` on the final attempt's root and `false` on each earlier one. Filter on it to count a test once.
+- `devtools.failed_action` is the key of the first failing action in the final attempt's zip. It needs `--trace-zips`, and a passing test has none.
+- `devtools.action.key` is the method plus its normalized selector, stable across runs so passing and failing runs line up. `devtools.action.index` is the ordinal within the test, and `devtools.action.method` is the command the action ran.
+- `devtools.run.id` is the run identity.
 
 Each attempt is one root span named after the test. A retried test therefore has one root per attempt, and each root's status is its own attempt's state. The trace id and span id of every root come from the manifest, as described under Stamped ids and TRACEPARENT.
+
+A failed root's status description carries the attempt's error message: for a failed final attempt, the test's error when the manifest has one, else the final attempt record's error, else the first failing action's error (with `--trace-zips`). An earlier attempt carries the error its own record kept, if any. Mocha under `@wdio/selenium-devtools` hands a plugin no error for an attempt it is about to retry, so that attempt is pushed as failed with no message. A passing test never takes an error from a caught or retried command. A longer message is truncated to 4096 characters followed by `…`; the same applies to a failing action span's status and exception message.
 
 Only the final attempt gets `devtools.artifact.url`. The URL is built from the zip's path relative to the manifest's directory, so a results folder can be unpacked anywhere and pushed, provided the zips are published under `--artifact-base-url` at the same relative paths.
 
@@ -137,9 +155,10 @@ With `--trace-zips`, the root span also carries these span events, each kind cap
 | Event | Attributes |
 |---|---|
 | `console` (`warn` and `error` lines, with `--console-messages`) | `devtools.console.type`, `devtools.console.message` |
-| `http.request.failed` (status 0 or 400+, or a request the browser gave up on whatever status it was answered with) | `url.path` (the pathname only, no origin, query or fragment), `http.request.method`, `devtools.network.status`, and `error.message` with the browser's reason (such as `net::ERR_ABORTED`) when it gave up on the request |
+| `http.request.failed` (status 0 or 400+, or a request the browser gave up on whatever status it was answered with) | `url.path` (the pathname only, no origin, query or fragment), `http.request.method`, `http.response.status_code` (omitted when the status is 0, no response) |
+| `exception` (a request the browser gave up on) | `exception.message`, the browser's reason (such as `net::ERR_ABORTED`) |
 
-What is exported is not redacted. By default and without any flag, a root span carries the test's error message, from the manifest's `error` or the final attempt record's, and also as its status description when the test failed. A failed action's message is added only with `--trace-zips`, as is each action span: its name is the action's title (its command name when it has none), and it carries `devtools.action.selector` and `devtools.action.key`, which hold the selector the command ran on. A title or selector can hold what the command was called with, such as a navigated URL. Failed requests' URL paths and the `devtools.failed_action` key are also `--trace-zips` output, and console text needs `--console-messages` on top of it.
+What is exported is not redacted. By default and without any flag, a failed root's status description carries the test's error message, from the manifest's `error` or the final attempt record's. A failed action's message is added only with `--trace-zips`, as is each action span: its name is the action's title (its command name when it has none), and it carries `devtools.action.selector` and `devtools.action.key`, which hold the selector the command ran on. A title or selector can hold what the command was called with, such as a navigated URL. Failed requests' URL paths and the `devtools.failed_action` key are also `--trace-zips` output, and console text needs `--console-messages` on top of it.
 
 Cucumber steps are not tests: the writer leaves a step out of `tests[]` when its scenario is listed there, so a step gets no span of its own, and a scenario zip that also lists its step uids counts as that one scenario's zip. The reader does not filter steps; a manifest of any other version, including one from an earlier adapter, is rejected rather than read.
 

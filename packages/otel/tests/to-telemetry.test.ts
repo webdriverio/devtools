@@ -27,6 +27,7 @@ const MTIME_MS = EPOCH_2025 - 5000
 const RUN_DIR = path.resolve('otel-run')
 const MANIFEST_FILE = path.join(RUN_DIR, 'devtools-artifacts-s1.json')
 const ZIP_PATH = path.join(RUN_DIR, 'traces', 's1-login.zip')
+const ERROR_MESSAGE_ATTRIBUTE = 'error.message'
 
 const ndjson = (events: object[]): string =>
   events.map((event) => JSON.stringify(event)).join('\n')
@@ -264,7 +265,7 @@ describe('pushRun span tree', () => {
     expect(root.attributes[attr.ATTR_FAILED_ACTION]).toBe(
       'waitForDisplayed #dashboard'
     )
-    expect(root.attributes[attr.ATTR_ERROR_MESSAGE]).toBe('not visible')
+    expect(root.status.message).toBe('not visible')
   })
 
   it("nests a wait's polls under its span, a retried poll not marked ERROR", async () => {
@@ -382,7 +383,7 @@ describe('pushRun span tree', () => {
       .map((span) => span.name)
     expect(erroredActions).toEqual(['Element.click'])
     expect(root.attributes[attr.ATTR_FAILED_ACTION]).toBe('click #go')
-    expect(root.attributes[attr.ATTR_ERROR_MESSAGE]).toBe('boom')
+    expect(root.status.message).toBe('boom')
   })
 
   it('attributes a failed test to a wait that resolved false', async () => {
@@ -520,6 +521,24 @@ describe('pushRun span tree', () => {
     )
     expect(failed).toHaveLength(3)
     expect(failed[0].attributes?.[attr.ATTR_URL_PATH]).toBe('/api/items')
+    expect(failed[0].attributes?.[attr.ATTR_HTTP_RESPONSE_STATUS_CODE]).toBe(
+      500
+    )
+  })
+
+  it('omits http.response.status_code for a request with no response status', async () => {
+    const zip = await zipOf(loginEvents, [
+      { ...HAR_500, response: { ...HAR_500.response, status: 0 } }
+    ])
+    const { spans } = await push({ zips: new Map([[ZIP_PATH, zip]]) })
+    const failed = byName(spans, 'logs in').events.filter(
+      (event) => event.name === attr.EVENT_REQUEST_FAILED
+    )
+    expect(failed).toHaveLength(1)
+    expect(failed[0].attributes?.[attr.ATTR_HTTP_METHOD]).toBe('GET')
+    expect(failed[0].attributes).not.toHaveProperty(
+      attr.ATTR_HTTP_RESPONSE_STATUS_CODE
+    )
   })
 
   it('pushes a request answered and then cancelled as failed, with its error', async () => {
@@ -534,9 +553,14 @@ describe('pushRun span tree', () => {
     )
     expect(failed).toHaveLength(1)
     expect(failed[0].attributes).toMatchObject({
-      [attr.ATTR_NETWORK_STATUS]: 200,
-      [attr.ATTR_ERROR_MESSAGE]: 'net::ERR_ABORTED'
+      [attr.ATTR_HTTP_RESPONSE_STATUS_CODE]: 200
     })
+    const exceptions = byName(spans, 'logs in').events.filter(
+      (event) => event.name === 'exception'
+    )
+    expect(exceptions.map((event) => event.attributes)).toEqual([
+      { 'exception.message': 'net::ERR_ABORTED' }
+    ])
   })
 
   it('pushes a transport failure but not a request still in flight when the trace was written', async () => {
@@ -562,10 +586,18 @@ describe('pushRun span tree', () => {
       (event) => event.name === attr.EVENT_REQUEST_FAILED
     )
     expect(failed.map((event) => event.attributes)).toEqual([
+      expect.objectContaining({ [attr.ATTR_URL_PATH]: '/api/items' })
+    ])
+    expect(failed[0].attributes).not.toHaveProperty(
+      attr.ATTR_HTTP_RESPONSE_STATUS_CODE
+    )
+    expect(
+      byName(spans, 'logs in').events.filter(
+        (event) => event.name === 'exception'
+      )
+    ).toEqual([
       expect.objectContaining({
-        [attr.ATTR_URL_PATH]: '/api/items',
-        [attr.ATTR_NETWORK_STATUS]: 0,
-        [attr.ATTR_ERROR_MESSAGE]: 'net::ERR_NAME_NOT_RESOLVED'
+        attributes: { 'exception.message': 'net::ERR_NAME_NOT_RESOLVED' }
       })
     ])
   })
@@ -586,8 +618,8 @@ describe('pushRun span tree', () => {
     const { spans } = await push({ zips: new Map([[ZIP_PATH, zip]]) })
     const statuses = byName(spans, 'logs in')
       .events.filter((event) => event.name === attr.EVENT_REQUEST_FAILED)
-      .map((event) => event.attributes?.[attr.ATTR_NETWORK_STATUS])
-    expect(statuses).toEqual([0, 400, 404, 500])
+      .map((event) => event.attributes?.[attr.ATTR_HTTP_RESPONSE_STATUS_CODE])
+    expect(statuses).toEqual([undefined, 400, 404, 500])
   })
 
   it('caps a console message at MAX_CONSOLE_MESSAGE_CHARS', async () => {
@@ -651,7 +683,7 @@ describe('pushRun root spans', () => {
       SpanStatusCode.ERROR
     )
     expect(root.status.code).not.toBe(SpanStatusCode.ERROR)
-    expect(root.attributes[attr.ATTR_ERROR_MESSAGE]).toBeUndefined()
+    expect(root.attributes).not.toHaveProperty(ERROR_MESSAGE_ATTRIBUTE)
     expect(root.attributes[attr.ATTR_FAILED_ACTION]).toBeUndefined()
   })
 
@@ -980,7 +1012,7 @@ describe('pushRun attempt selection', () => {
     expect(root.attributes[attr.ATTR_TEST_CASE_RESULT_STATUS]).toBe(
       attr.TEST_CASE_RESULT_STATUS_PASS
     )
-    expect(root.attributes[attr.ATTR_ERROR_MESSAGE]).toBeUndefined()
+    expect(root.attributes).not.toHaveProperty(ERROR_MESSAGE_ATTRIBUTE)
     expect(root.attributes[attr.ATTR_FAILED_ACTION]).toBeUndefined()
     expect(root.attributes[attr.ATTR_ARTIFACT_URL]).toBe(
       'https://bucket.example/run-1/b-retry1/trace.zip'
@@ -1002,9 +1034,9 @@ describe('pushRun attempt selection', () => {
       zips: await retryZips(),
       artifactBaseUrl: 'https://bucket.example/run-1'
     })
-    expect(
-      byName(spans, RETRIED_TITLE).attributes[attr.ATTR_ERROR_MESSAGE]
-    ).toBeUndefined()
+    expect(byName(spans, RETRIED_TITLE).attributes).not.toHaveProperty(
+      ERROR_MESSAGE_ATTRIBUTE
+    )
     expect(
       byName(spans, RETRIED_TITLE).attributes[attr.ATTR_ARTIFACT_URL]
     ).toBe('https://bucket.example/run-1/b-retry1/trace.zip')
@@ -1074,11 +1106,36 @@ describe('pushRun attempt selection', () => {
     expect(warnings).toEqual([])
     expect(spans.map((span) => span.name)).toEqual([RETRIED_TITLE])
     const root = byName(spans, RETRIED_TITLE)
-    expect(root.attributes[attr.ATTR_ERROR_MESSAGE]).toBeUndefined()
+    expect(root.attributes).not.toHaveProperty(ERROR_MESSAGE_ATTRIBUTE)
     expect(root.attributes[attr.ATTR_ARTIFACT_URL]).toBeUndefined()
     expect(root.attributes[attr.ATTR_TIME_SOURCE]).toBe(
       attr.TIME_SOURCE_MANIFEST_FILE
     )
+  })
+})
+
+describe('pushRun result status', () => {
+  it('passes a state other than passed or failed through as test.case.result.status', async () => {
+    const manifest = manifestOf({
+      artifacts: [],
+      tests: [
+        {
+          uid: 'uid-login',
+          title: 'logs in',
+          specFile: 'specs/login.spec.ts',
+          state: 'skipped',
+          attempt: 0,
+          startTime: EPOCH_2025,
+          endTime: EPOCH_2025 + 1000
+        }
+      ]
+    })
+    const { spans } = await push({
+      manifests: [{ file: MANIFEST_FILE, manifest }]
+    })
+    expect(
+      byName(spans, 'logs in').attributes[attr.ATTR_TEST_CASE_RESULT_STATUS]
+    ).toBe('skipped')
   })
 })
 
@@ -1105,7 +1162,7 @@ describe('pushRun timing', () => {
     const root = byName(spans, 'logs in')
     expect(toMs(root.endTime)).toBe(EPOCH_2025 + 9000)
     expect(root.attributes[attr.ATTR_DURATION_MS]).toBe(8500)
-    expect(root.attributes[attr.ATTR_ERROR_MESSAGE]).toBe('framework says no')
+    expect(root.status.message).toBe('framework says no')
     expect(root.attributes[attr.ATTR_TIME_SOURCE]).toBe(
       attr.TIME_SOURCE_MANIFEST
     )
@@ -1201,9 +1258,9 @@ describe('pushRun error message', () => {
     const { spans } = await push({
       manifests: [{ file: MANIFEST_FILE, manifest }]
     })
-    expect(
-      byName(spans, 'long failure').attributes[attr.ATTR_ERROR_MESSAGE]
-    ).toBe(`${'x'.repeat(4096)}…`)
+    expect(byName(spans, 'long failure').status.message).toBe(
+      `${'x'.repeat(4096)}…`
+    )
   })
 })
 
@@ -1450,7 +1507,7 @@ describe('pushRun across specFileRetries workers', () => {
         root.spanContext().spanId,
         root.attributes[attr.ATTR_TEST_FINAL_ATTEMPT],
         root.attributes[attr.ATTR_TEST_CASE_RESULT_STATUS],
-        root.attributes[attr.ATTR_ERROR_MESSAGE]
+        root.status.message
       ])
       expect(roots).toEqual(
         expect.arrayContaining([
@@ -1553,7 +1610,7 @@ describe('pushRun stamped ids', () => {
       SpanStatusCode.ERROR,
       SpanStatusCode.ERROR
     ])
-    expect(roots[1].attributes[attr.ATTR_ERROR_MESSAGE]).toBeUndefined()
+    expect(roots[1].attributes).not.toHaveProperty(ERROR_MESSAGE_ATTRIBUTE)
     expect(toMs(roots[0].startTime)).toBe(EPOCH_2025)
     expect(toMs(roots[1].endTime)).toBe(EPOCH_2025 + 1500)
   })
@@ -2126,12 +2183,12 @@ describe('pushRun manifest context', () => {
       traceZips: false
     })
     const [first, final] = rootsNamed(spans, 'logs in')
-    expect(first.attributes[attr.ATTR_ERROR_MESSAGE]).toBe('first boom')
+    expect(first.attributes).not.toHaveProperty(ERROR_MESSAGE_ATTRIBUTE)
     expect(first.status).toEqual({
       code: SpanStatusCode.ERROR,
       message: 'first boom'
     })
-    expect(final.attributes[attr.ATTR_ERROR_MESSAGE]).toBeUndefined()
+    expect(final.attributes).not.toHaveProperty(ERROR_MESSAGE_ATTRIBUTE)
   })
 })
 

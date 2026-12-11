@@ -164,18 +164,25 @@ function addTestEvents(
   data.trace.networkRequests
     .filter(isFailedRequest)
     .slice(0, MAX_EVENTS_PER_TEST)
-    .forEach((request) =>
+    .forEach((request) => {
       span.addEvent(
         attr.EVENT_REQUEST_FAILED,
         {
           [attr.ATTR_URL_PATH]: urlPath(request.url),
           [attr.ATTR_HTTP_METHOD]: request.method,
-          [attr.ATTR_NETWORK_STATUS]: request.status ?? -1,
-          ...(request.error ? { [attr.ATTR_ERROR_MESSAGE]: request.error } : {})
+          ...(request.status
+            ? { [attr.ATTR_HTTP_RESPONSE_STATUS_CODE]: request.status }
+            : {})
         },
         new Date(request.startTime)
       )
-    )
+      if (request.error) {
+        span.recordException(
+          { message: request.error },
+          new Date(request.startTime)
+        )
+      }
+    })
 }
 
 function emitRoot(

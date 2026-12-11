@@ -1,4 +1,4 @@
-// Copied from @opentelemetry/semantic-conventions/incubating, which is not
+// Copied from @opentelemetry/semantic-conventions, which is not
 // imported: incubating names move between releases, and a consumer of this
 // package should not inherit that churn. tests/attributes.test.ts pins each
 // value to the installed export.
@@ -8,8 +8,6 @@ export const ATTR_TEST_SUITE_NAME = 'test.suite.name'
 export const ATTR_TEST_CASE_RESULT_STATUS = 'test.case.result.status'
 export const TEST_CASE_RESULT_STATUS_PASS = 'pass'
 export const TEST_CASE_RESULT_STATUS_FAIL = 'fail'
-
-export const ATTR_ERROR_MESSAGE = 'error.message'
 export const ATTR_TEST_ATTEMPT = 'devtools.test.attempt'
 export const ATTR_TEST_FINAL_ATTEMPT = 'devtools.test.final_attempt'
 export const ATTR_DURATION_MS = 'devtools.duration_ms'
@@ -35,4 +33,4 @@ export const ATTR_CONSOLE_TYPE = 'devtools.console.type'
 export const ATTR_CONSOLE_MESSAGE = 'devtools.console.message'
 export const ATTR_URL_PATH = 'url.path'
 export const ATTR_HTTP_METHOD = 'http.request.method'
-export const ATTR_NETWORK_STATUS = 'devtools.network.status'
+export const ATTR_HTTP_RESPONSE_STATUS_CODE = 'http.response.status_code'
