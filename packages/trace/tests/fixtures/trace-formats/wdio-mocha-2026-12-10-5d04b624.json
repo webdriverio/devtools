@@ -47,7 +47,9 @@
     "73151b13e263052b9a8d82c9deb177018ebf150e",
     "deb9b36746e8c2d7605297cb22a139286dd3bde2"
   ],
-  "sourceFiles": [],
+  "sourceFiles": [
+    "/home/runner/work/devtools/devtools/examples/wdio/mocha/specs/inflight-check.e2e.ts"
+  ],
   "transcript": true,
   "inlineScreenshots": 0,
   "snapshotScreenshots": [

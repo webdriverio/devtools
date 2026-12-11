@@ -211,6 +211,10 @@ describe('trace zips written by an older writer', () => {
       expect(Object.keys(parsed.trace.sources).sort()).toEqual(
         manifest.sourceFiles
       )
+      // A fixture whose actions name a call site holds that file's source.
+      if (manifest.commands.withCallSource > 0) {
+        expect(manifest.sourceFiles.length).toBeGreaterThan(0)
+      }
       expect(Boolean(parsed.transcript)).toBe(manifest.transcript)
     })
   })
