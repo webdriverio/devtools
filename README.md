@@ -119,7 +119,7 @@ Want a portable artifact instead of a live UI (CI / agent diffing)? Switch to **
 - **Screenshot Capture**: Automatic screenshots after each command for visual debugging
 - **Source Code Mapping**: View the exact line of code that triggered each command
 - **Console Logs**: Capture and display application console output with timestamps and log levels
-- **Network Logs**: Monitor and inspect HTTP requests/responses including headers, payloads, timing, and status codes. Where the driver exposes no BiDi (Safari, Appium), the page's own Resource Timing still lists every request with its timing and size
+- **Network Logs**: Monitor and inspect HTTP requests/responses including headers, payloads, timing, and status codes. Where the driver exposes no BiDi (Safari, Appium), the page's own Resource Timing still lists every request with its timing and size. A request still waiting for its answer when the test ends, such as a slow API the test timed out on, is listed with no status, in the dashboard and in the trace; where only Resource Timing fills the tab, a request appears once it finishes
 - **Error Tracking**: Full error messages and stack traces for failed tests
 
 ### 🎮 Execution Controls
@@ -258,6 +258,7 @@ The Python adapter (`selenium-devtools-py`) writes the same archive through the 
 | Page loads' and form submits' HTML in the Network tab (WebDriver BiDi) | ✓ | ✓ | ◐ ¹⁹ | ✓ |
 | A11y tab + pick-locator overlay (trace player) | ✓ | ✓ | ✓ | ✓ |
 | Transcript + Copy-for-LLM (trace player) | ✓ | ✓ | ✓ | ✓ |
+| Trace queries for coding agents (`@wdio/mcp` trace tools, `@wdio/devtools-trace-query`) | ✓ | ✓ | ✓ | ✓ |
 | Typed passwords and credential headers masked and redacted (`maskInputs`, `maskSelectors`, `secrets`) | ✓ | ✓ | ✓ | ✓ |
 | Unpacked trace output (`traceFormat: 'ndjson-directory'`) | ✓ | ✓ | ✓ | ✕ ²⁰ |
 | Artifacts manifest for CI and reporters (`emitArtifactsManifest`) | ✓ | ✓ | ◐ ²¹ | ✕ ²² |
@@ -395,6 +396,8 @@ https://trace.webdriver.io/?trace=https%3A%2F%2Fci.example.com%2Fartifacts%2Ftra
 The URL must be `https` (or a path on the player's own origin), and its host must send an `Access-Control-Allow-Origin` header that admits the player (`*` or `https://trace.webdriver.io`); without it the browser refuses the download and the player says so. The request carries no cookies, credentials or referrer, so a private artifact needs a URL that is its own credential, such as a pre-signed link, and the player names a download by host and path only, never its query. A URL with its own query can be pasted as it is if `trace` is the last parameter, since everything after `trace=` is then taken as the URL, `&` parameters included; a percent-encoded URL (anything not starting with a scheme or `/`) ends at the first raw `&`, so it can be followed by other parameters. An empty `trace=` is refused. Zips over 512 MB are refused (the tab holds the archive while it is open, and reads the images and bodies inside it only as it shows them), as is a body that does not start as a zip, and a host that sends nothing for 30 seconds is given up on. The zip is then parsed in the tab like a picked file and sent nowhere; fetching it is why the hosted page's CSP admits `connect-src https:`, while every other directive stays as strict as `show-trace`'s.
 
 The hash names a position in the trace, for a `?trace=` URL, a picked file and `show-trace` alike: `action=<callId>` opens on that action, by its `callId` in the zip (`call@12` from this writer, stable for the life of the zip), and `tab=<tab>` opens that bottom tab (`source`, `log`, `console`, `network`, `errors`, `a11y`, `transcript`). The player rewrites the hash as you pick actions and tabs, without adding history entries, so the address bar always links to what you are looking at. A link is applied once, to the trace the page opened with (and again whenever you edit the hash yourself); opening another trace by hand clears the hash and the `?trace=` URL, since the address no longer names what is on screen. An action or tab the trace does not have is ignored. When several traces are open as a run, the hash names no run entry, so it carries the tab only.
+
+**Debugging with a coding agent.** The trace tools of [`@wdio/mcp`](https://github.com/webdriverio/mcp) let an agent such as Claude Code or Cursor read a trace a piece at a time: the summary and errors, one failed action with the test source around it, the console and requests around it, and the page as it was then. Each result is capped in size (8000 characters unless the agent asks for more) and redacted of typed passwords and credential headers. The agent opens a zip, a run's output folder or an `https` URL such as an OpenTelemetry span's `devtools.artifact.url`. Enable the tools with `enable_tools({ groups: ['traces'] })` or by setting `WDIO_MCP_TRACING_TOOLS=1`; setup is in [Debug with a Coding Agent](https://webdriver.io/docs/devtools/debug-with-an-agent). The tools are built on [`@wdio/devtools-trace-query`](packages/trace-query/README.md), which any other tool can use to read traces the same way. Whatever a tool returns is sent to the agent's model provider.
 
 **Other viewers.** The trace uses a portable NDJSON schema, so the same `.zip` also opens in other compatible standalone trace viewers that read the format, and — because it shares that on-disk format — is what an Allure report's **embedded trace viewer** (Allure ≥ 2.35) reads. See the [backend README](./packages/backend/README.md#trace-serving--show-trace) for the reader details.
 
@@ -766,6 +769,9 @@ packages/
 ├── backend/               # Fastify server, WS gateway, baseline store, rerun spawner
 ├── script/                # Browser-injected trace collection script (runs in the page under test)
 ├── elements/              # Element-detection scripts — getSnapshot, a11y tree, element list (@wdio/elements)
+├── trace/                 # Trace-zip writer and reader, shared by the adapters, backend and player
+├── trace-query/           # Size-bounded trace queries for coding agents (@wdio/devtools-trace-query)
+├── otel/                  # wdio-otel CLI: pushes artifacts manifests to OpenTelemetry (@wdio/opentelemetry)
 ├── service/               # WebdriverIO adapter (@wdio/devtools-service)
 ├── nightwatch-devtools/   # Nightwatch adapter (@wdio/nightwatch-devtools)
 ├── selenium-devtools/     # Selenium WebDriver adapter (@wdio/selenium-devtools)

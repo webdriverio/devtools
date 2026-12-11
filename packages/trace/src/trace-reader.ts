@@ -28,6 +28,10 @@ import {
 
 import { pageResourcesOf } from './trace-reader-page-resources.js'
 import {
+  buildSnapshotSources,
+  buildSnapshotTextByCallId
+} from './trace-reader-snapshots.js'
+import {
   openZip,
   ZIP_MAX_INFLATED_BYTES,
   type ZipIndex,
@@ -42,7 +46,8 @@ import {
   NETWORK_STREAM_SUFFIX,
   REVERSE_ACTION_MAP,
   STACKS_STREAM_SUFFIX,
-  TRACE_STREAM_SUFFIX
+  TRACE_STREAM_SUFFIX,
+  UNREADABLE_ERROR_MESSAGE
 } from './trace-reader-constants.js'
 import type {
   AfterEvent,
@@ -69,6 +74,7 @@ import {
   buildConsoleLogs,
   buildMetadata,
   buildSources,
+  errorMessageOf,
   harToNetworkRequest,
   paramsToArgs,
   responseBodyEntry,
@@ -234,7 +240,10 @@ function reconstructCommand(
   }
   const error = commandError(before, after, afters)
   if (error) {
-    command.error = { name: 'Error', message: error.message }
+    command.error = {
+      name: 'Error',
+      message: errorMessageOf(error) ?? UNREADABLE_ERROR_MESSAGE
+    }
   }
   if (after?.result !== undefined) {
     command.result = after.result
@@ -257,25 +266,6 @@ function reconstructCommand(
     command.pageSeq = { doc: before.pageSeq.doc, seq: before.pageSeq.seq }
   }
   return command
-}
-
-/** Resolve each per-action `-snapshot.txt` (a11y tree) resource, keyed by the
- *  command's callId. The frame-snapshot event names the resource via its pageId
- *  + original timestamp (wallTime), so this works regardless of whether the zip
- *  used the sparse or dense filmstrip. */
-function buildSnapshotTextByCallId(
-  files: TraceZipEntries,
-  frameSnapshots: FrameSnapshotEvent[]
-): Map<string, string> {
-  const byCallId = new Map<string, string>()
-  for (const { snapshot } of frameSnapshots) {
-    const data =
-      files[`resources/${snapshot.pageId}-${snapshot.wallTime}-snapshot.txt`]
-    if (data) {
-      byCallId.set(snapshot.callId, strFromU8(data))
-    }
-  }
-  return byCallId
 }
 
 function buildCommands(
@@ -428,15 +418,20 @@ const EAGER_READ_CONCURRENCY = 8
 
 /** Reads the entries the payload is built from, and nothing else, refusing a zip that declares more than a reader inflates at once. */
 export async function readTraceEntries(
-  archive: TraceArchive
+  archive: TraceArchive,
+  maxBytes = ZIP_MAX_INFLATED_BYTES
 ): Promise<TraceEntries> {
   const eager = [...archive.names].filter(isEagerEntry)
   const declared = eager.reduce(
     (total, name) => total + (archive.sizeOf(name) ?? 0),
     0
   )
-  if (declared > ZIP_MAX_INFLATED_BYTES) {
-    throw new Error('The trace declares more data than the player reads')
+  if (declared > maxBytes) {
+    throw new Error(
+      maxBytes === ZIP_MAX_INFLATED_BYTES
+        ? 'The trace declares more data than the player reads'
+        : `The trace declares ${declared} bytes to read, over the ${maxBytes}-byte limit`
+    )
   }
   const entries: TraceZipEntries = {}
   for (let at = 0; at < eager.length; at += EAGER_READ_CONCURRENCY) {
@@ -480,9 +475,10 @@ export async function buildTracePayload(
 
 /** Opens nothing but the payload's entries and one frame of a trace zip. */
 export async function readTracePayload(
-  archive: TraceArchive
+  archive: TraceArchive,
+  maxBytes?: number
 ): Promise<TracePlayerData> {
-  return buildTracePayload(await readTraceEntries(archive), archive)
+  return buildTracePayload(await readTraceEntries(archive, maxBytes), archive)
 }
 
 /** Parse an in-memory trace.zip buffer into a player payload, inflating only the entries `isEagerEntry` names. Pure (no I/O). */
@@ -551,7 +547,8 @@ export function parseTraceEntries(files: TraceEntries): TracePlayerData {
       responseBodies: network.responseBodies,
       pageResources: pageResources.length ? pageResources : undefined,
       groups,
-      transcript: transcript || undefined
+      transcript: transcript || undefined,
+      snapshotSources: buildSnapshotSources(merged.frameSnapshots, names)
     })
   }
 }

@@ -1180,7 +1180,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
       this.#sessionCapturer.noteResolvedSelector(args[0])
     }
 
-    const settled = this.#commandStack.settle(command, issuedByService)
+    const settled = this.#commandStack.settle(command, issuedByService, error)
     if (settled) {
       const { frame, nesting } = settled
       if (this.#browser) {
@@ -1191,7 +1191,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
         const captured = await this.#sessionCapturer.afterCommand(
           this.#browser,
           command,
-          args,
+          frame.attemptArgs ?? args,
           result,
           error,
           frame.callSource,

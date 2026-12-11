@@ -30,14 +30,16 @@ import { recordedTypingArgs } from './helpers/typed-input.js'
 import { nightwatchRunnerId } from './helpers/utils.js'
 import { NAVIGATION_COMMANDS } from './constants.js'
 import {
-  parseNetworkFromPerfLogs,
   dedupeNetworkRequests,
+  perfLogRow,
+  takeLoadsTheLogListed,
   upgradeResourceTimingRows,
   withoutLoadsTheLogListed,
   type LoadListedByLog,
   type NetworkEntry,
   type PerfLogEntry
 } from './helpers/perfLogs.js'
+import { PerfLogRequests } from './helpers/perf-log-requests.js'
 import {
   webdriverExecute,
   webdriverGet,
@@ -81,6 +83,8 @@ export class SessionCapturer extends SessionCapturerBase {
    *  at the next drain that reaches the driver, whatever it finds, and
    *  emptied with the session that listed them. */
   loadsListedByLog: LoadListedByLog[] = []
+  /** Requests the performance log saw start, kept until a later read sees them finish. */
+  readonly perfLogRequests = new PerfLogRequests()
 
   /** True once the collector is registered to run at document-start. Every
    *  document then instruments and anchors itself, so the paths that exist to
@@ -619,10 +623,14 @@ export class SessionCapturer extends SessionCapturerBase {
     if (!Array.isArray(logs) || logs.length === 0) {
       return
     }
-    const networkEntries = parseNetworkFromPerfLogs(logs)
-    if (networkEntries.length > 0) {
-      this.#ingestPerfLogEntries(networkEntries)
+    const { finished, completed, unreported, opened } =
+      this.perfLogRequests.read(logs)
+    if (finished.length > 0) {
+      this.#ingestPerfLogEntries(finished)
     }
+    // Rows listed before their answer, and completed in place under the same id once it arrives.
+    this.listNetworkRows([...completed, ...opened])
+    this.loadsListedByLog.push(...unreported)
   }
 
   /** A log entry for a load the page already reported replaces that row in
@@ -639,9 +647,7 @@ export class SessionCapturer extends SessionCapturerBase {
       fresh,
       this.networkRequests as NetworkEntry[]
     )
-    // A perf-log entry that never saw its response event carries no type;
-    // default it to the vocabulary's residual at this framework boundary.
-    const appended = deduped.map((d) => ({ ...d, type: d.type ?? 'other' }))
+    const appended = deduped.map(perfLogRow)
     this.networkRequests.push(...appended)
     this.loadsListedByLog.push(
       ...appended.map(({ url, timestamp }) => ({ url, timestamp }))
@@ -757,17 +763,18 @@ export class SessionCapturer extends SessionCapturerBase {
       if (!traceData) {
         return
       }
+      // A load the log listed open keeps the page's row until its answer is laid over it.
+      const openLoads = this.perfLogRequests.openLoads()
+      const { payload, taken } = takeLoadsTheLogListed(traceData, openLoads)
+      this.perfLogRequests.holdPageRows(openLoads, taken)
 
       // Gated on delivered BiDi events, never on a subscription (Appium's shim
       // accepts one and sends nothing) nor on the performance log, which is
       // read after this drain and upgrades the page's rows in place instead.
-      this.processTracePayload(
-        withoutLoadsTheLogListed(traceData, listedByLog),
-        {
-          anchorTimestamp,
-          driverServesNetwork: this.bidiNetworkObserved
-        }
-      )
+      this.processTracePayload(withoutLoadsTheLogListed(payload, listedByLog), {
+        anchorTimestamp,
+        driverServesNetwork: this.bidiNetworkObserved
+      })
       const mutationCount = Array.isArray(
         (traceData as { mutations?: unknown }).mutations
       )
