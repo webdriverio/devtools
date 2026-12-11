@@ -9,11 +9,12 @@ from __future__ import annotations
 
 import logging
 import weakref
-from typing import Any, Callable, Dict, Optional
+from typing import Any, Callable, Dict, List, NamedTuple, Optional
 
 from . import network_replay
 from .constants import EXECUTE_SCRIPT_COMMANDS, FIND_COMMANDS, LOGGER_NAME
 from .order_recording import marks_command, read_order_mark, records_order
+from .utils import now_ms
 
 _log = logging.getLogger(LOGGER_NAME)
 
@@ -45,20 +46,33 @@ def _blocks_in_browser(driver: Any, command: str) -> bool:
         return False
 
 
+class Place(NamedTuple):
+    """Where a command starts: its place in its page's recorded order (None when not recorded) and its row's start."""
+
+    page_seq: Optional[Dict[str, Any]]
+    at: int
+
+
 def before_command(
     driver: Any, command: str, polled: bool, run_script: Callable[..., Any], has_page: bool
-) -> Optional[Dict[str, Any]]:
-    """Runs ahead of a command; returns its place in the page's order when the run records one. A command on an open
-    alert runs no page call at all: a page script would meet the alert first, and dismiss it."""
-    if not marks_command(command):
-        return None
+) -> Place:
+    """Runs ahead of a command. In an ordered replay the command is placed once what preceded it is released, before
+    what came between its place and its input or what it waited on, as core's ``placeCommand`` does: its row starts
+    there and, in a ``record_order`` run, its mark is read there. A command on an open alert runs no page call at all:
+    a page script would meet the alert first, and dismiss it."""
+    placed: List[Place] = []
+
+    def at_place() -> None:
+        reads = not polled and has_page and records_order() and marks_command(command)
+        placed.append(Place(read_order_mark(driver, run_script) if reads else None, now_ms()))
+
     ordered = network_replay.ordered_replay()
-    if ordered is not None and ordered.follows(driver):
+    if marks_command(command) and ordered is not None and ordered.follows(driver):
         try:
             if polled:
                 ordered.while_waiting()
             else:
-                ordered.before_command(command)
+                ordered.before_command(command, at_place)
                 if _blocks_in_browser(driver, command):
                     ordered.release_ready_in_window()
             if command in EXECUTE_SCRIPT_COMMANDS:
@@ -67,13 +81,26 @@ def before_command(
                 ordered.pass_through(True)
         except Exception as exc:  # noqa: BLE001, a replay that cannot follow must never break the test
             _log.warning("ordered replay: could not release events before %s (%s)", command, exc)
-    if polled or not has_page or not records_order():
+    if not placed:
+        # No ordered replay, or a command its recording did not place.
+        at_place()
+    return placed[0]
+
+
+def after_command(
+    driver: Any, command: str, polled: bool, run_script: Callable[..., Any], has_page: bool
+) -> Optional[Dict[str, Any]]:
+    """After a command. The test's script ended: its page's requests wait for their turn again. A command that waited
+    on the page (an async script, a find under an implicit wait) returns where the page then was, in a ``record_order``
+    run, so its replay releases only what the page saw while it ran (``pageSeqEnd``)."""
+    ordered = network_replay.ordered_replay()
+    if ordered is not None and ordered.follows(driver) and command in EXECUTE_SCRIPT_COMMANDS:
+        ordered.pass_through(False)
+    if polled or not has_page or not records_order() or not _blocks_in_browser(driver, command):
         return None
     return read_order_mark(driver, run_script)
 
 
-def after_command(driver: Any, command: str) -> None:
-    """The test's script ended: its page's requests wait for their turn again."""
-    ordered = network_replay.ordered_replay()
-    if ordered is not None and ordered.follows(driver) and command in EXECUTE_SCRIPT_COMMANDS:
-        ordered.pass_through(False)
+def wait_ended(driver: Any, run_script: Callable[..., Any], has_page: bool) -> Optional[Dict[str, Any]]:
+    """A placed top-level wait returned: where the page then was, in a ``record_order`` run (``pageSeqEnd``)."""
+    return read_order_mark(driver, run_script) if has_page and records_order() else None

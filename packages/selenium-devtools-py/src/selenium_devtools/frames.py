@@ -74,6 +74,7 @@ def command_log(
     parent_id: Optional[int] = None,
     running: bool = False,
     page_seq: Optional[PageSeq] = None,
+    page_seq_end: Optional[PageSeq] = None,
 ) -> CommandLog:
     entry: CommandLog = {
         "command": command,
@@ -99,6 +100,8 @@ def command_log(
         entry["running"] = True
     if page_seq is not None:
         entry["pageSeq"] = page_seq
+    if page_seq_end is not None:
+        entry["pageSeqEnd"] = page_seq_end
     if error is not None:
         entry["error"] = {
             "name": type(error).__name__,

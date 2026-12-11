@@ -83,16 +83,16 @@ class HooksTest(unittest.TestCase):
     def test_a_test_command_is_placed(self):
         with mock.patch.object(order_hooks.network_replay, "ordered_replay", return_value=None):
             place = order_hooks.before_command(self.driver, "clickElement", False, self.run_script, has_page=True)
-        self.assertEqual(place, {"doc": 1000, "seq": 2})
+        self.assertEqual(place.page_seq, {"doc": 1000, "seq": 2})
 
     def test_a_poll_inside_a_wait_is_not_placed(self):
         with mock.patch.object(order_hooks.network_replay, "ordered_replay", return_value=None):
-            self.assertIsNone(order_hooks.before_command(self.driver, "findElement", True, self.run_script, has_page=True))
+            self.assertIsNone(order_hooks.before_command(self.driver, "findElement", True, self.run_script, has_page=True).page_seq)
         self.run_script.assert_not_called()
 
     def test_nothing_is_read_without_a_page_collector(self):
         with mock.patch.object(order_hooks.network_replay, "ordered_replay", return_value=None):
-            self.assertIsNone(order_hooks.before_command(self.driver, "clickElement", False, self.run_script, has_page=False))
+            self.assertIsNone(order_hooks.before_command(self.driver, "clickElement", False, self.run_script, has_page=False).page_seq)
         self.run_script.assert_not_called()
 
     def test_a_replay_releases_before_a_command_and_while_a_wait_polls(self):
@@ -100,21 +100,21 @@ class HooksTest(unittest.TestCase):
         with mock.patch.object(order_hooks.network_replay, "ordered_replay", return_value=ordered):
             order_hooks.before_command(self.driver, "clickElement", False, self.run_script, has_page=True)
             order_hooks.before_command(self.driver, "findElement", True, self.run_script, has_page=True)
-        ordered.before_command.assert_called_once_with("clickElement")
+        self.assertEqual(ordered.before_command.call_args.args[0], "clickElement")
         ordered.while_waiting.assert_called_once_with()
 
     def test_a_test_script_lets_its_own_requests_through_while_it_runs(self):
         ordered = mock.Mock()
         with mock.patch.object(order_hooks.network_replay, "ordered_replay", return_value=ordered):
             order_hooks.before_command(self.driver, "w3cExecuteScriptAsync", False, self.run_script, has_page=True)
-            order_hooks.after_command(self.driver, "w3cExecuteScriptAsync")
+            order_hooks.after_command(self.driver, "w3cExecuteScriptAsync", False, self.run_script, has_page=True)
         self.assertEqual(ordered.pass_through.call_args_list, [mock.call(True), mock.call(False)])
 
     def test_a_script_polled_in_a_wait_lets_its_own_requests_through_too(self):
         ordered = mock.Mock()
         with mock.patch.object(order_hooks.network_replay, "ordered_replay", return_value=ordered):
             order_hooks.before_command(self.driver, "w3cExecuteScriptAsync", True, self.run_script, has_page=True)
-            order_hooks.after_command(self.driver, "w3cExecuteScriptAsync")
+            order_hooks.after_command(self.driver, "w3cExecuteScriptAsync", False, self.run_script, has_page=True)
         ordered.while_waiting.assert_called_once_with()
         self.assertEqual(ordered.pass_through.call_args_list, [mock.call(True), mock.call(False)])
 
@@ -130,6 +130,20 @@ class HooksTest(unittest.TestCase):
         # A plain script reads the page at its recorded place: only the waiting forms get the early release.
         self.assertEqual(ordered.release_ready_in_window.call_count, 2)
 
+    def test_a_command_that_waited_on_the_page_records_where_it_returned(self):
+        with mock.patch.object(order_hooks.network_replay, "ordered_replay", return_value=None):
+            self.assertEqual(
+                order_hooks.after_command(self.driver, "w3cExecuteScriptAsync", False, self.run_script, has_page=True),
+                {"doc": 1000, "seq": 2},
+            )
+            self.assertIsNone(order_hooks.after_command(self.driver, "w3cExecuteScript", False, self.run_script, True))
+            self.assertIsNone(order_hooks.after_command(self.driver, "findElement", False, self.run_script, True))
+            order_hooks.note_timeouts(self.driver, "setTimeouts", {"implicit": 2000})
+            self.assertEqual(
+                order_hooks.after_command(self.driver, "findElement", False, self.run_script, True), {"doc": 1000, "seq": 2}
+            )
+            self.assertIsNone(order_hooks.after_command(self.driver, "findElement", True, self.run_script, True))
+
     def test_a_browser_the_replay_does_not_follow_releases_nothing(self):
         ordered = mock.Mock()
         ordered.follows.return_value = False
@@ -140,8 +154,8 @@ class HooksTest(unittest.TestCase):
     def test_an_alert_command_runs_no_page_call_at_all(self):
         ordered = mock.Mock()
         with mock.patch.object(order_hooks.network_replay, "ordered_replay", return_value=ordered):
-            self.assertIsNone(order_hooks.before_command(self.driver, "w3cGetAlertText", True, self.run_script, has_page=True))
-            self.assertIsNone(order_hooks.before_command(self.driver, "w3cAcceptAlert", False, self.run_script, has_page=True))
+            self.assertIsNone(order_hooks.before_command(self.driver, "w3cGetAlertText", True, self.run_script, has_page=True).page_seq)
+            self.assertIsNone(order_hooks.before_command(self.driver, "w3cAcceptAlert", False, self.run_script, has_page=True).page_seq)
         ordered.while_waiting.assert_not_called()
         ordered.before_command.assert_not_called()
         self.run_script.assert_not_called()
@@ -151,7 +165,7 @@ class HooksTest(unittest.TestCase):
         ordered.before_command.side_effect = RuntimeError("gone")
         with mock.patch.object(order_hooks.network_replay, "ordered_replay", return_value=ordered):
             place = order_hooks.before_command(self.driver, "clickElement", False, self.run_script, has_page=True)
-        self.assertEqual(place, {"doc": 1000, "seq": 2})
+        self.assertEqual(place.page_seq, {"doc": 1000, "seq": 2})
 
 
 
@@ -165,7 +179,8 @@ class WaitPlacementTest(unittest.TestCase):
         instrumentation.uninstall()
         self.tx = RecordingTransport()
         self.place = mock.Mock(return_value={"doc": 1000, "seq": 2})
-        wait_tracking.install(SessionCapturer(self.tx), lambda: (), place_wait=self.place)
+        self.end = mock.Mock(return_value={"doc": 1000, "seq": 5})
+        wait_tracking.install(SessionCapturer(self.tx), lambda: (), place_wait=self.place, end_wait=self.end)
         self.addCleanup(wait_tracking.uninstall)
 
     def test_a_top_level_wait_is_placed_and_keeps_its_place_when_it_ends(self):
@@ -180,6 +195,9 @@ class WaitPlacementTest(unittest.TestCase):
         outer = [row for batch in rows for row in batch if "parentId" not in row]
         self.assertTrue(outer)
         self.assertTrue(all(row["pageSeq"] == {"doc": 1000, "seq": 2} for row in outer))
+        # Its finished row also says where the page was when it returned, read once for the placed outer wait.
+        self.assertEqual(outer[-1]["pageSeqEnd"], {"doc": 1000, "seq": 5})
+        self.end.assert_called_once()
         nested = [row for batch in rows for row in batch if "parentId" in row]
         self.assertTrue(nested)
         self.assertTrue(all("pageSeq" not in row for row in nested))
@@ -235,9 +253,11 @@ class RowStartsAfterReleaseTest(unittest.TestCase):
         released_at = []
         ordered = mock.Mock()
 
-        def release(_command):
+        def release(_command, on_placed=None):
             time.sleep(0.03)
             released_at.append(now_ms())
+            if on_placed:
+                on_placed()
 
         ordered.before_command.side_effect = release
         with mock.patch.object(order_hooks.network_replay, "ordered_replay", return_value=ordered):

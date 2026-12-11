@@ -97,6 +97,7 @@ class SessionCapturer:
         timestamp: Optional[int] = None,
         running: bool = False,
         page_seq: Optional[PageSeq] = None,
+        page_seq_end: Optional[PageSeq] = None,
     ) -> CommandLog:
         """Report a command, or with ``replaces`` swap that row for this one,
         keeping its id, which is how a wait's repeated poll stays one row.
@@ -124,6 +125,7 @@ class SessionCapturer:
             parent_id=parent_id,
             running=running,
             page_seq=page_seq,
+            page_seq_end=page_seq_end,
         )
         if replaces is not None:
             self.send_replace_command(replaces["timestamp"], entry)

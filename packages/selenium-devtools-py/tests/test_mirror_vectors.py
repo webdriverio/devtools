@@ -785,7 +785,9 @@ class TestOrderedReplayRelease(unittest.TestCase):
                 released = []
                 for call in case["calls"]:
                     if call[0] == "command":
-                        ordered.before_command(call[1])
+                        ordered.before_command(
+                            call[1], (lambda: seen.append("placed")) if case.get("placed") else None
+                        )
                     else:
                         ordered.while_waiting()
                     released.append(seen[:])

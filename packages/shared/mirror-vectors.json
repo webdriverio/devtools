@@ -2367,7 +2367,7 @@
         "ts": "core/ordered-replay.ts OrderedReplay",
         "py": "ordered_replay.py OrderedReplay"
       },
-      "notes": "What an ordered replay releases at each hook, with every recorded request held up front and a page that sees each event at once. `command` is a test's own command (beforeCommand, before_command), `waiting` a poll inside a wait (whileWaiting, while_waiting). Each step is logged as the held request or the page saw it: `answer <url>`, `fail <url>`, `settle <seq>` after an answer or an input, `fire <seq>` for a timer or frame. A replayed command is matched by name up to 5 recorded commands ahead; a poll releases up to the next recorded command's place and stops at an input. With `refusedPage`, a second session that refuses the replay's preload is armed after the first; every step still goes to the first. Before a command that dispatches input (core isInputDispatchingCommand; Selenium's clickElement, sendKeysToElement and actions in Python), when the recorded input lies in its window, what already exists is released ahead of it in recorded order: an answer whose request is held, a timer or frame the page holds; the first event that does not exist yet ends it, with nothing skipped. `notYetHeld` names timers the page reports unseen on their first `fire`, logged `fire <seq> not held yet`.",
+      "notes": "What an ordered replay releases at each hook, with every recorded request held up front and a page that sees each event at once. `command` is a test's own command (beforeCommand, before_command), `waiting` a poll inside a wait (whileWaiting, while_waiting). Each step is logged as the held request or the page saw it: `answer <url>`, `fail <url>`, `settle <seq>` after an answer or an input, `fire <seq>` for a timer or frame. A replayed command is matched by name up to 5 recorded commands ahead; a poll releases up to the next recorded command's place and stops at an input. With `refusedPage`, a second session that refuses the replay's preload is armed after the first; every step still goes to the first. Before a command that dispatches input (core isInputDispatchingCommand; Selenium's clickElement, sendKeysToElement and actions in Python), when the recorded input lies in its window, what already exists is released ahead of it in recorded order: an answer whose request is held, a timer or frame the page holds; the first event that does not exist yet ends it, with nothing skipped. `notYetHeld` names timers the page reports unseen on their first `fire`, logged `fire <seq> not held yet`. A recorded command's `until` (where a command that waited on the page returned) ends its window when it comes before the next command's place. With `placed`, the callback a command is placed by logs `placed`: once its own place is reached, before what precedes its input.",
       "cases": [
         {
           "name": "the racy page's failing order",
@@ -3331,6 +3331,236 @@
             [],
             [
               "settle 4"
+            ]
+          ]
+        },
+        {
+          "name": "a wait's polls release only through where the recorded wait returned",
+          "order": {
+            "events": [
+              {
+                "doc": 1000,
+                "seq": 1,
+                "t": 10,
+                "kind": "answer",
+                "method": "GET",
+                "url": "http://127.0.0.1:4570/settings",
+                "call": 0
+              },
+              {
+                "doc": 1000,
+                "seq": 2,
+                "t": 20,
+                "kind": "timer",
+                "timer": 3,
+                "delay": 150,
+                "made": 0
+              },
+              {
+                "doc": 1000,
+                "seq": 3,
+                "t": 30,
+                "kind": "answer",
+                "method": "GET",
+                "url": "http://127.0.0.1:4570/user",
+                "call": 0
+              },
+              {
+                "doc": 1000,
+                "seq": 4,
+                "t": 40,
+                "kind": "input",
+                "input": "click",
+                "target": "button#continue"
+              }
+            ],
+            "commands": [
+              {
+                "command": "findElement",
+                "pageSeq": {
+                  "doc": 1000,
+                  "seq": 0
+                }
+              },
+              {
+                "command": "wait",
+                "pageSeq": {
+                  "doc": 1000,
+                  "seq": 0
+                },
+                "until": {
+                  "doc": 1000,
+                  "seq": 1
+                }
+              },
+              {
+                "command": "clickElement",
+                "pageSeq": {
+                  "doc": 1000,
+                  "seq": 3
+                }
+              },
+              {
+                "command": "findElement",
+                "pageSeq": {
+                  "doc": 1000,
+                  "seq": 4
+                }
+              }
+            ]
+          },
+          "held": [
+            [
+              "GET",
+              "http://127.0.0.1:4570/user"
+            ],
+            [
+              "GET",
+              "http://127.0.0.1:4570/settings"
+            ]
+          ],
+          "calls": [
+            [
+              "command",
+              "findElement"
+            ],
+            [
+              "command",
+              "wait"
+            ],
+            [
+              "waiting"
+            ],
+            [
+              "command",
+              "clickElement"
+            ],
+            [
+              "command",
+              "findElement"
+            ]
+          ],
+          "expect": [
+            [],
+            [],
+            [
+              "answer http://127.0.0.1:4570/settings",
+              "settle 1"
+            ],
+            [
+              "fire 2",
+              "answer http://127.0.0.1:4570/user",
+              "settle 3"
+            ],
+            [
+              "settle 4"
+            ]
+          ]
+        },
+        {
+          "name": "a command is placed after what preceded its place and before what preceded its input",
+          "placed": true,
+          "order": {
+            "events": [
+              {
+                "doc": 1000,
+                "seq": 1,
+                "t": 10,
+                "kind": "answer",
+                "method": "GET",
+                "url": "http://127.0.0.1:4570/settings",
+                "call": 0
+              },
+              {
+                "doc": 1000,
+                "seq": 2,
+                "t": 20,
+                "kind": "timer",
+                "timer": 3,
+                "delay": 150,
+                "made": 0
+              },
+              {
+                "doc": 1000,
+                "seq": 3,
+                "t": 30,
+                "kind": "answer",
+                "method": "GET",
+                "url": "http://127.0.0.1:4570/user",
+                "call": 0
+              },
+              {
+                "doc": 1000,
+                "seq": 4,
+                "t": 40,
+                "kind": "input",
+                "input": "click",
+                "target": "button#continue"
+              }
+            ],
+            "commands": [
+              {
+                "command": "findElement",
+                "pageSeq": {
+                  "doc": 1000,
+                  "seq": 0
+                }
+              },
+              {
+                "command": "clickElement",
+                "pageSeq": {
+                  "doc": 1000,
+                  "seq": 1
+                }
+              },
+              {
+                "command": "findElement",
+                "pageSeq": {
+                  "doc": 1000,
+                  "seq": 4
+                }
+              }
+            ]
+          },
+          "held": [
+            [
+              "GET",
+              "http://127.0.0.1:4570/user"
+            ],
+            [
+              "GET",
+              "http://127.0.0.1:4570/settings"
+            ]
+          ],
+          "calls": [
+            [
+              "command",
+              "findElement"
+            ],
+            [
+              "command",
+              "clickElement"
+            ],
+            [
+              "command",
+              "findElement"
+            ]
+          ],
+          "expect": [
+            [
+              "placed"
+            ],
+            [
+              "answer http://127.0.0.1:4570/settings",
+              "settle 1",
+              "placed",
+              "fire 2",
+              "answer http://127.0.0.1:4570/user",
+              "settle 3"
+            ],
+            [
+              "settle 4",
+              "placed"
             ]
           ]
         }

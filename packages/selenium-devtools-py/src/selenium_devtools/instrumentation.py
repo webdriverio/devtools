@@ -977,11 +977,21 @@ def _after_command_capture(capturer: SessionCapturer, entry: dict, frame: Option
     _add_screencast_frame(entry, frame)
 
 
-def _order_place(driver: Any, command: str, poll: Any, entry: Optional[dict]) -> Optional[dict]:
+def _has_page(entry: Optional[dict]) -> bool:
+    return entry is not None and entry.get("snapshot") is not None
+
+
+def _order_place(driver: Any, command: str, poll: Any, entry: Optional[dict]) -> order_hooks.Place:
     """Before a command: an ordered replay releases what the page saw first, and a record-order run places it."""
     return order_hooks.before_command(
-        driver, command, poll is not None, _guarded_execute_script(driver),
-        has_page=entry is not None and entry.get("snapshot") is not None,
+        driver, command, poll is not None, _guarded_execute_script(driver), _has_page(entry)
+    )
+
+
+def _order_end(driver: Any, command: str, poll: Any, entry: Optional[dict]) -> Optional[dict]:
+    """After a command: where a command that waited on the page returned, in a record-order run."""
+    return order_hooks.after_command(
+        driver, command, poll is not None, _guarded_execute_script(driver), _has_page(entry)
     )
 
 
@@ -1004,7 +1014,19 @@ def _place_wait(wait: Any, command: str) -> Optional[dict]:
         entry = _state["sessions"].get(driver)
     except TypeError:  # unhashable driver: capture is skipped for it
         return None
-    return _order_place(driver, command, None, entry)
+    return _order_place(driver, command, None, entry).page_seq
+
+
+def _end_wait(wait: Any) -> Optional[dict]:
+    """A placed top-level ``WebDriverWait`` returned: where the page then was, so a replay's polls stop there."""
+    driver = getattr(wait, "_driver", None)
+    if driver is None:
+        return None
+    try:
+        entry = _state["sessions"].get(driver)
+    except TypeError:  # unhashable driver: capture is skipped for it
+        return None
+    return order_hooks.wait_ended(driver, _guarded_execute_script(driver), _has_page(entry))
 
 
 def _ensure_session_setup(driver: Any, capturer: SessionCapturer) -> Optional[dict]:
@@ -1347,12 +1369,12 @@ def install(
         poll = wait_tracking.poll_of(driver_command, params, target)
         _note_typed_input(self, capturer, orig_execute, driver_command, params)
         order_hooks.note_timeouts(self, driver_command, params)
-        page_seq = _order_place(self, driver_command, poll, entry)
-        # After the ordered replay's release, as the command started after what preceded it in the recorded run.
-        start = now_ms()
+        # Starts at its place, after what an ordered replay released before it, as it did in the recorded run.
+        page_seq, start = _order_place(self, driver_command, poll, entry)
         try:
             result = orig_execute(self, driver_command, params)
         except BaseException as exc:  # capture then re-raise unchanged
+            page_seq_end = _order_end(self, driver_command, poll, entry)
             failed = capturer.capture_command(
                 command=driver_command,
                 args=params,
@@ -1363,6 +1385,7 @@ def install(
                 replaces=wait_tracking.folds_into(poll),
                 parent_id=wait_tracking.parent_of(poll),
                 page_seq=page_seq,
+                page_seq_end=page_seq_end,
             )
             wait_tracking.note_poll_row(poll, failed)
             _note_final_frame_driver(self)
@@ -1370,9 +1393,7 @@ def install(
                 (_capture_command(driver_command, params), failed["timestamp"])
             )
             raise
-        finally:
-            order_hooks.after_command(self, driver_command)
-
+        page_seq_end = _order_end(self, driver_command, poll, entry)
         # WebDriver.execute returns the full response dict; the useful payload
         # is response["value"].
         value = result.get("value") if isinstance(result, dict) else result
@@ -1400,6 +1421,7 @@ def install(
             replaces=wait_tracking.folds_into(poll),
             parent_id=wait_tracking.parent_of(poll),
             page_seq=page_seq,
+            page_seq_end=page_seq_end,
         )
         wait_tracking.note_poll_row(poll, row)
         stamp = row.get("timestamp", start)
@@ -1419,7 +1441,7 @@ def install(
         return result
 
     webdriver_cls.execute = patched_execute  # type: ignore[assignment]
-    wait_tracking.install(capturer, _skip_frames, place_wait=_place_wait)
+    wait_tracking.install(capturer, _skip_frames, place_wait=_place_wait, end_wait=_end_wait)
     _sources_sent.clear()
     _state.update(
         installed=True, cls=webdriver_cls, orig=orig_execute,

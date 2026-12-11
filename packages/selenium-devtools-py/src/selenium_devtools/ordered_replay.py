@@ -207,12 +207,14 @@ class OrderedReplay:
             queue.append(request)
             return True
 
-    def before_command(self, command: str) -> None:
-        """Before a top-level command: releases what the recording's page saw before this command started."""
+    def before_command(self, command: str, on_placed: Optional[Callable[[], None]] = None) -> None:
+        """Before a top-level command: releases what the recording's page saw before this command started.
+        ``on_placed`` is called once the command's own place is reached, before what an input command's own input
+        follows, so its row starts there and a mark read in a replayed recording sits where the recorded one did."""
         with self._releasing:
-            self._before_command(command)
+            self._before_command(command, on_placed)
 
-    def _before_command(self, command: str) -> None:
+    def _before_command(self, command: str, on_placed: Optional[Callable[[], None]]) -> None:
         window = self._commands[self._command_at : self._command_at + COMMAND_LOOKAHEAD]
         at = next((i for i, recorded in enumerate(window) if recorded.get("command") == command), -1)
         if at < 0:
@@ -221,9 +223,14 @@ class OrderedReplay:
         index = self._command_at + at
         self._command_at = index + 1
         place = self._commands[index]["pageSeq"]
+        until = self._commands[index].get("until")
         following = self._commands[index + 1]["pageSeq"] if index + 1 < len(self._commands) else None
-        self._window_end = end = _place(following) if following else (place["doc"], math.inf)
+        next_place = _place(following) if following else (place["doc"], math.inf)
+        # A command that waited on the page recorded where it returned: what came after that is the next command's.
+        self._window_end = end = _place(until) if until and _place(until) < next_place else next_place
         self._release_through(_place(place), stop_at_input=False)
+        if on_placed is not None:
+            on_placed()
         if command in INPUT_COMMANDS and self._input_before(end):
             self._release_ready_before(end)
 

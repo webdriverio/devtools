@@ -186,8 +186,10 @@ def install(
     skip_frames: Callable[[], Iterable[str]],
     wait_cls: Optional[type] = None,
     place_wait: Optional[PlaceWait] = None,
+    end_wait: Optional[Callable[[Any], Optional[Dict[str, Any]]]] = None,
 ) -> None:
-    """Patch ``WebDriverWait.until``/``until_not``; a no-op without selenium."""
+    """Patch ``WebDriverWait.until``/``until_not``; a no-op without selenium. ``end_wait`` reads where a placed wait's
+    page was when it returned (``pageSeqEnd``)."""
     if _installed:
         return
     if wait_cls is None:
@@ -199,7 +201,9 @@ def install(
     originals = {name: getattr(wait_cls, name, None) for name in ("until", "until_not")}
     for name, original in originals.items():
         if callable(original):
-            setattr(wait_cls, name, _tracked(original, capturer, skip_frames, name == "until_not", place_wait))
+            setattr(
+                wait_cls, name, _tracked(original, capturer, skip_frames, name == "until_not", place_wait, end_wait)
+            )
     _installed.update(cls=wait_cls, originals=originals)
 
 
@@ -218,6 +222,7 @@ def _tracked(
     skip_frames: Callable[[], Iterable[str]],
     negated: bool,
     place_wait: Optional[PlaceWait] = None,
+    end_wait: Optional[Callable[[Any], Optional[Dict[str, Any]]]] = None,
 ) -> Callable[..., Any]:
     def wait(self: Any, method: Any, message: str = "") -> Any:
         outer = _current()
@@ -226,10 +231,10 @@ def _tracked(
         try:
             result = original(self, _in_poll(method, scope), message)
         except BaseException as exc:
-            _conclude(capturer, self, scope, exc)
+            _conclude(capturer, self, scope, exc, end=_ended(end_wait, self, scope))
             raise
         # until_not returns a falsy value, which the shared rule reads on a wait as a timeout.
-        _conclude(capturer, self, scope, None, None if negated else result)
+        _conclude(capturer, self, scope, None, None if negated else result, _ended(end_wait, self, scope))
         return result
 
     wait.__wrapped__ = original  # type: ignore[attr-defined]
@@ -330,12 +335,24 @@ def _send_running(
         _log.debug("could not report a wait: %s", row_exc)
 
 
+def _ended(end_wait: Optional[Callable[[Any], Any]], wait: Any, scope: WaitScope) -> Optional[Dict[str, Any]]:
+    """Where a placed wait's page was when it returned; only a placed wait (one with a ``pageSeq``) reads it."""
+    if end_wait is None or scope.row is None or "pageSeq" not in scope.row:
+        return None
+    try:
+        return end_wait(wait)
+    except Exception as end_exc:  # noqa: BLE001 - reading a wait's end must never replace its outcome
+        _log.debug("could not read where a wait ended: %s", end_exc)
+        return None
+
+
 def _conclude(
     capturer: Any,
     wait: Any,
     scope: WaitScope,
     exc: Optional[BaseException],
     result: Any = None,
+    end: Optional[Dict[str, Any]] = None,
 ) -> None:
     """Replace the running row by id once the wait has returned (carrying what it returned) or raised."""
     row = scope.row
@@ -360,6 +377,7 @@ def _conclude(
             replaces=row,
             parent_id=row.get("parentId"),
             page_seq=row.get("pageSeq"),
+            page_seq_end=end,
         )
     except Exception as row_exc:  # noqa: BLE001 - a row must never replace the wait's own error
         _log.debug("could not conclude a wait's row: %s", row_exc)

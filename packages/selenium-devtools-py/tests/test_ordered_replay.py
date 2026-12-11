@@ -118,6 +118,42 @@ class SchedulerTest(unittest.TestCase):
         self.assertEqual(log, ["answer"])
         self.assertEqual(ordered.released, 1)
 
+    def test_a_waiting_command_releases_only_through_where_it_returned(self):
+        # The recorded find returned after /user answered (seq 1) and before a timer removed the button (seq 2): the
+        # replay must not fire that timer ahead of the find, or the find fails where the recorded one succeeded.
+        log = []
+        page = Page()
+        steps = []
+        page.step = lambda step: steps.append(f"{step['step']} {step['event']['seq']}") or {
+            "seen": step["step"] != "expect", "settled": True, "doc": step["event"]["doc"]}
+        order = {
+            "events": [EVENT, {**EVENT, "seq": 2, "kind": "timer", "made": 0}],
+            "commands": [{"command": "findElement", "pageSeq": {"doc": 1000, "seq": 0}, "until": {"doc": 1000, "seq": 1}},
+                         {"command": "clickElement", "pageSeq": {"doc": 1000, "seq": 2}}],
+        }
+        ordered = ordered_replay.OrderedReplay(order)
+        ordered.arm_page(page)
+        ordered.hold(self.held(log))
+        ordered.before_command("findElement")
+        ordered.release_ready_in_window()
+        self.assertEqual(log, ["answer"])
+        self.assertNotIn("fire 2", steps)
+        ordered.before_command("clickElement")
+        self.assertIn("fire 2", steps)
+
+    def test_on_placed_runs_at_the_commands_place_before_what_precedes_its_input(self):
+        log = []
+        order = {
+            "events": [EVENT, {**EVENT, "seq": 2, "kind": "input", "input": "click"}],
+            "commands": [{"command": "clickElement", "pageSeq": {"doc": 1000, "seq": 0}},
+                         {"command": "findElement", "pageSeq": {"doc": 1000, "seq": 2}}],
+        }
+        ordered = ordered_replay.OrderedReplay(order)
+        ordered.arm_page(Page())
+        ordered.hold(self.held(log))
+        ordered.before_command("clickElement", lambda: log.append("placed"))
+        self.assertEqual(log, ["placed", "answer"])
+
     def test_after_stop_a_request_is_answered_at_once(self):
         log = []
         ordered = ordered_replay.OrderedReplay(ORDER)

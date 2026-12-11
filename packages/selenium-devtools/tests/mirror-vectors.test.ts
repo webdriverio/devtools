@@ -1008,6 +1008,7 @@ describe('orderedReplayRelease', () => {
       held: [string, string][]
       refusedPage?: boolean
       notYetHeld?: number[]
+      placed?: boolean
       calls: Call[]
       expect: string[][]
     }
@@ -1055,7 +1056,10 @@ describe('orderedReplayRelease', () => {
       const released: string[][] = []
       for (const call of c.calls) {
         await (call[0] === 'command'
-          ? ordered.beforeCommand(call[1])
+          ? ordered.beforeCommand(
+              call[1],
+              c.placed ? async () => void seen.push('placed') : undefined
+            )
           : ordered.whileWaiting())
         released.push(seen.splice(0))
       }
