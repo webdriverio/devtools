@@ -1021,6 +1021,10 @@ export default class DevToolsHookService implements Services.ServiceInstance {
       // recorded run, so its row's time and the answers it follows match that run's.
       if (releasing && topFrame) {
         topFrame.startTimestamp = Date.now()
+        const rowId = this.#commandStack.openRowOf(topFrame)
+        if (rowId !== undefined) {
+          this.#sessionCapturer.restartOpenRow(rowId, topFrame.startTimestamp)
+        }
       }
     })()
   }

@@ -56,6 +56,7 @@ const mockSessionCapturerInstance = {
   afterCommand: vi.fn(),
   openWait: vi.fn(() => 42),
   openCommand: vi.fn(() => 43),
+  restartOpenRow: vi.fn(),
   sendUpstream: vi.fn(),
   mergeMetadata: vi.fn(),
   injectScript: vi.fn().mockResolvedValue(undefined),
@@ -431,6 +432,31 @@ describe('DevtoolsService - Internal Command Filtering', () => {
         )
         expect(released).toBeGreaterThan(0)
         expect(row?.[6]).toBeGreaterThanOrEqual(released)
+      } finally {
+        vi.mocked(orderedReplay).mockReturnValue(undefined)
+      }
+    })
+
+    it("moves the start of a command's open row past what an ordered replay released before it", async () => {
+      const { orderedReplay } = await import('@wdio/devtools-core')
+      vi.mocked(orderedReplay).mockReturnValue({
+        beforeCommand: async () =>
+          await new Promise((resolve) => setTimeout(resolve, 40)),
+        whileWaiting: async () => {},
+        passThrough: () => {}
+      } as never)
+      try {
+        await service.before({} as any, [], mockBrowser)
+        mockSessionCapturerInstance.restartOpenRow.mockClear()
+        const before = Date.now()
+        await service.beforeCommand('waitUntil' as any, [(() => true) as never])
+        expect(mockSessionCapturerInstance.restartOpenRow).toHaveBeenCalledWith(
+          42,
+          expect.any(Number)
+        )
+        const [, startTime] =
+          mockSessionCapturerInstance.restartOpenRow.mock.calls[0]
+        expect(startTime).toBeGreaterThanOrEqual(before + 40)
       } finally {
         vi.mocked(orderedReplay).mockReturnValue(undefined)
       }
