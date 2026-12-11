@@ -226,7 +226,7 @@ describe('SessionCapturer.replaceCommand', () => {
     expect(entry.result).toEqual({ ok: true })
   })
 
-  it("keeps the page's order mark on the row, and an earlier attempt's when a retry read none", async () => {
+  it("keeps the first attempt's order mark on a folded row, as it keeps its start, and a later one's when the first read none", async () => {
     const cap = makeCapturer()
     await cap.captureCommand('getText', ['#a'], 'x', undefined, {
       pageSeq: { doc: 1, seq: 2 }
@@ -249,7 +249,20 @@ describe('SessionCapturer.replaceCommand', () => {
       undefined,
       { pageSeq: { doc: 1, seq: 5 } }
     )
-    expect(marked.pageSeq).toEqual({ doc: 1, seq: 5 })
+    // What the page saw after the first attempt came in while the row polled.
+    expect(marked.pageSeq).toEqual({ doc: 1, seq: 2 })
+
+    await cap.captureCommand('isEnabled', ['#b'], false, undefined)
+    const unmarkedId = (cap.commandsLog.at(-1) as CommandLogWithId)._id
+    const { entry: laterMark } = cap.replaceCommand(
+      unmarkedId,
+      'isEnabled',
+      ['#b'],
+      true,
+      undefined,
+      { pageSeq: { doc: 1, seq: 7 } }
+    )
+    expect(laterMark.pageSeq).toEqual({ doc: 1, seq: 7 })
   })
 
   it('adds no order mark to a row without one', async () => {

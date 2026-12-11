@@ -25,6 +25,7 @@ import { pageScript } from './capture-calls.js'
 import { PATCHED_SYMBOL } from './constants.js'
 import type { SessionCapturer } from './session.js'
 import type { OrderSlot, Patchable, SeleniumDriverLike } from './types.js'
+import { inWaitPoll } from './wait-tracking.js'
 
 const log = logger('@wdio/selenium-devtools:order')
 
@@ -101,14 +102,15 @@ export function patchExecuteForOrder(
     const found = elementsFound(command)
     const placed = found
       ? found.then(
-          () => placeCommand(slot.command, false, () => readMark(this)),
+          () => placeCommand(slot.command, inWaitPoll(), () => readMark(this)),
           // The command fails on its own when its element is not found.
           () => undefined
         )
-      : placeCommand(slot.command, false, () => readMark(this))
+      : placeCommand(slot.command, inWaitPoll(), () => readMark(this))
     return placed
-      .then((pageSeq) => {
-        slot.pageSeq = pageSeq
+      .then((place) => {
+        slot.pageSeq = place?.pageSeq
+        slot.placedAt = place?.placedAt
         return original.call(this, command)
       })
       .finally(() => afterOrderedCommand(slot.command))

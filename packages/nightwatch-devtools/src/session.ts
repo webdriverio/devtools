@@ -300,8 +300,9 @@ export class SessionCapturer extends SessionCapturerBase {
       {
         ...meta,
         startTime: foldedStartTime(previous?.startTime, meta.startTime),
-        // An attempt the page gave no mark for keeps the one an earlier attempt read.
-        pageSeq: meta.pageSeq ?? previous?.pageSeq
+        // The first attempt's place, as its start is: what the page saw after it came in while the row polled. A first
+        // attempt the page gave no mark for takes a later one's.
+        pageSeq: previous?.pageSeq ?? meta.pageSeq
       },
       previous?.id
     )

@@ -37,18 +37,32 @@ export async function beforeOrderedCommand(
   }
 }
 
+/** Where a command was placed in the page's order, and when. */
+export interface CommandPlace {
+  /** The page's mark, when the run records order. */
+  pageSeq?: PageSeq
+  /** When the place was taken: the command's row starts here, so the events placed before it end before its row in
+   *  the recorded run and the replay alike. Before what a wait releases while it runs, which comes after its start. */
+  placedAt: number
+}
+
 /**
  * A test command's place in the page's order, just before it runs: in an ordered replay the recorded events before it
- * are released first (`beforeOrderedCommand`); then, recording, the page's mark is read, so a replayed run's marks
- * follow the same order. Undefined when the run records no order.
+ * are released first; then, recording, the page's mark is read, so a replayed run's marks follow the same order. A
+ * command that waits on the page (`waits`) then gets what the recording's page saw while it ran.
  */
 export async function placeCommand(
   command: string,
   waits: boolean,
   readMark: () => Promise<PageSeq | undefined>
-): Promise<PageSeq | undefined> {
-  await beforeOrderedCommand(command, waits)
-  return recordsOrder() ? readMark() : undefined
+): Promise<CommandPlace> {
+  await beforeOrderedCommand(command)
+  const pageSeq = recordsOrder() ? await readMark() : undefined
+  const placedAt = Date.now()
+  if (waits) {
+    await orderedReplay()?.whileWaiting()
+  }
+  return { pageSeq, placedAt }
 }
 
 /** A test script the recording places nowhere starts: its page's requests are answered at once until it ends. */

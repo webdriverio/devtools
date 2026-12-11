@@ -166,7 +166,7 @@ describe('markBeforeCommand in an ordered replay', () => {
     expect(webdriverExecute).not.toHaveBeenCalled()
   })
 
-  it('releases what the page saw while a wait ran, then reads the mark when also recording', async () => {
+  it("reads a wait's mark at its place, then releases what the page saw while it ran", async () => {
     const ordered = replaying()
     configureOrderRecording(true)
     const steps: string[] = []
@@ -182,10 +182,71 @@ describe('markBeforeCommand in an ordered replay', () => {
     })
     const { browser, run } = queuedBrowser()
     const wait = { row: {} as CommandLog } as OpenWait
-    markBeforeCommand(browser, pending({ methodName: 'waitUntil', wait }), PAGE)
+    markBeforeCommand(
+      browser,
+      pending({ methodName: 'waitForElementVisible', wait }),
+      PAGE
+    )
     await run(() => undefined)
-    expect(ordered.beforeCommand).toHaveBeenCalledWith('waitUntil')
-    expect(steps).toEqual(['release', 'release while waiting', 'mark'])
+    expect(ordered.beforeCommand).toHaveBeenCalledWith('waitForElementVisible')
+    expect(steps).toEqual(['release', 'mark', 'release while waiting'])
+  })
+
+  it('leaves what a waitUntil waited on to its polls, each placed at its own release and then given what it waited on', async () => {
+    const ordered = replaying()
+    const steps: string[] = []
+    let released = 0
+    ordered.beforeCommand.mockImplementation(async (command) => {
+      steps.push(`release before ${command}`)
+      released = Date.now()
+    })
+    let whileWaitingAt = 0
+    ordered.whileWaiting.mockImplementation(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      whileWaitingAt = Date.now()
+      steps.push('release while waiting')
+    })
+    const { browser, run } = queuedBrowser()
+    const wait = { row: {} as CommandLog } as OpenWait
+    markBeforeCommand(browser, pending({ methodName: 'waitUntil', wait }), PAGE)
+    const poll = pending({ methodName: 'isEnabled', parent: wait })
+    markBeforeCommand(browser, poll, PAGE)
+    await run(() => undefined)
+    expect(steps).toEqual([
+      'release before waitUntil',
+      'release before isEnabled',
+      'release while waiting'
+    ])
+    // The poll's row starts after what came before it and before what came in while it polled, as recorded.
+    expect(poll.placedAt).toBeGreaterThanOrEqual(released)
+    expect(poll.placedAt).toBeLessThan(whileWaitingAt)
+  })
+})
+
+describe('a placed command row start', () => {
+  it('moves to when its place was taken, on the command and on a running wait row, in a replay and a recording', async () => {
+    for (const replay of [true, false]) {
+      configureOrderRecording(!replay)
+      const ordered = replay ? replaying() : undefined
+      let placedAt = 0
+      const settle = async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        placedAt = Date.now()
+      }
+      ordered?.beforeCommand.mockImplementation(settle)
+      webdriverExecute.mockImplementation(async () => {
+        await settle()
+        return MARK
+      })
+      const { browser, run } = queuedBrowser()
+      const wait = { row: { startTime: 1 } as CommandLog } as OpenWait
+      const cmd = pending({ methodName: 'waitUntil', wait, invokedAt: 1 })
+      markBeforeCommand(browser, cmd, PAGE)
+      await run(() => undefined)
+      expect(cmd.placedAt).toBeGreaterThanOrEqual(placedAt)
+      expect(wait.row.startTime).toBe(cmd.placedAt)
+      vi.mocked(orderedReplay).mockReturnValue(undefined)
+    }
   })
 })
 

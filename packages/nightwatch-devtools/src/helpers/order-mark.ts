@@ -32,6 +32,18 @@ function placesCommand(cmd: PendingCommand): boolean {
   )
 }
 
+/**
+ * Whether what the recording's page saw while the command ran is released after its start: a wait that polls the page
+ * itself (`waitForElementVisible`), and a poll inside a wait, whose folded row keeps its first poll's place and start.
+ * A `waitUntil` polls through commands of its own, which release it.
+ */
+function releasesWhileWaiting(cmd: PendingCommand): boolean {
+  return (
+    cmd.parent !== undefined ||
+    (cmd.wait !== undefined && cmd.methodName !== 'waitUntil')
+  )
+}
+
 /** Before the collector's preload, whose replay mode reads the switch this sets at document start: readies a replayed
  *  rerun of a run that recorded its order to replay in it. A no-op for any other run. */
 export async function prepareOrderedSession(
@@ -72,16 +84,20 @@ export function markBeforeCommand(
   }
   // Nightwatch awaits a promise an argument-less perform callback returns, before the next command runs.
   perform.call(browser, async () => {
-    // A wait polls the page, so what the recording's page saw while it ran is released too.
-    const mark = await placeCommand(
+    const { pageSeq: mark, placedAt } = await placeCommand(
       cmd.methodName,
-      cmd.wait !== undefined,
+      releasesWhileWaiting(cmd),
       () =>
         readOrderMark(
           (expression) => webdriverExecute(browser, expression),
           (error) => log.debug(`order mark not read: ${errorMessage(error)}`)
         )
     )
+    cmd.placedAt = placedAt
+    // A wait's running row closes with its own start, so it moves too.
+    if (cmd.wait) {
+      cmd.wait.row.startTime = cmd.placedAt
+    }
     if (!mark) {
       return
     }

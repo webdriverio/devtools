@@ -153,6 +153,9 @@ export interface OrderSlot {
   command: string
   claimed: boolean
   pageSeq?: PageSeq
+  /** When the place was taken (the mark read, or an ordered replay's release done): the command's row starts there,
+   *  so the events placed before it end before its row, in the recorded run and the replay alike. */
+  placedAt?: number
 }
 
 export interface DriverPatcherHooks {

@@ -3,8 +3,10 @@ import { afterEach, describe, it, expect, vi } from 'vitest'
 import {
   afterOrderedCommand,
   beforeOrderedCommand,
-  endOrderedTest
+  endOrderedTest,
+  placeCommand
 } from '../src/ordered-replay-commands.js'
+import { configureOrderRecording } from '../src/order-recording.js'
 import { orderedReplay } from '../src/network-replay.js'
 import type { OrderedReplay } from '../src/ordered-replay.js'
 
@@ -69,5 +71,40 @@ describe('beforeOrderedCommand', () => {
     const { calls } = replay()
     endOrderedTest()
     expect(calls).toEqual(['passThrough false', 'release held'])
+  })
+})
+
+describe('placeCommand', () => {
+  it("takes a wait's place, and its start, before what the page saw while it waited is released", async () => {
+    const { ordered, calls } = replay()
+    configureOrderRecording(true)
+    let placedBeforeWaiting = 0
+    ordered.whileWaiting.mockImplementation(async () => {
+      placedBeforeWaiting = Date.now()
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      calls.push('while waiting')
+    })
+    const place = await placeCommand('waitUntil', true, async () => {
+      calls.push('mark')
+      return { doc: 1, seq: 2 }
+    })
+    configureOrderRecording(false)
+    expect(calls).toEqual([
+      'passThrough false',
+      'before waitUntil',
+      'mark',
+      'while waiting'
+    ])
+    expect(place.pageSeq).toEqual({ doc: 1, seq: 2 })
+    expect(place.placedAt).toBeLessThanOrEqual(placedBeforeWaiting)
+  })
+
+  it('reads no mark when the run records no order, and still says when the command was placed', async () => {
+    const readMark = vi.fn()
+    const before = Date.now()
+    const place = await placeCommand('click', false, readMark)
+    expect(readMark).not.toHaveBeenCalled()
+    expect(place.pageSeq).toBeUndefined()
+    expect(place.placedAt).toBeGreaterThanOrEqual(before)
   })
 })

@@ -87,7 +87,7 @@ describe('captureOrReplaceCommand', () => {
     }
   })
 
-  it("puts the page's order mark on the row, and a retry keeps its own or the earlier one", async () => {
+  it("puts the page's order mark on the row, and a retry keeps its first attempt's, as it keeps its start", async () => {
     const capturer = new SessionCapturer({})
     const retryTracker = new RetryTracker()
     try {
@@ -112,7 +112,8 @@ describe('captureOrReplaceCommand', () => {
         cmd: command({ timestamp: 3_000, pageSeq: { doc: 1, seq: 5 } })
       })
       expect(marked._id).toBe(first._id)
-      expect(marked.pageSeq).toEqual({ doc: 1, seq: 5 })
+      // What the page saw after the first attempt came in while the row retried.
+      expect(marked.pageSeq).toEqual({ doc: 1, seq: 2 })
     } finally {
       capturer.cleanup()
     }

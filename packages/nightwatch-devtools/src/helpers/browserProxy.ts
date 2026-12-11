@@ -496,7 +496,7 @@ export class BrowserProxy {
             testUid: effectiveUid,
             callSource: cmd.callSource,
             timestamp: commandTimestamp,
-            startTime: cmd.invokedAt,
+            startTime: cmd.placedAt ?? cmd.invokedAt,
             sequence: cmd.sequence,
             selector: commandRowSelector(methodName, logArgs),
             parentId: cmd.parent?.row.id,
