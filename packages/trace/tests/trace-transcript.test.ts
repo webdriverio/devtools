@@ -57,6 +57,21 @@ describe('generateTranscript', () => {
     expect(assertAt).toBeLessThan(clickAt)
   })
 
+  it('names an assertion as it was called, modifiers included', () => {
+    const lines = transcript([
+      cmd('expect.not.toBe', { args: ['Goodbye'], result: 'passed' }),
+      cmd('expect.resolves.toEqual', {
+        args: [3],
+        result: 'passed',
+        timestamp: 2000
+      })
+    ])
+    expect(lines.slice(2)).toEqual([
+      '1. expect.not.toBe("Goodbye")',
+      '2. expect.resolves.toEqual(3)'
+    ])
+  })
+
   it('orders commands by invocation time when captured out of order (Nightwatch batches asserts to test-end)', () => {
     // Array order puts a later navigation before an earlier-timestamped click,
     // mimicking Nightwatch buffering native asserts until test-end.

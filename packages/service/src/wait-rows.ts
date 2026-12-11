@@ -80,7 +80,10 @@ export class WaitRows {
   closeOpen(id: number, error: CommandLog['error'], endedAt: number): void {
     const running = this.#rows.get(id)
     if (running) {
-      this.close({ ...running, error, timestamp: endedAt }, id)
+      this.close(
+        { ...running, running: undefined, error, timestamp: endedAt },
+        id
+      )
     }
   }
 

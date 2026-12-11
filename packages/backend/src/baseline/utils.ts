@@ -1,10 +1,11 @@
 import {
   ACTION_SNAPSHOT_PAGE_SOURCE_KEY,
   isNativePlatform,
-  type ActionSnapshot
+  type ActionSnapshot,
+  type TestStatus
 } from '@wdio/devtools-shared'
 
-import type { ActiveRun } from './types.js'
+import type { ActiveRun, TimeWindowNode } from './types.js'
 
 export function freshRun(): ActiveRun {
   return {
@@ -84,4 +85,52 @@ export function withValidNativeSource(snap: ActionSnapshot): ActionSnapshot {
       : {}),
     ...(isNativePlatform(platform) ? { platform } : {})
   }
+}
+
+/** The browser a session's metadata names, if any. */
+export function browserNameOf(
+  metadata: ActiveRun['metadata']
+): string | undefined {
+  const name = (metadata?.capabilities as { browserName?: unknown } | undefined)
+    ?.browserName
+  return typeof name === 'string' ? name : undefined
+}
+
+/** Worst-case rollup so a suite snapshot doesn't show "unknown". */
+export function deriveState(
+  node: TimeWindowNode,
+  nodes: ReadonlyMap<string, TimeWindowNode>
+): TestStatus | undefined {
+  if (node.state) {
+    return node.state
+  }
+  let hasFailed = false
+  let hasRunning = false
+  let hasPassed = false
+  const visit = (n: TimeWindowNode) => {
+    if (n.state === 'failed') {
+      hasFailed = true
+    } else if (n.state === 'running' || n.state === 'pending') {
+      hasRunning = true
+    } else if (n.state === 'passed') {
+      hasPassed = true
+    }
+    for (const childUid of n.childUids) {
+      const child = nodes.get(childUid)
+      if (child) {
+        visit(child)
+      }
+    }
+  }
+  visit(node)
+  if (hasFailed) {
+    return 'failed'
+  }
+  if (hasRunning) {
+    return 'running'
+  }
+  if (hasPassed) {
+    return 'passed'
+  }
+  return undefined
 }

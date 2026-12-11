@@ -1,12 +1,12 @@
 {
   "name": "@wdio/devtools-app",
-  "version": "1.13.0",
+  "version": "1.13.1",
   "description": "Browser devtools extension for debugging WebdriverIO tests.",
   "type": "module",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/webdriverio/devtools.git",
-    "directory": "packages/devtools-app"
+    "directory": "packages/app"
   },
   "exports": "./src/index.ts",
   "scripts": {

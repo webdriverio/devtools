@@ -121,6 +121,9 @@ export interface HarSnapshot {
     statusText: string
     headers?: { name: string; value: string }[]
     content?: HarContent
+    /** Why the browser gave up on the request; also written by other trace
+     *  writers in the same format. */
+    _failureText?: string
   }
   /** Phase durations; `-1` is HAR's "not applicable". Only a writer that
    *  measured phases carries the `dns`/`connect` keys. */
@@ -128,6 +131,8 @@ export interface HarSnapshot {
   /** Our writer's extension fields; a foreign zip carries neither. */
   _resourceType?: string
   _source?: string
+  _replayed?: boolean
+  _inFlight?: boolean
 }
 
 /** One stream's trace events grouped by kind for the reconstruction pipeline. */

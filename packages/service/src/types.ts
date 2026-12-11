@@ -45,6 +45,10 @@ export interface ExtendedCapabilities extends WebdriverIO.Capabilities {
 }
 
 export interface ServiceOptions extends BaseDevToolsOptions {
+  /** Run the dashboard's reruns in a browser session kept open for each spec file, so a rerun starts no launcher,
+   *  driver or browser. Live mode, one capability, Mocha or Jasmine; any other rerun starts as before.
+   *  @default true */
+  warmReruns?: boolean
   /** Per-test screenshot capture, attached to the trace artifacts and inline to
    *  Allure. `off` (default) | `on` | `only-on-failure`. Trace mode +
    *  `traceGranularity: 'test'` only. WDIO-service-specific for now. */

@@ -17,7 +17,8 @@ import {
 } from '../../../utils/network-helpers.js'
 import {
   FAILED_STATUS_LABEL,
-  NO_VALUE
+  NO_VALUE,
+  REPLAYED_ROW
 } from '../../../utils/network-constants.js'
 
 const ZERO_BYTES = '0B'
@@ -103,6 +104,7 @@ function generalSection(req: NetworkRequest) {
         )}
         ${kv('Type', contentType(req))}
         ${limit ? kv('Captured from', limit) : nothing}
+        ${req.replayed ? kv(REPLAYED_ROW.key, REPLAYED_ROW.value) : nothing}
         ${
           typeof req.time === 'number'
             ? kv('Time', formatTime(req.time))

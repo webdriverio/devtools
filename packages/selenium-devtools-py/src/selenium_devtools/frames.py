@@ -71,6 +71,7 @@ def command_log(
     selector: Optional[str] = None,
     test_uid: Optional[str] = None,
     parent_id: Optional[int] = None,
+    running: bool = False,
 ) -> CommandLog:
     entry: CommandLog = {
         "command": command,
@@ -92,6 +93,8 @@ def command_log(
         entry["testUid"] = test_uid
     if parent_id is not None:
         entry["parentId"] = parent_id
+    if running:
+        entry["running"] = True
     if error is not None:
         entry["error"] = {
             "name": type(error).__name__,
@@ -108,6 +111,16 @@ def console_log(
     *, level: str, args: List[Any], timestamp: int, source: str = "browser"
 ) -> ConsoleLog:
     return {"type": level, "args": args, "timestamp": timestamp, "source": source}
+
+
+def network_row_id(request_id: str, redirect_count: Any) -> str:
+    """The request id for a request's first hop, with ``redirectCount`` appended for each redirect after it.
+
+    Mirrors core ``networkRowId``."""
+    is_count = isinstance(redirect_count, (int, float)) and not isinstance(redirect_count, bool)
+    if is_count and float(redirect_count).is_integer() and redirect_count > 0:
+        return f"{request_id}#{int(redirect_count)}"
+    return request_id
 
 
 def network_request(
@@ -127,6 +140,10 @@ def network_request(
     response_headers: Optional[dict] = None,
     error: Optional[str] = None,
     wall_time: Optional[int] = None,
+    request_body: Optional[str] = None,
+    response_body: Optional[str] = None,
+    navigation: Optional[str] = None,
+    replayed: bool = False,
 ) -> NetworkRequest:
     entry: NetworkRequest = {
         "id": request_id,
@@ -156,6 +173,14 @@ def network_request(
         entry["error"] = error
     if wall_time is not None:
         entry["wallTime"] = wall_time
+    if request_body is not None:
+        entry["requestBody"] = request_body
+    if response_body is not None:
+        entry["responseBody"] = response_body
+    if navigation is not None:
+        entry["navigation"] = navigation
+    if replayed:
+        entry["replayed"] = True
     return entry
 
 

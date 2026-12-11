@@ -274,7 +274,7 @@ describe('BiDi setup answered after its ceiling', () => {
   it('sets no BiDi evidence from an event delivered while a later subscription is still waiting', async () => {
     const target = {
       consoleLogs: [],
-      networkRequests: [],
+      recordNetworkRequests: vi.fn(),
       sendUpstream: vi.fn(),
       bidiNetworkObserved: false
     }
@@ -303,7 +303,7 @@ describe('BiDi setup answered after its ceiling', () => {
     await vi.advanceTimersByTimeAsync(BIDI_SETUP_TIMEOUT_MS)
     await expect(attached).resolves.toBe(false)
     expect(target.bidiNetworkObserved).toBe(false)
-    expect(target.networkRequests).toEqual([])
+    expect(target.recordNetworkRequests).not.toHaveBeenCalled()
   })
 
   it('passes events through once every subscription has answered', async () => {
