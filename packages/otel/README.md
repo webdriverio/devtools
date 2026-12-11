@@ -5,7 +5,7 @@ Pushes the results of a devtools run to an OpenTelemetry collector, so test hist
 ## Usage
 
 ```sh
-wdio-otel push out/devtools-artifacts-*.json \
+npx --package=@wdio/opentelemetry wdio-otel push out/devtools-artifacts-*.json \
   --artifact-base-url https://bucket.example/run-1
 ```
 
@@ -98,7 +98,7 @@ To keep several projects apart in one organisation, use resource attributes:
 ```sh
 OTEL_SERVICE_NAME=shop-web-e2e \
 OTEL_RESOURCE_ATTRIBUTES=service.namespace=acme,deployment.environment.name=staging,vcs.ref.head.name=main \
-  wdio-otel push out/devtools-artifacts-*.json --artifact-base-url https://bucket.example/shop-web-e2e/run-1
+  npx --package=@wdio/opentelemetry wdio-otel push out/devtools-artifacts-*.json --artifact-base-url https://bucket.example/shop-web-e2e/run-1
 ```
 
 These become filterable resource attributes on every span. Give each project its own bucket prefix for `--artifact-base-url`, so one project's zips never sit under another's.
@@ -163,7 +163,7 @@ A manifest recorded under `retain-on-failure` or `retain-on-first-failure` is pu
 
 ## Running in CI
 
-Add a step after the test step. The package must be installed in the project so `npx` finds the bin. Each adapter writes its manifests to a `test-results/` subfolder of the directory it resolves (the spec's or the config's folder), or of your `outputDir` when you set one, so adjust the glob to match. The CLI does not expand globs itself; the shell does, so leave the pattern unquoted. If nothing matches, the shell passes the pattern through and the CLI reports that it cannot read that file.
+Add a step after the test step. `npx --package=@wdio/opentelemetry` fetches the package when the project does not install it. Each adapter writes its manifests to a `test-results/` subfolder of the directory it resolves (the spec's or the config's folder), or of your `outputDir` when you set one, so adjust the glob to match. The CLI does not expand globs itself; the shell does, so leave the pattern unquoted. If nothing matches, the shell passes the pattern through and the CLI reports that it cannot read that file.
 
 ```yaml
 - name: Push test results to OpenTelemetry
@@ -173,7 +173,7 @@ Add a step after the test step. The package must be installed in the project so 
     # Optional: only when the collector needs a token
     OTEL_EXPORTER_OTLP_HEADERS: ${{ secrets.OTEL_EXPORTER_OTLP_HEADERS }}
     OTEL_SERVICE_NAME: shop-web-e2e
-  run: npx wdio-otel push test-results/devtools-artifacts-*.json --run-id ${{ github.run_id }} --artifact-base-url https://bucket.example/run-${{ github.run_id }}
+  run: npx --package=@wdio/opentelemetry wdio-otel push test-results/devtools-artifacts-*.json --run-id ${{ github.run_id }} --artifact-base-url https://bucket.example/run-${{ github.run_id }}
 ```
 
 ## Not included yet
