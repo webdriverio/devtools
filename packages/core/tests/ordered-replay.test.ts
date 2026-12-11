@@ -173,6 +173,39 @@ describe('OrderedReplay', () => {
     expect(steps.slice(5)).toEqual(['settle input #1'])
   })
 
+  it('leaves the click for the sequence that sends it, after a sequence that only moved the pointer', async () => {
+    // getTitle, a move-only actions(), a click through actions(), getText; /user answered after the click.
+    const moveThenClick: ReplayOrder = {
+      events: [answer(1, SETTINGS), click(2), answer(3, USER)],
+      commands: [
+        { command: 'getTitle', pageSeq: { doc: DOC, seq: 0 } },
+        { command: 'getText', pageSeq: { doc: DOC, seq: 3 } }
+      ]
+    }
+    let clicked = false
+    const { page } = fakePage()
+    const step = page.step.getMockImplementation()!
+    page.step.mockImplementation(async (s: OrderReplayStep) =>
+      s.event.kind === 'input' && !clicked
+        ? { seen: false, settled: false, doc: PAGE_DOC }
+        : step(s)
+    )
+    const replay = new OrderedReplay(moveThenClick, log)
+    await replay.armPage(page)
+    const sent: string[] = []
+    replay.hold(held(USER, sent))
+    replay.hold(held(SETTINGS, sent))
+
+    await replay.beforeCommand('getTitle')
+    await replay.beforeUnplacedInput()
+    // The move caused no input, so the click sequence must not take the recorded click as already seen.
+    await replay.beforeUnplacedInput()
+    expect(sent).toEqual(['answer /settings'])
+    clicked = true
+    await replay.beforeCommand('getText')
+    expect(sent).toEqual(['answer /settings', 'answer /user'])
+  })
+
   it('answers each call to one URL as the call the recording released, whatever order they were made in', async () => {
     const second: OrderEvent = { ...answer(1, USER), call: 1 }
     const first: OrderEvent = { ...answer(2, USER), seq: 2, call: 0 }

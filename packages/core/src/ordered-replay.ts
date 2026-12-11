@@ -86,8 +86,9 @@ export class OrderedReplay {
   /** Calls of each recorded document's request already released, by `doc key`: which held request a call is. */
   #takenCalls = new Map<string, Set<number>>()
   #passThrough = false
-  /** Inputs that sequences no row places (Selenium's actions) have caused and the replay has not yet released. */
-  #unplacedInputs = 0
+  /** Sequences no row places (Selenium's actions) sent since the last input the replay released; each may have caused
+   *  one, or none (a move or a pause), which only the page can tell. */
+  #unplacedSequences = 0
 
   constructor(order: ReplayOrder, log: CaptureCallLog) {
     this.#events = [...order.events].sort(compareOrderPlace)
@@ -187,24 +188,48 @@ export class OrderedReplay {
 
   /**
    * Before input no row places (a Selenium action sequence): releases the inputs earlier such sequences caused, then
-   * what the page saw up to its next input, which this one causes. Without the first step a second sequence would
-   * stop at the first one's input, and what the page saw between the two would reach it only after both.
+   * what the page saw up to its next input, which this one may cause. An earlier sequence's input counts only once the
+   * page reports it saw it: a move or a pause causes none, and its sequence must not take the click the next one sends.
    */
   beforeUnplacedInput(): Promise<void> {
     const end = this.#windowEnd
     return this.#serially(async () => {
       while (
-        this.#unplacedInputs > 0 &&
+        this.#unplacedSequences > 0 &&
         this.#events[this.#next]?.kind === 'input'
       ) {
-        this.#unplacedInputs--
-        await this.#release(this.#events[this.#next++])
+        if (!(await this.#inputSeen(this.#events[this.#next]))) {
+          this.#unplacedSequences = 0
+          break
+        }
+        this.#unplacedSequences--
+        this.#next++
+        this.#released++
       }
       if (end) {
         await this.#releaseThrough(end, true)
       }
-      this.#unplacedInputs++
+      this.#unplacedSequences++
     })
+  }
+
+  /** Whether the page saw a recorded input, without skipping it when it did not. */
+  async #inputSeen(event: OrderEvent): Promise<boolean> {
+    const page = this.#page
+    const doc = page ? await this.#pageDocOf(page, event) : undefined
+    if (!page || typeof doc !== 'number') {
+      return false
+    }
+    const result = await page
+      .step({ step: 'settle', event, nth: this.#inputIndex(event), doc })
+      .catch((err: unknown) => {
+        this.#log(
+          'info',
+          `ordered replay: could not ask the page about ${describeEvent(event)} (${errorMessage(err)})`
+        )
+        return undefined
+      })
+    return result?.seen === true
   }
 
   /** At a test's end: answers every request still held, so none is left waiting on a turn that will not come. */
@@ -255,9 +280,9 @@ export class OrderedReplay {
         return
       }
       this.#next++
-      if (event.kind === 'input' && this.#unplacedInputs > 0) {
-        // A placed command reached an input an action sequence caused.
-        this.#unplacedInputs--
+      if (event.kind === 'input') {
+        // A placed command released the input; the action sequences before it are accounted for.
+        this.#unplacedSequences = 0
       }
       await this.#release(event)
     }
