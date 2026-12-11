@@ -225,6 +225,10 @@ export class OrderReplay {
     if ((doc !== undefined && doc !== own) || !event) {
       return { seen: false, settled: false, doc: own }
     }
+    // A timer or frame not made yet leaves the clock alone: the replay may ask early, before the command that makes it.
+    if (step === 'fire' && !this.#holds(event)) {
+      return { seen: false, settled: false, doc: own }
+    }
     this.#moveClock(event)
     // An answer's reads start once it is given, between its `expect` and its `settle`, so they count from `expect`.
     if (step !== 'settle') {
@@ -257,6 +261,12 @@ export class OrderReplay {
     return event.kind === 'timer' || event.kind === 'frame'
       ? this.#timerRecords
       : this.#records
+  }
+
+  #holds(event: OrderEvent): boolean {
+    return (event.kind === 'frame' ? this.#frames : this.#timers).has(
+      event.made ?? -1
+    )
   }
 
   #moveClock(event: OrderEvent): void {

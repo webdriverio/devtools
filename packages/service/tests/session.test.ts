@@ -630,6 +630,42 @@ describe('SessionCapturer', () => {
       }
     })
 
+    it('removes the preload it registered, so a kept session starts the next run with its own collector', async () => {
+      const capturer = new SessionCapturer()
+      const browser = {
+        isBidi: true,
+        scriptAddPreloadScript: vi
+          .fn()
+          .mockResolvedValueOnce({ script: 'collector-1' })
+          .mockResolvedValueOnce({ script: 'collector-2' }),
+        scriptRemovePreloadScript: vi.fn().mockResolvedValue(undefined)
+      } as unknown as WebdriverIO.Browser
+      await capturer.injectScript(browser)
+      await capturer.removePreload(browser)
+      expect(browser.scriptRemovePreloadScript).toHaveBeenCalledWith({
+        script: 'collector-1'
+      })
+      // The next run in the same session registers its own again.
+      await capturer.injectScript(browser)
+      expect(browser.scriptAddPreloadScript).toHaveBeenCalledTimes(2)
+      await capturer.removePreload(browser)
+      await capturer.removePreload(browser)
+      expect(browser.scriptRemovePreloadScript).toHaveBeenCalledTimes(2)
+      expect(browser.scriptRemovePreloadScript).toHaveBeenLastCalledWith({
+        script: 'collector-2'
+      })
+    })
+
+    it('removes nothing when no preload was registered', async () => {
+      const capturer = new SessionCapturer()
+      const browser = {
+        isBidi: true,
+        scriptRemovePreloadScript: vi.fn()
+      } as unknown as WebdriverIO.Browser
+      await capturer.removePreload(browser)
+      expect(browser.scriptRemovePreloadScript).not.toHaveBeenCalled()
+    })
+
     it('re-adds the preload script for the new session after a reload reset', async () => {
       const capturer = new SessionCapturer()
       const browser = bidiBrowser()
@@ -816,9 +852,10 @@ describe('SessionCapturer', () => {
           statusText: 'See Other'
         }) as any
       )
-      capturer.handleNetworkRequestStarted(
-        createRequestEvent('7', 'https://site.test/secure') as any
-      )
+      capturer.handleNetworkRequestStarted({
+        ...createRequestEvent('7', 'https://site.test/secure'),
+        redirectCount: 1
+      } as any)
       capturer.handleNetworkResponseCompleted({
         ...createResponseEvent('7', 'https://site.test/secure', {
           contentType: 'text/html'
@@ -835,18 +872,20 @@ describe('SessionCapturer', () => {
       expect(new Set(capturer.networkRequests.map((r) => r.id)).size).toBe(2)
     })
 
-    it('names a failed redirect hop apart from the hop before it', () => {
-      vi.spyOn(Date, 'now').mockReturnValue(5_000)
-      capturer.handleNetworkRequestStarted(
-        createRequestEvent('8', 'https://site.test/start') as any
-      )
+    it('names a failed redirect hop apart from the hop before it, sent in the same millisecond', () => {
+      capturer.handleNetworkRequestStarted({
+        ...createRequestEvent('8', 'https://site.test/start'),
+        timestamp: 5_000
+      } as any)
       capturer.handleNetworkFetchError({
         request: { request: '8' },
         errorText: 'net::ERR_ABORTED'
       })
-      capturer.handleNetworkRequestStarted(
-        createRequestEvent('8', 'https://site.test/next') as any
-      )
+      capturer.handleNetworkRequestStarted({
+        ...createRequestEvent('8', 'https://site.test/next'),
+        redirectCount: 1,
+        timestamp: 5_000
+      } as any)
       capturer.handleNetworkFetchError({
         request: { request: '8' },
         redirectCount: 1,
@@ -856,7 +895,50 @@ describe('SessionCapturer', () => {
         '5000-8',
         '5000-8#1'
       ])
-      vi.restoreAllMocks()
+    })
+
+    // A slow API the test timed out on: the session ends before it answers.
+    it('lists a request the test outlives, with no response', () => {
+      capturer.handleNetworkRequestStarted({
+        ...createRequestEvent('9', 'https://site.test/api/orders'),
+        timestamp: 7_000
+      } as any)
+
+      expect(capturer.networkRequests).toHaveLength(1)
+      expect(capturer.networkRequests[0]).toMatchObject({
+        id: '7000-9',
+        url: 'https://site.test/api/orders',
+        method: 'GET',
+        timestamp: 7_000
+      })
+      expect(capturer.networkRequests[0].status).toBeUndefined()
+      expect(capturer.networkRequests[0].endTime).toBeUndefined()
+    })
+
+    it('completes a late answer in place, under the row it was sent as', () => {
+      capturer.handleNetworkRequestStarted({
+        ...createRequestEvent('10', 'https://site.test/api/slow'),
+        timestamp: 1_000
+      } as any)
+      capturer.handleNetworkRequestStarted({
+        ...createRequestEvent('11', 'https://site.test/api/fast'),
+        timestamp: 1_001
+      } as any)
+      capturer.handleNetworkResponseCompleted(
+        createResponseEvent('11', 'https://site.test/api/fast') as any
+      )
+      capturer.handleNetworkResponseCompleted(
+        createResponseEvent('10', 'https://site.test/api/slow', {
+          contentType: 'application/json'
+        }) as any
+      )
+
+      expect(
+        capturer.networkRequests.map((r) => [r.id, r.url, r.status])
+      ).toEqual([
+        ['1000-10', 'https://site.test/api/slow', 200],
+        ['1001-11', 'https://site.test/api/fast', 200]
+      ])
     })
 
     it('should handle multiple concurrent requests', () => {
@@ -1615,8 +1697,10 @@ describe('captureTrace and BiDi evidence', () => {
       timestamp: 3
     })
     await capturer.captureTrace(advertisingBrowser())
-    // The service lists its BiDi row on the response, so the patched row waits for it.
-    expect(capturer.networkRequests).toEqual([])
+    // The BiDi row is listed when the request is sent, so the patched fetch folds into it at once.
+    expect(capturer.networkRequests.map((r) => [r.id, r.responseBody])).toEqual(
+      [['3-req-1', '{"ok":true}']]
+    )
     capturer.handleNetworkResponseCompleted({
       request: { request: 'req-1' },
       response: {
@@ -1630,9 +1714,10 @@ describe('captureTrace and BiDi evidence', () => {
       },
       timestamp: 9
     } as never)
-    expect(capturer.networkRequests.map((r) => [r.id, r.responseBody])).toEqual(
-      [['9-req-1', '{"ok":true}']]
-    )
+    // The response completes that row under its id, and the page's body stays on it.
+    expect(
+      capturer.networkRequests.map((r) => [r.id, r.status, r.responseBody])
+    ).toEqual([['3-req-1', 200, '{"ok":true}']])
   })
 })
 

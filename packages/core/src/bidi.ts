@@ -250,7 +250,7 @@ interface ResponseCompletedEvent {
 
 /** Rows a session has seen, by row id (`networkRowId`): an answer or failure
  *  closes the row of the hop it names, whatever order the hops arrive in. */
-const MAX_TRACKED_REQUESTS = 5000
+export const MAX_TRACKED_REQUESTS = 5000
 
 function remember(
   rows: Map<string, NetworkRequest>,

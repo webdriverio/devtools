@@ -384,6 +384,7 @@ class _RerunOutcomeRequired(TypedDict):
 class RerunOutcome(_RerunOutcomeRequired, total=False):
     strict: bool
     divergence: ReplayDivergence
+    message: str
 
 
 class RerunOutcomes(TypedDict, total=False):

@@ -14,6 +14,7 @@ import {
   STRICT_REPLAY_IN_UI,
   STRICT_REPLAY_TITLE
 } from './constants.js'
+import { describePageOrder } from './page-order.js'
 import { rerunVerdict } from './rerun-verdict.js'
 
 /** The label, title and badge class of the rerun the latest run was launched as, for where it cannot be rerun from (the pop-out). */
@@ -129,8 +130,12 @@ export function renderRerunBar(
   const verdict = rerunVerdict(
     baseline.rerunOutcomes,
     baseline.test.state,
-    inOrder
+    inOrder,
+    baseline.test.error
   )
+  const pageOrder = describePageOrder(baseline.orderEvents)
+  const whose = baseline.test.state === 'failed' ? "Failed run's" : "Baseline's"
+  const order = pageOrder && `${whose} page saw: ${pageOrder}`
   return html`
     <div class="rerun-bar">
       <span class="rerun-label">Latest run</span>
@@ -144,6 +149,22 @@ export function renderRerunBar(
           : renderLatestKind({ replayed, strict })
       }
     </div>
-    ${verdict ? html`<div class="rerun-verdict">${verdict}</div>` : nothing}
+    ${
+      verdict || order
+        ? html`<div class="rerun-verdict">
+            ${verdict ? html`<div>${verdict}</div>` : nothing}
+            ${
+              order
+                ? html`<div
+                    class="rerun-order"
+                    title="${describePageOrder(baseline.orderEvents, true) ?? ''}"
+                  >
+                    ${order}
+                  </div>`
+                : nothing
+            }
+          </div>`
+        : nothing
+    }
   `
 }

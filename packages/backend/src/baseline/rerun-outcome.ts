@@ -24,6 +24,9 @@ interface TrackedRerun {
 }
 
 /** The outcome of the rerun's attempt once it has ended passed or failed; undefined while it runs, or for an attempt from before the launch. */
+/** A failure message kept with an outcome is cut here: Compare reads the value it received, near the top. */
+const MAX_OUTCOME_MESSAGE = 2000
+
 export function finishedOutcome(
   node: TimeWindowNode,
   state: TestStatus | undefined,
@@ -41,7 +44,12 @@ export function finishedOutcome(
   if (state !== 'passed' && state !== 'failed') {
     return undefined
   }
-  return { status: state, finishedAt: node.end }
+  const message = state === 'failed' ? node.error?.message : undefined
+  return {
+    status: state,
+    finishedAt: node.end,
+    ...(message ? { message: message.slice(0, MAX_OUTCOME_MESSAGE) } : {})
+  }
 }
 
 /** The baseline with the outcome recorded under its rerun kind; undefined when that outcome is already recorded. */

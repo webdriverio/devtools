@@ -1298,6 +1298,9 @@
         },
         "divergence": {
           "$ref": "#/$defs/ReplayDivergence"
+        },
+        "message": {
+          "type": "string"
         }
       },
       "required": [

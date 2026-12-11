@@ -794,6 +794,57 @@ function channel(earlier: number) {
 const logRow = (command: string, extra: Partial<CommandLog> = {}) =>
   ({ command, args: ['#flash'], timestamp: 1, ...extra }) as CommandLog
 
+describe('a command WDIO 9 and 10.0 retried after a stale element (#711)', () => {
+  beforeEach(async () => {
+    vi.clearAllMocks()
+    sent = []
+    vi.spyOn(SessionCapturer.prototype, 'sendUpstream').mockImplementation(
+      (scope: string, data: unknown) => {
+        sent.push([scope, data])
+      }
+    )
+    service = new DevToolsHookService()
+    await service.before({} as never, [], browser)
+    sent = []
+  })
+
+  const stale = () =>
+    Object.assign(
+      new Error(
+        "Cached elements 'By.accessibilityId: Sydney' do not exist in DOM anymore"
+      ),
+      { name: 'stale element reference' }
+    )
+
+  /** The element wrapper's own hooks around an attempt per outcome; the retry carries the spec frame. */
+  async function attempts(name: string, args: unknown[], outcomes: boolean[]) {
+    await before(name, [], true)
+    let error: Error | undefined
+    for (const passes of outcomes) {
+      await before(name, args, true)
+      error = passes ? undefined : stale()
+      await after(name, args, undefined, error)
+    }
+    await after(name, [], undefined, error)
+  }
+
+  it('is one passing row when the retry found the element again', async () => {
+    await attempts('click', [], [false, true])
+
+    expect(rows()).toHaveLength(1)
+    expect(rows()[0]).toMatchObject({ command: 'click' })
+    expect(rows()[0].error).toBeUndefined()
+  })
+
+  it("is one failed row with the spec's arguments when the retry failed too", async () => {
+    await attempts('setValue', ['Sydney'], [false, false])
+
+    expect(rows()).toHaveLength(1)
+    expect(rows()[0]).toMatchObject({ command: 'setValue', args: ['Sydney'] })
+    expect(rows()[0].error?.message).toContain('do not exist in DOM anymore')
+  })
+})
+
 describe('WaitRows lookups', () => {
   it("finds a poll's row without reading the rows logged before its wait", () => {
     const { waitRows, rows, reads } = channel(10_000)
@@ -811,6 +862,34 @@ describe('WaitRows lookups', () => {
       ['getText', 2],
       ['waitUntil', id]
     ])
+  })
+})
+
+describe('WaitRows restart', () => {
+  it("moves an open row's start, keeping the key its finished row replaces it by", () => {
+    const replaced: [number, CommandLog][] = []
+    const log: CommandLog[] = []
+    let next = 1
+    const waitRows = new WaitRows({
+      log: () => log,
+      nextId: () => next++,
+      sendCommand: (row) => row.id!,
+      sendReplaceCommand: (oldTimestamp, row) =>
+        void replaced.push([oldTimestamp, { ...row }])
+    })
+    const id = waitRows.send(
+      logRow('waitForEnabled', { timestamp: 100, startTime: 100 })
+    )
+    waitRows.restart(id, 140)
+    expect(replaced.at(-1)?.[0]).toBe(100)
+    expect(replaced.at(-1)?.[1].startTime).toBe(140)
+
+    waitRows.close(
+      logRow('waitForEnabled', { timestamp: 200, startTime: 100 }),
+      id
+    )
+    expect(replaced.at(-1)?.[0]).toBe(100)
+    expect(replaced.at(-1)?.[1].startTime).toBe(140)
   })
 })
 
