@@ -1,7 +1,6 @@
 import {
   isFailedRequest,
   retriedRows,
-  stripAnsi,
   type ConsoleLog,
   type NetworkRequest,
   type TracePlayerData
@@ -9,6 +8,7 @@ import {
 import { actionTree } from './action-list.js'
 import { ownFailure, sinceStart } from './actions.js'
 import { clipText, pageOf, queryBudgetOf } from './budget.js'
+import { consoleText } from './console-text.js'
 import {
   ACTION_STATUS,
   MAX_LIST_TEXT_CHARS,
@@ -28,19 +28,13 @@ import type {
   TraceHandle
 } from './types.js'
 
-function consoleText(log: ConsoleLog): string {
-  const parts = log.args.map((arg) =>
-    typeof arg === 'string' ? arg : JSON.stringify(arg)
-  )
-  return stripAnsi(parts.join(' ')).trim()
-}
-
-// A zip's HAR keeps a transport failure's text, when the capture side had one, as the status text of its status 0.
+// A zip's HAR keeps a transport failure's text, when the capture side had one, as the status text of its status 0; the reader returns the browser's reason as `error`.
 function requestMessage(request: NetworkRequest): string {
   if (!request.status) {
-    return request.statusText || 'No response'
+    return request.error || request.statusText || 'No response'
   }
-  return `HTTP ${request.status} ${request.statusText ?? ''}`.trim()
+  const http = `HTTP ${request.status} ${request.statusText ?? ''}`.trim()
+  return request.error ? `${http}, then ${request.error}` : http
 }
 
 function actionError(action: OrderedAction): TraceError {
@@ -105,7 +99,9 @@ function requestError(
     timeMs,
     ...near(timeMs),
     message: clipText(requestMessage(request), MAX_LIST_TEXT_CHARS),
-    ...(request.method ? { method: request.method } : {}),
+    ...(request.method
+      ? { method: clipText(request.method, MAX_LIST_TEXT_CHARS) }
+      : {}),
     url: clipText(request.url, MAX_LIST_TEXT_CHARS),
     ...(request.status !== undefined ? { status: request.status } : {})
   }
