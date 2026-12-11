@@ -7,6 +7,12 @@ export type CommandFrame = {
   command: string
   callSource?: string
   startTimestamp: number
+  /** The running row sent when it started, which its finished row replaces. */
+  rowId?: number
+  /** Attempts of this same command still running inside it: WDIO 9 and 10.0's element wrapper fires hooks per attempt. */
+  attempts?: number
+  /** The spec's arguments, as an attempt's hook saw them: the wrapper's own hook fires with none. */
+  attemptArgs?: unknown[]
 }
 
 /** Where a captured row sits: `id` is the wait it closes, `parentId` the wait that issued it. */
@@ -34,6 +40,21 @@ interface OpenWait {
 const isElementWait = (command: string) =>
   mapCommandToAction(command)?.class === 'Element'
 
+/** The errors WDIO 9 and 10.0's element wrapper retries the command on, after finding the element again. */
+const isRetriedError = (error: Error) =>
+  error.name === 'stale element reference' ||
+  error.name === 'element not interactable' ||
+  /stale element|no longer attached to the DOM/i.test(error.message)
+
+/** Ends a hook on `frame`, true when that closes its row; only a retried attempt waits for the wrapper's own hook. */
+function endHook(frame: CommandFrame, error: Error | undefined): boolean {
+  if (!frame.attempts) {
+    return true
+  }
+  frame.attempts -= 1
+  return !error || !isRetriedError(error)
+}
+
 /** Marks the commands the service issues from its own hooks (screenshots, drains, injection): WDIO runs a command's
  *  hooks inside the async context that issued it, so they are told apart from the commands a wait issued. */
 const serviceWork = new AsyncLocalStorage<true>()
@@ -44,6 +65,24 @@ export function runAsServiceWork<T>(work: () => Promise<T>): Promise<T> {
 
 export function isServiceWork(): boolean {
   return serviceWork.getStore() === true
+}
+
+/** The row id of the `waitUntil` whose condition is running: WDIO's timer polls the condition from timers it set, which keep this context. */
+const waitCondition = new AsyncLocalStorage<number>()
+
+/** The condition, run each time inside the context of the wait with row id `waitId`. */
+export function withinWaitCondition<A extends unknown[], R>(
+  condition: (...args: A) => R,
+  waitId: number
+): (...args: A) => R {
+  return function (this: unknown, ...args: A): R {
+    return waitCondition.run(waitId, () => condition.apply(this, args))
+  }
+}
+
+/** The row id of the wait whose condition the current code runs in, if any. */
+export function waitConditionId(): number | undefined {
+  return waitCondition.getStore()
 }
 
 const noop = () => {}
@@ -108,6 +147,14 @@ export class CommandStack {
       return undefined
     }
     const frames = wait ? wait.frames : this.#topLevel
+    const open = frames.at(-1)
+    if (open?.command === command && !issuedByService) {
+      open.attempts = (open.attempts ?? 0) + 1
+      if (args.length > 0) {
+        open.attemptArgs = [...args]
+      }
+      return undefined
+    }
     if (
       frames.length > 0 ||
       INTERNAL_COMMANDS.includes(command) ||
@@ -162,14 +209,23 @@ export class CommandStack {
   /** The row a finished command settles: a top-level command, a command an open wait issued, or the wait itself. */
   settle(
     command: string,
-    issuedByService: boolean
+    issuedByService: boolean,
+    error?: Error
   ): { frame: CommandFrame; nesting: CommandNesting } | undefined {
     const wait = this.#waits.at(-1)
     if (!wait) {
       const frame = this.#topLevel.at(-1)
-      return frame?.command === command
-        ? { frame: this.#topLevel.pop()!, nesting: {} }
-        : undefined
+      if (
+        frame?.command !== command ||
+        (!issuedByService && !endHook(frame, error))
+      ) {
+        return undefined
+      }
+      this.#topLevel.pop()
+      return {
+        frame,
+        nesting: frame.rowId === undefined ? {} : { id: frame.rowId }
+      }
     }
     if (issuedByService) {
       return undefined
@@ -180,6 +236,9 @@ export class CommandStack {
     }
     const issued = wait.frames.at(-1)
     if (issued?.command === command) {
+      if (!endHook(issued, error)) {
+        return undefined
+      }
       wait.frames.pop()
       return { frame: issued, nesting: { parentId: wait.id } }
     }
@@ -196,11 +255,17 @@ export class CommandStack {
     }
   }
 
-  /** The waits still open, innermost first, forgetting them and every frame: WDIO skips a wait's afterCommand when its timer fires while another hook runs. */
-  takeOpenWaits(): number[] {
-    const ids = this.#waits.map((wait) => wait.id).reverse()
+  /**
+   * The running rows still open, innermost wait first, then a page command still loading, forgetting every frame: WDIO
+   * skips a wait's afterCommand when its timer fires while another hook runs, and a page load can outlast its test.
+   */
+  takeOpenRows(): number[] {
+    const waits = this.#waits.map((wait) => wait.id).reverse()
+    const pageCommands = this.#topLevel.flatMap((frame) =>
+      frame.rowId === undefined ? [] : [frame.rowId]
+    )
     this.reset()
-    return ids
+    return [...waits, ...pageCommands]
   }
 
   reset(): void {

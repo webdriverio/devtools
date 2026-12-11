@@ -22,13 +22,19 @@ import {
   webdriverExecute,
   webdriverGet
 } from './helpers/webdriverHttp.js'
-import { startsBackend, observesPage } from '@wdio/devtools-shared'
+import {
+  observesPage,
+  replaysPageLoads,
+  startsBackend
+} from '@wdio/devtools-shared'
 import {
   errorMessage,
   finalizeScreencast,
   registerCollectorPreload,
   requestsInterceptedNetwork,
-  resolveAdapterOutputDir
+  resolveAdapterOutputDir,
+  seleniumInterceptTransport,
+  startNetworkReplay
 } from '@wdio/devtools-core'
 import { TraceType } from './types.js'
 import { captureCallsFor } from './capture-calls.js'
@@ -291,7 +297,8 @@ async function tryRegisterPreload(
  * Arm the two capture channels that belong to ONE WebDriver session: the BiDi
  * inspectors (bound to that session's driver object) and the document-start
  * collector preload (registered on that session's BiDi channel). Neither
- * survives the session, so a replaced session needs both again.
+ * survives the session, so a replaced session needs both again. A replayed
+ * rerun's intercept is armed here too.
  *
  * The stamp is written before any await: on rotation this runs from the command
  * hook, where the next command arrives long before a BiDi round trip completes,
@@ -311,10 +318,12 @@ async function armCaptureForSession(
 ): Promise<void> {
   ctx.armedSessionId = browser.sessionId ?? undefined
   if (!observesPage(ctx.mode)) {
+    await armReplay(ctx, browser)
     return
   }
   await tryRegisterPreload(ctx, browser)
   await tryAttachBidi(ctx, browser)
+  await armReplay(ctx, browser)
   await ctx.sessionCapturer.nativeNetwork.start({
     requested: requestsInterceptedNetwork(browser.desiredCapabilities),
     capabilities: browser.capabilities,
@@ -322,6 +331,20 @@ async function armCaptureForSession(
     unavailableReason:
       'the session id or the configured WebDriver port is unknown'
   })
+}
+
+// Every session adds its intercept to the run's one responder, after the attach so getBidi()'s cache is not raced.
+async function armReplay(
+  ctx: SessionInitCtx,
+  browser: NightwatchBrowser
+): Promise<void> {
+  ctx.sessionCapturer.networkReplay = await startNetworkReplay(
+    () => seleniumInterceptTransport((browser as { driver?: unknown }).driver),
+    (level, message) => log[level](message),
+    false,
+    replaysPageLoads(browser.capabilities),
+    ctx.sessionCapturer.replayedRequests
+  )
 }
 
 /**
@@ -369,6 +392,7 @@ async function armReplacedSession(
   ctx.sessionCapturer.bidiActive = false
   ctx.sessionCapturer.bidiNetworkObserved = false
   ctx.sessionCapturer.loadsListedByLog = []
+  ctx.sessionCapturer.perfLogRequests.reset()
   // The old listener's session is gone; the new one starts only after the BiDi handshake.
   ctx.sessionCapturer.nativeNetwork.stop()
   log.info(`Session replaced — re-arming capture for ${sessionId}`)

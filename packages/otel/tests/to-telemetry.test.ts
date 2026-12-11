@@ -522,6 +522,54 @@ describe('pushRun span tree', () => {
     expect(failed[0].attributes?.[attr.ATTR_URL_PATH]).toBe('/api/items')
   })
 
+  it('pushes a request answered and then cancelled as failed, with its error', async () => {
+    const cancelled = {
+      ...HAR_200,
+      response: { ...HAR_200.response, _failureText: 'net::ERR_ABORTED' }
+    }
+    const zip = await zipOf(loginEvents, [HAR_200, cancelled])
+    const { spans } = await push({ zips: new Map([[ZIP_PATH, zip]]) })
+    const failed = byName(spans, 'logs in').events.filter(
+      (event) => event.name === attr.EVENT_REQUEST_FAILED
+    )
+    expect(failed).toHaveLength(1)
+    expect(failed[0].attributes).toMatchObject({
+      [attr.ATTR_NETWORK_STATUS]: 200,
+      [attr.ATTR_ERROR_MESSAGE]: 'net::ERR_ABORTED'
+    })
+  })
+
+  it('pushes a transport failure but not a request still in flight when the trace was written', async () => {
+    const unanswered = {
+      ...HAR_500,
+      time: 0,
+      request: { ...HAR_500.request, url: 'https://app.test/api/slow' },
+      response: { ...HAR_500.response, status: 0, statusText: '' },
+      _inFlight: true
+    }
+    const unreachable = {
+      ...HAR_500,
+      response: {
+        ...HAR_500.response,
+        status: 0,
+        statusText: 'net::ERR_NAME_NOT_RESOLVED',
+        _failureText: 'net::ERR_NAME_NOT_RESOLVED'
+      }
+    }
+    const zip = await zipOf(loginEvents, [unanswered, unreachable])
+    const { spans } = await push({ zips: new Map([[ZIP_PATH, zip]]) })
+    const failed = byName(spans, 'logs in').events.filter(
+      (event) => event.name === attr.EVENT_REQUEST_FAILED
+    )
+    expect(failed.map((event) => event.attributes)).toEqual([
+      expect.objectContaining({
+        [attr.ATTR_URL_PATH]: '/api/items',
+        [attr.ATTR_NETWORK_STATUS]: 0,
+        [attr.ATTR_ERROR_MESSAGE]: 'net::ERR_NAME_NOT_RESOLVED'
+      })
+    ])
+  })
+
   it('pushes a request as failed exactly when its status is 0 or at least 400', async () => {
     const withStatus = (status: number) => ({
       ...HAR_500,

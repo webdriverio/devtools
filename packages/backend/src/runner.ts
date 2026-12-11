@@ -12,12 +12,14 @@ import {
   RUNNER_ENV,
   WDIO_CONFIG_FILENAMES,
   parseInitialArgs,
-  type RunnerRequestBody
+  type RunnerRequestBody,
+  type WarmRerunHandler
 } from '@wdio/devtools-shared'
 import {
   escapeFilterRegex,
   getFilterBuilder,
   runAllFilters,
+  warmFilterArgs,
   type RunAllSelection
 } from './framework-filters.js'
 import { resolveNightwatchBin, resolveWdioBin } from './bin-resolver.js'
@@ -73,10 +75,16 @@ class TestRunner {
   // accumulated suite tree is preserved instead of wiped.
   #expectingRerunChild = false
   #onEarlyExit?: (reason: string) => void
+  #warm?: WarmRerunHandler
   /** Fires when a spawned run exits before any worker connected. */
   onEarlyExit(listener: (reason: string) => void) {
     this.#onEarlyExit = listener
   }
+  /** The launcher's handler for reruns it can run in a browser session it keeps open; none spawns every rerun. */
+  setWarmRerunHandler(handler: WarmRerunHandler | undefined) {
+    this.#warm = handler
+  }
+
   consumeRerunChildFlag(): boolean {
     const v = this.#expectingRerunChild
     this.#expectingRerunChild = false
@@ -103,6 +111,11 @@ class TestRunner {
       childEnv[REUSE_ENV.LAUNCH_COMMAND] = payload.launchCommand
     } else {
       delete childEnv[REUSE_ENV.LAUNCH_COMMAND]
+    }
+    if (payload.replayFrom) {
+      childEnv[REUSE_ENV.REPLAY_FROM] = payload.replayFrom
+    } else {
+      delete childEnv[REUSE_ENV.REPLAY_FROM]
     }
     return childEnv
   }
@@ -185,6 +198,8 @@ class TestRunner {
   }
 
   async run(payload: RunnerRequestBody) {
+    // A warm rerun still running holds its spec's session; stopping it frees the slot for this one.
+    this.#warm?.stop()
     if (this.#child) {
       this.stop()
       await new Promise<void>((resolve) => setTimeout(resolve, 500))
@@ -202,6 +217,13 @@ class TestRunner {
       !isNightwatch && Boolean(payload.rerunCommand || payload.launchCommand)
 
     const childEnv = this.#buildReuseEnv(payload)
+    if (
+      !isNightwatch &&
+      !isGenericShell &&
+      (await this.#runWarm(payload, childEnv))
+    ) {
+      return
+    }
     const child = isGenericShell
       ? this.#spawnGeneric(payload, childEnv)
       : this.#spawnFramework(payload, childEnv, isNightwatch)
@@ -292,7 +314,53 @@ class TestRunner {
     return { file, args }
   }
 
+  /** Hands the rerun to the warm handler; false when there is none or it declines, and the rerun spawns cold. */
+  async #runWarm(
+    payload: RunnerRequestBody,
+    childEnv: NodeJS.ProcessEnv
+  ): Promise<boolean> {
+    const specFile = payload.runAll
+      ? undefined
+      : this.#normaliseSpecFile(payload)
+    const args = warmFilterArgs(
+      (payload.framework || '').toLowerCase(),
+      payload
+    )
+    if (!this.#warm || !specFile || !args) {
+      return false
+    }
+    // Only what this rerun sets: the worker inherits the rest from the launcher.
+    const env = Object.fromEntries(
+      Object.entries(childEnv).filter(
+        (entry): entry is [string, string] =>
+          entry[0].startsWith('DEVTOOLS_') &&
+          entry[1] !== undefined &&
+          entry[1] !== process.env[entry[0]]
+      )
+    )
+    try {
+      const started = await this.#warm.run(
+        { specFile, args, env },
+        (reason) => {
+          this.#expectingRerunChild = false
+          log.warn(reason)
+          this.#onEarlyExit?.(reason)
+        }
+      )
+      if (started) {
+        log.info(`rerun warm: ${specFile} ${JSON.stringify(args)}`)
+      }
+      return started
+    } catch (error) {
+      log.warn(
+        `warm rerun failed to start, spawning it: ${(error as Error).message}`
+      )
+      return false
+    }
+  }
+
   stop() {
+    this.#warm?.stop()
     if (!this.#child || !this.#child.pid) {
       return
     }

@@ -238,6 +238,100 @@ describe('baselineStore', () => {
     expect(snap.test.error).toBeUndefined()
   })
 
+  it('keeps only the latest attempt when the commands carry another uid than the test row', () => {
+    // The WebdriverIO service tags a test's commands with its own uid, not the
+    // reporter's; Nightwatch's per-file hooks tag them with the first test's.
+    const file = '/spec.ts'
+    const attempt = (start: number, end: number) => [
+      {
+        [SUITE_UID]: {
+          uid: SUITE_UID,
+          title: 'Suite',
+          file,
+          start,
+          end,
+          tests: [
+            {
+              uid: TEST_UID,
+              title: 'scrolls',
+              fullTitle: 'Suite scrolls',
+              file,
+              callSource: `${file}:2`,
+              start,
+              end,
+              state: 'failed'
+            }
+          ],
+          suites: []
+        }
+      }
+    ]
+    const call = (timestamp: number, command: string) => ({
+      timestamp,
+      command,
+      args: [],
+      testUid: 'tagged-by-the-adapter',
+      callSource: `${file}:3:5`
+    })
+    baselineStore.recordEvent('suites', attempt(100, 200))
+    baselineStore.recordEvent('commands', [call(150, 'first-attempt')])
+    baselineStore.recordEvent('suites', attempt(500, 600))
+    baselineStore.recordEvent('commands', [call(550, 'second-attempt')])
+
+    const snap = baselineStore.snapshot(TEST_UID, 'test')!
+    expect(snap.commands.map((c) => c.command)).toEqual(['second-attempt'])
+  })
+
+  it("leaves a parallel sibling's commands that ran inside the re-run test's previous attempt", () => {
+    const file = '/spec.ts'
+    const tests = (start: number) => [
+      {
+        uid: TEST_UID,
+        title: 'a',
+        fullTitle: 'Suite a',
+        file,
+        callSource: `${file}:2`,
+        start,
+        end: start + 100
+      },
+      {
+        uid: 'sibling',
+        title: 'b',
+        fullTitle: 'Suite b',
+        file,
+        callSource: `${file}:10`,
+        start: 100,
+        end: 200
+      }
+    ]
+    const frame = (start: number) => [
+      {
+        [SUITE_UID]: {
+          uid: SUITE_UID,
+          title: 'Suite',
+          file,
+          start: 100,
+          end: start + 100,
+          tests: tests(start),
+          suites: []
+        }
+      }
+    ]
+    const call = (timestamp: number, line: number) => ({
+      timestamp,
+      command: `line-${line}@${timestamp}`,
+      args: [],
+      testUid: 'tagged-by-the-adapter',
+      callSource: `${file}:${line}:5`
+    })
+    baselineStore.recordEvent('suites', frame(100))
+    baselineStore.recordEvent('commands', [call(150, 3), call(160, 11)])
+    baselineStore.recordEvent('suites', frame(500))
+
+    const sibling = baselineStore.snapshot('sibling', 'test')!
+    expect(sibling.commands.map((c) => c.command)).toEqual(['line-11@160'])
+  })
+
   it("rolls a failing descendant's state + error up to a suite-scope snapshot", () => {
     baselineStore.recordEvent('commands', [
       { timestamp: 150, command: 'click', args: [] }
@@ -431,6 +525,92 @@ describe('baselineStore', () => {
     expect(snap.networkRequests.map((r) => r.url)).toEqual(['/b'])
   })
 
+  it('keeps rows whose startTime is on a performance.now() clock', () => {
+    const t0 = 1_800_000_000_000
+    baselineStore.recordEvent('networkRequests', [
+      // page collector fetch: startTime/endTime are the page's performance.now()
+      {
+        id: 'page',
+        startTime: 1200,
+        endTime: 1300,
+        url: '/api/user',
+        method: 'GET',
+        timestamp: t0 + 250,
+        type: 'fetch',
+        responseBody: '{"name":"Ada"}'
+      },
+      // Resource Timing: startTime is page-relative, timestamp is epoch
+      {
+        id: 'rt',
+        startTime: 900,
+        endTime: 950,
+        url: '/app.js',
+        method: '',
+        timestamp: t0 + 210,
+        type: 'script',
+        source: 'resource-timing'
+      },
+      // service BiDi row: startTime/endTime are Node's performance.now()
+      {
+        id: 'bidi',
+        startTime: 5000,
+        endTime: 5040,
+        url: '/api/settings',
+        method: 'GET',
+        timestamp: t0 + 260,
+        wallTime: t0 + 260,
+        type: 'fetch'
+      },
+      // starts before the window, its page-clock duration ends inside it
+      {
+        id: 'spanning',
+        startTime: 100,
+        endTime: 200,
+        url: '/api/slow',
+        method: 'GET',
+        timestamp: t0 + 150,
+        type: 'fetch'
+      },
+      // a driver row still waiting for its response when the test ended
+      {
+        id: 'pending',
+        startTime: t0 + 100,
+        url: '/api/hang',
+        method: 'GET',
+        timestamp: t0 + 100,
+        wallTime: t0 + 100,
+        type: 'fetch'
+      },
+      // outside the window on the epoch clock
+      {
+        id: 'late',
+        startTime: 9000,
+        endTime: 9010,
+        url: '/api/late',
+        method: 'GET',
+        timestamp: t0 + 900,
+        type: 'fetch'
+      }
+    ])
+    baselineStore.recordEvent('commands', [
+      { timestamp: t0 + 250, command: 'click', args: [] }
+    ])
+    baselineStore.recordEvent(
+      'suites',
+      suite({ start: t0 + 200, end: t0 + 300 })
+    )
+
+    const snap = baselineStore.snapshot(TEST_UID, 'test')!
+    expect(snap.networkRequests.map((r) => r.id)).toEqual([
+      'page',
+      'rt',
+      'bidi',
+      'spanning',
+      'pending'
+    ])
+    expect(snap.networkRequests[0].responseBody).toBe('{"name":"Ada"}')
+  })
+
   it('preserve returns undefined when the uid has no recorded node', () => {
     expect(baselineStore.preserve('unknown-uid', 'test')).toBeUndefined()
   })
@@ -523,6 +703,25 @@ describe('baselineStore', () => {
 
     const snap = baselineStore.snapshot(SUITE_UID, 'suite')!
     expect(snap.test.state).toBe('running')
+  })
+  it('keeps the browser a test ran on once it ends, whatever session starts next', () => {
+    const metadata = (browserName: string) =>
+      baselineStore.recordEvent('metadata', { capabilities: { browserName } })
+    metadata('firefox')
+    baselineStore.recordEvent('suites', suite({ start: 100 }))
+    baselineStore.recordEvent('suites', suite({ start: 100, end: 200 }))
+    metadata('chrome')
+    baselineStore.recordEvent('suites', suite({ start: 100, end: 200 }))
+    baselineStore.recordEvent('commands', [
+      { timestamp: 150, command: 'click', args: [], testUid: TEST_UID }
+    ])
+
+    expect(baselineStore.snapshot(TEST_UID, 'test')?.browserName).toBe(
+      'firefox'
+    )
+    // A rerun of the test starts a new attempt, which takes the session it runs on.
+    baselineStore.recordEvent('suites', suite({ start: 300, end: 400 }))
+    expect(baselineStore.snapshot(TEST_UID, 'test')?.browserName).toBe('chrome')
   })
 })
 

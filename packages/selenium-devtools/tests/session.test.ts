@@ -514,6 +514,17 @@ describe('selenium SessionCapturer.captureTrace and BiDi evidence', () => {
         timestamp: 2,
         startTime: 1,
         source: 'resource-timing'
+      },
+      {
+        id: 'fetch-1',
+        url: '/api/user',
+        method: 'GET',
+        type: 'fetch',
+        status: 200,
+        timestamp: 1000,
+        startTime: 40,
+        endTime: 60,
+        responseBody: '{"name":"Ada"}'
       }
     ]
   }
@@ -545,11 +556,11 @@ describe('selenium SessionCapturer.captureTrace and BiDi evidence', () => {
     const cap = makeCapturer({ id: 'd' })
     cap.bidiActive = true
     await cap.captureTrace()
-    expect(cap.networkRequests.map((r) => r.id)).toEqual(['rt-1'])
+    expect(cap.networkRequests.map((r) => r.id)).toEqual(['rt-1', 'fetch-1'])
     expect(cap.consoleLogs.map((c) => c.args)).toEqual([['from the page']])
   })
 
-  it('withholds each stream once its BiDi sink has received an event', async () => {
+  it('withholds the console and Resource Timing once BiDi delivered, and folds the page fetch into its BiDi row', async () => {
     const { buildBidiSinks } = await import('../src/bidi.js')
     drainAnswers()
     const cap = makeCapturer({ id: 'd' })
@@ -563,9 +574,21 @@ describe('selenium SessionCapturer.captureTrace and BiDi evidence', () => {
       timestamp: 1,
       startTime: 0
     })
+    sinks.pushNetworkRequest({
+      id: 'bidi-2',
+      url: 'https://x/api/user',
+      method: 'GET',
+      type: 'fetch',
+      timestamp: 1003,
+      startTime: 1002,
+      wallTime: 1002
+    })
     sinks.pushConsoleLog({ type: 'log', args: ['from bidi'], timestamp: 1 })
     await cap.captureTrace()
-    expect(cap.networkRequests.map((r) => r.id)).toEqual(['bidi-1'])
+    expect(cap.networkRequests.map((r) => [r.id, r.responseBody])).toEqual([
+      ['bidi-1', undefined],
+      ['bidi-2', '{"name":"Ada"}']
+    ])
     expect(cap.consoleLogs.map((c) => c.args)).toEqual([['from bidi']])
   })
 })
