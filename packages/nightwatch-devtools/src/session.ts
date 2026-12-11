@@ -303,7 +303,9 @@ export class SessionCapturer extends SessionCapturerBase {
       error,
       {
         ...meta,
-        startTime: foldedStartTime(previous?.startTime, meta.startTime)
+        startTime: foldedStartTime(previous?.startTime, meta.startTime),
+        // An attempt the page gave no mark for keeps the one an earlier attempt read.
+        pageSeq: meta.pageSeq ?? previous?.pageSeq
       },
       previous?.id
     )
@@ -334,7 +336,8 @@ export class SessionCapturer extends SessionCapturerBase {
       callSource: meta.callSource,
       testUid: meta.testUid,
       selector: meta.selector,
-      parentId: meta.parentId
+      parentId: meta.parentId,
+      ...(meta.pageSeq ? { pageSeq: meta.pageSeq } : {})
     }
   }
 

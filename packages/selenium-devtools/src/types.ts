@@ -52,6 +52,7 @@ export interface DevToolsOptions extends BaseDevToolsOptions {
 // here for backwards compatibility with existing selenium-internal imports.
 import type {
   BaseDevToolsOptions,
+  PageSeq,
   TestStatus,
   TraceScreenshotPolicy,
   TraceVideoPolicy
@@ -142,6 +143,14 @@ export interface CapturedCommand {
    *  carries no locator of its own — the earlier `findElement` consumed it — so
    *  it is recovered from the handle and threaded onto the row here. */
   selector?: string
+  /** With recordOrder: the page's mark just before the command's first request, which places it among the page's events. */
+  pageSeq?: PageSeq
+}
+
+/** One user command's mark, filled before the first request that command sends. */
+export interface OrderSlot {
+  claimed: boolean
+  pageSeq?: PageSeq
 }
 
 export interface DriverPatcherHooks {
@@ -163,6 +172,8 @@ export interface DriverPatcherHooks {
   beforeTyping?: (element: unknown, args: unknown[]) => Promise<void>
   // Fired after perform() settles, failed too: a partly performed sequence may already have moved the page.
   afterActions?: (driver: SeleniumDriverLike) => void
+  // With recordOrder: where the page is in its event order, read before a user command's first request.
+  orderMark?: (driver: SeleniumDriverLike) => Promise<PageSeq | undefined>
   // False in telemetry: onCommand still runs for its test lifecycle, but each command's args, result and stack are not read.
   observesPage?: () => boolean
 }

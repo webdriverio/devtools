@@ -7,6 +7,7 @@ import {
   clearReadValues,
   configureInputMasking,
   configureOrderRecording,
+  marksCommand,
   recordsOrder,
   configureSecretRedaction,
   errorMessage,
@@ -109,7 +110,7 @@ import {
   withinWaitCondition,
   type CommandFrame
 } from './command-stack.js'
-import { marksCommand, readOrderMark } from './order-mark.js'
+import { readOrderMark } from './order-mark.js'
 
 export * from './types.js'
 export const launcher = DevToolsAppLauncher
