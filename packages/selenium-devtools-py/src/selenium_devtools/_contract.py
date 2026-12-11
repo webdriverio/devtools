@@ -16,10 +16,10 @@ SCOPE_PAGE_RESOURCES = "pageResources"
 SCOPE_RESOURCE_RE_READS = "resourceReReads"
 SCOPE_REPLACE_COMMAND = "replaceCommand"
 
-DATA_SCOPES = frozenset(['actionSnapshots', 'commands', 'config', 'consoleLogs', 'logs', 'metadata', 'mutations', 'networkRequests', 'pageResources', 'resourceReReads', 'screencast', 'screencastFrames', 'sources', 'suites'])
+DATA_SCOPES = frozenset(['actionSnapshots', 'commands', 'config', 'consoleLogs', 'logs', 'metadata', 'mutations', 'networkRequests', 'orderEvents', 'pageResources', 'resourceReReads', 'screencast', 'screencastFrames', 'sources', 'suites'])
 READ_ONLY_COMMANDS = frozenset(['$', '$$', 'element', 'elementScreenshot', 'elements', 'findChildElement', 'findChildElements', 'findElement', 'findElementFromShadowRoot', 'findElements', 'findElementsFromShadowRoot', 'getAccessibleName', 'getActiveElement', 'getAlertText', 'getAllCookies', 'getAllWindowHandles', 'getAriaRole', 'getAttribute', 'getAvailableLogTypes', 'getCSSProperty', 'getCapabilities', 'getComputedLabel', 'getComputedRole', 'getContextHandles', 'getContexts', 'getCookie', 'getCookies', 'getCredentials', 'getCssProperty', 'getCssValue', 'getCurrentActivity', 'getCurrentContext', 'getCurrentContextHandle', 'getCurrentPackage', 'getCurrentUrl', 'getDomAttribute', 'getDownloadableFiles', 'getElementAriaLabel', 'getElementAriaRole', 'getElementAttribute', 'getElementProperty', 'getElementRect', 'getElementShadowRoot', 'getElementSize', 'getElementTagName', 'getElementText', 'getElementValueOfCssProperty', 'getFirstElementChild', 'getHTML', 'getId', 'getLastElementChild', 'getLocation', 'getLog', 'getLogTypes', 'getNetworkConnection', 'getNextSibling', 'getPageSource', 'getPreviousSibling', 'getProperty', 'getRect', 'getScreenOrientation', 'getSession', 'getSettings', 'getShadowRoot', 'getSize', 'getStatus', 'getTagName', 'getText', 'getTimeouts', 'getTitle', 'getUrl', 'getValue', 'getWindowHandle', 'getWindowHandles', 'getWindowPosition', 'getWindowRect', 'getWindowSize', 'hasDescendants', 'isAppInstalled', 'isClickable', 'isDisplayed', 'isElementDisplayed', 'isElementEnabled', 'isElementSelected', 'isEnabled', 'isExisting', 'isFocused', 'isKeyboardShown', 'isLocked', 'isLogAvailable', 'isPresent', 'isSelected', 'isVisible', 'printPage', 'queryAppState', 'screenshot', 'source', 'status', 'takeScreenshot', 'title', 'w3cGetActiveElement', 'w3cGetAlertText', 'w3cGetCurrentWindowHandle', 'w3cGetWindowHandles', 'wait', 'waitForClickable', 'waitForDisplayed', 'waitForElementLocated', 'waitForElementNotPresent', 'waitForElementNotVisible', 'waitForElementPresent', 'waitForElementVisible', 'waitForEnabled', 'waitForExist', 'waitUntil', 'windowHandle', 'windowHandles'])
 MAPPED_COMMANDS = frozenset(['addValue', 'back', 'clear', 'clearElement', 'click', 'clickElement', 'doubleClick', 'dragAndDrop', 'execute', 'executeAsync', 'forward', 'get', 'getAttribute', 'getCSSProperty', 'getCssValue', 'getCurrentUrl', 'getElementAttribute', 'getElementProperty', 'getElementRect', 'getElementTagName', 'getElementText', 'getElementValueOfCssProperty', 'getLocation', 'getPageSource', 'getProperty', 'getRect', 'getSize', 'getTagName', 'getText', 'getTitle', 'getUrl', 'getValue', 'goBack', 'goForward', 'isClickable', 'isDisplayed', 'isElementEnabled', 'isElementSelected', 'isEnabled', 'isExisting', 'isFocused', 'isSelected', 'keys', 'moveTo', 'navigateTo', 'newWindow', 'refresh', 'scrollIntoView', 'selectByVisibleText', 'sendKeys', 'sendKeysToElement', 'setValue', 'submit', 'switchToFrame', 'switchToParentFrame', 'switchToWindow', 'to', 'touchAction', 'url', 'wait', 'waitForClickable', 'waitForDisplayed', 'waitForElementLocated', 'waitForElementNotPresent', 'waitForElementNotVisible', 'waitForElementPresent', 'waitForElementVisible', 'waitForEnabled', 'waitForExist', 'waitUntil'])
-CONTROL_SCOPES = frozenset(['clearCommands', 'clearExecutionData', 'clientConnected', 'clientDisconnected', 'config', 'replaceCommand', 'testStopped'])
+CONTROL_SCOPES = frozenset(['clearCommands', 'clearExecutionData', 'clientConnected', 'clientDisconnected', 'config', 'replaceCommand', 'replayStrict', 'testStopped'])
 
 COLLECTOR_PATH = "/api/collector"
 ELEMENT_SCRIPTS_PATH = "/api/element-scripts"
@@ -42,6 +42,9 @@ ENV_REUSE = "DEVTOOLS_APP_REUSE"
 ENV_REUSE_HOST = "DEVTOOLS_APP_HOST"
 ENV_REUSE_PORT = "DEVTOOLS_APP_PORT"
 ENV_LAUNCH_COMMAND = "DEVTOOLS_RERUN_LAUNCH_COMMAND"
+ENV_REPLAY_FROM = "DEVTOOLS_REPLAY_FROM"
+BASELINE_RESPONSES_PATH = "/api/baseline/:testUid/responses"
+BASELINE_RESPONSES_TIMEOUT_S = 5.0
 
 TRACE_RESOURCES_MODES = ('none', 'styles')
 DEFAULT_TRACE_RESOURCES = "styles"
@@ -49,3 +52,6 @@ PAGE_RESOURCE_SETTLE_TIMEOUT_S = 2.0
 PAGE_RESOURCE_SETTLE_POLL_S = 0.1
 MAX_STORED_RESOURCE_KEYS = 512
 SCREENCAST_POLL_INTERVAL_MS = 200
+PAGE_BODY_MAX_BYTES = 10485760
+PAGE_BODY_TIMEOUT_S = 5.0
+MAX_TRACE_DRAIN_ROUNDS = 16

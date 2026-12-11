@@ -1,8 +1,8 @@
 import { readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { describe } from './artifact-sources.js'
-import { parseManifest } from './manifest.js'
 import type { ManifestInput } from './to-telemetry.js'
+import { parseArtifactsManifest } from '@wdio/devtools-trace/artifacts-manifest-reader'
 
 function loadManifest(file: string): ManifestInput {
   const absolute = path.resolve(file)
@@ -20,7 +20,7 @@ function loadManifest(file: string): ManifestInput {
   }
   return {
     file: absolute,
-    manifest: parseManifest(json, absolute),
+    manifest: parseArtifactsManifest(json, absolute),
     mtimeMs: statSync(absolute).mtimeMs
   }
 }

@@ -1,11 +1,25 @@
+import { wallNow } from './own-clock.js'
 import { getLogs, clearLogs } from './logger.js'
 import { ConsoleLogCollector } from './collectors/consoleLogs.js'
 import { NetworkRequestCollector } from './collectors/networkRequests.js'
 import { ResourceTimingCollector } from './collectors/resourceTiming.js'
 import { PageResourceCollector } from './collectors/pageResources.js'
-import type { TraceDrainOptions } from '@wdio/devtools-shared'
+import { OrderRecorder, recordsOrder } from './collectors/orderRecorder.js'
+import { OrderReplay, replaysOrder } from './collectors/order-replay.js'
+import {
+  TRACE_DRAIN_MAX_BYTES,
+  type OrderReplayResult,
+  type OrderReplayStep,
+  type PageSeq,
+  type TraceDrainOptions
+} from '@wdio/devtools-shared'
 import { assignRef, hasRef, parseDocument } from './utils.js'
 import { pageMask } from './masking.js'
+import {
+  emptyTraceData,
+  joinTraceData,
+  takeWithinBudget
+} from './drain-budget.js'
 
 /**
  * When THIS document came into existence, as epoch ms.
@@ -24,7 +38,7 @@ function documentAnchorTime(): number {
   const origin = performance?.timeOrigin
   return typeof origin === 'number' && Number.isFinite(origin) && origin > 0
     ? Math.round(origin)
-    : Date.now()
+    : wallNow()
 }
 
 export class DataCollector {
@@ -42,6 +56,8 @@ export class DataCollector {
   }
   #errors: string[] = []
   #mutations: TraceMutation[] = []
+  /** What earlier drains left for this one once their reply was full. */
+  #held = emptyTraceData()
   /** Whether THIS collector has emitted its full-DOM anchor. Instance-scoped on
    *  purpose: the document's refs outlive a replaced collector, so keying on
    *  them made a re-injected collector unable to anchor at all. */
@@ -51,7 +67,11 @@ export class DataCollector {
   #pageResources = new PageResourceCollector(
     typeof window.fetch === 'function' ? window.fetch.bind(window) : undefined
   )
-  #networkRequests = new NetworkRequestCollector()
+  /** Built before the network collector, which reports each answer to it; absent without `recordOrder`. */
+  #order = recordsOrder()
+    ? new OrderRecorder(replaysOrder() ? new OrderReplay() : undefined)
+    : undefined
+  #networkRequests = new NetworkRequestCollector(this.#order)
   /** The document's own record of every load, which is the only network
    *  source a browser without BiDi has. Given the patch's claims so a fetch
    *  both of them saw is reported once, with the patch's headers and body. */
@@ -104,16 +124,28 @@ export class DataCollector {
   reset() {
     this.#errors = []
     this.#mutations = []
+    this.#held = emptyTraceData()
     // `#anchored` deliberately survives a reset so a later drain doesn't
     // re-emit the whole document.
     this.#consoleLogs.clear()
     this.#networkRequests.clear()
     this.#resourceTiming.clear()
+    this.#order?.clear()
     clearLogs()
   }
 
   getMetadata() {
     return this.#metadata
+  }
+
+  /** Where this document is in its event order now, for the command about to run; null without `recordOrder`. */
+  orderMark(): PageSeq | null {
+    return this.#order?.mark() ?? null
+  }
+
+  /** One step of an ordered replay (`OrderReplayStep`); null where this document is not replaying in order. */
+  orderReplay(step: OrderReplayStep): Promise<OrderReplayResult> | null {
+    return this.#order?.replay(step) ?? null
   }
 
   /** The mask selector list, read by the element scripts so an action snapshot masks what the DOM stream masks. */
@@ -123,8 +155,7 @@ export class DataCollector {
 
   /** `opts.resources` is set by a trace-mode drain alone; without it nothing is read back or returned. */
   getTraceData(opts?: TraceDrainOptions) {
-    const resources = this.#pageResources.drain(opts)
-    const data = {
+    const buffered = joinTraceData(this.#held, {
       errors: this.#errors,
       mutations: this.#mutations,
       consoleLogs: this.#consoleLogs.getArtifacts(),
@@ -133,11 +164,22 @@ export class DataCollector {
         ...this.#resourceTiming.getArtifacts()
       ].sort((a, b) => a.startTime - b.startTime),
       traceLogs: getLogs(),
-      metadata: this.getMetadata(),
-      ...resources
-    } as const
+      orderEvents: this.#order?.getArtifacts() ?? []
+    })
     this.reset()
-    return data
+    const { sent, held, heldCount, bytes } = takeWithinBudget(buffered)
+    this.#held = held
+    // A lone item over the drain budget fills this reply; resources wait for the next.
+    const resources = this.#pageResources.drain(
+      opts,
+      bytes <= TRACE_DRAIN_MAX_BYTES
+    )
+    return {
+      ...sent,
+      metadata: this.getMetadata(),
+      ...resources,
+      pendingTraceData: heldCount
+    } as const
   }
 }
 

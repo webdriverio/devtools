@@ -97,49 +97,14 @@ def _trace_export_scopes(trace_export_ts: str) -> dict[str, str]:
     return dict(re.findall(r"(\w+):\s*'([^']+)'", m.group(1)))
 
 
-def _element_scripts_path(element_scripts_ts: str) -> str:
-    """`ELEMENT_SCRIPTS_API.get` — where the backend serves the page-side
-    element scripts. Python cannot import them; this route is the only way it
-    reaches the code that fills the A11y tab."""
-    m = re.search(
-        r"export const ELEMENT_SCRIPTS_API = \{(.*?)\n\} as const",
-        element_scripts_ts,
-        re.DOTALL,
-    )
+def _api_route(source_ts: str, const_name: str, key: str, file_label: str) -> str:
+    """One route of a shared `export const X_API = { ... } as const` block; Python cannot import shared."""
+    m = re.search(rf"export const {const_name} = \{{(.*?)\}} as const", source_ts, re.DOTALL)
     if not m:
-        raise SystemExit(
-            "could not find `ELEMENT_SCRIPTS_API` in shared/element-scripts.ts"
-        )
-    got = re.search(r"get:\s*'([^']+)'", m.group(1))
+        raise SystemExit(f"could not find `{const_name}` in shared/{file_label}")
+    got = re.search(rf"{key}:\s*'([^']+)'", m.group(1))
     if not got:
-        raise SystemExit("`ELEMENT_SCRIPTS_API` has no `get` path")
-    return got.group(1)
-
-
-def _page_scripts_path(page_scripts_ts: str) -> str:
-    """`PAGE_SCRIPTS_API.get`: where the backend serves the collector probe,
-    injection and drain, and the navigation timing read."""
-    m = re.search(
-        r"export const PAGE_SCRIPTS_API = \{(.*?)\n\} as const",
-        page_scripts_ts,
-        re.DOTALL,
-    )
-    if not m:
-        raise SystemExit("could not find `PAGE_SCRIPTS_API` in shared/page-scripts.ts")
-    got = re.search(r"get:\s*'([^']+)'", m.group(1))
-    if not got:
-        raise SystemExit("`PAGE_SCRIPTS_API` has no `get` path")
-    return got.group(1)
-
-
-def _collector_path(collector_ts: str) -> str:
-    """The route the backend serves the page-side collector from."""
-    m = re.search(r"export const COLLECTOR_API = \{(.*?)\} as const", collector_ts, re.DOTALL)
-    if not m:
-        raise SystemExit("could not find `COLLECTOR_API` in shared/collector.ts")
-    got = re.search(r"get:\s*'([^']+)'", m.group(1))
-    if not got:
-        raise SystemExit("`COLLECTOR_API` has no `get` route")
+        raise SystemExit(f"`{const_name}` has no `{key}` route")
     return got.group(1)
 
 
@@ -257,6 +222,17 @@ def _page_resource_constants(page_resources_ts: str) -> dict:
         "default": default.group(1),
         **{name: int(m.group(1).replace("_", "")) for name, m in numbers.items()},
     }
+
+
+def _page_body_constants(page_bodies_ts: str) -> dict:
+    """The cap and ceiling the Python adapter applies to page bodies read over BiDi."""
+    numbers = {
+        name: re.search(rf"export const {name} = ([0-9_]+)", page_bodies_ts)
+        for name in ("PAGE_BODY_MAX_BYTES", "PAGE_BODY_TIMEOUT_MS")
+    }
+    if not all(numbers.values()):
+        raise SystemExit("could not read the page-body constants in shared/page-bodies.ts")
+    return {name: int(m.group(1).replace("_", "")) for name, m in numbers.items()}
 
 
 def _screencast_poll_interval_ms(types_ts: str) -> int:
@@ -385,13 +361,22 @@ def main() -> int:
     data_keys = _trace_log_keys(types_ts)
     runner_ids = _test_runner_ids(types_ts)
     page_source_key = _page_source_key(types_ts)
-    collector_path = _collector_path((shared / "src" / "collector.ts").read_text())
-    element_scripts_path = _element_scripts_path(
-        (shared / "src" / "element-scripts.ts").read_text()
+    def route(file_name: str, const_name: str, key: str) -> str:
+        return _api_route((shared / "src" / file_name).read_text(), const_name, key, file_name)
+
+    collector_ts = (shared / "src" / "collector.ts").read_text()
+    collector_path = route("collector.ts", "COLLECTOR_API", "get")
+    drain_rounds = re.search(r"export const MAX_TRACE_DRAIN_ROUNDS = ([0-9_]+)", collector_ts)
+    if not drain_rounds:
+        raise SystemExit("could not find `MAX_TRACE_DRAIN_ROUNDS` in shared/collector.ts")
+    baseline_responses_path = route("baseline.ts", "BASELINE_API", "responses")
+    responses_timeout = re.search(
+        r"export const BASELINE_RESPONSES_TIMEOUT_MS = ([0-9_]+)", (shared / "src" / "baseline.ts").read_text()
     )
-    page_scripts_path = _page_scripts_path(
-        (shared / "src" / "page-scripts.ts").read_text()
-    )
+    if not responses_timeout:
+        raise SystemExit("could not find `BASELINE_RESPONSES_TIMEOUT_MS` in shared/baseline.ts")
+    element_scripts_path = route("element-scripts.ts", "ELEMENT_SCRIPTS_API", "get")
+    page_scripts_path = route("page-scripts.ts", "PAGE_SCRIPTS_API", "get")
     trace_export = _trace_export_scopes(
         (shared / "src" / "trace-export.ts").read_text()
     )
@@ -402,6 +387,7 @@ def main() -> int:
     page_resources = _page_resource_constants(
         (shared / "src" / "page-resources.ts").read_text()
     )
+    page_bodies = _page_body_constants((shared / "src" / "page-bodies.ts").read_text())
     screencast_poll_interval_ms = _screencast_poll_interval_ms(
         (shared / "src" / "types.ts").read_text()
     )
@@ -445,7 +431,7 @@ def main() -> int:
 
     missing_reuse = [
         k
-        for k in ("REUSE", "HOST", "PORT", "LAUNCH_COMMAND")
+        for k in ("REUSE", "HOST", "PORT", "LAUNCH_COMMAND", "REPLAY_FROM")
         if k not in reuse_env
     ]
     if missing_reuse:
@@ -454,7 +440,8 @@ def main() -> int:
             f"shared (present: {sorted(reuse_env)}). REUSE/HOST/PORT are how "
             "a rerun child reports into the dashboard that launched it, and "
             "LAUNCH_COMMAND is how it publishes a Run-all that is not "
-            "narrowed to the one test it was spawned for."
+            "narrowed to the one test it was spawned for. REPLAY_FROM names "
+            "the preserved test whose recorded responses a replayed rerun serves."
         )
 
     missing_export = [k for k in ("request", "result") if k not in trace_export]
@@ -510,6 +497,9 @@ def main() -> int:
         f'ENV_REUSE_HOST = "{reuse_env["HOST"]}"',
         f'ENV_REUSE_PORT = "{reuse_env["PORT"]}"',
         f'ENV_LAUNCH_COMMAND = "{reuse_env["LAUNCH_COMMAND"]}"',
+        f'ENV_REPLAY_FROM = "{reuse_env["REPLAY_FROM"]}"',
+        f'BASELINE_RESPONSES_PATH = "{baseline_responses_path}"',
+        f"BASELINE_RESPONSES_TIMEOUT_S = {int(responses_timeout.group(1).replace('_', '')) / 1000}",
         "",
         f"TRACE_RESOURCES_MODES = {tuple(page_resources['modes'])!r}",
         f'DEFAULT_TRACE_RESOURCES = "{page_resources["default"]}"',
@@ -517,6 +507,9 @@ def main() -> int:
         f"PAGE_RESOURCE_SETTLE_POLL_S = {page_resources['PAGE_RESOURCE_SETTLE_POLL_MS'] / 1000}",
         f"MAX_STORED_RESOURCE_KEYS = {page_resources['MAX_STORED_RESOURCE_KEYS']}",
         f"SCREENCAST_POLL_INTERVAL_MS = {screencast_poll_interval_ms}",
+        f"PAGE_BODY_MAX_BYTES = {page_bodies['PAGE_BODY_MAX_BYTES']}",
+        f"PAGE_BODY_TIMEOUT_S = {page_bodies['PAGE_BODY_TIMEOUT_MS'] / 1000}",
+        f"MAX_TRACE_DRAIN_ROUNDS = {int(drain_rounds.group(1).replace('_', ''))}",
         "",
     ]
     pkg = shared.parent / "selenium-devtools-py" / "src" / "selenium_devtools"

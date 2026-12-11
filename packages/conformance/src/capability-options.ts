@@ -25,6 +25,7 @@ export const SHARED_OPTIONS: Record<keyof BaseDevToolsOptions, OptionTarget> = {
   hostname: WHERE_THE_BACKEND_LISTENS,
   screencast: { feature: 'filmstrip' },
   captureAssertions: { feature: 'assertion-capture' },
+  recordOrder: { feature: 'record-order' },
   mode: { feature: 'trace-mode' },
   traceFormat: { feature: 'trace-format' },
   traceGranularity: { feature: 'per-test-granularity' },
@@ -41,7 +42,8 @@ export const SERVICE_OPTIONS: Record<OwnKeys<ServiceOptions>, OptionTarget> = {
   screenshot: { feature: 'per-test-artifacts' },
   video: { feature: 'per-test-artifacts' },
   devtoolsCapabilities: { feature: 'dashboard-window' },
-  otel: { feature: 'otel-push' }
+  otel: { feature: 'otel-push' },
+  warmReruns: { feature: 'warm-reruns' }
 }
 
 export const SELENIUM_OPTIONS: Record<

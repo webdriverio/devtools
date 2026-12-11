@@ -3,12 +3,12 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { ARTIFACTS_MANIFEST_VERSION } from '@wdio/devtools-shared'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { Manifest } from '../src/manifest.js'
+import type { ParsedManifest } from '@wdio/devtools-trace/artifacts-manifest-reader'
 import { pushManifests } from '../src/push.js'
 
 const MTIME_MS = Date.UTC(2025, 0, 1, 10, 0, 0)
 
-function manifestOf(overrides: Partial<Manifest> = {}): Manifest {
+function manifestOf(overrides: Partial<ParsedManifest> = {}): ParsedManifest {
   return {
     manifestVersion: ARTIFACTS_MANIFEST_VERSION,
     sessionId: 's1',

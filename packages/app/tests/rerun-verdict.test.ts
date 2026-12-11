@@ -1,0 +1,157 @@
+import { describe, expect, it } from 'vitest'
+import type { RerunOutcome } from '@wdio/devtools-shared'
+
+import { rerunVerdict } from '../src/components/workbench/compare/rerun-verdict.js'
+
+const passed: RerunOutcome = { status: 'passed', finishedAt: 2000 }
+const failed: RerunOutcome = { status: 'failed', finishedAt: 3000 }
+
+describe('rerunVerdict', () => {
+  it('blames the recorded data when only the replay fails', () => {
+    expect(rerunVerdict({ replayed: failed, live: passed }, 'failed')).toBe(
+      'Failed when replayed, passed live: the recorded data caused it.'
+    )
+  })
+
+  it('clears the recorded data when only the live rerun fails', () => {
+    expect(rerunVerdict({ replayed: passed, live: failed }, 'failed')).toBe(
+      'Passed when replayed, failed live: it was not the recorded data.'
+    )
+  })
+
+  it('reads a pass both ways as a timing race', () => {
+    expect(rerunVerdict({ replayed: passed, live: passed }, 'failed')).toBe(
+      'Passed when replayed and live: a timing race.'
+    )
+  })
+
+  it('reads a failure both ways as a broken test or app', () => {
+    expect(rerunVerdict({ replayed: failed, live: failed }, 'failed')).toBe(
+      'Failed when replayed and live: the test or app is broken.'
+    )
+  })
+
+  it('names the different values a live failure received, without calling the test broken', () => {
+    const baselineError = {
+      message:
+        'Expect $(`#user_value`) to have text\n\nExpected: /^.{6,}$/\nReceived: "1223"'
+    }
+    const liveOnOtherData: RerunOutcome = {
+      ...failed,
+      message:
+        'Expect $(`#user_value`) to have text\n\nExpected: /^.{6,}$/\nReceived: "erik"'
+    }
+    expect(
+      rerunVerdict(
+        { replayed: failed, live: liveOnOtherData },
+        'failed',
+        false,
+        baselineError
+      )
+    ).toBe(
+      'Failed when replayed and live, but on different values: live received "erik" where the baseline received "1223". If the server sends different data each run, more live reruns tell a data flake from a broken test or app.'
+    )
+    // The same value both times is the same failure.
+    expect(
+      rerunVerdict(
+        {
+          replayed: failed,
+          live: { ...failed, message: baselineError.message }
+        },
+        'failed',
+        false,
+        baselineError
+      )
+    ).toBe('Failed when replayed and live: the test or app is broken.')
+  })
+
+  it('names Rerun live when only a replay has finished', () => {
+    expect(rerunVerdict({ replayed: failed }, 'failed')).toBe(
+      'Failed when replayed. Rerun live to see whether the recorded data caused it.'
+    )
+    expect(rerunVerdict({ replayed: passed }, 'failed')).toBe(
+      'Passed when replayed. Rerun live to see whether the recorded data caused it.'
+    )
+  })
+
+  it('names Replay network when only a live rerun has finished', () => {
+    expect(rerunVerdict({ live: failed }, 'failed')).toBe(
+      'Failed live. Replay network to see whether the recorded data caused it.'
+    )
+    expect(rerunVerdict({ live: passed }, 'failed')).toBe(
+      'Passed live. Replay network to see whether the recorded data caused it.'
+    )
+  })
+
+  it('says nothing before either rerun has finished', () => {
+    expect(rerunVerdict(undefined, 'failed')).toBeUndefined()
+    expect(rerunVerdict({}, 'failed')).toBeUndefined()
+  })
+
+  it('reads nothing for a baseline that did not fail', () => {
+    expect(
+      rerunVerdict({ replayed: passed, live: passed }, 'passed')
+    ).toBeUndefined()
+    expect(rerunVerdict({ replayed: failed }, undefined)).toBeUndefined()
+  })
+})
+
+describe('rerunVerdict after a replay in the recorded order', () => {
+  it('names the order beside the data when only the replay fails', () => {
+    expect(
+      rerunVerdict({ replayed: failed, live: passed }, 'failed', true)
+    ).toBe(
+      'Failed when replayed in order, passed live: the recorded data, or the order its page saw it in, caused it.'
+    )
+  })
+
+  it('no longer calls passing both ways a timing race the replay could have held', () => {
+    expect(
+      rerunVerdict({ replayed: passed, live: passed }, 'failed', true)
+    ).toBe(
+      'Passed when replayed in order and live: a race the replay does not hold, such as one inside the browser.'
+    )
+  })
+
+  it('names the order in the rerun still to try', () => {
+    expect(rerunVerdict({ replayed: failed }, 'failed', true)).toBe(
+      'Failed when replayed. Rerun live to see whether the recorded data or its order caused it.'
+    )
+  })
+})
+
+describe('rerunVerdict after a strict replay', () => {
+  const divergence = {
+    check: 'dom' as const,
+    message: 'The page after answer GET /user differs from the recording'
+  }
+
+  it('says where the replay left the recording in place of a reading, for any baseline', () => {
+    const outcomes = {
+      replayed: { ...failed, strict: true, divergence },
+      live: passed
+    }
+    for (const state of ['failed', 'passed'] as const) {
+      expect(rerunVerdict(outcomes, state, true)).toBe(
+        `Left the recording when replayed strictly: ${divergence.message}. Its pass or fail is not a reading of this baseline.`
+      )
+    }
+  })
+
+  it('says a strict replay followed the recording beside its reading', () => {
+    expect(
+      rerunVerdict(
+        { replayed: { ...failed, strict: true }, live: passed },
+        'failed',
+        true
+      )
+    ).toMatch(
+      /caused it\. The strict replay followed the recording at every check\.$/
+    )
+    expect(
+      rerunVerdict({ replayed: { ...failed, strict: true } }, 'failed', true)
+    ).toBe(
+      'Failed when replayed. The strict replay followed the recording at every check. Rerun live to see whether the recorded data or its order caused it.'
+    )
+  })
+})

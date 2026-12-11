@@ -44,7 +44,17 @@ export interface ScreencastFrameEvent {
  *  `-snapshot.txt` / `-elements.json` resources. */
 export interface FrameSnapshotEvent {
   type: 'frame-snapshot'
-  snapshot: { callId: string; pageId: string; wallTime: number }
+  snapshot: {
+    callId: string
+    pageId: string
+    wallTime: number
+    /** `after@<callId>` from this writer; a foreign zip may name a `before@` one, or none. */
+    snapshotName?: string
+    /** This writer's names the stored screenshot here; a foreign zip's name page resources. Untrusted, so read by shape. */
+    resourceOverrides?: unknown
+    /** The document; the writer before stored screenshots inlined the image in it. Untrusted, so read by shape. */
+    html?: unknown
+  }
 }
 
 export interface ConsoleEvent {
@@ -111,6 +121,9 @@ export interface HarSnapshot {
     statusText: string
     headers?: { name: string; value: string }[]
     content?: HarContent
+    /** Why the browser gave up on the request; also written by other trace
+     *  writers in the same format. */
+    _failureText?: string
   }
   /** Phase durations; `-1` is HAR's "not applicable". Only a writer that
    *  measured phases carries the `dns`/`connect` keys. */
@@ -118,6 +131,8 @@ export interface HarSnapshot {
   /** Our writer's extension fields; a foreign zip carries neither. */
   _resourceType?: string
   _source?: string
+  _replayed?: boolean
+  _inFlight?: boolean
 }
 
 /** One stream's trace events grouped by kind for the reconstruction pipeline. */

@@ -84,6 +84,24 @@ def _report_timeout(driver: Any, what: str, major: int) -> None:
     _log.warning(popup_bidi_hang_warning(what, major))
 
 
+def call_within(seconds: float, call: Callable[[], T]) -> Optional[T]:
+    """``call``'s result on any browser, or None once ``seconds`` pass; a reply that lands later is dropped."""
+    outcome: Dict[str, Any] = {}
+
+    def run() -> None:
+        try:
+            outcome["value"] = call()
+        except Exception as exc:  # noqa: BLE001, handed back to the caller thread
+            outcome["error"] = exc
+
+    worker = threading.Thread(target=run, daemon=True)
+    worker.start()
+    worker.join(seconds)
+    if "error" in outcome:
+        raise outcome["error"]
+    return outcome.get("value")
+
+
 def call_with_timeout(
     driver: Any,
     call: Callable[[Cancellation], T],

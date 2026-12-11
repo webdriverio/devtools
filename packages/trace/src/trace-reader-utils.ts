@@ -19,6 +19,7 @@ import {
   type Viewport
 } from '@wdio/devtools-shared'
 
+import { headerContentType } from './content-type.js'
 import { LOG_LEVEL_SET } from './trace-reader-constants.js'
 import type {
   BeforeEvent,
@@ -124,14 +125,23 @@ function mimeToType(mimeType: string): RequestType {
 
 const TEXTUAL_MIME_RE = /json|xml|javascript|ecmascript|^text\//
 
-const isTextualBody = (content: HarContent | undefined): boolean =>
-  Boolean(content && TEXTUAL_MIME_RE.test(content.mimeType))
+/** The content's mime type, else the response's `content-type` header: zips written before the writer filled it from the header carry `''` for page-captured fetch/XHR rows. */
+function responseMimeType(snapshot: HarSnapshot): string {
+  return (
+    snapshot.response?.content?.mimeType ||
+    headerContentType(headerArrayToRecord(snapshot.response?.headers))
+  )
+}
+
+const isTextualMime = (mimeType: string): boolean =>
+  TEXTUAL_MIME_RE.test(mimeType)
 
 // Textual mimes only: binary bodies stay out of the string field.
 function inlineResponseBody(
-  content: HarContent | undefined
+  content: HarContent | undefined,
+  mimeType: string
 ): string | undefined {
-  return isTextualBody(content) &&
+  return isTextualMime(mimeType) &&
     typeof content?.text === 'string' &&
     content.encoding !== 'base64'
     ? content.text
@@ -144,7 +154,7 @@ export function responseBodyEntry(
   names: ReadonlySet<string>
 ): string | undefined {
   const content = snapshot.response?.content
-  if (!content?._sha1 || !isTextualBody(content)) {
+  if (!content?._sha1 || !isTextualMime(responseMimeType(snapshot))) {
     return undefined
   }
   const entry = `resources/${content._sha1}`
@@ -185,6 +195,7 @@ export function harToNetworkRequest(
   // a pending or failed request with no response or content; default those.
   const response = snapshot.response
   const content = response?.content
+  const mimeType = responseMimeType(snapshot)
   const status = response?.status ?? 0
   const timings = restoreTimings(snapshot.timings)
   const base = {
@@ -197,8 +208,9 @@ export function harToNetworkRequest(
     time: snapshot.time,
     type: isRequestType(snapshot._resourceType)
       ? snapshot._resourceType
-      : mimeToType(content?.mimeType ?? ''),
-    ...(timings ? { timings } : {})
+      : mimeToType(mimeType),
+    ...(timings ? { timings } : {}),
+    ...(snapshot._replayed === true ? { replayed: true as const } : {})
   }
   // A Resource Timing entry saw no response: HAR's required `status` was
   // written as 0, which read back as-is would render as a transport failure.
@@ -210,20 +222,29 @@ export function harToNetworkRequest(
       source: NETWORK_CAPTURE_SOURCE.RESOURCE_TIMING
     }
   }
+  const requestHeaders = headerArrayToRecord(snapshot.request.headers)
+  // Its status 0 and 0 ms are HAR's placeholders: read as such, it would show as a transport failure.
+  if (snapshot._inFlight) {
+    const open: NetworkRequest = { ...base, requestHeaders }
+    delete open.endTime
+    delete open.time
+    return open
+  }
   const responseHeaders = headerArrayToRecord(response?.headers)
-  const responseBody = inlineResponseBody(content)
+  const responseBody = inlineResponseBody(content, mimeType)
   return {
     ...base,
     status,
     statusText: response?.statusText ?? '',
-    requestHeaders: headerArrayToRecord(snapshot.request.headers),
+    requestHeaders,
     responseHeaders,
     size: content?.size ?? 0,
+    ...(response?._failureText ? { error: response._failureText } : {}),
     ...(responseBody !== undefined ? { responseBody } : {}),
     response: {
       fromCache: false,
       headers: responseHeaders,
-      mimeType: content?.mimeType ?? '',
+      mimeType,
       status
     }
   }
@@ -367,4 +388,11 @@ export function buildMetadata(ctx: ContextOptionsEvent | undefined): Metadata {
     ...(isTestRunnerId(ctx?.runner) ? { runner: ctx.runner } : {}),
     ...(device ? { device } : {})
   }
+}
+
+/** An after event's error message when it is a string; a zip is untrusted input and may carry any value there. */
+export function errorMessageOf(
+  error: { message?: unknown } | undefined
+): string | undefined {
+  return typeof error?.message === 'string' ? error.message : undefined
 }

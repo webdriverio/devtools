@@ -60,6 +60,12 @@
         "$ref": "#/$defs/NetworkRequest"
       }
     },
+    "orderEvents": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/OrderEvent"
+      }
+    },
     "pageResources": {
       "type": "array",
       "items": {
@@ -68,6 +74,9 @@
     },
     "replaceCommand": {
       "$ref": "#/$defs/ReplaceCommandWsPayload"
+    },
+    "replayStrict": {
+      "$ref": "#/$defs/StrictReplayReport"
     },
     "resourceReReads": {
       "type": "array",
@@ -236,6 +245,28 @@
       ],
       "additionalProperties": false
     },
+    "BaselineResponsesResponse": {
+      "type": "object",
+      "properties": {
+        "testUid": {
+          "type": "string"
+        },
+        "responses": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ReplayResponse"
+          }
+        },
+        "order": {
+          "$ref": "#/$defs/ReplayOrder"
+        }
+      },
+      "required": [
+        "testUid",
+        "responses"
+      ],
+      "additionalProperties": false
+    },
     "BaselineSavedWsPayload": {
       "type": "object",
       "properties": {
@@ -301,6 +332,9 @@
         "sequence": {
           "type": "number"
         },
+        "pageSeq": {
+          "$ref": "#/$defs/PageSeq"
+        },
         "callSource": {
           "type": "string"
         },
@@ -355,6 +389,9 @@
         },
         "callId": {
           "type": "string"
+        },
+        "running": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -682,6 +719,9 @@
         },
         "wallTime": {
           "type": "number"
+        },
+        "replayed": {
+          "const": true
         }
       },
       "required": [
@@ -720,6 +760,89 @@
         }
       },
       "required": [],
+      "additionalProperties": false
+    },
+    "OrderedCommand": {
+      "type": "object",
+      "properties": {
+        "command": {
+          "type": "string"
+        },
+        "pageSeq": {
+          "$ref": "#/$defs/PageSeq"
+        }
+      },
+      "required": [
+        "command",
+        "pageSeq"
+      ],
+      "additionalProperties": false
+    },
+    "OrderEvent": {
+      "type": "object",
+      "properties": {
+        "doc": {
+          "type": "number"
+        },
+        "seq": {
+          "type": "number"
+        },
+        "t": {
+          "type": "number"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "answer",
+            "answer-failed",
+            "timer",
+            "frame",
+            "input"
+          ]
+        },
+        "method": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        },
+        "call": {
+          "type": "number"
+        },
+        "timer": {
+          "type": "number"
+        },
+        "delay": {
+          "type": "number"
+        },
+        "repeat": {
+          "type": "boolean"
+        },
+        "made": {
+          "type": "number"
+        },
+        "input": {
+          "type": "string"
+        },
+        "target": {
+          "type": "string"
+        },
+        "dom": {
+          "type": "string"
+        },
+        "effects": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "doc",
+        "seq",
+        "t",
+        "kind"
+      ],
       "additionalProperties": false
     },
     "PageResource": {
@@ -778,6 +901,25 @@
         "collectorInject",
         "collectorDrain",
         "capturePerformance"
+      ],
+      "additionalProperties": false
+    },
+    "PageSeq": {
+      "type": "object",
+      "properties": {
+        "doc": {
+          "type": "number"
+        },
+        "seq": {
+          "type": "number"
+        },
+        "dom": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "doc",
+        "seq"
       ],
       "additionalProperties": false
     },
@@ -967,6 +1109,24 @@
           "additionalProperties": {
             "type": "string"
           }
+        },
+        "orderEvents": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/OrderEvent"
+          }
+        },
+        "browserName": {
+          "type": "string"
+        },
+        "networkReplayed": {
+          "type": "boolean"
+        },
+        "networkReplayStrict": {
+          "type": "boolean"
+        },
+        "rerunOutcomes": {
+          "$ref": "#/$defs/RerunOutcomes"
         }
       },
       "required": [
@@ -1034,6 +1194,132 @@
         "oldTimestamp",
         "command"
       ],
+      "additionalProperties": false
+    },
+    "ReplayDivergence": {
+      "type": "object",
+      "properties": {
+        "check": {
+          "type": "string",
+          "enum": [
+            "dom",
+            "effects",
+            "event"
+          ]
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "check",
+        "message"
+      ],
+      "additionalProperties": false
+    },
+    "ReplayOrder": {
+      "type": "object",
+      "properties": {
+        "events": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/OrderEvent"
+          }
+        },
+        "commands": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/OrderedCommand"
+          }
+        }
+      },
+      "required": [
+        "events",
+        "commands"
+      ],
+      "additionalProperties": false
+    },
+    "ReplayResponse": {
+      "type": "object",
+      "properties": {
+        "method": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        },
+        "occurrence": {
+          "type": "number"
+        },
+        "status": {
+          "type": "number"
+        },
+        "statusText": {
+          "type": "string"
+        },
+        "headers": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "body": {
+          "type": "string"
+        },
+        "pageLoad": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "method",
+        "url",
+        "occurrence",
+        "status",
+        "headers",
+        "body"
+      ],
+      "additionalProperties": false
+    },
+    "RerunOutcome": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "passed",
+            "failed"
+          ]
+        },
+        "finishedAt": {
+          "type": "number"
+        },
+        "strict": {
+          "type": "boolean"
+        },
+        "divergence": {
+          "$ref": "#/$defs/ReplayDivergence"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "status",
+        "finishedAt"
+      ],
+      "additionalProperties": false
+    },
+    "RerunOutcomes": {
+      "type": "object",
+      "properties": {
+        "replayed": {
+          "$ref": "#/$defs/RerunOutcome"
+        },
+        "live": {
+          "$ref": "#/$defs/RerunOutcome"
+        }
+      },
+      "required": [],
       "additionalProperties": false
     },
     "ResourceReRead": {
@@ -1114,6 +1400,16 @@
         "name",
         "message"
       ],
+      "additionalProperties": false
+    },
+    "StrictReplayReport": {
+      "type": "object",
+      "properties": {
+        "divergence": {
+          "$ref": "#/$defs/ReplayDivergence"
+        }
+      },
+      "required": [],
       "additionalProperties": false
     },
     "SuiteStats": {

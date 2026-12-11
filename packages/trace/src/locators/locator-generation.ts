@@ -104,9 +104,12 @@ function checkUniqueness(
   // polynomial-time backtracking on near-misses like `//[@<` repeated — CodeQL's
   // js/polynomial-redos query flagged the unbounded form. The bounds are well
   // above any realistic XPath attribute name/value length.
-  const match = xpath.match(/\/\/\*\[@([^=]{1,200})="([^"]{1,2000})"\]/)
+  const match = xpath.match(
+    /\/\/\*\[@([^=]{1,200})=(?:"([^"]{1,2000})"|'([^']{1,2000})')\]/
+  )
   if (match) {
-    const [, attr, value] = match
+    const [, attr, doubleQuoted, singleQuoted] = match
+    const value = doubleQuoted ?? singleQuoted!
     return { isUnique: isAttributeUnique(ctx.sourceXML, attr, value) }
   }
   return { isUnique: false }
@@ -390,23 +393,25 @@ function buildXPath(
 
   if (isAndroid) {
     if (isValidValue(attrs['resource-id'])) {
-      conditions.push(`@resource-id="${attrs['resource-id']}"`)
+      conditions.push(`@resource-id=${escapeXPathValue(attrs['resource-id']!)}`)
     }
     if (isValidValue(attrs['content-desc'])) {
-      conditions.push(`@content-desc="${attrs['content-desc']}"`)
+      conditions.push(
+        `@content-desc=${escapeXPathValue(attrs['content-desc']!)}`
+      )
     }
     if (isValidValue(attrs.text) && attrs.text!.length < 100) {
-      conditions.push(`@text="${escapeText(attrs.text!)}"`)
+      conditions.push(`@text=${escapeXPathValue(attrs.text!)}`)
     }
   } else {
     if (isValidValue(attrs.name)) {
-      conditions.push(`@name="${attrs.name}"`)
+      conditions.push(`@name=${escapeXPathValue(attrs.name!)}`)
     }
     if (isValidValue(attrs.label)) {
-      conditions.push(`@label="${attrs.label}"`)
+      conditions.push(`@label=${escapeXPathValue(attrs.label!)}`)
     }
     if (isValidValue(attrs.value)) {
-      conditions.push(`@value="${attrs.value}"`)
+      conditions.push(`@value=${escapeXPathValue(attrs.value!)}`)
     }
   }
 
@@ -434,7 +439,7 @@ function getSimpleSuggestedLocators(
     // Resource ID
     const resourceId = attrs['resource-id']
     if (isValidValue(resourceId)) {
-      const xpath = `//*[@resource-id="${resourceId}"]`
+      const xpath = `//*[@resource-id=${escapeXPathValue(resourceId)}]`
       const uniqueness = checkUniqueness(ctx, xpath, targetNode)
 
       if (uniqueness.isUnique && inUiAutomatorScope) {
@@ -451,7 +456,7 @@ function getSimpleSuggestedLocators(
     // Content Description
     const contentDesc = attrs['content-desc']
     if (isValidValue(contentDesc)) {
-      const xpath = `//*[@content-desc="${contentDesc}"]`
+      const xpath = `//*[@content-desc=${escapeXPathValue(contentDesc)}]`
       const uniqueness = checkUniqueness(ctx, xpath, targetNode)
 
       if (uniqueness.isUnique) {
@@ -462,7 +467,7 @@ function getSimpleSuggestedLocators(
     // Text
     const text = attrs.text
     if (isValidValue(text) && text.length < 100) {
-      const xpath = `//*[@text="${escapeText(text)}"]`
+      const xpath = `//*[@text=${escapeXPathValue(text)}]`
       const uniqueness = checkUniqueness(ctx, xpath, targetNode)
 
       if (uniqueness.isUnique && inUiAutomatorScope) {
@@ -482,7 +487,7 @@ function getSimpleSuggestedLocators(
     // iOS: Accessibility ID (name)
     const name = attrs.name
     if (isValidValue(name)) {
-      const xpath = `//*[@name="${name}"]`
+      const xpath = `//*[@name=${escapeXPathValue(name)}]`
       const uniqueness = checkUniqueness(ctx, xpath, targetNode)
 
       if (uniqueness.isUnique) {
@@ -493,7 +498,7 @@ function getSimpleSuggestedLocators(
     // iOS: Label
     const label = attrs.label
     if (isValidValue(label) && label !== attrs.name) {
-      const xpath = `//*[@label="${escapeText(label)}"]`
+      const xpath = `//*[@label=${escapeXPathValue(label)}]`
       const uniqueness = checkUniqueness(ctx, xpath, targetNode)
 
       if (uniqueness.isUnique) {
@@ -507,7 +512,7 @@ function getSimpleSuggestedLocators(
     // iOS: Value
     const value = attrs.value
     if (isValidValue(value)) {
-      const xpath = `//*[@value="${escapeText(value)}"]`
+      const xpath = `//*[@value=${escapeXPathValue(value)}]`
       const uniqueness = checkUniqueness(ctx, xpath, targetNode)
 
       if (uniqueness.isUnique) {
