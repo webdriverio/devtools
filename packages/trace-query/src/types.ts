@@ -177,6 +177,14 @@ export interface TraceSummary {
   tests?: TestNode[]
   /** Suites, tests and steps left out of `tests` to keep the summary within its budget. */
   omittedTests?: number
+  /** The `traceBlankScreens` result the caller passed, when any action was blank or not checked; its runs are the first thing cut to fit the budget. */
+  blankScreens?: BlankScreens
+}
+
+/** What `traceSummary` takes besides the trace. */
+export interface TraceSummaryRequest extends Pick<PageRequest, 'maxChars'> {
+  /** A `traceBlankScreens` result to carry in the summary, within its budget. */
+  blankScreens?: BlankScreens
 }
 
 /** One action in full; long values are cut, saying so. */
@@ -447,3 +455,35 @@ export interface ScreenshotUnavailable extends ScreenshotAt {
 }
 
 export type TraceScreenshot = ScreenshotImage | ScreenshotUnavailable
+
+/** Shrinks an image to `grid` cells, each the colour a downscale gives the pixels it covers, as RGB bytes row by row; the caller brings the image decoder. */
+export type ReadPixelGrid = (
+  image: Uint8Array,
+  grid: ImageSize
+) => Promise<Uint8Array>
+
+/** Consecutive actions whose screenshot is one flat colour. */
+export interface BlankRun {
+  /** The first action of the run. */
+  from: string
+  /** The last action of the run, the same as `from` for one action. */
+  to: string
+  actions: number
+  /** The screen's colour, as `#rrggbb`. */
+  color: string
+}
+
+/** Actions whose screenshot shows nothing but one colour, outside a phone's status and gesture bars. */
+export interface BlankScreens {
+  /** Actions whose screenshot was checked. */
+  checked: number
+  /** Of those, the ones that showed a blank screen. */
+  blank: number
+  runs: BlankRun[]
+  /** Runs left out of `runs`. */
+  omittedRuns?: number
+  /** Actions whose image was left out of the evenly spread sample of a trace with more distinct images than the check limit. */
+  unchecked?: number
+  /** Actions whose image could not be checked, and why the first one could not. */
+  unreadable?: { actions: number; reason: string }
+}

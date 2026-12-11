@@ -117,3 +117,21 @@ export const MAX_TYPED_PASSWORDS = 1_000
 
 /** Characters of text whose redacted form one opened trace remembers, so paging a listing does not redact the whole trace again. */
 export const REDACTION_CACHE_CHARS = 32 * 1024 * 1024
+
+/** Cells along a screenshot's long side when it is checked for a blank screen; the short side gets half. */
+export const BLANK_GRID_LONG_EDGE = 48
+
+/** Share of the grid left out along every edge: a phone's status, gesture and navigation bars stay drawn over a blank app. */
+export const BLANK_EDGE_BAND = 0.08
+
+/** Most a cell's channel may differ from the screen's colour; one line of text in a cell moves its average further. */
+export const BLANK_CELL_TOLERANCE = 4
+
+/** Distinct images checked for a blank screen, spread evenly over the trace, so a long one still opens in seconds. */
+export const MAX_BLANK_CHECK_IMAGES = 200
+
+/** Pixels an image may have to be checked for a blank screen: a phone frame has about 3 million, a tall full-page capture tens of millions. */
+export const MAX_BLANK_CHECK_PIXELS = 50_000_000
+
+/** Runs of blank screens listed; past it they are counted. */
+export const MAX_BLANK_RUNS = 5

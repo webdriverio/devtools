@@ -8,12 +8,14 @@ export {
 } from '@wdio/devtools-trace/trace-reader'
 export { traceActionDetail } from './action-detail.js'
 export { traceActions } from './action-list.js'
+export { traceBlankScreens } from './blank-screens.js'
 export { pageOf, truncateText } from './budget.js'
 export {
   ACTION_STATUS,
   DEFAULT_MAX_CHARS,
   DEFAULT_MAX_INFLATED_BYTES,
   DEFAULT_MAX_ZIP_BYTES,
+  MAX_BLANK_CHECK_PIXELS,
   SCREENSHOT_MAX_EDGE,
   TRACE_ERROR_KIND
 } from './constants.js'
@@ -41,6 +43,8 @@ export type {
   ActionRow,
   ActionStatus,
   ActionWindow,
+  BlankRun,
+  BlankScreens,
   CaptureSource,
   ConsoleLevel,
   ConsoleLine,
@@ -56,6 +60,7 @@ export type {
   Page,
   PageOptions,
   PageRequest,
+  ReadPixelGrid,
   RequestStatusKind,
   RequestType,
   SnapshotScope,
@@ -73,6 +78,7 @@ export type {
   TraceSnapshot,
   TraceSnapshotRequest,
   TraceSummary,
+  TraceSummaryRequest,
   TraceTarget,
   TruncatedText
 } from './types.js'
