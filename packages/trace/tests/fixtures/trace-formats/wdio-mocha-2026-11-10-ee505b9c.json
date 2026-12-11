@@ -22,7 +22,9 @@
       "http://127.0.0.1:4567/css/fixture.css",
       "http://127.0.0.1:4567/fonts/fixture-icons.woff2",
       "http://127.0.0.1:4567/login"
-    ]
+    ],
+    "inFlight": [],
+    "failedInTransport": []
   },
   "mutations": {
     "count": 15,

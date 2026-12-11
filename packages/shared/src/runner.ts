@@ -44,7 +44,11 @@ export const REUSE_ENV = {
   PORT: 'DEVTOOLS_APP_PORT',
   RERUN_LABEL: 'DEVTOOLS_RERUN_LABEL',
   RERUN_ENTRY_TYPE: 'DEVTOOLS_RERUN_ENTRY_TYPE',
-  LAUNCH_COMMAND: 'DEVTOOLS_RERUN_LAUNCH_COMMAND'
+  LAUNCH_COMMAND: 'DEVTOOLS_RERUN_LAUNCH_COMMAND',
+  /** The preserved test whose recorded responses the rerun serves (`BASELINE_API.responses`). */
+  REPLAY_FROM: 'DEVTOOLS_REPLAY_FROM',
+  /** Set ('1') when the replay checks each step against the recording and reports where it first left it. */
+  REPLAY_STRICT: 'DEVTOOLS_REPLAY_STRICT'
 } as const
 
 /**
@@ -55,10 +59,22 @@ export const REUSE_ENV = {
  * vars (DEVTOOLS_WDIO_BIN, DEVTOOLS_NIGHTWATCH_BIN) live here too — they're
  * test-rig overrides that backend's bin-resolver respects. RUN_ID is stamped
  * before any worker forks so every worker of one run inherits it and reports
- * the same run identity (see `WORKER_WS_QUERY.runId`).
+ * the same run identity (see `WORKER_WS_QUERY.runId`). DASHBOARD_HOST/PORT
+ * name the dashboard the launcher started or reused, for a worker whose
+ * capabilities lack it: in watch mode every run forks a new worker that
+ * attaches to the last run's session, and its capabilities carry no
+ * `wdio:devtoolsOptions`. WARM_RERUN marks a dashboard rerun the launcher
+ * runs in the session an earlier rerun of its spec left open, which the
+ * service resets first; a plain watch-mode run is left as it is. KEPT_SESSION
+ * marks every worker whose session the launcher keeps for later reruns: it
+ * reports `KEPT_SESSION_CLEAN` once its run has cleaned up after itself.
  */
 export const RUNNER_ENV = {
   RUN_ID: 'DEVTOOLS_RUN_ID',
+  WARM_RERUN: 'DEVTOOLS_WARM_RERUN',
+  KEPT_SESSION: 'DEVTOOLS_KEPT_SESSION',
+  DASHBOARD_HOST: 'DEVTOOLS_DASHBOARD_HOST',
+  DASHBOARD_PORT: 'DEVTOOLS_DASHBOARD_PORT',
   WDIO_CONFIG: 'DEVTOOLS_WDIO_CONFIG',
   NIGHTWATCH_CONFIG: 'DEVTOOLS_NIGHTWATCH_CONFIG',
   WDIO_INITIAL_SPECS: 'DEVTOOLS_WDIO_INITIAL_SPECS',
@@ -133,6 +149,17 @@ export interface RunnerRequestBody {
   rerunCommand?: string
   launchCommand?: string
   preserveBaseline?: boolean
+  /** Rerun serving this preserved test's recorded responses; implies `preserveBaseline`. */
+  replayFrom?: string
+  /** With `replayFrom`, of a run that recorded its order: check each step against the recording (strict mode). */
+  replayStrict?: boolean
+}
+
+/** Whether a run request asks for a strict replay: strict means nothing without a replay. */
+export function replaysStrict(
+  body: Pick<RunnerRequestBody, 'replayFrom' | 'replayStrict'>
+): boolean {
+  return Boolean(body.replayFrom) && body.replayStrict === true
 }
 
 /** 200 response from /api/tests/run and /api/tests/stop. */
@@ -143,4 +170,32 @@ export interface RunnerOkResponse {
 /** 4xx response shape from runner endpoints. */
 export interface RunnerErrorResponse {
   error: string
+}
+
+/**
+ * The message a kept-session worker sends its launcher once its run has cleaned up the session (the adapter's
+ * end-of-run hook finished). A session whose run ended without it may still hold that run's state, such as a
+ * network intercept, so it is not reused.
+ */
+export const KEPT_SESSION_CLEAN = 'devtoolsKeptSessionClean'
+
+/** A dashboard rerun handed to an adapter's launcher to run in a browser session it keeps open between reruns. */
+export interface WarmRerunRequest {
+  /** Absolute path of the spec file the rerun runs. */
+  specFile: string
+  /** The runner options that pick the rerun's tests, e.g. `{ mochaOpts: { grep } }`, as a cold rerun's flags set them. */
+  args: Record<string, unknown>
+  /** The devtools variables a cold rerun's process would be started with, for the rerun's worker. */
+  env: Record<string, string>
+}
+
+/** Runs dashboard reruns warm in the launcher's process; the backend spawns a cold rerun for any it declines. */
+export interface WarmRerunHandler {
+  /** Starts the rerun; false when it cannot run warm. `onEarlyExit` is told when it ends before its session starts. */
+  run(
+    request: WarmRerunRequest,
+    onEarlyExit: (reason: string) => void
+  ): Promise<boolean>
+  /** Stops the warm rerun in progress, if any. */
+  stop(): void
 }

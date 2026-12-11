@@ -1,3 +1,5 @@
+import { FNV1A_OFFSET, fnv1aStep } from './fnv1a.js'
+
 // The stylesheets and fonts a trace stores so its replay does not depend on the site under test.
 
 /** `styles` stores stylesheets and fonts; `none` stores nothing and replays them from the live site. */
@@ -78,9 +80,9 @@ export const MAX_STORED_RESOURCE_KEYS = 512
 
 /** A compact key for a resource URL: 32-bit FNV-1a over its UTF-8 bytes, base 36. */
 export function resourceUrlKey(url: string): string {
-  let hash = 0x811c9dc5
+  let hash = FNV1A_OFFSET
   for (const byte of new TextEncoder().encode(url)) {
-    hash = Math.imul(hash ^ byte, 0x01000193) >>> 0
+    hash = fnv1aStep(hash, byte)
   }
   return hash.toString(36)
 }

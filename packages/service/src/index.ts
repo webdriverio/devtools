@@ -6,6 +6,8 @@ import {
   captureAndAttachScreenshot,
   clearReadValues,
   configureInputMasking,
+  configureOrderRecording,
+  recordsOrder,
   configureSecretRedaction,
   errorMessage,
   FINAL_SNAPSHOT_COMMAND,
@@ -13,6 +15,9 @@ import {
   lastRenderedScreenshot,
   mapCommandToAction,
   resolveAdapterOutputDir,
+  orderedReplay,
+  startNetworkReplay,
+  stopNetworkReplay,
   stepMetadataUid,
   TestAttemptTracker,
   upsertRichestSnapshot,
@@ -22,7 +27,11 @@ import {
 } from '@wdio/devtools-core'
 import { TypedInputReads } from './typed-input.js'
 import { getAllureSink } from './allure.js'
-import { wireAssertCapture, type ExpectAssertion } from './assert-capture.js'
+import {
+  wireSpecExpect,
+  wireAssertCapture,
+  type ExpectAssertion
+} from './assert-capture.js'
 import { AssertionTracker } from './assertion-tracker.js'
 import {
   cucumberScenarioUid,
@@ -37,16 +46,21 @@ import { TraceSliceTracker } from './trace-slices.js'
 import {
   captureActionSnapshot,
   isServiceProbe,
-  settleAfterLastAction
+  settleAfterLastAction,
+  takeGuardedScreenshot
 } from './action-snapshot.js'
 import {
   assertDevToolsMode,
   capturesTrace,
   ignoredOptionsWarning,
   isWaitCommand,
+  replaysPageLoads,
+  sessionHasDocument,
   skipsCapture,
   startsBackend,
   type ActionSnapshot,
+  type StrictReplayReport,
+  WS_SCOPE,
   type TestMetadataMap,
   observesPage
 } from '@wdio/devtools-shared'
@@ -63,7 +77,12 @@ import {
   isUserSpecFile
 } from './utils.js'
 import { ScreencastLifecycle } from './screencast-lifecycle.js'
-import { attachBidiListeners } from './bidi-listeners.js'
+import {
+  attachBidiListeners,
+  restartPageBodies,
+  subscribeResponseStarted
+} from './bidi-listeners.js'
+import { wdioInterceptTransport } from './network-replay.js'
 import { type ServiceOptions, TraceType } from './types.js'
 import type { GetSnapshotOptions, GetSnapshotResult } from '@wdio/elements'
 import {
@@ -78,18 +97,35 @@ import { resolveSessionMetadata } from './session-metadata.js'
 import { stampRunnerMetadata } from './wdio-runner-id.js'
 import { publishConfigFile } from './standalone.js'
 import { InterceptedNetwork } from './intercepted-network.js'
+import { dashboardAddress } from './dashboard-address.js'
+import {
+  reportKeptSessionClean,
+  resetReusedSession,
+  resetsReusedSession
+} from './reused-session.js'
 import {
   CommandStack,
   HooksInFlight,
   isServiceWork,
   runAsServiceWork,
+  waitConditionId,
+  withinWaitCondition,
   type CommandFrame
 } from './command-stack.js'
+import { marksCommand, readOrderMark } from './order-mark.js'
+import { OrderedReplayHooks, prepareOrderedSession } from './ordered-replay.js'
 
 export * from './types.js'
 export const launcher = DevToolsAppLauncher
 
 const log = logger('@wdio/devtools-service')
+
+/** Core returns a screenshot with no elements when the page source times out; replaying that frame would show an empty page. */
+function isCompleteFrame(
+  snap: ActionSnapshot | null | undefined
+): snap is ActionSnapshot & { screenshot: string } {
+  return Boolean(snap?.screenshot && snap.elements?.length)
+}
 const INITIAL_CAPTURE_MAX_ATTEMPTS = 2
 
 export { setupForDevtools } from './standalone.js'
@@ -99,6 +135,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
   #sessionCapturer: SessionCapturer
   #browser?: WebdriverIO.Browser
   #options: ServiceOptions
+  #resetsReusedSession = false
   #actionSnapshots: ActionSnapshot[] = []
   /** The slot `#finalizePerScenario` last captured, so `after()`'s second pass
    *  does not pay for it again. Tracked rather than scanned from
@@ -112,17 +149,15 @@ export default class DevToolsHookService implements Services.ServiceInstance {
   #screencast: ScreencastLifecycle
   #slices: TraceSliceTracker
 
-  constructor(serviceOptions: ServiceOptions = {}) {
+  constructor(
+    serviceOptions: ServiceOptions = {},
+    _capabilities?: unknown,
+    config?: unknown
+  ) {
     assertDevToolsMode(serviceOptions.mode)
     this.#options = serviceOptions
-    configureInputMasking(serviceOptions)
-    for (const warning of configureSecretRedaction(
-      serviceOptions,
-      process.env,
-      (message) => log.warn(message)
-    )) {
-      log.warn(warning)
-    }
+    this.#resetsReusedSession = resetsReusedSession(config)
+    this.#applyOptions(serviceOptions)
     this.#sessionCapturer = new SessionCapturer({
       captureOutput: observesPage(serviceOptions.mode)
     })
@@ -131,16 +166,13 @@ export default class DevToolsHookService implements Services.ServiceInstance {
       getBrowser: () => this.#browser,
       getTestUid: () => this.#currentTestUid,
       getStepUid: () => this.#currentStepUid,
+      waitConditionId,
+      sessionReplaced: () =>
+        this.#lastActionSessionId !== undefined &&
+        this.#browser?.sessionId !== this.#lastActionSessionId,
       options: this.#options,
       actionSnapshots: this.#actionSnapshots
     })
-    const policyWarning = ignoredOptionsWarning(
-      serviceOptions,
-      serviceOptions.mode
-    )
-    if (policyWarning) {
-      log.warn(policyWarning)
-    }
     this.#screencast = new ScreencastLifecycle({
       options: this.#options,
       getBrowser: () => this.#browser,
@@ -160,6 +192,28 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     })
   }
 
+  /** Applies the masking and redaction options, and warns about any the run's mode ignores. */
+  #applyOptions(options: ServiceOptions) {
+    configureInputMasking(options)
+    configureOrderRecording(options.recordOrder)
+    for (const warning of configureSecretRedaction(
+      options,
+      process.env,
+      (message) => log.warn(message)
+    )) {
+      log.warn(warning)
+    }
+    const policyWarning = ignoredOptionsWarning(options, options.mode)
+    if (policyWarning) {
+      log.warn(policyWarning)
+    }
+  }
+
+  #orderedReplay = new OrderedReplayHooks()
+  /** A strict replay's reports (its checks ran; where it left the recording), sent to the dashboard for Compare. Reads
+   *  the capturer when called: a reloaded session replaces it. */
+  #reportStrict = (report: StrictReplayReport) =>
+    this.#sessionCapturer.sendUpstream(WS_SCOPE.replayStrict, report)
   /** Which commands are rows: top-level user commands, and the commands an open wait issued. */
   #commandStack = new CommandStack()
   #hooksInFlight = new HooksInFlight()
@@ -186,8 +240,14 @@ export default class DevToolsHookService implements Services.ServiceInstance {
   /** Wall-clock ms at the current test's start, set in beforeTest/beforeScenario;
    *  the lower bound of that test's video frame window (per-test slicing). */
   #currentTestStartWallTime = 0
+  /** The sessions the last action and the last page-changing action ran on, for the final capture to check against whichever of the two it captures: a session that replaced it since (a hook's `reloadSession`) holds no page of that action. */
+  #lastActionSessionId?: string
+  #lastChangeSessionId?: string
   #awaitingInitialCapture = true
   #initialCaptureAttempts = 0
+  #lastFinalSnapshot?: ActionSnapshot
+  #userCommandsSinceFinal = 0
+  #endFrameCheckDisabled = false
 
   /** Map of testUid → metadata for trace group events and per-spec partitioning. */
   #testMetadata: TestMetadataMap = new Map()
@@ -253,6 +313,9 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     __: string[],
     browser: WebdriverIO.Browser
   ) {
+    if (this.#resetsReusedSession) {
+      await runAsServiceWork(() => resetReusedSession(browser))
+    }
     this.#browser = browser
 
     const versionWarning = chrome150InputRegressionWarning(browser.capabilities)
@@ -267,9 +330,10 @@ export default class DevToolsHookService implements Services.ServiceInstance {
       'wdio:devtoolsOptions'?: ServiceOptions
     }
     this.#sessionCapturer = new SessionCapturer({
-      ...wdioCaps['wdio:devtoolsOptions'],
+      ...dashboardAddress(wdioCaps['wdio:devtoolsOptions']),
       captureOutput: observesPage(this.#options.mode)
     })
+    this.#forgetFinalFrame()
     this.#sessionCapturer.traceMode = this.#options.mode ?? 'live'
     this.#sessionCapturer.pageResourceStore.configure(this.#options)
     // The dashboard window took the front; Safari clicks reach nothing there.
@@ -295,6 +359,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
         () => this.#currentTestUid
       )
     }
+    this.#captureSpecExpect()
 
     /**
      * Block until injection completes BEFORE any test commands.
@@ -311,11 +376,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
       }
     }
 
-    // WDIO has already subscribed the BiDi events by now, so attaching here
-    // issues no mid-run protocol traffic and misses no early events.
-    if (browser.isBidi && observesPage(this.#options.mode)) {
-      attachBidiListeners(browser, this.#sessionCapturer)
-    }
+    await this.#attachBidi(browser, this.#sessionCapturer)
 
     await this.#screencast.start(browser)
     if (observesPage(this.#options.mode)) {
@@ -424,12 +485,38 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     }
   }
 
+  // The listeners add no protocol traffic (WDIO subscribed already); a replayed rerun also adds its intercept.
+  async #attachBidi(browser: WebdriverIO.Browser, capturer: SessionCapturer) {
+    if (!browser.isBidi) {
+      return
+    }
+    if (observesPage(this.#options.mode)) {
+      await attachBidiListeners(browser, capturer)
+    }
+    await this.#armReplay(browser, capturer)
+  }
+
+  // A reloaded session needs its own intercept; the count lives on the process's one responder.
+  async #armReplay(browser: WebdriverIO.Browser, capturer: SessionCapturer) {
+    if (browser.isBidi) {
+      capturer.networkReplay = await startNetworkReplay(
+        async () => wdioInterceptTransport(browser),
+        (level, message) => log[level](message),
+        false,
+        replaysPageLoads(browser.capabilities),
+        capturer.replayedRequests
+      )
+    }
+  }
+
   /** Cucumber hook: records feature-file boundaries and tags commands with a stable testUid. */
   beforeScenario(world?: {
     pickle?: { uri?: string; name?: string; astNodeIds?: readonly string[] }
   }) {
     this.resetStack()
+    this.#captureSpecExpect()
     this.#currentTestStartWallTime = Date.now()
+    this.#sessionCapturer?.networkReplay?.startTest()
     this.#awaitingInitialCapture = true
     this.#initialCaptureAttempts = 0
     this.#currentStepIndex = 0
@@ -465,7 +552,9 @@ export default class DevToolsHookService implements Services.ServiceInstance {
   /** Mocha/Jasmine hook: the beforeScenario equivalent for file-based specs. */
   beforeTest(test?: { file?: string; title?: string; fullTitle?: string }) {
     this.resetStack()
+    this.#captureSpecExpect()
     this.#currentTestStartWallTime = Date.now()
+    this.#sessionCapturer?.networkReplay?.startTest()
     this.#awaitingInitialCapture = true
     this.#initialCaptureAttempts = 0
 
@@ -512,13 +601,23 @@ export default class DevToolsHookService implements Services.ServiceInstance {
   // afterStep fires right after each step, so the failing assertion lands next
   // to the step's actions rather than after reloadSession at scenario end.
   async afterStep(
-    _step?: unknown,
-    _scenario?: unknown,
-    result?: { error?: unknown }
+    step?: { id?: string },
+    scenario?: { steps?: readonly { id?: string }[] },
+    result?: { error?: unknown; passed?: boolean }
   ) {
-    await this.#closeOpenWaits(result?.error, Date.now())
+    await this.#closeOpenRows(result?.error, Date.now())
+    // Before the step is cleared, so a plain-value matcher's row nests in its step.
+    await this.#assertionTracker.handleOutcome(result?.error)
     this.#currentStepUid = undefined
-    this.#assertionTracker.handleOutcome(result?.error)
+    // Cucumber runs AfterStep hooks before the user's After hooks, which can end
+    // or reload the session, so the page the scenario ended on is captured here:
+    // at its last step, or at a failed one, after which the rest are skipped.
+    const steps = scenario?.steps
+    const lastStep =
+      step?.id !== undefined && steps?.[steps.length - 1]?.id === step.id
+    if (lastStep || result?.error !== undefined || result?.passed === false) {
+      await this.#finalizePerScenario()
+    }
   }
 
   /** Stamp final state + the tracker's 0-based attempt onto the test's metadata
@@ -549,7 +648,8 @@ export default class DevToolsHookService implements Services.ServiceInstance {
   ) {
     // Read before the hook settle below, which is the service's teardown, not the scenario's.
     const endTime = Date.now()
-    await this.#closeOpenWaits(result?.error, endTime)
+    this.#orderedReplay.endTest()
+    await this.#closeOpenRows(result?.error, endTime)
     const { uri, name, astNodeIds } = world?.pickle ?? {}
     const uid =
       uri && name ? cucumberScenarioUid(uri, name, astNodeIds) : undefined
@@ -572,8 +672,9 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     result?: TestOutcomeResult
   ) {
     const endTime = Date.now()
-    await this.#closeOpenWaits(result?.error, endTime)
-    this.#assertionTracker.handleOutcome(result?.error)
+    this.#orderedReplay.endTest()
+    await this.#closeOpenRows(result?.error, endTime)
+    await this.#assertionTracker.handleOutcome(result?.error)
     const testTitle = test?.fullTitle || test?.title
     const uid = testTitle ? testMetadataUid(test?.file, testTitle) : undefined
     if (uid) {
@@ -629,15 +730,26 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     })
   }
 
+  #captureSpecExpect() {
+    wireSpecExpect(this.#options, (cmd) =>
+      this.#assertionTracker.recordPlainMatcher(cmd)
+    )
+  }
+
   /** expect-webdriverio matcher hooks — delegated to the assertion tracker. */
   beforeAssertion(params: {
     matcherName: string
     expectedValue?: unknown
-  }): void {
+  }): Promise<void> {
     this.#assertionTracker.beforeAssertion(params)
+    // As service work, so the page calls the release makes are not taken for the matcher's own reads.
+    return runAsServiceWork(() =>
+      this.#orderedReplay.beginAssertion(params.matcherName)
+    )
   }
 
   afterAssertion(params: ExpectAssertion): Promise<void> {
+    this.#orderedReplay.endAssertion()
     return this.#assertionTracker.afterAssertion(params)
   }
 
@@ -656,6 +768,15 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     if (!capturesTrace(this.#options.mode) || !this.#browser) {
       return
     }
+    const { lastAction, sessionId } = this.#finalCaptureTarget()
+    // A hook that reloaded or ended the session after that action (an After or
+    // afterEach hook's reloadSession) leaves a blank page in its place.
+    if (sessionId !== undefined && this.#browser.sessionId !== sessionId) {
+      log.info(
+        'The session was replaced after the last action, so its page is not captured again'
+      )
+      return
+    }
     // Drain the collector one final time while the session is still alive, so the
     // DOM the LAST command produced is recorded — a closing navigation (e.g. a
     // logout landing back on the login page) fires no subsequent beforeCommand,
@@ -669,13 +790,6 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     // action's has no successor and this is the only capture of it. A session
     // that ran no action names it FINAL_SNAPSHOT_COMMAND, which the per-test
     // screenshot reads as "post-teardown frame, do not use".
-    const lastChange = this.#lastCommandWhere(
-      (command) => !skipsCapture(command)
-    )
-    const lastAction =
-      lastChange && lastChange.timestamp >= this.#currentTestStartWallTime
-        ? lastChange
-        : this.#lastAction()
     // A session with no action has no timestamp of its own to key on, so its
     // frame is recognised by the marker instead — otherwise `Date.now()` differs
     // between the per-test finalize and `after()` and both capture.
@@ -695,25 +809,47 @@ export default class DevToolsHookService implements Services.ServiceInstance {
         slot?.timestamp === lastAction.timestamp
       : slot?.command === FINAL_SNAPSHOT_COMMAND
     if (!alreadyCaptured) {
-      await settleAfterLastAction(
-        this.#browser,
-        navigated,
-        this.#sessionCapturer.currentContext
-      )
-      const snap = await captureActionSnapshot(
-        this.#browser,
-        command,
-        timestamp,
-        this.#sessionCapturer.currentContext,
-        'final'
-      )
+      const browser = this.#browser
+      const snap = await runAsServiceWork(async () => {
+        await settleAfterLastAction(
+          browser,
+          navigated,
+          this.#sessionCapturer.currentContext
+        )
+        return captureActionSnapshot(
+          browser,
+          command,
+          timestamp,
+          this.#sessionCapturer.currentContext,
+          'final'
+        )
+      })
       if (snap) {
         // Stamped at the last action's own timestamp, where an assertion row can
         // have captured too, and resources are named by timestamp — keep only the
         // richer screenshot so a blank end-of-scenario frame cannot clobber it.
         upsertRichestSnapshot(this.#actionSnapshots, snap)
         this.#finalizedSlot = { command, timestamp }
+        this.#lastFinalSnapshot = snap
+        this.#userCommandsSinceFinal = 0
       }
+    }
+  }
+
+  /** The action the final capture is of, and the session it ran on: the test's last page-changing action, or its last action of any kind when it changed no page. */
+  #finalCaptureTarget(): {
+    lastAction?: { command: string; timestamp: number }
+    sessionId?: string
+  } {
+    const lastChange = this.#lastCommandWhere(
+      (command) => !skipsCapture(command)
+    )
+    if (lastChange && lastChange.timestamp >= this.#currentTestStartWallTime) {
+      return { lastAction: lastChange, sessionId: this.#lastChangeSessionId }
+    }
+    return {
+      lastAction: this.#lastAction(),
+      sessionId: this.#lastActionSessionId
     }
   }
 
@@ -749,15 +885,15 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     return undefined
   }
 
-  /** Before the outcome marks a row and the slice is flushed, so the wait carries the failure rather than its last poll. */
-  async #closeOpenWaits(error: unknown, endedAt: number) {
+  /** Before the outcome marks a row and the slice is flushed, so a wait or page load carries the failure rather than its last poll. */
+  async #closeOpenRows(error: unknown, endedAt: number) {
     if (!(await this.#hooksInFlight.settled(HOOKS_SETTLE_TIMEOUT_MS))) {
       log.warn(
         `a command hook was still running ${HOOKS_SETTLE_TIMEOUT_MS} ms after its test ended`
       )
     }
-    for (const id of this.#commandStack.takeOpenWaits()) {
-      this.#sessionCapturer.closeOpenWait(id, error, endedAt)
+    for (const id of this.#commandStack.takeOpenRows()) {
+      this.#sessionCapturer.closeOpenRow(id, error, endedAt)
     }
   }
 
@@ -792,6 +928,30 @@ export default class DevToolsHookService implements Services.ServiceInstance {
         : { parentId: this.#commandStack.parentId })
     })
     this.#commandStack.open(frame, id, frames, args)
+    // WDIO calls the command with this same array: the condition then runs in the wait's context, so an `expect` it polls nests here.
+    if (command === 'waitUntil' && typeof args[0] === 'function') {
+      args[0] = withinWaitCondition(args[0] as (...a: unknown[]) => unknown, id)
+    }
+  }
+
+  /** Shows a page-changing command in the live dashboard as soon as it starts: it waits on the page, which can take seconds. */
+  #openIfPageChange(frame: CommandFrame, args: unknown[]) {
+    if (
+      !startsBackend(this.#options.mode) ||
+      !PAGE_TRANSITION_COMMANDS.includes(frame.command) ||
+      isWaitCommand(frame.command)
+    ) {
+      return
+    }
+    frame.rowId = this.#sessionCapturer.openCommand({
+      command: frame.command,
+      args,
+      timestamp: frame.startTimestamp,
+      startTime: frame.startTimestamp,
+      callSource: frame.callSource,
+      testUid: this.#currentTestUid,
+      stepUid: this.#currentStepUid
+    })
   }
 
   /** Pushes the frame of a command that will be a row, opening it when it is a wait; true for a top-level user command. */
@@ -799,7 +959,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     command: string,
     args: string[],
     issuedByService: boolean
-  ): boolean {
+  ): CommandFrame | undefined {
     // Process-wide, and the capturer's own stack reads still depend on it.
     Error.stackTraceLimit = 20
     const source = specFrameBelow(
@@ -819,8 +979,11 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     )
     if (entered) {
       this.#openIfWait(entered.frame, args, entered.frames)
+      if (parentId === undefined) {
+        this.#openIfPageChange(entered.frame, args)
+      }
     }
-    return Boolean(entered) && parentId === undefined
+    return parentId === undefined ? entered?.frame : undefined
   }
 
   // Not `async`: WDIO skips every command's hooks while any hook is running, so a hook that settles even a tick later
@@ -832,6 +995,44 @@ export default class DevToolsHookService implements Services.ServiceInstance {
         this.#beforeCommand(command, args, issuedByService)
       )
     )
+  }
+
+  /** In an ordered replay, releases what the recording's page saw before this command; when recording order, notes
+   *  where a top-level command falls in its page's order. Undefined when neither applies, so the hook stays
+   *  synchronous: a hook that settles even a tick later widens the window in which WDIO drops other hooks. */
+  #placeInOrder(
+    command: string,
+    topFrame: CommandFrame | undefined,
+    issuedByService: boolean
+  ): Promise<void> | undefined {
+    const browser = this.#browser
+    const releasing = !issuedByService && orderedReplay() !== undefined
+    const marking =
+      browser !== undefined &&
+      topFrame !== undefined &&
+      recordsOrder() &&
+      marksCommand(command) &&
+      !inPageProbesDeadlock(browser, this.#sessionCapturer.currentContext)
+    if (!releasing && !marking) {
+      return undefined
+    }
+    return (async () => {
+      if (releasing) {
+        await this.#orderedReplay.beforeCommand(command, topFrame !== undefined)
+      }
+      if (marking && topFrame) {
+        topFrame.pageSeq = await readOrderMark(browser)
+      }
+      // What an ordered replay released is its own wait, not the command's: the command starts after it, as in the
+      // recorded run, so its row's time and the answers it follows match that run's.
+      if (releasing && topFrame) {
+        topFrame.startTimestamp = Date.now()
+        const rowId = this.#commandStack.openRowOf(topFrame)
+        if (rowId !== undefined) {
+          this.#sessionCapturer.restartOpenRow(rowId, topFrame.startTimestamp)
+        }
+      }
+    })()
   }
 
   async #beforeCommand(
@@ -863,11 +1064,12 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     // Synchronous, and settled BEFORE any await below: afterCommand pops exactly
     // what this pushed, so a push stranded behind an await would let a same-tick
     // afterCommand miss the frame.
-    const topLevelUserCommand = this.#enterCommand(
-      command,
-      args,
-      issuedByService
-    )
+    const topFrame = this.#enterCommand(command, args, issuedByService)
+    const topLevelUserCommand = topFrame !== undefined
+    const placing = this.#placeInOrder(command, topFrame, issuedByService)
+    if (placing) {
+      await placing
+    }
     // Flush the outgoing page's buffered mutations (e.g. field edits from prior
     // fills — value/checked changes fire no page transition) BEFORE a navigating
     // command discards its collector, else the replay shows empty inputs. Runs
@@ -910,14 +1112,10 @@ export default class DevToolsHookService implements Services.ServiceInstance {
       const previousEnd =
         this.#lastCommandWhere((cmd) => !skipsCapture(cmd))?.timestamp ??
         Date.now()
-      const snap = await captureActionSnapshot(
+      const snap = await this.#preActionSnapshot(
         this.#browser,
         command,
-        previousEnd >= this.#currentTestStartWallTime
-          ? previousEnd
-          : Date.now(),
-        this.#sessionCapturer.currentContext,
-        this.#assertionTracker.matcherPolling ? 'matcher-poll' : 'action'
+        previousEnd
       )
       if (snap) {
         upsertRichestSnapshot(this.#actionSnapshots, snap)
@@ -930,6 +1128,62 @@ export default class DevToolsHookService implements Services.ServiceInstance {
         this.#awaitingInitialCapture = false
       }
     }
+    this.#countScreenChange(command, issuedByService)
+  }
+
+  /** Waits count because they exist to watch the page change underneath. */
+  #countScreenChange(command: string, issuedByService: boolean) {
+    if (
+      !issuedByService &&
+      (!skipsCapture(command) || isWaitCommand(command))
+    ) {
+      this.#userCommandsSinceFinal++
+    }
+  }
+
+  #forgetFinalFrame() {
+    this.#lastFinalSnapshot = undefined
+    this.#userCommandsSinceFinal = 0
+    this.#endFrameCheckDisabled = false
+  }
+
+  /** Reuses the previous test's end frame only when a fresh screenshot matches it.
+   *  A failed or missing check turns the check off for the rest of the session. */
+  async #preActionSnapshot(
+    browser: WebdriverIO.Browser,
+    command: string,
+    previousEnd: number
+  ): Promise<ActionSnapshot | null> {
+    const startsTest = previousEnd < this.#currentTestStartWallTime
+    const endFrame = this.#lastFinalSnapshot
+    if (
+      startsTest &&
+      isCompleteFrame(endFrame) &&
+      this.#userCommandsSinceFinal === 0 &&
+      !this.#endFrameCheckDisabled &&
+      !sessionHasDocument(
+        browser.capabilities,
+        this.#sessionCapturer.currentContext
+      )
+    ) {
+      const shot = await takeGuardedScreenshot(browser, command)
+      if (shot === endFrame.screenshot) {
+        return { ...endFrame, command, timestamp: Date.now() }
+      }
+      if (!shot) {
+        this.#endFrameCheckDisabled = true
+        log.warn(
+          'end-frame check disabled for this session after a failed guard screenshot; later tests take full captures'
+        )
+      }
+    }
+    return captureActionSnapshot(
+      browser,
+      command,
+      startsTest ? Date.now() : previousEnd,
+      this.#sessionCapturer.currentContext,
+      this.#assertionTracker.matcherPolling ? 'matcher-poll' : 'action'
+    )
   }
 
   afterCommand(
@@ -939,6 +1193,9 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     error?: Error
   ) {
     const issuedByService = isServiceWork()
+    if (!issuedByService) {
+      this.#orderedReplay.afterCommand(command)
+    }
     return this.#hooksInFlight.track(
       runAsServiceWork(() =>
         this.#afterCommand(command, args, result, error, issuedByService)
@@ -976,7 +1233,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
       this.#sessionCapturer.noteResolvedSelector(args[0])
     }
 
-    const settled = this.#commandStack.settle(command, issuedByService)
+    const settled = this.#commandStack.settle(command, issuedByService, error)
     if (settled) {
       const { frame, nesting } = settled
       if (this.#browser) {
@@ -987,15 +1244,22 @@ export default class DevToolsHookService implements Services.ServiceInstance {
         const captured = await this.#sessionCapturer.afterCommand(
           this.#browser,
           command,
-          args,
+          frame.attemptArgs ?? args,
           result,
           error,
           frame.callSource,
           frame.startTimestamp,
           this.#currentTestUid,
           this.#currentStepUid,
-          nesting
+          nesting,
+          frame.pageSeq
         )
+        if (this.#isActionCommand(command)) {
+          this.#lastActionSessionId = this.#browser.sessionId
+          if (!skipsCapture(command)) {
+            this.#lastChangeSessionId = this.#browser.sessionId
+          }
+        }
         // Trace mode captures nothing here: the state this action produced is
         // taken by the NEXT action's pre-capture, when the app has settled.
         if (startsBackend(this.#options.mode)) {
@@ -1055,10 +1319,16 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     await this.#screencast.finalize(this.#browser.sessionId)
 
     await finalizeTraceExport(this.#traceContext(this.#browser))
+    // A kept session (watch mode, warm reruns) outlives this worker; an intercept left on it would hold the next run's requests.
+    await stopNetworkReplay((level, message) => log[level](message))
+    // Its collector preload too: each new document runs every preload still registered, and the first collector stays.
+    await this.#sessionCapturer.removePreload(this.#browser)
 
     // Clean up console patching
     this.#sessionCapturer.cleanup()
     this.#announceTraces()
+    // Last, once everything above has cleaned up: a kept session is reused only after a run that got here.
+    await reportKeptSessionClean()
   }
 
   /** WDIO configs usually run at `logLevel: 'warn'`, hiding core's info line; printed after cleanup so it never lands in a trace's console. */
@@ -1082,8 +1352,22 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     // prior session's last DOM. Re-arm capture for the new session here,
     // independent of screencast, so it runs before that early-returns.
     this.#sessionCapturer.resetScriptInjection()
+    this.#forgetFinalFrame()
+    if (this.#browser && observesPage(this.#options.mode)) {
+      const browser = this.#browser
+      await runAsServiceWork(() =>
+        prepareOrderedSession(browser, this.#reportStrict)
+      )
+    }
     await this.#ensureInjected('reloadSession')
+    if (this.#browser?.isBidi && observesPage(this.#options.mode)) {
+      await subscribeResponseStarted(this.#browser)
+    }
     await this.#nativeNetwork?.start(this.#browser)
+    await restartPageBodies(this.#browser)
+    if (this.#browser) {
+      await this.#armReplay(this.#browser, this.#sessionCapturer)
+    }
 
     await this.#screencast.handleReload(oldSessionId)
   }
@@ -1120,6 +1404,10 @@ export default class DevToolsHookService implements Services.ServiceInstance {
       )
     }
 
+    // Ahead of the collector's preload, whose recorder reads the replay's switch at document start.
+    await runAsServiceWork(() =>
+      prepareOrderedSession(browser, this.#reportStrict)
+    )
     await this.#sessionCapturer.injectScript(getBrowserObject(browser))
     log.info('✓ Devtools preload script active')
   }

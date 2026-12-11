@@ -11,21 +11,22 @@ import {
   type CommandLog,
   type TracePlayerData
 } from '@wdio/devtools-shared'
-import * as attr from './attributes.js'
+import { actionKey } from '@wdio/devtools-trace/action-key'
+import type {
+  ParsedManifest,
+  ParsedManifestTest
+} from '@wdio/devtools-trace/artifacts-manifest-reader'
 import {
-  artifactUrlFor,
-  describe,
-  holdsEarlierAttempts,
-  traceArtifactsByUid,
-  zipReader
-} from './artifact-sources.js'
+  sharesTraceArtifact,
+  traceArtifactsByUid
+} from '@wdio/devtools-trace/final-attempt-artifacts'
+import * as attr from './attributes.js'
+import { artifactUrlFor, describe, zipReader } from './artifact-sources.js'
 import { emitPrepared, type TelemetrySink } from './emit-spans.js'
-import type { Manifest, ManifestTest } from './manifest.js'
 import { bounds, rootBounds, testBounds } from './bounds.js'
 import {
   actionStart,
   capLength,
-  normalizeSelector,
   STATE_FAILED,
   STATE_PASSED,
   type ActionInfo,
@@ -38,11 +39,11 @@ import {
 import { runIdOf, unsampledParent } from './run-identity.js'
 import { supersededFinals } from './superseded-finals.js'
 
-type ManifestParent = NonNullable<Manifest['parent']>
+type ManifestParent = NonNullable<ParsedManifest['parent']>
 
 export interface ManifestInput {
   file: string
-  manifest: Manifest
+  manifest: ParsedManifest
   mtimeMs: number
 }
 
@@ -87,18 +88,12 @@ interface TestSource {
 }
 
 interface PreparedFacts {
-  test: ManifestTest
+  test: ParsedManifestTest
   run: RunContext
   span: Bounds | undefined
   evidence: TraceEvidence | undefined
   finalExtra: Record<string, string | number>
   failureMessage: string | undefined
-}
-
-function actionKey(command: CommandLog): string {
-  return command.selector
-    ? `${command.command} ${normalizeSelector(command.selector)}`
-    : command.command
 }
 
 function actionInfos(commands: CommandLog[]): ActionInfo[] {
@@ -155,7 +150,7 @@ function browserAttributes(run: RunContext): Record<string, string> {
 }
 
 function testAttributes(
-  test: ManifestTest,
+  test: ParsedManifestTest,
   run: RunContext,
   state: string | undefined,
   attempt: number,
@@ -179,7 +174,7 @@ function testAttributes(
 
 // The test's own timing describes its final attempt only, so an earlier attempt reads its record alone.
 function timingAttributes(
-  test: ManifestTest,
+  test: ParsedManifestTest,
   view: AttemptView,
   span: Bounds | undefined
 ): Record<string, string | number> {
@@ -209,7 +204,7 @@ function timingAttributes(
   }
 }
 
-function attemptViews(test: ManifestTest): AttemptView[] {
+function attemptViews(test: ParsedManifestTest): AttemptView[] {
   if (!test.attempts?.length) {
     return [
       {
@@ -304,7 +299,7 @@ function prepareRoot(
 
 /** A passing test's erroring command is one it caught or retried, not its failure. */
 function failedActionOf(
-  test: ManifestTest,
+  test: ParsedManifestTest,
   actions: ActionInfo[]
 ): ActionInfo | undefined {
   if (test.state !== STATE_FAILED) {
@@ -316,7 +311,7 @@ function failedActionOf(
 }
 
 function prepareTest(
-  test: ManifestTest,
+  test: ParsedManifestTest,
   source: TestSource,
   run: RunContext,
   superseded: boolean
@@ -359,7 +354,7 @@ function prepareTest(
 function runContextOf(
   input: PushInput,
   runId: string,
-  manifest: Manifest,
+  manifest: ParsedManifest,
   mtimeMs: number
 ): RunContext {
   return {
@@ -380,7 +375,7 @@ function planManifest(
   { file, manifest, mtimeMs }: ManifestInput,
   runId: string,
   readTrace: (zipPath: string, dir: string) => TracePlayerData | undefined,
-  isSuperseded: (test: ManifestTest) => boolean
+  isSuperseded: (test: ParsedManifestTest) => boolean
 ): Array<() => PreparedTest> {
   const dir = path.dirname(file)
   const testUids = new Set(manifest.tests.map((test) => test.uid))
@@ -391,9 +386,7 @@ function planManifest(
   for (const test of manifest.tests) {
     const artifact = artifactsByUid.get(test.uid)
     const sharedZip =
-      artifact !== undefined &&
-      (artifact.testUids.filter((uid) => testUids.has(uid)).length > 1 ||
-        holdsEarlierAttempts(artifact, test))
+      artifact !== undefined && sharesTraceArtifact(artifact, test, testUids)
     if (sharedZip && input.traceZips && !warnedSharedZip) {
       input.warn(
         `skipped action spans in ${file}: its zips cover several tests or attempts, so they are linked but not read; record with traceGranularity:'test' for per-test action spans`

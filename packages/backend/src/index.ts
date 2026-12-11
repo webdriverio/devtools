@@ -16,6 +16,9 @@ import { getCollectorSource, getDevtoolsApp } from './utils.js'
 import { DEFAULT_PORT } from './constants.js'
 import { testRunner } from './runner.js'
 import { baselineStore } from './baselineStore.js'
+import { replayOrder } from './baseline/replay-order.js'
+import { replayResponses } from './baseline/replay-responses.js'
+import { baselineSavedMessage } from './baseline/saved-message.js'
 import { createWorkerMessageHandler } from './worker-message-handler.js'
 import { resolveByteRange } from './video-range.js'
 import { registerTraceRoutes, type TraceServe } from './trace-routes.js'
@@ -26,6 +29,10 @@ import {
   COLLECTOR_CONTENT_TYPE,
   ELEMENT_SCRIPTS_API,
   ELEMENT_SCRIPTS_CONTENT_TYPE,
+  NOTHING_TO_REPLAY,
+  NOTHING_TO_REPLAY_STATUS,
+  replaysPageLoads,
+  replaysStrict,
   buildElementScripts,
   buildPageScripts,
   isTestRunnerId,
@@ -36,10 +43,12 @@ import {
   WS_SCOPE,
   type BaselinePreserveRequest,
   type BaselineClearRequest,
+  type WarmRerunHandler,
   type BaselineGetParams,
   type BaselineGetQuery,
-  type BaselineSavedWsPayload,
+  type BaselineResponsesResponse,
   type BaselineClearedWsPayload,
+  type PreservedAttempt,
   type RunnerRequestBody,
   type SocketMessage,
   dashboardSocketSource,
@@ -137,14 +146,46 @@ function serveVideo(
     .send(fs.createReadStream(videoPath, { start, end }))
 }
 
+/** Why a replayed rerun cannot start: no preserved run, or nothing in it this browser will be served. */
+function replayRefusal(
+  replayFrom: string | undefined
+): { code: number; error: string } | undefined {
+  if (!replayFrom) {
+    return undefined
+  }
+  const baseline = baselineStore.get(replayFrom)
+  if (!baseline) {
+    return {
+      code: 409,
+      error: 'No preserved run to replay for the requested uid'
+    }
+  }
+  // A ChromeDriver rerun never holds a page load, so only what the preserved test's browser will be served counts.
+  const capabilities = baseline.browserName
+    ? { browserName: baseline.browserName }
+    : baselineStore.activeRun().metadata?.capabilities
+  const served = replayResponses(baseline).some(
+    (response) => !response.pageLoad || replaysPageLoads(capabilities)
+  )
+  return served
+    ? undefined
+    : { code: NOTHING_TO_REPLAY_STATUS, error: NOTHING_TO_REPLAY }
+}
+
 async function handleTestRun(
-  body: RunnerRequestBody,
+  request: RunnerRequestBody,
   host: string,
   port: number,
   reply: FastifyReply
 ): Promise<FastifyReply> {
-  if (!body?.uid || !body.entryType) {
+  if (!request?.uid || !request.entryType) {
     return reply.code(400).send({ error: 'Invalid run payload' })
+  }
+  // Settled here, once: everything after reads `replayStrict` as "a strict replay".
+  const body = { ...request, replayStrict: replaysStrict(request) }
+  const refusal = replayRefusal(body.replayFrom)
+  if (refusal) {
+    return reply.code(refusal.code).send({ error: refusal.error })
   }
   // Logged through fastify so it survives a config `logLevel` that silences
   // @wdio/logger: a rerun that filters to nothing reports only "spec skipped",
@@ -162,7 +203,7 @@ async function handleTestRun(
     })
   )
   // Plain Rerun hides the Compare tab by dropping all baselines.
-  if (!body.preserveBaseline) {
+  if (!body.preserveBaseline && !body.replayFrom) {
     const clearedUids = baselineStore.clearAll()
     for (const testUid of clearedUids) {
       broadcastToClients(
@@ -173,10 +214,14 @@ async function handleTestRun(
       )
     }
   }
+  // Tracked before the run starts, so a rerun that ends quickly still records its outcome.
+  baselineStore.trackRerun(body.uid, rerunKind(body), body.replayStrict)
   try {
     await testRunner.run({ ...body, devtoolsHost: host, devtoolsPort: port })
+    markRerunKind(body)
     return reply.send({ ok: true })
   } catch (error) {
+    baselineStore.untrackRerun()
     log.error(`Failed to start test run: ${(error as Error).message}`)
     return reply.code(500).send({ error: (error as Error).message })
   }
@@ -230,11 +275,36 @@ async function handleBaselinePreserve(
       .code(409)
       .send({ error: 'No captured data for the requested uid' })
   }
-  const payload: BaselineSavedWsPayload = { testUid, attempt }
-  broadcastToClients(
-    JSON.stringify({ scope: BASELINE_WS_SCOPE.saved, data: payload })
-  )
+  broadcastBaselineSaved(attempt)
   return reply.send({ ok: true, attempt })
+}
+
+/** Once a rerun of a preserved test has started, its baseline says on every dashboard whether that rerun was launched to replay the network (requested, not confirmed: the worker falls back to the server without telling the backend). */
+function markRerunKind(body: RunnerRequestBody): void {
+  const replayed = rerunKind(body)
+  if (replayed === undefined) {
+    return
+  }
+  const marked = baselineStore.setNetworkReplayed(
+    body.uid,
+    replayed,
+    body.replayStrict
+  )
+  if (marked) {
+    broadcastBaselineSaved(marked)
+  }
+}
+
+/** Whether a run against a baseline replays its network; undefined for a plain run. */
+function rerunKind(body: RunnerRequestBody): boolean | undefined {
+  if (!body.preserveBaseline && !body.replayFrom) {
+    return undefined
+  }
+  return Boolean(body.replayFrom)
+}
+
+function broadcastBaselineSaved(attempt: PreservedAttempt): void {
+  broadcastToClients(baselineSavedMessage(attempt))
 }
 
 async function handleBaselineClear(
@@ -280,6 +350,22 @@ function registerBaselineRoutes(s: FastifyInstance): void {
       const { testUid } = request.params
       const scope = request.query.scope === 'suite' ? 'suite' : 'test'
       return reply.send(baselineStore.getPair(testUid, scope))
+    }
+  )
+  s.get(
+    BASELINE_API.responses,
+    async (request: FastifyRequest<{ Params: BaselineGetParams }>, reply) => {
+      const attempt = baselineStore.get(request.params.testUid)
+      if (!attempt) {
+        return reply.code(404).send({ error: 'No preserved run for this uid' })
+      }
+      const order = replayOrder(attempt)
+      const body: BaselineResponsesResponse = {
+        testUid: attempt.testUid,
+        responses: replayResponses(attempt),
+        ...(order ? { order } : {})
+      }
+      return reply.send(body)
     }
   )
 }
@@ -349,6 +435,7 @@ function registerWorkerWebSocket(s: FastifyInstance): void {
       if (!isRerunChild && !isReconnect && !isSameRun) {
         messageBuffer.length = 0
         baselineStore.resetActiveRun()
+        baselineStore.untrackRerun()
         // Rerun children report their own id; leaving it unrecorded keeps the
         // parent run's identity, so its later workers still read as same-run.
         activeRunId = runId
@@ -453,6 +540,11 @@ function registerPageScriptsRoute(s: FastifyInstance): void {
   s.get(PAGE_SCRIPTS_API.get, async (_request, reply) =>
     reply.type(PAGE_SCRIPTS_CONTENT_TYPE).send(body)
   )
+}
+
+/** Lets the launcher run dashboard reruns in a browser session it keeps open; reruns it declines are spawned. */
+export function setWarmRerunHandler(handler: WarmRerunHandler | undefined) {
+  testRunner.setWarmRerunHandler(handler)
 }
 
 export async function start(

@@ -1,7 +1,7 @@
 import path from 'node:path'
 import http from 'node:http'
 import { remote } from 'webdriverio'
-import { start } from '@wdio/devtools-backend'
+import { setWarmRerunHandler, start } from '@wdio/devtools-backend'
 import logger from '@wdio/logger'
 import {
   assertDevToolsMode,
@@ -13,6 +13,7 @@ import { resolveRunId } from '@wdio/devtools-core'
 import { DEFAULT_LAUNCH_CAPS } from './constants.js'
 import { configPathFromArgv, detectInvocationSpecs } from './invocation-args.js'
 import type { ServiceOptions, ExtendedCapabilities } from './types.js'
+import { WarmReruns } from './warm-reruns.js'
 
 const log = logger('@wdio/devtools-service:Launcher')
 
@@ -46,6 +47,9 @@ if (process.env[REUSE_ENV.REUSE] === '1') {
 export class DevToolsAppLauncher {
   #options: ServiceOptions
   #browser?: WebdriverIO.Browser
+  /** The dashboard window opening; the run does not wait for it. */
+  #windowOpening?: Promise<void>
+  #warmReruns?: WarmReruns
 
   constructor(options: ServiceOptions) {
     assertDevToolsMode(options.mode)
@@ -71,7 +75,7 @@ export class DevToolsAppLauncher {
     }
   }
 
-  async onPrepare(_: never, caps: ExtendedCapabilities[]) {
+  async onPrepare(config: WebdriverIO.Config, caps: ExtendedCapabilities[]) {
     // Stamped here, in the launcher, because workers inherit its environment:
     // every worker this run forks then reports the same run id, which is what
     // stops the backend reading the next spec's worker as a new run.
@@ -107,6 +111,16 @@ export class DevToolsAppLauncher {
         port,
         hostname: this.#options.hostname || 'localhost'
       })
+      this.#registerWarmReruns(config, caps)
+      // The backend keeps what the workers send until the window connects, so the tests start without waiting for Chrome.
+      this.#windowOpening = this.#openWindow(port)
+    } catch (err) {
+      console.error(err)
+    }
+  }
+
+  async #openWindow(port: number): Promise<void> {
+    try {
       this.#browser = await remote({
         capabilities: {
           ...DEFAULT_LAUNCH_CAPS,
@@ -119,7 +133,34 @@ export class DevToolsAppLauncher {
     }
   }
 
+  /** Runs the dashboard's reruns in a kept session where every rerun of this run can: one capability, the local runner. */
+  #registerWarmReruns(
+    config: WebdriverIO.Config | undefined,
+    caps: ExtendedCapabilities[]
+  ) {
+    const configFile = process.env[RUNNER_ENV.WDIO_CONFIG]
+    const runner = [config?.runner ?? 'local'].flat()[0]
+    if (
+      this.#options.warmReruns === false ||
+      !config ||
+      !configFile ||
+      runner !== 'local' ||
+      !Array.isArray(caps) ||
+      caps.length !== 1
+    ) {
+      return
+    }
+    // The config object WebdriverIO passes is the parsed one; the cast names what the runner reads from it.
+    this.#warmReruns = new WarmReruns(
+      config as unknown as Record<string, unknown>,
+      configFile,
+      caps[0]
+    )
+    setWarmRerunHandler(this.#warmReruns)
+  }
+
   async onComplete() {
+    await this.#windowOpening
     if (this.#browser) {
       logger.setLevel('webdriver', 'warn')
       log.info('Please close the browser window to finish...')
@@ -141,12 +182,18 @@ export class DevToolsAppLauncher {
         )
       }
     }
+    // The dashboard is gone, so nothing reruns in the sessions kept for it.
+    setWarmRerunHandler(undefined)
+    await this.#warmReruns?.shutdown()
   }
 
   #updateCapabilities(
     caps: ExtendedCapabilities[],
     devtoolsApp: { port: number; hostname?: string }
   ) {
+    // Inherited by every worker this launcher forks, which is all a watch-mode rerun's worker has to find it by.
+    process.env[RUNNER_ENV.DASHBOARD_HOST] = devtoolsApp.hostname || 'localhost'
+    process.env[RUNNER_ENV.DASHBOARD_PORT] = String(devtoolsApp.port)
     /**
      * we don't support multiremote yet
      */

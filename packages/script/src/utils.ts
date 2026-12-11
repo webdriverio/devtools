@@ -1,6 +1,12 @@
 import type { SimplifiedVNode } from '../types.ts'
 
 import { log } from './logger.js'
+import {
+  ownCancelFrame,
+  ownClearTimeout,
+  ownFrame,
+  ownSetTimeout
+} from './own-clock.js'
 import { pageMask } from './masking.js'
 
 /** Build the wire node the replay reads.
@@ -159,7 +165,7 @@ export async function waitForBody() {
   const waitForPromise = new Promise<void>((res) => {
     resolve = res
   })
-  const slowNotice = setTimeout(
+  const slowNotice = ownSetTimeout(
     () =>
       log(
         `no <body> after ${SLOW_BODY_NOTICE_MS / 1000}s; still waiting, capture starts when it arrives`
@@ -171,7 +177,7 @@ export async function waitForBody() {
   // paints frames before it is, so one frame's check is not enough.
   function run() {
     if (!document.body) {
-      raf = requestAnimationFrame(run)
+      raf = ownFrame(run)
       return
     }
 
@@ -180,12 +186,12 @@ export async function waitForBody() {
 
   // A background tab pauses animation frames; parsing still reaches the body.
   document.addEventListener('DOMContentLoaded', run)
-  raf = requestAnimationFrame(run)
+  raf = ownFrame(run)
   try {
     await waitForPromise
   } finally {
-    cancelAnimationFrame(raf)
-    clearTimeout(slowNotice)
+    ownCancelFrame(raf)
+    ownClearTimeout(slowNotice)
     document.removeEventListener('DOMContentLoaded', run)
   }
 }

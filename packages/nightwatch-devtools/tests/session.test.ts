@@ -124,6 +124,30 @@ describe('SessionCapturer.captureCommand', () => {
     }
   })
 
+  it('keeps a retried row on its first attempt start, so the retrying stays on it', async () => {
+    const cap = makeCapturer(makeMockBrowser({ sessionId: 'sess-retry' }))
+    try {
+      await cap.captureCommand('getText', ['#flash'], 'first', undefined, {
+        startTime: 1_000,
+        timestamp: 1_100
+      })
+      const firstId = (cap.commandsLog[0] as { _id?: number })._id ?? -1
+      const { entry } = cap.replaceCommand(
+        firstId,
+        'getText',
+        ['#flash'],
+        'last',
+        undefined,
+        { startTime: 9_000, timestamp: 9_100 }
+      )
+      expect(entry.startTime).toBe(1_000)
+      expect(entry.timestamp).toBe(9_100)
+      expect(entry.result).toBe('last')
+    } finally {
+      cap.cleanup()
+    }
+  })
+
   it('sends no timings for a navigation row a retry has replaced', async () => {
     const http = await import('node:http')
     let reads = 0
@@ -329,6 +353,66 @@ describe('SessionCapturer.captureNetworkFromPerformanceLogs', () => {
         url: 'https://x/api',
         method: 'GET',
         status: 200
+      })
+    } finally {
+      await close()
+    }
+  })
+
+  // A slow API the test timed out on: the read at test end sees it start and
+  // not finish, and the log returns each event once.
+  it('lists a request still waiting at the end of a read, and completes it in place on a later one', async () => {
+    const event = (method: string, params: object, timestamp: number) => ({
+      level: 'INFO',
+      message: JSON.stringify({ message: { method, params } }),
+      timestamp
+    })
+    const reads = [
+      [
+        event(
+          'Network.requestWillBeSent',
+          {
+            requestId: 'slow',
+            request: { url: 'https://x/api/orders', method: 'GET' },
+            timestamp: 1
+          },
+          1700000000000
+        )
+      ],
+      [
+        event(
+          'Network.responseReceived',
+          {
+            requestId: 'slow',
+            response: { status: 200, statusText: 'OK', headers: {} },
+            timestamp: 26
+          },
+          1700000025000
+        ),
+        event(
+          'Network.loadingFinished',
+          { requestId: 'slow', encodedDataLength: 42, timestamp: 26 },
+          1700000025000
+        )
+      ]
+    ]
+    const { browser, close } = await perfLogDriver(() => reads.shift() ?? [])
+    const cap = makeCapturer(browser)
+    cap.perfLogsRequested = true
+    try {
+      await cap.captureNetworkFromPerformanceLogs(browser)
+      expect(cap.networkRequests).toHaveLength(1)
+      const open = cap.networkRequests[0]
+      expect(open).toMatchObject({ url: 'https://x/api/orders', method: 'GET' })
+      expect(open.status).toBeUndefined()
+
+      await cap.captureNetworkFromPerformanceLogs(browser)
+      expect(cap.networkRequests).toHaveLength(1)
+      expect(cap.networkRequests[0]).toMatchObject({
+        id: open.id,
+        url: 'https://x/api/orders',
+        status: 200,
+        time: 25_000
       })
     } finally {
       await close()

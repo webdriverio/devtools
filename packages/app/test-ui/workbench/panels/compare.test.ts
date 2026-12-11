@@ -1,6 +1,7 @@
 import { BASELINE_API } from '@wdio/devtools-shared'
 import type {
   CommandLog,
+  NetworkRequest,
   PreservedAttempt,
   PreservedStep
 } from '@wdio/devtools-shared'
@@ -8,11 +9,16 @@ import type {
 import {
   baselineContext,
   commandContext,
+  networkRequestContext,
   selectedTestUidContext,
   suiteContext
 } from '@/controller/context.js'
 import type { SuiteStatsFragment } from '@/controller/types.js'
 import '@components/workbench/compare.js'
+import {
+  BASELINE_RERUN_EVENT,
+  type BaselineRerunDetail
+} from '@/controller/baseline-api.js'
 import type { DevtoolsCompare } from '@components/workbench/compare.js'
 import {
   firstDivergentIndex,
@@ -62,9 +68,17 @@ const DIFFERENCES_ONLY = '.toggle-label input'
 const SWAP_BUTTON = 'button[title="Swap sides"]'
 const CLEAR_BUTTON = 'button[title="Drop this baseline"]'
 const POPOUT_BUTTON = 'button[aria-label="Open in a separate window"]'
+const RERUN_LIVE_BUTTON =
+  'button[title^="Rerun this test against the live server"]'
+const REPLAY_BUTTON =
+  'button[title^="Rerun this test with this baseline\'s recorded network"]'
+const RERUN_BAR = '.rerun-bar'
+const NETWORK_BADGE = '.network-badge'
+const RERUN_VERDICT = '.rerun-verdict'
 const ERROR_BANNER = '.error-banner'
 const ERROR_BANNER_TITLE = '.error-banner-title'
 const ERROR_BANNER_MESSAGE = '.error-banner-message'
+const STEPS_BODY = '.cmp-body'
 const STEP_ROW = '.step-row'
 const STEP_CELL = '.step-cell'
 const FIRST_DIVERGENT_CELL = '.step-cell.divergent.first'
@@ -74,6 +88,11 @@ const COMMAND_MARKER = '.marker.command'
 const DETAIL_PANEL = '.detail-panel'
 const DETAIL_BLOCK = '.detail-block'
 const DETAIL_HEADING = '.detail-block h4'
+const NETWORK_SECTION = '.net-section'
+const NETWORK_SUMMARY = '.net-summary'
+const NETWORK_ROW = '.net-row'
+const NETWORK_CELL = '.net-cell'
+const NETWORK_POSITION = 'button.net-position'
 
 /** WebDriver-level failure used by the focused marker fixtures. */
 const CLICK_ERROR = 'element click intercepted'
@@ -107,6 +126,7 @@ interface CompareInput {
   baselines?: Map<string, PreservedAttempt>
   selectedTestUid?: string
   liveCommands?: CommandLog[]
+  liveRequests?: NetworkRequest[]
   liveSuites?: Record<string, SuiteStatsFragment>[]
 }
 
@@ -191,6 +211,12 @@ async function mountCompare(input: CompareInput): Promise<DevtoolsCompare> {
   if (input.liveCommands) {
     contexts.push({ context: commandContext, value: input.liveCommands })
   }
+  if (input.liveRequests) {
+    contexts.push({
+      context: networkRequestContext,
+      value: input.liveRequests
+    })
+  }
   if (input.liveSuites) {
     contexts.push({ context: suiteContext, value: input.liveSuites })
   }
@@ -219,7 +245,11 @@ function mountPair(
 ): Promise<DevtoolsCompare> {
   return mountCompare({
     baselines: baselineMap(
-      preservedAttempt({ commands: baseline, steps, test: { state: 'failed' } })
+      preservedAttempt({
+        commands: baseline,
+        steps,
+        test: { state: 'failed' }
+      })
     ),
     selectedTestUid: SELECTED_UID,
     liveCommands: latest
@@ -398,6 +428,117 @@ describe('wdio-devtools-compare', () => {
       expect(text(shadow(panel, SCOPE))).toBe('suite scope')
     })
 
+    it('highlights the rerun the latest run came from', async () => {
+      const activeIn = (panel: Element) =>
+        [...(shadow(panel, RERUN_BAR)?.querySelectorAll('button') ?? [])].map(
+          (button) => [
+            button.textContent?.trim(),
+            button.classList.contains('active'),
+            button.getAttribute('aria-pressed')
+          ]
+        )
+
+      expect(activeIn(await mountLogin())).toEqual([
+        ['Replay network', false, 'false'],
+        ['Rerun live', true, 'true']
+      ])
+      const replayed = await mountLogin({
+        baselines: baselineMap(preservedAttempt({ networkReplayed: true }))
+      })
+      expect(activeIn(replayed)).toEqual([
+        ['Replay network', true, 'true'],
+        ['Rerun live', false, 'false']
+      ])
+    })
+
+    it('offers no strict replay, even for a baseline whose recording could replay strictly', async () => {
+      const panel = await mountLogin({
+        baselines: baselineMap(
+          preservedAttempt({
+            orderEvents: [
+              { doc: 1, seq: 1, t: 4, kind: 'timer', made: 0, dom: 'abc' }
+            ],
+            commands: loginCompare.baselineCommands.map((command) => ({
+              ...command,
+              pageSeq: { doc: 1, seq: 1 }
+            }))
+          })
+        )
+      })
+      const labels = [
+        ...(shadow(panel, RERUN_BAR)?.querySelectorAll('button') ?? [])
+      ].map((button) => button.textContent?.trim())
+
+      expect(labels).toEqual(['Replay network', 'Rerun live'])
+    })
+
+    it('reads the replayed and live reruns together under the latest run, once either has finished', async () => {
+      expect(shadow(await mountLogin(), RERUN_VERDICT)).toBeNull()
+
+      const oneSided = await mountLogin({
+        baselines: baselineMap(
+          preservedAttempt({
+            rerunOutcomes: {
+              replayed: { status: 'failed', finishedAt: RERUN_END }
+            }
+          })
+        )
+      })
+      expect(text(shadow(oneSided, RERUN_VERDICT))).toBe(
+        'Failed when replayed. Rerun live to see whether the recorded data caused it.'
+      )
+
+      const both = await mountLogin({
+        baselines: baselineMap(
+          preservedAttempt({
+            rerunOutcomes: {
+              replayed: { status: 'failed', finishedAt: RERUN_END },
+              live: { status: 'passed', finishedAt: RERUN_END }
+            }
+          })
+        )
+      })
+      expect(text(shadow(both, RERUN_VERDICT))).toBe(
+        'Failed when replayed, passed live: the recorded data caused it.'
+      )
+      expect(
+        shadow(both, RERUN_BAR)?.nextElementSibling?.classList.contains(
+          'rerun-verdict'
+        )
+      ).toBe(true)
+    })
+
+    it('puts the reruns in their own row, so the toolbar keeps its pills', async () => {
+      const panel = await mountLogin()
+
+      expect(
+        shadow(panel, TOPBAR)?.querySelectorAll(
+          'button[title^="Rerun this test"]'
+        )
+      ).toHaveLength(0)
+      expect(shadow(panel, RERUN_BAR)?.querySelectorAll('button')).toHaveLength(
+        2
+      )
+    })
+
+    it('reruns the test against this baseline, live or with its recorded network', async () => {
+      const asked: BaselineRerunDetail[] = []
+      const onRerun = (event: Event) =>
+        asked.push((event as CustomEvent<BaselineRerunDetail>).detail)
+      window.addEventListener(BASELINE_RERUN_EVENT, onRerun)
+      try {
+        const panel = await mountLogin()
+        ;(shadow(panel, RERUN_LIVE_BUTTON) as HTMLButtonElement).click()
+        ;(shadow(panel, REPLAY_BUTTON) as HTMLButtonElement).click()
+      } finally {
+        window.removeEventListener(BASELINE_RERUN_EVENT, onRerun)
+      }
+      expect(asked).toEqual([
+        { testUid: SELECTED_UID, replay: false },
+        { testUid: SELECTED_UID, replay: true }
+      ])
+    })
+
     it('names the test scope of a baseline preserved from a single test', async () => {
       const panel = await mountLogin({
         baselines: baselineMap(preservedAttempt({ scope: 'test' }))
@@ -432,6 +573,29 @@ describe('wdio-devtools-compare', () => {
       expect(text(banner)).toContain(`Expected: "${EXPECTED_FLASH}"`)
       expect(controlChars(banner)).toEqual([])
       expect(text(banner)).not.toMatch(/\[\d+m/)
+    })
+
+    // A long assertion message filled a short panel and left the steps no height to scroll in.
+    it('keeps room for the steps under a long failure, which scrolls in its own box', async () => {
+      const message = Array.from(
+        { length: 80 },
+        (_, line) => `received line ${line} of a long assertion message`
+      ).join('\n')
+      const panel = await mountLogin({
+        baselines: baselineMap(
+          preservedAttempt({
+            test: { state: 'failed', error: { message } }
+          })
+        )
+      })
+      panel.parentElement!.style.height = '320px'
+      await settle(panel)
+
+      const banner = shadow(panel, ERROR_BANNER) as HTMLElement
+      const steps = shadow(panel, STEPS_BODY) as HTMLElement
+      expect(banner.clientHeight).toBeLessThanOrEqual(320 * 0.4)
+      expect(banner.scrollHeight).toBeGreaterThan(banner.clientHeight)
+      expect(steps.clientHeight).toBeGreaterThan(0)
     })
 
     it('renders no banner for a baseline that carried no error', async () => {
@@ -1337,6 +1501,14 @@ describe('wdio-devtools-compare', () => {
       expect(shadowAll(panel, SWAP_BUTTON)).toHaveLength(1)
       expect(shadowAll(panel, CLEAR_BUTTON)).toHaveLength(1)
     })
+
+    it('shows what the latest run met but offers no rerun inside a popout window', async () => {
+      const panel = await mountInPopoutWindow()
+
+      expect(text(shadow(panel, NETWORK_BADGE))).toBe('Rerun live')
+      expect(shadowAll(panel, REPLAY_BUTTON)).toHaveLength(0)
+      expect(shadowAll(panel, RERUN_LIVE_BUTTON)).toHaveLength(0)
+    })
   })
 
   describe('autoscroll', () => {
@@ -1370,6 +1542,224 @@ describe('wdio-devtools-compare', () => {
       })
 
       expect(scrolled).toHaveLength(0)
+    })
+  })
+
+  describe('network', () => {
+    const at = (ms: number) => RUN_START + ms
+    const raceCommands = [
+      commandLog({
+        command: 'url',
+        args: ['/'],
+        startTime: at(0),
+        timestamp: at(50)
+      }),
+      commandLog({
+        command: 'click',
+        args: ['#btn'],
+        startTime: at(300),
+        timestamp: at(320)
+      }),
+      commandLog({
+        command: 'getText',
+        args: ['#out'],
+        startTime: at(600),
+        timestamp: at(620)
+      })
+    ]
+    const request = (
+      url: string,
+      start: number,
+      duration: number,
+      extra: Partial<NetworkRequest> = {}
+    ): NetworkRequest => ({
+      id: `${url}-${start}-${duration}`,
+      url,
+      method: 'GET',
+      type: 'fetch',
+      status: 200,
+      timestamp: at(start),
+      startTime: start,
+      endTime: start + duration,
+      ...extra
+    })
+
+    function mountRace(
+      baselineRequests: NetworkRequest[],
+      liveRequests: NetworkRequest[]
+    ): Promise<DevtoolsCompare> {
+      return mountCompare({
+        baselines: baselineMap(
+          preservedAttempt({
+            commands: raceCommands,
+            steps: [],
+            networkRequests: baselineRequests,
+            test: { state: 'failed' }
+          })
+        ),
+        selectedTestUid: SELECTED_UID,
+        liveCommands: raceCommands,
+        liveRequests
+      })
+    }
+
+    const networkRows = (panel: DevtoolsCompare) =>
+      shadowAll(panel, NETWORK_ROW)
+    const cellsOf = (row: Element) => texts(row, NETWORK_CELL)
+
+    it('names a response that finished before the click in one run and after it in the other', async () => {
+      const panel = await mountRace(
+        [request('/api/user', 20, 100), request('/app.css', 10, 10)],
+        [request('/api/user', 20, 400), request('/app.css', 10, 10)]
+      )
+
+      expect(text(shadow(panel, NETWORK_SUMMARY))).toBe('1 differ · 1 match')
+      await showDifferencesOnly(panel)
+      const [row] = networkRows(panel)
+      expect(text(shadow(row, 'code'))).toBe('GET /api/user')
+      expect(texts(row, MARKER)).toEqual(['order'])
+      // Both runs answered /app.css first, so the rank is shown but not moved.
+      expect(cellsOf(row)).toEqual([
+        '200 answered 2nd before 2. click',
+        '200 answered 2nd before 3. getText'
+      ])
+    })
+
+    it('lists every request, matching ones too, until Differences only is on', async () => {
+      const panel = await mountRace(
+        [request('/api/user', 20, 100), request('/app.css', 10, 10)],
+        [request('/api/user', 20, 400), request('/app.css', 10, 10)]
+      )
+
+      const keys = () =>
+        networkRows(panel).map((row) => text(shadow(row, 'code')))
+      expect(keys().sort()).toEqual(['GET /api/user', 'GET /app.css'])
+      const matching = networkRows(panel).find(
+        (row) => text(shadow(row, 'code')) === 'GET /app.css'
+      )
+      expect(texts(matching!, MARKER)).toEqual([])
+
+      await showDifferencesOnly(panel)
+      expect(keys()).toEqual(['GET /api/user'])
+    })
+
+    it('lists a request only one run made', async () => {
+      const panel = await mountRace([request('/api/retry', 400, 20)], [])
+
+      const [row] = networkRows(panel)
+      expect(texts(row, MARKER)).toEqual(['one run only'])
+      expect(cellsOf(row)).toEqual(['200 before 3. getText', 'not requested'])
+    })
+
+    it('renders no network section when neither run made a request', async () => {
+      const panel = await mountRace([], [])
+
+      expect(shadowAll(panel, NETWORK_SECTION)).toHaveLength(0)
+    })
+
+    it('swaps the network columns with the command columns', async () => {
+      const panel = await mountRace([request('/api/retry', 400, 20)], [])
+      await clickAction(panel, SWAP_BUTTON)
+
+      expect(cellsOf(networkRows(panel)[0])).toEqual([
+        'not requested',
+        '200 before 3. getText'
+      ])
+    })
+
+    it('expands the command a response finished before when its position is clicked', async () => {
+      const scrolled = recordScrolls()
+      const panel = await mountRace(
+        [request('/api/user', 20, 100)],
+        [request('/api/user', 20, 400)]
+      )
+      const position = shadow<HTMLButtonElement>(
+        networkRows(panel)[0],
+        NETWORK_POSITION
+      )
+      position?.click()
+      await settle(panel)
+
+      expect(shadowAll(panel, DETAIL_PANEL)).toHaveLength(1)
+      expect(
+        scrolled[scrolled.length - 1]?.getAttribute('data-row-index')
+      ).toBe('1')
+    })
+
+    describe('reading a data-dependent failure', () => {
+      const page = request('https://randomuser.me/', 0, 10, {
+        type: 'document'
+      })
+      const userApi = (password: string) =>
+        request('https://randomuser.me/api/?nat=us', 20, 30, {
+          type: 'xhr',
+          responseBody: JSON.stringify({ results: [{ login: { password } }] })
+        })
+      const ad = (body: string) =>
+        request('https://pagead2.googlesyndication.com/pagead/ads', 30, 10, {
+          responseBody: body
+        })
+
+      function mountFailure(latestPassword: string): Promise<DevtoolsCompare> {
+        return mountCompare({
+          baselines: baselineMap(
+            preservedAttempt({
+              commands: raceCommands,
+              steps: [],
+              networkRequests: [page, ad('a'), userApi('playa')],
+              test: {
+                state: 'failed',
+                error: {
+                  message:
+                    'expect(received).toMatch(expected)\n\nExpected pattern: /^.{6,}$/\nReceived string:  "playa"'
+                }
+              }
+            })
+          ),
+          selectedTestUid: SELECTED_UID,
+          liveCommands: raceCommands,
+          liveRequests: [page, ad('b'), userApi(latestPassword)]
+        })
+      }
+
+      it('lists first, even under Differences only, the response holding the value the baseline failed on', async () => {
+        const panel = await mountFailure('playa')
+        await showDifferencesOnly(panel)
+
+        const [row] = networkRows(panel)
+        expect(text(shadow(row, 'code'))).toBe('GET /api/')
+        expect(text(shadow(row, '.net-host'))).toBe('randomuser.me')
+        expect(texts(row, MARKER)).toEqual(['has "playa"'])
+      })
+
+      it('folds requests to other sites under their own summary', async () => {
+        const panel = await mountFailure('sunshine')
+
+        const folded = shadow(panel, '.net-third-party')
+        expect(folded).not.toBeNull()
+        expect(texts(folded!, NETWORK_SUMMARY)).toEqual(['1 differ · 0 match'])
+        expect(texts(folded!, 'code')).toEqual(['GET /pagead/ads'])
+        expect(text(shadow(panel, NETWORK_SUMMARY))).toBe('1 differ · 1 match')
+      })
+
+      it('opens both response bodies with the changed line marked when a request is clicked', async () => {
+        const panel = await mountFailure('sunshine')
+        const [row] = networkRows(panel)
+        shadow<HTMLButtonElement>(row, 'button.net-key')?.click()
+        await settle(panel)
+
+        const bodies = shadowAll(row, '.net-body')
+        expect(bodies).toHaveLength(2)
+        expect(texts(bodies[0], '.net-line.changed')).toEqual([
+          '"password": "playa"'
+        ])
+        expect(texts(bodies[1], '.net-line.changed')).toEqual([
+          '"password": "sunshine"'
+        ])
+        expect(texts(bodies[0], '.net-line.carries')).toEqual([
+          '"password": "playa"'
+        ])
+      })
     })
   })
 })

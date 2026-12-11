@@ -105,7 +105,7 @@ These become filterable resource attributes on every span. Give each project its
 
 ## Stable attributes
 
-These names, carriers and value shapes are the 1.0 contract. A root span is named after the test's title, a group span after the group's title, and an action span after the command's title (its command name when it has none). The service name defaults to `devtools-tests`; `OTEL_SERVICE_NAME` overrides it. The span events are `console` and `http.request.failed`, plus `exception` (with `exception.message`) on a failed action span.
+These names, carriers and value shapes are the 1.0 contract. A root span is named after the test's title, a group span after the group's title, and an action span after the command's title (its command name when it has none). The service name defaults to `devtools-tests`; `OTEL_SERVICE_NAME` overrides it. The span events are `console` and `http.request.failed`, plus `exception` (with `exception.message`) on a failed action span and on the root span for a request the browser gave up on.
 
 | Key | Carrier | Type | When present |
 |---|---|---|---|
@@ -155,7 +155,8 @@ With `--trace-zips`, the root span also carries these span events, each kind cap
 | Event | Attributes |
 |---|---|
 | `console` (`warn` and `error` lines, with `--console-messages`) | `devtools.console.type`, `devtools.console.message` |
-| `http.request.failed` (status 0 or 400+) | `url.path` (the pathname only, no origin, query or fragment), `http.request.method`, `http.response.status_code` (omitted when the status is 0, no response) |
+| `http.request.failed` (status 0 or 400+, or a request the browser gave up on whatever status it was answered with) | `url.path` (the pathname only, no origin, query or fragment), `http.request.method`, `http.response.status_code` (omitted when the status is 0, no response) |
+| `exception` (a request the browser gave up on) | `exception.message`, the browser's reason (such as `net::ERR_ABORTED`) |
 
 What is exported is not redacted. By default and without any flag, a failed root's status description carries the test's error message, from the manifest's `error` or the final attempt record's. A failed action's message is added only with `--trace-zips`, as is each action span: its name is the action's title (its command name when it has none), and it carries `devtools.action.selector` and `devtools.action.key`, which hold the selector the command ran on. A title or selector can hold what the command was called with, such as a navigated URL. Failed requests' URL paths and the `devtools.failed_action` key are also `--trace-zips` output, and console text needs `--console-messages` on top of it.
 

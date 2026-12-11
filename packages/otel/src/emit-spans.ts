@@ -7,17 +7,17 @@ import {
   type SpanOptions,
   type Tracer
 } from '@opentelemetry/api'
-import type {
-  NetworkRequest,
-  TraceActionChild,
-  TracePlayerData
+import {
+  isFailedRequest,
+  type TraceActionChild,
+  type TracePlayerData
 } from '@wdio/devtools-shared'
+import { normalizeSelector } from '@wdio/devtools-trace/action-key'
+import type { ParsedManifestTest } from '@wdio/devtools-trace/artifacts-manifest-reader'
 import * as attr from './attributes.js'
-import type { ManifestTest } from './manifest.js'
 import {
   actionStart,
   capLength,
-  normalizeSelector,
   STATE_FAILED,
   type ActionInfo,
   type PreparedRoot,
@@ -164,7 +164,7 @@ function addTestEvents(
   data.trace.networkRequests
     .filter(isFailedRequest)
     .slice(0, MAX_EVENTS_PER_TEST)
-    .forEach((request) =>
+    .forEach((request) => {
       span.addEvent(
         attr.EVENT_REQUEST_FAILED,
         {
@@ -176,12 +176,18 @@ function addTestEvents(
         },
         new Date(request.startTime)
       )
-    )
+      if (request.error) {
+        span.recordException(
+          { message: request.error },
+          new Date(request.startTime)
+        )
+      }
+    })
 }
 
 function emitRoot(
   sink: TelemetrySink,
-  test: ManifestTest,
+  test: ParsedManifestTest,
   root: PreparedRoot,
   consoleMessages: boolean
 ): void {
@@ -234,11 +240,4 @@ function urlPath(url: string): string {
   } catch {
     return url.split(/[?#]/, 1)[0]
   }
-}
-
-function isFailedRequest(request: NetworkRequest): boolean {
-  return (
-    request.status !== undefined &&
-    (request.status === 0 || request.status >= 400)
-  )
 }

@@ -1,0 +1,757 @@
+import { describe, it, expect, vi } from 'vitest'
+import { REUSE_ENV, type ReplayResponse } from '@wdio/devtools-shared'
+
+import {
+  addInterceptParams,
+  armNetworkReplay,
+  blockedRequestOf,
+  provideResponseParams,
+  NetworkReplaySession,
+  ReplayResponder,
+  type BlockedRequest,
+  type InterceptTransport
+} from '../src/network-replay.js'
+import { ReplayedRequests } from '../src/replayed-requests.js'
+import { OrderedReplay } from '../src/ordered-replay.js'
+import { fetchReplayRecording } from '../src/replay-recording.js'
+import { seleniumInterceptTransport } from '../src/network-replay-selenium.js'
+
+const URL_USER = 'https://site.test/api/user'
+const response = (
+  occurrence: number,
+  body: string,
+  extra: Partial<ReplayResponse> = {}
+): ReplayResponse => ({
+  method: 'GET',
+  url: URL_USER,
+  occurrence,
+  status: 200,
+  headers: { 'content-type': 'application/json' },
+  body,
+  ...extra
+})
+
+function fakeTransport(intercept = 'icpt-1') {
+  let listener: ((blocked: BlockedRequest) => void) | undefined
+  const transport = {
+    addIntercept: vi.fn(async (_params: unknown): Promise<string> => intercept),
+    onBlockedRequest: vi.fn((cb: (blocked: BlockedRequest) => void) => {
+      listener = cb
+    }),
+    removeIntercept: vi.fn(async () => undefined),
+    provideResponse: vi.fn(async () => undefined),
+    continueRequest: vi.fn(async () => undefined)
+  } satisfies InterceptTransport
+  const block = (request: string, url = URL_USER, intercepts = [intercept]) =>
+    listener?.({ request, method: 'GET', url, intercepts, rowId: request })
+  return { transport, block }
+}
+
+const log = vi.fn()
+
+describe('provideResponseParams / blockedRequestOf', () => {
+  it('maps a recorded response onto network.provideResponse', () => {
+    expect(
+      provideResponseParams('r1', response(0, '{}', { statusText: 'OK' }))
+    ).toEqual({
+      request: 'r1',
+      statusCode: 200,
+      reasonPhrase: 'OK',
+      headers: [
+        {
+          name: 'content-type',
+          value: { type: 'string', value: 'application/json' }
+        }
+      ],
+      body: { type: 'string', value: '{}' }
+    })
+  })
+
+  it('reads a held request off a beforeRequestSent event, and nothing off one no intercept holds', () => {
+    const request = { request: 'r1', method: 'POST', url: URL_USER }
+    expect(
+      blockedRequestOf({ isBlocked: true, intercepts: ['i'], request })
+    ).toEqual({
+      request: 'r1',
+      method: 'POST',
+      url: URL_USER,
+      intercepts: ['i'],
+      rowId: 'r1'
+    })
+    expect(
+      blockedRequestOf({ isBlocked: true, redirectCount: 2, request })?.rowId
+    ).toBe('r1#2')
+    expect(blockedRequestOf({ isBlocked: false, request })).toBeUndefined()
+    expect(blockedRequestOf(undefined)).toBeUndefined()
+  })
+})
+
+describe('addInterceptParams', () => {
+  it('escapes the characters a BiDi string pattern would refuse or unescape', () => {
+    expect(
+      addInterceptParams([
+        'https://api.test/items?fields=(id,name)&q=*',
+        'https://a.test/x{1}\\y'
+      ])
+    ).toEqual({
+      phases: ['beforeRequestSent'],
+      urlPatterns: [
+        {
+          type: 'string',
+          pattern: 'https://api.test/items?fields=\\(id,name\\)&q=\\*'
+        },
+        { type: 'string', pattern: 'https://a.test/x\\{1\\}\\\\y' }
+      ]
+    })
+  })
+})
+
+describe('ReplayResponder', () => {
+  it('lists each recorded URL once', () => {
+    expect(
+      new ReplayResponder([response(0, 'a'), response(1, 'b')]).urls()
+    ).toEqual([URL_USER])
+  })
+})
+
+describe('fetchReplayRecording', () => {
+  const env = {
+    [REUSE_ENV.REPLAY_FROM]: 'spec::test',
+    [REUSE_ENV.HOST]: 'localhost',
+    [REUSE_ENV.PORT]: '3000'
+  }
+
+  it('asks nothing outside a replayed rerun', async () => {
+    const fetchImpl = vi.fn()
+    expect(await fetchReplayRecording(log, {}, fetchImpl)).toBeUndefined()
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('reads the preserved test’s responses from the backend that spawned the rerun', async () => {
+    const fetchImpl = vi.fn(async () =>
+      Response.json({ testUid: 'spec::test', responses: [response(0, 'a')] })
+    )
+    expect(await fetchReplayRecording(log, env, fetchImpl)).toEqual({
+      responses: [response(0, 'a')]
+    })
+    expect(fetchImpl).toHaveBeenCalledWith(
+      'http://localhost:3000/api/baseline/spec%3A%3Atest/responses',
+      { signal: expect.any(AbortSignal) }
+    )
+  })
+
+  it('carries the order to release them in when the run recorded one', async () => {
+    const order = {
+      events: [
+        {
+          doc: 1,
+          seq: 1,
+          t: 5,
+          kind: 'answer' as const,
+          method: 'GET',
+          url: URL_USER,
+          call: 0
+        }
+      ],
+      commands: [{ command: 'getText', pageSeq: { doc: 1, seq: 1 } }]
+    }
+    const withOrder = vi.fn(async () =>
+      Response.json({ testUid: 'spec::test', responses: [], order })
+    )
+    expect((await fetchReplayRecording(log, env, withOrder))?.order).toEqual(
+      order
+    )
+    const emptyOrder = vi.fn(async () =>
+      Response.json({
+        testUid: 'spec::test',
+        responses: [],
+        order: { events: order.events, commands: [] }
+      })
+    )
+    expect(
+      (await fetchReplayRecording(log, env, emptyOrder))?.order
+    ).toBeUndefined()
+    const strictEnv = { ...env, [REUSE_ENV.REPLAY_STRICT]: '1' }
+    expect(await fetchReplayRecording(log, strictEnv, withOrder)).toMatchObject(
+      { strict: true, order }
+    )
+  })
+
+  it('lets the run reach the server when the backend has nothing, answers garbage or cannot be reached', async () => {
+    const missing = vi.fn(async () => new Response('{}', { status: 404 }))
+    const garbage = vi.fn(async () => Response.json({ responses: 'nope' }))
+    expect(await fetchReplayRecording(log, env, garbage)).toBeUndefined()
+    const down = vi.fn(async () => {
+      throw new Error('ECONNREFUSED')
+    })
+    expect(await fetchReplayRecording(log, env, missing)).toBeUndefined()
+    expect(await fetchReplayRecording(log, env, down)).toBeUndefined()
+  })
+})
+
+describe('armNetworkReplay', () => {
+  it('in an ordered replay, never holds a navigation, nor intercepts a page-load URL a ChromeDriver session leaves alone', async () => {
+    const { transport } = fakeTransport()
+    let listener: ((blocked: BlockedRequest) => void) | undefined
+    transport.onBlockedRequest.mockImplementation((cb) => {
+      listener = cb
+    })
+    const page = 'https://site.test/'
+    const responder = new ReplayResponder([
+      response(0, '<p>', { url: page, pageLoad: true })
+    ])
+    responder.startTest()
+    const ordered = new OrderedReplay(
+      {
+        events: [
+          {
+            doc: 1,
+            seq: 1,
+            t: 5,
+            kind: 'answer',
+            method: 'GET',
+            url: page,
+            call: 0
+          },
+          {
+            doc: 1,
+            seq: 2,
+            t: 6,
+            kind: 'answer',
+            method: 'GET',
+            url: URL_USER,
+            call: 0
+          }
+        ],
+        commands: [{ command: 'getText', pageSeq: { doc: 1, seq: 2 } }]
+      },
+      log
+    )
+    await armNetworkReplay(transport, responder, log, false, undefined, ordered)
+    expect(transport.addIntercept).toHaveBeenCalledWith(
+      addInterceptParams([URL_USER])
+    )
+    listener?.({
+      request: 'nav',
+      method: 'GET',
+      url: URL_USER,
+      intercepts: ['icpt-1'],
+      rowId: 'nav',
+      navigation: true
+    })
+    expect(transport.continueRequest).toHaveBeenCalledWith('nav')
+  })
+
+  it('keys a request without its fragment in both the hold and the responder, so the held request is the one answered', async () => {
+    const { transport, block } = fakeTransport()
+    const responder = new ReplayResponder([
+      response(0, 'ada', { url: `${URL_USER}#top` })
+    ])
+    responder.startTest()
+    const ordered = new OrderedReplay(
+      {
+        events: [
+          {
+            doc: 1,
+            seq: 1,
+            t: 5,
+            kind: 'answer',
+            method: 'GET',
+            url: `${URL_USER}#profile`,
+            call: 0
+          }
+        ],
+        commands: [{ command: 'getText', pageSeq: { doc: 1, seq: 1 } }]
+      },
+      log
+    )
+    await ordered.armPage({
+      step: async () => ({ seen: true, settled: true, doc: 7 }),
+      addPreloadScript: async () => 'p',
+      removePreloadScript: async () => undefined
+    })
+    await armNetworkReplay(transport, responder, log, true, undefined, ordered)
+    expect(transport.addIntercept).toHaveBeenCalledWith(
+      addInterceptParams([URL_USER])
+    )
+    block('r-user')
+    expect(transport.provideResponse).not.toHaveBeenCalled()
+    await ordered.beforeCommand('getText')
+    expect(transport.provideResponse).toHaveBeenCalledWith(
+      expect.objectContaining({
+        request: 'r-user',
+        body: { type: 'string', value: 'ada' }
+      })
+    )
+  })
+
+  it('in an ordered replay, holds a request the recording answered in order until its turn', async () => {
+    const { transport, block } = fakeTransport()
+    const responder = new ReplayResponder([
+      response(0, 'ada'),
+      response(0, 'page', { url: 'https://site.test/' })
+    ])
+    responder.startTest()
+    const ordered = new OrderedReplay(
+      {
+        events: [
+          {
+            doc: 1,
+            seq: 1,
+            t: 5,
+            kind: 'answer',
+            method: 'GET',
+            url: URL_USER,
+            call: 0
+          }
+        ],
+        commands: [{ command: 'getText', pageSeq: { doc: 1, seq: 1 } }]
+      },
+      log
+    )
+    await ordered.armPage({
+      step: async () => ({ seen: true, settled: true, doc: 7 }),
+      addPreloadScript: async () => 'p',
+      removePreloadScript: async () => undefined
+    })
+    await armNetworkReplay(transport, responder, log, true, undefined, ordered)
+    block('r-page', 'https://site.test/')
+    block('r-user')
+    expect(transport.provideResponse).toHaveBeenCalledTimes(1)
+    expect(transport.provideResponse).toHaveBeenCalledWith(
+      expect.objectContaining({ request: 'r-page' })
+    )
+    await ordered.beforeCommand('getText')
+    expect(transport.provideResponse).toHaveBeenCalledTimes(2)
+    expect(transport.provideResponse).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        request: 'r-user',
+        body: { type: 'string', value: 'ada' }
+      })
+    )
+  })
+
+  it('intercepts the recorded URLs and answers each held call from the recording, then lets the rest through', async () => {
+    const { transport, block } = fakeTransport()
+    const responder = new ReplayResponder([response(0, 'first')])
+    responder.startTest()
+    expect(await armNetworkReplay(transport, responder, log)).toBe(true)
+    expect(transport.addIntercept).toHaveBeenCalledWith(
+      addInterceptParams([URL_USER])
+    )
+
+    block('r1')
+    block('r2')
+
+    expect(transport.provideResponse).toHaveBeenCalledWith(
+      expect.objectContaining({
+        request: 'r1',
+        body: { type: 'string', value: 'first' }
+      })
+    )
+    expect(transport.continueRequest).toHaveBeenCalledWith('r2')
+  })
+
+  it("never holds a page load's URL where page loads cannot be answered, and says how many reach the server", async () => {
+    const { transport } = fakeTransport()
+    const page = response(0, '<h1>Login</h1>', {
+      url: 'https://site.test/login',
+      pageLoad: true
+    })
+    const responder = new ReplayResponder([page, response(0, 'user')])
+    log.mockClear()
+    expect(await armNetworkReplay(transport, responder, log, false)).toBe(true)
+    expect(transport.addIntercept).toHaveBeenCalledWith(
+      addInterceptParams([URL_USER])
+    )
+    expect(log).toHaveBeenCalledWith(
+      'info',
+      expect.stringMatching(/^replay: 1 page-load URL\(s\) reach the server/)
+    )
+  })
+
+  it('arms nothing when every recorded response is a page load it may not hold', async () => {
+    const { transport } = fakeTransport()
+    const responder = new ReplayResponder([
+      response(0, '<h1>Login</h1>', { pageLoad: true })
+    ])
+    expect(await armNetworkReplay(transport, responder, log, false)).toBe(false)
+    expect(transport.addIntercept).not.toHaveBeenCalled()
+  })
+
+  it('lets a request through when the browser refuses its recorded response', async () => {
+    const { transport, block } = fakeTransport()
+    transport.provideResponse.mockRejectedValueOnce(
+      new Error('invalid argument')
+    )
+    const responder = new ReplayResponder([response(0, 'a')])
+    responder.startTest()
+    await armNetworkReplay(transport, responder, log)
+    block('r1')
+    await vi.waitFor(() =>
+      expect(transport.continueRequest).toHaveBeenCalledWith('r1')
+    )
+  })
+
+  it('answers a request held before the intercept id came back', async () => {
+    const { transport, block } = fakeTransport()
+    let resolveIntercept: (id: string) => void = () => {}
+    transport.addIntercept.mockReturnValueOnce(
+      new Promise<string>((resolve) => (resolveIntercept = resolve))
+    )
+    const responder = new ReplayResponder([response(0, 'a')])
+    responder.startTest()
+    const armed = armNetworkReplay(transport, responder, log)
+    block('early')
+    expect(transport.provideResponse).not.toHaveBeenCalled()
+    resolveIntercept('icpt-1')
+    expect(await armed).toBe(true)
+    expect(transport.provideResponse).toHaveBeenCalledWith(
+      expect.objectContaining({ request: 'early' })
+    )
+  })
+
+  it('leaves a request another intercept holds to its owner', async () => {
+    const { transport, block } = fakeTransport()
+    const responder = new ReplayResponder([response(0, 'a')])
+    responder.startTest()
+    await armNetworkReplay(transport, responder, log)
+    block('r1', URL_USER, ['someone-elses'])
+    expect(transport.provideResponse).not.toHaveBeenCalled()
+    expect(transport.continueRequest).not.toHaveBeenCalled()
+  })
+
+  it('notes each hop it answers from the recording before sending the answer, and none it lets through', async () => {
+    const { transport, block } = fakeTransport()
+    const replayed = new ReplayedRequests()
+    const row = (id: string) => ({
+      id,
+      url: URL_USER,
+      method: 'GET',
+      timestamp: 0,
+      startTime: 0,
+      type: 'fetch' as const
+    })
+    let markedWhenSent: unknown
+    transport.provideResponse.mockImplementationOnce(async () => {
+      markedWhenSent = replayed.mark('r1', row('r1')).replayed
+    })
+    const responder = new ReplayResponder([response(0, 'a')])
+    responder.startTest()
+    await armNetworkReplay(transport, responder, log, true, replayed)
+    block('r1')
+    block('r2')
+    expect(markedWhenSent).toBe(true)
+    expect(replayed.mark('r1', row('r1'))).toEqual({
+      ...row('r1'),
+      replayed: true
+    })
+    expect(replayed.mark('r2', row('r2'))).toEqual(row('r2'))
+  })
+
+  it('forgets a hop whose recorded response the browser refused, since it then reaches the server', async () => {
+    const { transport, block } = fakeTransport()
+    transport.provideResponse.mockRejectedValueOnce(
+      new Error('invalid argument')
+    )
+    const replayed = new ReplayedRequests()
+    const responder = new ReplayResponder([response(0, 'a')])
+    responder.startTest()
+    await armNetworkReplay(transport, responder, log, true, replayed)
+    block('r1')
+    await vi.waitFor(() =>
+      expect(transport.continueRequest).toHaveBeenCalledWith('r1')
+    )
+    const row = {
+      id: 'r1',
+      url: URL_USER,
+      method: 'GET',
+      timestamp: 0,
+      startTime: 0,
+      type: 'fetch' as const
+    }
+    expect(replayed.mark('r1', row).replayed).toBeUndefined()
+  })
+
+  it("starts a re-armed session's record afresh, since a reloaded session numbers its requests again", async () => {
+    const replayed = new ReplayedRequests()
+    replayed.answering('1')
+    const responder = new ReplayResponder([response(0, 'a')])
+    await armNetworkReplay(
+      fakeTransport().transport,
+      responder,
+      log,
+      true,
+      replayed
+    )
+    const row = {
+      id: '1',
+      url: URL_USER,
+      method: 'GET',
+      timestamp: 0,
+      startTime: 0,
+      type: 'fetch' as const
+    }
+    expect(replayed.mark('1', row).replayed).toBeUndefined()
+  })
+
+  it('intercepts nothing when the recording has no responses, or the intercept is refused', async () => {
+    const { transport } = fakeTransport()
+    expect(
+      await armNetworkReplay(transport, new ReplayResponder([]), log)
+    ).toBe(false)
+    expect(transport.addIntercept).not.toHaveBeenCalled()
+    transport.addIntercept.mockRejectedValueOnce(new Error('unsupported'))
+    expect(
+      await armNetworkReplay(
+        transport,
+        new ReplayResponder([response(0, 'a')]),
+        log
+      )
+    ).toBe(false)
+  })
+})
+
+describe('NetworkReplaySession', () => {
+  const env = {
+    [REUSE_ENV.REPLAY_FROM]: 'spec::test',
+    [REUSE_ENV.HOST]: 'localhost',
+    [REUSE_ENV.PORT]: '3000'
+  }
+  const recording = {
+    testUid: 'spec::test',
+    responses: [response(0, 'first'), response(1, 'second')]
+  }
+  const served = Response.json(recording)
+
+  it('does nothing outside a replayed rerun, never asking for a transport', async () => {
+    vi.stubEnv(REUSE_ENV.REPLAY_FROM, '')
+    const transportOf = vi.fn()
+    expect(
+      await new NetworkReplaySession().start(transportOf, log)
+    ).toBeUndefined()
+    expect(transportOf).not.toHaveBeenCalled()
+    vi.unstubAllEnvs()
+  })
+
+  it('readies the page for an ordered replay only when the recording has an order, and stops it at the end', async () => {
+    for (const [name, value] of Object.entries(env)) {
+      vi.stubEnv(name, value)
+    }
+    const order = {
+      events: [{ doc: 1, seq: 1, t: 5, kind: 'timer' as const, made: 0 }],
+      commands: [{ command: 'click', pageSeq: { doc: 1, seq: 1 } }]
+    }
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(Response.json({ ...recording, order }))
+    const page = {
+      step: vi.fn(async () => ({ seen: true, settled: true, doc: 9 })),
+      addPreloadScript: vi.fn(async () => 'p1'),
+      removePreloadScript: vi.fn(async () => undefined)
+    }
+    try {
+      const session = new NetworkReplaySession()
+      const ordered = await session.prepareOrdered(page, log)
+      expect(ordered).toBeDefined()
+      expect(session.ordered).toBe(ordered)
+      await session.stop(log)
+      expect(page.removePreloadScript).toHaveBeenCalledWith('p1')
+
+      fetchSpy.mockResolvedValue(Response.json(recording))
+      const unordered = new NetworkReplaySession()
+      expect(await unordered.prepareOrdered(page, log)).toBeUndefined()
+      expect(unordered.ordered).toBeUndefined()
+
+      fetchSpy.mockResolvedValue(Response.json({ ...recording, order }))
+      const refused = new NetworkReplaySession()
+      page.addPreloadScript.mockRejectedValueOnce(new Error('no BiDi'))
+      expect(await refused.prepareOrdered(page, log)).toBeUndefined()
+      expect(refused.ordered).toBeUndefined()
+    } finally {
+      fetchSpy.mockRestore()
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('counts every session on one responder, so a test’s new driver continues the suite’s count', async () => {
+    for (const [name, value] of Object.entries(env)) {
+      vi.stubEnv(name, value)
+    }
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(served)
+    const session = new NetworkReplaySession()
+    const first = fakeTransport('i1')
+    const second = fakeTransport('i2')
+
+    const a = await session.start(async () => first.transport, log, true)
+    first.block('r1')
+    const b = await session.start(async () => second.transport, log)
+    second.block('r2', URL_USER, ['i2'])
+
+    expect(b).toBe(a)
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
+    expect(first.transport.provideResponse).toHaveBeenCalledWith(
+      expect.objectContaining({ body: { type: 'string', value: 'first' } })
+    )
+    expect(second.transport.provideResponse).toHaveBeenCalledWith(
+      expect.objectContaining({ body: { type: 'string', value: 'second' } })
+    )
+    fetchSpy.mockRestore()
+    vi.unstubAllEnvs()
+  })
+
+  // A kept browser session outlives the worker, and its next run would find its requests held with nothing to answer them.
+  it('removes every intercept it added when stopped, on each session it armed', async () => {
+    for (const [name, value] of Object.entries(env)) {
+      vi.stubEnv(name, value)
+    }
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async () => Response.json(recording))
+    const session = new NetworkReplaySession()
+    const first = fakeTransport('i1')
+    const second = fakeTransport('i2')
+    await session.start(async () => first.transport, log)
+    await session.start(async () => second.transport, log)
+
+    await session.stop(log)
+
+    expect(first.transport.removeIntercept).toHaveBeenCalledWith('i1')
+    expect(second.transport.removeIntercept).toHaveBeenCalledWith('i2')
+    await session.stop(log)
+    expect(first.transport.removeIntercept).toHaveBeenCalledTimes(1)
+    fetchSpy.mockRestore()
+    vi.unstubAllEnvs()
+  })
+
+  it('stops without throwing when a session has already gone', async () => {
+    for (const [name, value] of Object.entries(env)) {
+      vi.stubEnv(name, value)
+    }
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async () => Response.json(recording))
+    const session = new NetworkReplaySession()
+    const gone = fakeTransport('i1')
+    gone.transport.removeIntercept.mockRejectedValue(
+      new Error('no such session')
+    )
+    await session.start(async () => gone.transport, log)
+
+    await expect(session.stop(log)).resolves.toBeUndefined()
+    fetchSpy.mockRestore()
+    vi.unstubAllEnvs()
+  })
+
+  it('has nothing to remove outside a replayed rerun', async () => {
+    vi.stubEnv(REUSE_ENV.REPLAY_FROM, '')
+    await expect(new NetworkReplaySession().stop(log)).resolves.toBeUndefined()
+    vi.unstubAllEnvs()
+  })
+})
+
+describe('an intercept that lands after the ceiling', () => {
+  it('is removed, and the request it already holds is let through', async () => {
+    vi.useFakeTimers()
+    const { transport, block } = fakeTransport()
+    let land: (id: string) => void = () => {}
+    transport.addIntercept.mockReturnValueOnce(
+      new Promise<string>((resolve) => (land = resolve))
+    )
+    const responder = new ReplayResponder([response(0, 'a')])
+    responder.startTest()
+    const armed = armNetworkReplay(transport, responder, log)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(await armed).toBe(false)
+
+    block('held')
+    land('icpt-1')
+    await vi.runAllTimersAsync()
+    vi.useRealTimers()
+
+    expect(transport.removeIntercept).toHaveBeenCalledWith('icpt-1')
+    expect(transport.continueRequest).toHaveBeenCalledWith('held')
+    expect(transport.provideResponse).not.toHaveBeenCalled()
+  })
+})
+
+describe('seleniumInterceptTransport', () => {
+  function fakeDriver(reply: unknown) {
+    const listeners: ((raw: unknown) => void)[] = []
+    const bidi = {
+      send: vi.fn(async () => reply),
+      subscribe: vi.fn(async () => undefined),
+      socket: {
+        on: (_e: 'message', cb: (raw: unknown) => void) => listeners.push(cb)
+      }
+    }
+    return { driver: { getBidi: async () => bidi }, bidi, listeners }
+  }
+
+  it('adds the intercept over the driver’s BiDi connection, whichever shape the reply takes', async () => {
+    for (const reply of [
+      { result: { intercept: 'i1' } },
+      { intercept: 'i1' }
+    ]) {
+      const { driver, bidi } = fakeDriver(reply)
+      const transport = await seleniumInterceptTransport(driver)
+      const params = addInterceptParams([URL_USER])
+      expect(await transport!.addIntercept(params)).toBe('i1')
+      expect(bidi.subscribe).toHaveBeenCalledWith('network.beforeRequestSent')
+      expect(bidi.send).toHaveBeenCalledWith({
+        method: 'network.addIntercept',
+        params
+      })
+    }
+  })
+
+  it('hands on held requests read off the socket and sends the answers back', async () => {
+    const { driver, bidi, listeners } = fakeDriver({
+      result: { intercept: 'i1' }
+    })
+    const transport = (await seleniumInterceptTransport(driver))!
+    const seen: BlockedRequest[] = []
+    transport.onBlockedRequest((blocked) => seen.push(blocked))
+    const frame = (method: string, isBlocked: boolean) =>
+      JSON.stringify({
+        method,
+        params: {
+          isBlocked,
+          intercepts: ['i1'],
+          request: { request: 'r1', method: 'GET', url: URL_USER }
+        }
+      })
+    listeners.forEach((cb) => {
+      cb(frame('network.beforeRequestSent', true))
+      cb(frame('network.beforeRequestSent', false))
+      cb(frame('network.responseCompleted', true))
+      cb('not json')
+    })
+    expect(seen.map((b) => b.request)).toEqual(['r1'])
+
+    await transport.continueRequest('r1')
+    expect(bidi.send).toHaveBeenLastCalledWith({
+      method: 'network.continueRequest',
+      params: { request: 'r1' }
+    })
+  })
+
+  it('rejects a command the browser answers with an error, which selenium-webdriver resolves', async () => {
+    const { driver } = fakeDriver({
+      type: 'error',
+      error: 'invalid argument',
+      message: 'bad header'
+    })
+    const transport = (await seleniumInterceptTransport(driver))!
+    await expect(transport.continueRequest('r1')).rejects.toThrow(
+      'network.continueRequest: invalid argument bad header'
+    )
+  })
+
+  it('offers no transport for a driver without BiDi', async () => {
+    expect(await seleniumInterceptTransport({})).toBeUndefined()
+    expect(
+      await seleniumInterceptTransport({ getBidi: async () => ({}) })
+    ).toBeUndefined()
+  })
+})

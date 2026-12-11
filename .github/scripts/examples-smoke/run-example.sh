@@ -33,5 +33,14 @@ done < <(find "$ROOT/examples" "$ROOT/packages" \
   \( -name node_modules -o -name .claude -o -path "$OUT" \) -prune \
   -o -type f -name 'trace-*.zip' -newer "$MARKER" -print0)
 
+# Each process's capture timings (DEVTOOLS_CAPTURE_TIMING), kept beside its zips; the checker reads only zips.
+while IFS= read -r -d '' TIMING; do
+  mkdir -p "$OUT/capture-timing"
+  cp "$TIMING" "$OUT/capture-timing/"
+  echo "collected ${TIMING#"$ROOT"/} into capture-timing/"
+done < <(find "$ROOT/examples" "$ROOT/packages" \
+  \( -name node_modules -o -name .claude -o -path "$OUT" \) -prune \
+  -o -type f -name 'capture-timing-*.ndjson' -newer "$MARKER" -print0)
+
 cd "$ROOT" && pnpm -s smoke:assert --expect "$NAME" --exit-code "$STATUS" \
   --log "$OUT/run.log" "$OUT"

@@ -7,14 +7,25 @@ import {
   DRIVER_ACTIVITY_MAX_HOLD_MS,
   isDriverBusy,
   isInputDispatchInFlight,
+  prepareOrderedReplay,
   rememberReadValue,
   secretRedactor,
   selectorForReadValue
 } from '@wdio/devtools-core'
 import DevToolsHookService from '../src/index.js'
-import { attachBidiListeners } from '../src/bidi-listeners.js'
+import { SessionCapturer } from '../src/session.js'
+import {
+  reportKeptSessionClean,
+  resetReusedSession
+} from '../src/reused-session.js'
+import {
+  attachBidiListeners,
+  restartPageBodies,
+  subscribeResponseStarted
+} from '../src/bidi-listeners.js'
 import { specFrameBelow } from '../src/call-source.js'
 import type * as CallSource from '../src/call-source.js'
+import type * as ReusedSession from '../src/reused-session.js'
 
 // Controllable stack: `frames` defaults to a single user-spec frame (commands
 // read as top-level). A test can splice in `matcherFrame` to simulate a command
@@ -38,17 +49,21 @@ vi.mock('stack-trace', () => ({
   parse: () => stackMock.frames
 }))
 const mockSessionCapturerInstance = {
+  replayedRequests: {},
   pageResourceStore: {
     configure: vi.fn(),
     settle: vi.fn().mockResolvedValue(undefined)
   },
   afterCommand: vi.fn(),
   openWait: vi.fn(() => 42),
+  openCommand: vi.fn(() => 43),
+  restartOpenRow: vi.fn(),
   sendUpstream: vi.fn(),
   mergeMetadata: vi.fn(),
   injectScript: vi.fn().mockResolvedValue(undefined),
   captureTrace: vi.fn().mockResolvedValue(undefined),
   resetScriptInjection: vi.fn(),
+  removePreload: vi.fn().mockResolvedValue(undefined),
   noteResolvedSelector: vi.fn(),
   resetLastSelector: vi.fn(),
   resetRetryTracker: vi.fn(),
@@ -66,7 +81,9 @@ const mockSessionCapturerInstance = {
 }
 
 vi.mock('../src/bidi-listeners.js', () => ({
-  attachBidiListeners: vi.fn()
+  attachBidiListeners: vi.fn(),
+  subscribeResponseStarted: vi.fn(),
+  restartPageBodies: vi.fn()
 }))
 
 vi.mock('../src/session.js', () => ({
@@ -94,6 +111,10 @@ vi.mock('@wdio/devtools-core', async (importOriginal) => {
   const actual = await importOriginal<typeof DevtoolsCore>()
   return {
     ...actual,
+    startNetworkReplay: vi.fn().mockResolvedValue(undefined),
+    orderedReplay: vi.fn(() => undefined),
+    stopNetworkReplay: vi.fn().mockResolvedValue(undefined),
+    prepareOrderedReplay: vi.fn().mockResolvedValue(undefined),
     encodeToVideo: vi.fn().mockResolvedValue(undefined),
     finalizeScreencast: vi.fn(async (opts: any) => {
       await opts.recorder.stop()
@@ -117,6 +138,11 @@ vi.mock('../src/call-source.js', async (importOriginal) => {
   const actual = await importOriginal<typeof CallSource>()
   return { ...actual, specFrameBelow: vi.fn(actual.specFrameBelow) }
 })
+vi.mock('../src/reused-session.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof ReusedSession>()),
+  resetReusedSession: vi.fn(async () => undefined),
+  reportKeptSessionClean: vi.fn(async () => undefined)
+}))
 vi.mock('../src/intercepted-network.js', () => ({
   InterceptedNetwork: vi.fn(function () {
     return mockNativeNetwork
@@ -183,6 +209,17 @@ describe('DevtoolsService - Internal Command Filtering', () => {
       })
       expect(true).toBe(true)
     })
+  })
+
+  it('sends a strict replay’s reports to the dashboard', async () => {
+    await service.before({} as any, [], mockBrowser)
+    const report = vi.mocked(prepareOrderedReplay).mock.calls.at(-1)?.[2]
+    const sent = { divergence: { check: 'dom' as const, message: 'differs' } }
+    report?.(sent)
+    expect(mockSessionCapturerInstance.sendUpstream).toHaveBeenCalledWith(
+      'replayStrict',
+      sent
+    )
   })
 
   describe('getSnapshot command', () => {
@@ -263,6 +300,60 @@ describe('DevtoolsService - Internal Command Filtering', () => {
     })
   })
 
+  describe('a session an earlier run left open', () => {
+    it('is reset before the service sets it up when a warm rerun attaches to it', async () => {
+      process.env.DEVTOOLS_WARM_RERUN = '1'
+      try {
+        const attached = new DevToolsHookService({}, undefined, {
+          sessionId: 'kept'
+        })
+        await attached.before({} as any, [], mockBrowser)
+      } finally {
+        delete process.env.DEVTOOLS_WARM_RERUN
+      }
+
+      expect(resetReusedSession).toHaveBeenCalledWith(mockBrowser)
+    })
+
+    // A kept session is reused only after a run that reached the end of its cleanup.
+    it('reports the session clean as the last step of the run', async () => {
+      const service = new DevToolsHookService({})
+      await service.before({} as any, [], mockBrowser)
+      vi.mocked(reportKeptSessionClean).mockClear()
+
+      await service.after()
+
+      expect(reportKeptSessionClean).toHaveBeenCalledTimes(1)
+    })
+
+    it('is left as it is for a plain watch-mode run, and a new session needs nothing', async () => {
+      const watchRun = new DevToolsHookService({}, undefined, {
+        sessionId: 'kept'
+      })
+      await watchRun.before({} as any, [], mockBrowser)
+      await service.before({} as any, [], mockBrowser)
+
+      expect(resetReusedSession).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('dashboard address', () => {
+    it("reports to the launcher's dashboard when a watch-mode run's capabilities name none", async () => {
+      process.env.DEVTOOLS_DASHBOARD_HOST = 'localhost'
+      process.env.DEVTOOLS_DASHBOARD_PORT = '4123'
+      try {
+        await service.before({} as any, [], mockBrowser)
+      } finally {
+        delete process.env.DEVTOOLS_DASHBOARD_HOST
+        delete process.env.DEVTOOLS_DASHBOARD_PORT
+      }
+
+      expect(vi.mocked(SessionCapturer)).toHaveBeenLastCalledWith(
+        expect.objectContaining({ hostname: 'localhost', port: 4123 })
+      )
+    })
+  })
+
   describe('config frame', () => {
     // Regression: sent from beforeSession on a capturer with no socket, so it was dropped every run.
     it('sends the config file on the capturer before() creates', async () => {
@@ -309,6 +400,93 @@ describe('DevtoolsService - Internal Command Filtering', () => {
       ])
     })
 
+    it("stamps a user command's row with its page's place in the event order when recording order", async () => {
+      const { configureOrderRecording } = await import('@wdio/devtools-core')
+      const recording = new DevToolsHookService({ recordOrder: true })
+      const browser = {
+        ...mockBrowser,
+        execute: vi.fn(async (script: unknown) =>
+          String(script).includes('orderMark')
+            ? { doc: 1_796_000_000_000, seq: 3 }
+            : { width: 1200, height: 800, offsetLeft: 0, offsetTop: 0 }
+        )
+      }
+      try {
+        await recording.before({} as any, [], browser)
+        mockSessionCapturerInstance.afterCommand.mockClear()
+        await recording.beforeCommand('click' as any, ['#continue'])
+        await recording.afterCommand('click' as any, ['#continue'], undefined)
+        const row = mockSessionCapturerInstance.afterCommand.mock.calls.find(
+          (call) => call[1] === 'click'
+        )
+        expect(row?.[10]).toEqual({ doc: 1_796_000_000_000, seq: 3 })
+      } finally {
+        configureOrderRecording(false)
+      }
+    })
+
+    it("starts a command's row after what an ordered replay released before it", async () => {
+      const { orderedReplay } = await import('@wdio/devtools-core')
+      let released = 0
+      vi.mocked(orderedReplay).mockReturnValue({
+        beforeCommand: async () => {
+          await new Promise((resolve) => setTimeout(resolve, 40))
+          released = Date.now()
+        },
+        whileWaiting: async () => {},
+        passThrough: () => {}
+      } as never)
+      try {
+        await service.before({} as any, [], mockBrowser)
+        mockSessionCapturerInstance.afterCommand.mockClear()
+        await service.beforeCommand('getText' as any, ['#greeting'])
+        await service.afterCommand('getText' as any, ['#greeting'], 'Hello')
+        const row = mockSessionCapturerInstance.afterCommand.mock.calls.find(
+          (call) => call[1] === 'getText'
+        )
+        expect(released).toBeGreaterThan(0)
+        expect(row?.[6]).toBeGreaterThanOrEqual(released)
+      } finally {
+        vi.mocked(orderedReplay).mockReturnValue(undefined)
+      }
+    })
+
+    it("moves the start of a command's open row past what an ordered replay released before it", async () => {
+      const { orderedReplay } = await import('@wdio/devtools-core')
+      vi.mocked(orderedReplay).mockReturnValue({
+        beforeCommand: async () =>
+          await new Promise((resolve) => setTimeout(resolve, 40)),
+        whileWaiting: async () => {},
+        passThrough: () => {}
+      } as never)
+      try {
+        await service.before({} as any, [], mockBrowser)
+        mockSessionCapturerInstance.restartOpenRow.mockClear()
+        const before = Date.now()
+        await service.beforeCommand('waitUntil' as any, [(() => true) as never])
+        expect(mockSessionCapturerInstance.restartOpenRow).toHaveBeenCalledWith(
+          42,
+          expect.any(Number)
+        )
+        const [, startTime] =
+          mockSessionCapturerInstance.restartOpenRow.mock.calls[0]
+        expect(startTime).toBeGreaterThanOrEqual(before + 40)
+      } finally {
+        vi.mocked(orderedReplay).mockReturnValue(undefined)
+      }
+    })
+
+    it('reads no order mark without recordOrder', async () => {
+      await service.before({} as any, [], mockBrowser)
+      mockBrowser.execute.mockClear()
+      await service.beforeCommand('click' as any, ['#continue'])
+      expect(
+        mockBrowser.execute.mock.calls.some((call: unknown[]) =>
+          String(call[0]).includes('orderMark')
+        )
+      ).toBe(false)
+    })
+
     it('opens a wait as a running row and nests the commands it polls under it', () => {
       service.beforeCommand('waitUntil' as any, [expect.any(Function)])
       service.beforeCommand('isDisplayed' as any, [])
@@ -328,6 +506,32 @@ describe('DevtoolsService - Internal Command Filtering', () => {
         ['isDisplayed', { parentId: 42 }],
         ['waitUntil', { id: 42, parentId: undefined }]
       ])
+    })
+
+    it("runs a waitUntil condition in its wait's context, also on a poll a timer starts", async () => {
+      const { waitConditionId } = await import('../src/command-stack.js')
+      const seen: (number | undefined)[] = []
+      const args: unknown[] = [
+        () => {
+          seen.push(waitConditionId())
+          return true
+        }
+      ]
+      await service.beforeCommand('waitUntil' as any, args as string[])
+      const condition = args[0] as () => boolean
+      await new Promise((resolve) => setTimeout(() => resolve(condition()), 1))
+
+      expect(seen).toEqual([42])
+      expect(waitConditionId()).toBeUndefined()
+    })
+
+    it("keeps the test's own condition source on a waitUntil row's args", async () => {
+      const condition = async () => (await Promise.resolve('hi')) !== ''
+      const args: unknown[] = [condition]
+      await service.beforeCommand('waitUntil' as any, args as string[])
+
+      expect(args[0]).not.toBe(condition)
+      expect(String(args[0])).toBe(condition.toString())
     })
 
     // Service-fired commands (preload injection, Puppeteer handle for CDP,
@@ -691,6 +895,14 @@ describe('DevtoolsService - Screencast Integration', () => {
     expect(mockScreencastRecorder.start).not.toHaveBeenCalled()
   })
 
+  // A data collector belongs to the session that registered it.
+  it('registers a page-body collector again for a reloaded session', async () => {
+    service = new DevToolsHookService({ mode: 'live' })
+    await service.before({} as any, [], mockBrowser)
+    await service.onReload('old-session', 'new-session')
+    expect(restartPageBodies).toHaveBeenCalledWith(mockBrowser)
+  })
+
   it('onReload finalizes old session and starts fresh recorder', async () => {
     const { ScreencastRecorder } = await import('../src/screencast.js')
     service = new DevToolsHookService({ screencast: { enabled: true } })
@@ -706,6 +918,64 @@ describe('DevtoolsService - Screencast Integration', () => {
     expect(mockScreencastRecorder.stop).toHaveBeenCalled()
     expect(ScreencastRecorder).toHaveBeenCalled()
     expect(mockScreencastRecorder.start).toHaveBeenCalledWith(mockBrowser)
+  })
+
+  // A BiDi subscription belongs to its session; WDIO re-subscribes only its own events.
+  it('onReload subscribes network.responseStarted on the new session', async () => {
+    service = new DevToolsHookService({ mode: 'live' })
+    await service.before({} as any, [], mockBrowser)
+    vi.clearAllMocks()
+    await service.onReload('old-session', 'new-session')
+    expect(subscribeResponseStarted).toHaveBeenCalledWith(mockBrowser)
+  })
+
+  it('re-arms replay on the reloaded session, whose intercept the old one took with it', async () => {
+    const { startNetworkReplay } = await import('@wdio/devtools-core')
+    service = new DevToolsHookService({})
+    await service.before({} as any, [], mockBrowser)
+    expect(startNetworkReplay).toHaveBeenCalledTimes(1)
+    // The session's capturer marks the rows of what the replay answered.
+    expect(vi.mocked(startNetworkReplay).mock.calls[0][4]).toBe(
+      mockSessionCapturerInstance.replayedRequests
+    )
+    vi.mocked(startNetworkReplay).mockClear()
+
+    await service.onReload('old-session', 'new-session')
+
+    expect(startNetworkReplay).toHaveBeenCalledTimes(1)
+  })
+
+  // A kept session (watch mode, warm reruns) outlives the worker; its next run must not inherit the replay's intercept.
+  it('removes the replay intercepts when the worker run ends', async () => {
+    const { stopNetworkReplay } = await import('@wdio/devtools-core')
+    service = new DevToolsHookService({})
+    await service.before({} as any, [], mockBrowser)
+    vi.mocked(stopNetworkReplay).mockClear()
+
+    await service.after()
+
+    expect(stopNetworkReplay).toHaveBeenCalledTimes(1)
+  })
+
+  // A kept session outlives the worker: the next run's collector, not this one's, must start in its documents.
+  it('removes its collector preload when the worker run ends', async () => {
+    service = new DevToolsHookService({})
+    await service.before({} as any, [], mockBrowser)
+    mockSessionCapturerInstance.removePreload.mockClear()
+
+    await service.after()
+
+    expect(mockSessionCapturerInstance.removePreload).toHaveBeenCalledWith(
+      mockBrowser
+    )
+  })
+
+  // ChromeDriver runs a BiDi command only after a running classic one returns, so a held page load would hang a click.
+  it("tells replay a Chrome session's page loads may not be held", async () => {
+    const { startNetworkReplay } = await import('@wdio/devtools-core')
+    service = new DevToolsHookService({})
+    await service.before({} as any, [], mockBrowser)
+    expect(vi.mocked(startNetworkReplay).mock.calls[0][3]).toBe(false)
   })
 
   // #352 mapped `addValue` into ACTION_MAP. It was excluded because WDIO fires it

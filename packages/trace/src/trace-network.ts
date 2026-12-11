@@ -1,6 +1,7 @@
 // The HAR stream an archive keeps, response bodies stored once under `resources/<sha1>`, without the collector's own reads.
 
 import {
+  isDriverNetworkRow,
   NETWORK_CAPTURE_SOURCE,
   type NetworkRequest,
   type ResourceReRead,
@@ -123,7 +124,7 @@ function fetchDestination(row: NetworkRequest): string | undefined {
 function couldBeRead(row: NetworkRequest, read: ResourceReRead): boolean {
   if (
     row.url !== read.url ||
-    row.wallTime === undefined ||
+    !isDriverNetworkRow(row) ||
     row.source === NETWORK_CAPTURE_SOURCE.RESOURCE_TIMING
   ) {
     return false
