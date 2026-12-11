@@ -58,7 +58,7 @@ export function rerunVerdict(
         ? otherReceived(baselineError, outcomes?.live)
         : undefined
     return otherData
-      ? `Failed when replayed and live, but live received "${otherData.live}" where the baseline received "${otherData.baseline}": the data differs between runs, so this failure follows the data. Rerun live again to see it pass.`
+      ? `Failed when replayed and live, but on different values: live received "${otherData.live}" where the baseline received "${otherData.baseline}". If the server sends different data each run, more live reruns tell a data flake from a broken test or app.`
       : (inOrder ? ORDERED_READINGS : READINGS)[`${replayed}/${live}`]
   }
   if (replayed) {
