@@ -21,7 +21,7 @@ Accepted residual: a navigation that has not committed when the anchor is read s
 
 ### Command hooks and wait rows
 
-- Hook methods are deliberately not `async`. WDIO keeps one module-global `inCommandHook` flag and skips every command's hooks while any hook runs, so a hook that settles later drops a concurrent command's hooks (the submit click lost its row).
+- Hook methods are deliberately not `async`: `beforeCommand` pushes the command's frame synchronously, before any await, and returns the `HooksInFlight`-tracked promise. WDIO's skip-hooks-while-in-a-hook flag is no longer the reason: since WDIO 10 a Node worker scopes it to the hook's async context (`setCommandHookStore(new AsyncLocalStorage())` in webdriverio's node entry), so a concurrent user command keeps its hooks.
 - `command-stack.ts` `CommandStack` opens a level under a wait; its direct children become rows with `parentId`. `wait-rows.ts` `WaitRows` moves a completed wait to the end of `commandsLog`, which keeps the log in completion order.
 - An element wait's first hook fires with no arguments, before the wait has issued anything. It is skipped by argument, not by stack.
 - Commands the service issues from its own hooks are told apart by `AsyncLocalStorage` (`runAsServiceWork`), not by stack, because a wait's polls carry no spec frame.
@@ -38,8 +38,7 @@ Accepted residual: a navigation that has not committed when the anchor is read s
 
 Caps are eslint `warn`, not a CI gate.
 
-- `packages/service/src/index.ts` is over the cap. The command-hook family (`beforeCommand`/`afterCommand`/`#commandStack`/`#drainAfterLiveCommand`) is the next extraction; `before()` is also over the function cap.
-- `packages/service/src/session.ts` is over the cap (673 lines by eslint's max-lines, 173 over 500).
+- `packages/service/src/index.ts` keeps test- and worker-level state and delegates per-session work to `SessionRecorder` (`session-recorder.ts`, 498 logic lines). The recorder composes `ActionFrames` (`action-frames.ts`), `command-rows.ts`, `session-start.ts` and `test-artifacts.ts`.- `packages/service/src/session.ts` is over the cap (673 lines by eslint's max-lines, 173 over 500).
 
 ## Test coverage gaps
 
