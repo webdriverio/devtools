@@ -191,5 +191,48 @@ class WaitPlacementTest(unittest.TestCase):
         self.place.assert_called_once()
 
 
+
+class RowStartsAfterReleaseTest(unittest.TestCase):
+    """A replayed command's row starts once what the replay released before it is done, as the command did in the
+    recorded run; otherwise an answer released before it lands inside its span, and Compare reads an order change."""
+
+    def setUp(self):
+        from selenium_devtools import instrumentation
+        from selenium_devtools.capturer import SessionCapturer
+
+        from wire_contract import RecordingTransport
+
+        class Driver:
+            session_id = None
+            caps = {"browserName": "chrome"}
+
+            def execute(self, command, params=None):
+                return {"value": None}
+
+        instrumentation.uninstall()
+        self.tx = RecordingTransport()
+        instrumentation.install(SessionCapturer(self.tx), Driver)
+        self.addCleanup(instrumentation.uninstall)
+        self.driver = Driver()
+
+    def test_the_row_starts_after_the_release(self):
+        import time
+
+        from selenium_devtools.utils import now_ms
+
+        released_at = []
+        ordered = mock.Mock()
+
+        def release(_command):
+            time.sleep(0.03)
+            released_at.append(now_ms())
+
+        ordered.before_command.side_effect = release
+        with mock.patch.object(order_hooks.network_replay, "ordered_replay", return_value=ordered):
+            self.driver.execute("clickElement", {"id": "e1"})
+        row = next(d for s, d in self.tx.sent if s == "commands")[0]
+        self.assertGreaterEqual(row["startTime"], released_at[0])
+
+
 if __name__ == "__main__":
     unittest.main()

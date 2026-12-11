@@ -1341,13 +1341,14 @@ def install(
         # First real command: the driver is now fully initialized — set up
         # metadata/BiDi/screencast once, before executing so BiDi sees this cmd.
         entry = _ensure_session_setup(self, capturer)
-        start = now_ms()
         src = call_source(_skip_frames())
         _capture_source(capturer, src)  # Source tab: send the test file once
         target = element_locators.selector_for_command(driver_command, params)
         poll = wait_tracking.poll_of(driver_command, params, target)
         _note_typed_input(self, capturer, orig_execute, driver_command, params)
         page_seq = _order_place(self, driver_command, poll, entry)
+        # After the ordered replay's release, as the command started after what preceded it in the recorded run.
+        start = now_ms()
         try:
             result = orig_execute(self, driver_command, params)
         except BaseException as exc:  # capture then re-raise unchanged
