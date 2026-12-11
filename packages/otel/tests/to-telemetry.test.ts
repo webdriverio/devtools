@@ -539,6 +539,37 @@ describe('pushRun span tree', () => {
     })
   })
 
+  it('pushes a transport failure but not a request still in flight when the trace was written', async () => {
+    const unanswered = {
+      ...HAR_500,
+      time: 0,
+      request: { ...HAR_500.request, url: 'https://app.test/api/slow' },
+      response: { ...HAR_500.response, status: 0, statusText: '' },
+      _inFlight: true
+    }
+    const unreachable = {
+      ...HAR_500,
+      response: {
+        ...HAR_500.response,
+        status: 0,
+        statusText: 'net::ERR_NAME_NOT_RESOLVED',
+        _failureText: 'net::ERR_NAME_NOT_RESOLVED'
+      }
+    }
+    const zip = await zipOf(loginEvents, [unanswered, unreachable])
+    const { spans } = await push({ zips: new Map([[ZIP_PATH, zip]]) })
+    const failed = byName(spans, 'logs in').events.filter(
+      (event) => event.name === attr.EVENT_REQUEST_FAILED
+    )
+    expect(failed.map((event) => event.attributes)).toEqual([
+      expect.objectContaining({
+        [attr.ATTR_URL_PATH]: '/api/items',
+        [attr.ATTR_NETWORK_STATUS]: 0,
+        [attr.ATTR_ERROR_MESSAGE]: 'net::ERR_NAME_NOT_RESOLVED'
+      })
+    ])
+  })
+
   it('caps a console message at MAX_CONSOLE_MESSAGE_CHARS', async () => {
     const zip = await zipOf([
       ...loginEvents,

@@ -227,6 +227,25 @@ function describePageResources(
     }))
 }
 
+interface HarSnapshot {
+  request: { url: string }
+  response?: { status?: number }
+  _inFlight?: boolean
+}
+
+/** The sorted, distinct URLs of the HAR rows that match. */
+function requestUrls(
+  requests: TraceEvent[],
+  matches: (snapshot: HarSnapshot) => boolean
+): string[] {
+  const snapshots = requests.map((entry) => entry.snapshot as HarSnapshot)
+  return [
+    ...new Set(
+      snapshots.filter(matches).map((snapshot) => snapshot.request.url)
+    )
+  ].sort()
+}
+
 function describe(entries: Entries, source: string): TraceFormatManifest {
   const events = ndjson(entries, '.trace')
   const context = events.find((event) => event.type === 'context-options')
@@ -248,14 +267,16 @@ function describe(entries: Entries, source: string): TraceFormatManifest {
     ).length,
     networkRequests: {
       count: requests.length,
-      urls: [
-        ...new Set(
-          requests.map(
-            (entry) =>
-              (entry.snapshot as { request: { url: string } }).request.url
-          )
-        )
-      ].sort()
+      urls: requestUrls(requests, () => true),
+      inFlight: requestUrls(
+        requests,
+        (snapshot) => snapshot._inFlight === true
+      ),
+      failedInTransport: requestUrls(
+        requests,
+        (snapshot) =>
+          snapshot._inFlight !== true && snapshot.response?.status === 0
+      )
     },
     mutations: {
       count: mutations.length,
