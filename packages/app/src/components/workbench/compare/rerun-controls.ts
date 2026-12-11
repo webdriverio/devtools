@@ -15,19 +15,40 @@ import {
 } from './constants.js'
 import { rerunVerdict } from './rerun-verdict.js'
 
-/** Which rerun the latest run was launched as, where it cannot be rerun from (the pop-out). */
-function renderLatestKind(replayed: boolean) {
-  return replayed
-    ? html`<span
-        class="network-badge replayed"
-        title="The latest run was launched to replay the baseline's recorded responses. A browser without WebDriver BiDi, or one that refused the intercept, reaches the live server instead, and the run's log says so"
-        >Replay network</span
-      >`
-    : html`<span
-        class="network-badge"
-        title="The latest run was launched against the live server"
-        >Rerun live</span
-      >`
+/** The label, title and badge class of the rerun the latest run was launched as, for where it cannot be rerun from (the pop-out). */
+export function latestKind(latest: { replayed: boolean; strict: boolean }): {
+  label: string
+  title: string
+  replayed: boolean
+} {
+  if (latest.replayed && latest.strict) {
+    return {
+      label: 'Replay strict',
+      title: `The latest run was launched as a strict replay. ${STRICT_REPLAY_TITLE}`,
+      replayed: true
+    }
+  }
+  return latest.replayed
+    ? {
+        label: 'Replay network',
+        title:
+          "The latest run was launched to replay the baseline's recorded responses. A browser without WebDriver BiDi, or one that refused the intercept, reaches the live server instead, and the run's log says so",
+        replayed: true
+      }
+    : {
+        label: 'Rerun live',
+        title: 'The latest run was launched against the live server',
+        replayed: false
+      }
+}
+
+function renderLatestKind(latest: { replayed: boolean; strict: boolean }) {
+  const kind = latestKind(latest)
+  return html`<span
+    class="network-badge ${kind.replayed ? 'replayed' : ''}"
+    title="${kind.title}"
+    >${kind.label}</span
+  >`
 }
 
 /** Which rerun a button launches: a replay (strict or not) or a live rerun. */
@@ -119,7 +140,7 @@ export function renderRerunBar(
               { replayed, strict },
               { inOrder, strictly: replaysStrictly(baseline) }
             )
-          : renderLatestKind(replayed)
+          : renderLatestKind({ replayed, strict })
       }
     </div>
     ${verdict ? html`<div class="rerun-verdict">${verdict}</div>` : nothing}
