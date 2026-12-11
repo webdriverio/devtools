@@ -24,6 +24,7 @@ import {
   hasConnectionContext,
   baselineContext,
   selectedTestUidContext,
+  selectedSessionContext,
   framesContext,
   actionGroupsContext,
   transcriptContext,
@@ -52,12 +53,10 @@ import {
   markSpecificRunning,
   markRunningAsStopped
 } from './mark-running.js'
+import { SessionBuckets, DEFAULT_SESSION_KEY } from './session-buckets.js'
 import { shouldResetForNewRun } from './run-detection.js'
-import {
-  mergeNetworkRequests,
-  replaceCommand,
-  mergeSessionMetadata
-} from './contextUpdates.js'
+import type { SessionDataKind } from './session-buckets.js'
+import { mergeSessionMetadata } from './contextUpdates.js'
 
 export class DataManagerController implements ReactiveController {
   #ws?: WebSocket
@@ -67,6 +66,9 @@ export class DataManagerController implements ReactiveController {
   /** Most-recently-seen browser sessionId — target for metadata messages
    *  that arrive without their own sessionId (e.g. url updates). */
   #currentSessionId?: string
+  readonly #sessions = new SessionBuckets()
+  /** Bucket currently published into the data contexts. */
+  #publishedKey = DEFAULT_SESSION_KEY
 
   mutationsContextProvider: ContextProvider<typeof mutationContext>
   logsContextProvider: ContextProvider<typeof logContext>
@@ -82,6 +84,7 @@ export class DataManagerController implements ReactiveController {
   hasConnectionProvider: ContextProvider<typeof hasConnectionContext>
   baselineContextProvider: ContextProvider<typeof baselineContext>
   selectedTestUidContextProvider: ContextProvider<typeof selectedTestUidContext>
+  selectedSessionContextProvider: ContextProvider<typeof selectedSessionContext>
   framesContextProvider: ContextProvider<typeof framesContext>
   actionGroupsContextProvider: ContextProvider<typeof actionGroupsContext>
   transcriptContextProvider: ContextProvider<typeof transcriptContext>
@@ -119,6 +122,7 @@ export class DataManagerController implements ReactiveController {
       new Map<string, PreservedAttempt>()
     )
     this.selectedTestUidContextProvider = this.#provide(selectedTestUidContext)
+    this.selectedSessionContextProvider = this.#provide(selectedSessionContext)
     this.framesContextProvider = this.#provide(framesContext, [])
     this.actionGroupsContextProvider = this.#provide(
       actionGroupsContext,
@@ -144,6 +148,37 @@ export class DataManagerController implements ReactiveController {
 
   setSelectedTestUid(uid: string | undefined) {
     this.selectedTestUidContextProvider.setValue(uid)
+  }
+
+  setSelectedSession(sessionId: string | undefined) {
+    this.selectedSessionContextProvider.setValue(sessionId)
+    if (this.#sessions.hasData()) {
+      this.#publish()
+    }
+  }
+
+  #publish(kind?: SessionDataKind) {
+    const key = this.#sessions.resolve(
+      this.selectedSessionContextProvider.value
+    )
+    const all = key !== this.#publishedKey || !kind
+    this.#publishedKey = key
+    const data = this.#sessions.get(key)
+    if (all || kind === 'commands') {
+      this.commandsContextProvider.setValue(data.commands)
+    }
+    if (all || kind === 'mutations') {
+      this.mutationsContextProvider.setValue(data.mutations)
+    }
+    if (all || kind === 'consoleLogs') {
+      this.consoleLogsContextProvider.setValue(data.consoleLogs)
+    }
+    if (all || kind === 'networkRequests') {
+      this.networkRequestsContextProvider.setValue(data.networkRequests)
+    }
+    if (all || kind === 'sources') {
+      this.sourcesContextProvider.setValue(data.sources)
+    }
   }
 
   #handleBaselineSaved(testUid: string, attempt: PreservedAttempt) {
@@ -326,7 +361,11 @@ export class DataManagerController implements ReactiveController {
 
   // Returns true if the control scope was fully handled and the regular
   // dispatch should be skipped. Caller is responsible for requestUpdate().
-  #handleControlScope(scope: string, data: unknown): boolean {
+  #handleControlScope(
+    scope: string,
+    data: unknown,
+    sessionId?: string
+  ): boolean {
     if (scope === WS_SCOPE.testStopped) {
       this.#handleTestStopped(data as WsPayloadFor<'testStopped'> | undefined)
       return true
@@ -351,7 +390,12 @@ export class DataManagerController implements ReactiveController {
     if (scope === WS_SCOPE.replaceCommand) {
       const { oldTimestamp, command } =
         data as SocketMessage<'replaceCommand'>['data']
-      this.#handleReplaceCommand(oldTimestamp, command)
+      this.#sessions.replaceCommand(
+        sessionId ?? DEFAULT_SESSION_KEY,
+        oldTimestamp,
+        command
+      )
+      this.#publish('commands')
       return true
     }
     if (scope === BASELINE_WS_SCOPE.saved) {
@@ -371,21 +415,27 @@ export class DataManagerController implements ReactiveController {
     return false
   }
 
-  #dispatchDataScope(scope: string, data: unknown): void {
+  #dispatchDataScope(scope: string, data: unknown, sessionId?: string): void {
+    const key = sessionId ?? DEFAULT_SESSION_KEY
     if (scope === 'mutations') {
-      this.#handleMutationsUpdate(data as TraceMutation[])
+      this.#sessions.addMutations(key, data as TraceMutation[])
+      this.#publish('mutations')
     } else if (scope === 'logs') {
       this.#handleLogsUpdate(data as string[])
     } else if (scope === 'commands') {
-      this.#handleCommandsUpdate(data as CommandLog[])
+      this.#sessions.addCommands(key, data as CommandLog[])
+      this.#publish('commands')
     } else if (scope === 'metadata') {
       this.#handleMetadataUpdate(data as Metadata)
     } else if (scope === 'consoleLogs') {
-      this.#handleConsoleLogsUpdate(data as ConsoleLog[])
+      this.#sessions.addConsoleLogs(key, data as ConsoleLog[])
+      this.#publish('consoleLogs')
     } else if (scope === 'networkRequests') {
-      this.#handleNetworkRequestsUpdate(data as NetworkRequest[])
+      this.#sessions.addNetworkRequests(key, data as NetworkRequest[])
+      this.#publish('networkRequests')
     } else if (scope === 'sources') {
-      this.#handleSourcesUpdate(data as Record<string, string>)
+      this.#sessions.addSources(key, data as Record<string, string>)
+      this.#publish('sources')
     } else if (scope === 'suites') {
       if (this.#shouldResetForNewRun(data)) {
         this.#resetExecutionData()
@@ -396,15 +446,15 @@ export class DataManagerController implements ReactiveController {
 
   #handleSocketMessage(event: MessageEvent) {
     try {
-      const { scope, data } = JSON.parse(event.data) as SocketMessage
+      const { scope, data, sessionId } = JSON.parse(event.data) as SocketMessage
       if (!data) {
         return
       }
-      if (this.#handleControlScope(scope, data)) {
+      if (this.#handleControlScope(scope, data, sessionId || undefined)) {
         this.#host.requestUpdate()
         return
       }
-      this.#dispatchDataScope(scope, data)
+      this.#dispatchDataScope(scope, data, sessionId || undefined)
       this.#host.requestUpdate()
     } catch (e: unknown) {
       console.warn(`Failed to parse socket message: ${(e as Error).message}`)
@@ -426,6 +476,7 @@ export class DataManagerController implements ReactiveController {
 
   #resetExecutionData() {
     // Clear ONLY execution visualization data
+    this.#sessions.clearExecution()
     this.mutationsContextProvider.setValue([])
     this.commandsContextProvider.setValue([])
     this.logsContextProvider.setValue([])
@@ -448,46 +499,6 @@ export class DataManagerController implements ReactiveController {
     )
   }
 
-  #handleMutationsUpdate(data: TraceMutation[]) {
-    this.mutationsContextProvider.setValue([
-      ...(this.mutationsContextProvider.value || []),
-      ...data
-    ])
-  }
-
-  #handleCommandsUpdate(data: CommandLog[]) {
-    this.commandsContextProvider.setValue([
-      ...(this.commandsContextProvider.value || []),
-      ...data
-    ])
-  }
-
-  #handleReplaceCommand(oldTimestamp: number, newCommand: CommandLog) {
-    this.commandsContextProvider.setValue(
-      replaceCommand(
-        this.commandsContextProvider.value || [],
-        oldTimestamp,
-        newCommand
-      )
-    )
-  }
-
-  #handleConsoleLogsUpdate(data: ConsoleLog[]) {
-    this.consoleLogsContextProvider.setValue([
-      ...(this.consoleLogsContextProvider.value || []),
-      ...data
-    ])
-  }
-
-  #handleNetworkRequestsUpdate(data: NetworkRequest[]) {
-    this.networkRequestsContextProvider.setValue(
-      mergeNetworkRequests(
-        this.networkRequestsContextProvider.value || [],
-        data
-      )
-    )
-  }
-
   #handleMetadataUpdate(data: Metadata) {
     const { bySession, currentSessionId, active } = mergeSessionMetadata(
       {
@@ -499,14 +510,6 @@ export class DataManagerController implements ReactiveController {
     this.#currentSessionId = currentSessionId
     this.metadataBySessionContextProvider.setValue(bySession)
     this.metadataContextProvider.setValue(active)
-  }
-
-  #handleSourcesUpdate(data: Record<string, string>) {
-    const merged = {
-      ...(this.sourcesContextProvider.value || {}),
-      ...data
-    }
-    this.sourcesContextProvider.setValue(merged)
   }
 
   #handleSuitesUpdate(data: unknown) {
@@ -557,6 +560,7 @@ export class DataManagerController implements ReactiveController {
       cacheTrace(traceFile)
     }
     archivedResources.clear()
+    this.#sessions.clear()
     this.mutationsContextProvider.setValue(
       traceFile.mutations as TraceMutation[]
     )

@@ -763,6 +763,123 @@ describe('DataManagerController', () => {
     })
   })
 
+  describe('sessions on one worker', () => {
+    function tagged(
+      socket: FakeSocket,
+      scope: WsMessageScope,
+      data: unknown,
+      sessionId?: string
+    ) {
+      socket.deliverRaw(JSON.stringify({ scope, data, sessionId }))
+    }
+
+    it('keeps untagged frames in one stream, as before', async () => {
+      const { manager, deliver } = await boot()
+      deliver('commands', [command({ command: 'url', timestamp: RUN_START })])
+      deliver('consoleLogs', [{ type: 'log', args: ['x'] }])
+      expect(manager.commandsContextProvider.value).toHaveLength(1)
+      expect(manager.consoleLogsContextProvider.value).toHaveLength(1)
+    })
+
+    it('separates tagged sessions and shows the latest by default', async () => {
+      const { manager, socket } = await boot()
+      tagged(
+        socket!,
+        'commands',
+        [command({ command: 'a', timestamp: 1 })],
+        'A'
+      )
+      tagged(
+        socket!,
+        'commands',
+        [command({ command: 'b', timestamp: 2 })],
+        'B'
+      )
+      expect(
+        manager.commandsContextProvider.value?.map((c) => c.command)
+      ).toEqual(['b'])
+    })
+
+    it('swaps every published stream when the selection changes', async () => {
+      const { manager, socket } = await boot()
+      for (const [id, name] of [
+        ['A', 'a'],
+        ['B', 'b']
+      ]) {
+        tagged(
+          socket!,
+          'commands',
+          [command({ command: name, timestamp: 1 })],
+          id
+        )
+        tagged(socket!, 'mutations', [{ type: name, timestamp: 1 }], id)
+        tagged(socket!, 'consoleLogs', [{ type: 'log', args: [name] }], id)
+        tagged(
+          socket!,
+          'networkRequests',
+          [{ id: name, url: 'https://x/' + name }],
+          id
+        )
+      }
+      manager.setSelectedSession('A')
+      expect(manager.commandsContextProvider.value?.[0].command).toBe('a')
+      expect(manager.mutationsContextProvider.value).toHaveLength(1)
+      expect(manager.consoleLogsContextProvider.value?.[0].args).toEqual(['a'])
+      expect(manager.networkRequestsContextProvider.value?.[0].id).toBe('a')
+
+      manager.setSelectedSession('B')
+      expect(manager.commandsContextProvider.value?.[0].command).toBe('b')
+      expect(manager.networkRequestsContextProvider.value?.[0].id).toBe('b')
+    })
+
+    it('replaces a command inside its own session only', async () => {
+      const { manager, socket } = await boot()
+      tagged(
+        socket!,
+        'commands',
+        [command({ command: 'a', timestamp: 1 })],
+        'A'
+      )
+      tagged(
+        socket!,
+        'commands',
+        [command({ command: 'b', timestamp: 1 })],
+        'B'
+      )
+      tagged(
+        socket!,
+        WS_SCOPE.replaceCommand,
+        { oldTimestamp: 1, command: command({ command: 'a2', timestamp: 1 }) },
+        'A'
+      )
+      manager.setSelectedSession('A')
+      expect(manager.commandsContextProvider.value?.[0].command).toBe('a2')
+      manager.setSelectedSession('B')
+      expect(manager.commandsContextProvider.value?.[0].command).toBe('b')
+    })
+
+    it('clears every session on a run reset', async () => {
+      const { manager, socket, deliver } = await boot()
+      tagged(
+        socket!,
+        'commands',
+        [command({ command: 'a', timestamp: 1 })],
+        'A'
+      )
+      tagged(
+        socket!,
+        'commands',
+        [command({ command: 'b', timestamp: 1 })],
+        'B'
+      )
+      deliver(WS_SCOPE.clearExecutionData, { runStart: true })
+      manager.setSelectedSession('A')
+      expect(manager.commandsContextProvider.value).toEqual([])
+      manager.setSelectedSession('B')
+      expect(manager.commandsContextProvider.value).toEqual([])
+    })
+  })
+
   describe('the suite tree', () => {
     it('publishes one entry per root suite, keyed by uid', async () => {
       const { manager, deliver } = await boot()

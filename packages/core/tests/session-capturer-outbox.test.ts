@@ -56,6 +56,10 @@ vi.mock('ws', () => ({ WebSocket: FakeSocket }))
 
 class TestSessionCapturer extends SessionCapturerBase {
   drops: string[] = []
+  patch() {
+    this.patchConsole()
+    this.patchStreams()
+  }
   protected override onUpstreamDrop(event: string): void {
     this.drops.push(event)
   }
@@ -167,5 +171,58 @@ describe('a socket that never opens', () => {
     // Released, so a later open cannot replay a dashboard that already gave up.
     socket.open()
     expect(socket.sent).toHaveLength(0)
+  })
+})
+
+describe('a session-tagged frame', () => {
+  const frames = (s: FakeSocketLike) => s.sent.map((raw) => JSON.parse(raw))
+
+  it('carries its sessionId only for session scopes', () => {
+    capturer.sessionId = 's1'
+    socket.open()
+    capturer.sendUpstream('commands', [])
+    capturer.sendUpstream('suites', {})
+    expect(frames(socket)).toEqual([
+      { scope: 'commands', data: [], sessionId: 's1' },
+      { scope: 'suites', data: {} }
+    ])
+  })
+
+  it('keeps its sessionId through the connecting buffer', () => {
+    capturer.sendUpstream('commands', [], 'a')
+    capturer.sendUpstream('mutations', [], 'b')
+    socket.open()
+    expect(frames(socket).map((f) => f.sessionId)).toEqual(['a', 'b'])
+  })
+})
+
+describe('a capturer with an upstream', () => {
+  it('opens no socket, forwards with its own sessionId and leaves the primary open', async () => {
+    socket.open()
+    const secondary = new TestSessionCapturer({
+      upstream: capturer,
+      sessionId: 'second',
+      hostname: 'localhost',
+      port: 1234
+    })
+    expect(sockets).toHaveLength(1)
+    expect(secondary.isConnected()).toBe(true)
+
+    secondary.sendUpstream('commands', [])
+    expect(JSON.parse(socket.sent[0])).toEqual({
+      scope: 'commands',
+      data: [],
+      sessionId: 'second'
+    })
+
+    await secondary.closeWebSocket()
+    expect(socket.readyState).toBe(1)
+  })
+
+  it('does not patch the console', () => {
+    const original = console.log
+    const secondary = new TestSessionCapturer({ upstream: capturer })
+    secondary.patch()
+    expect(console.log).toBe(original)
   })
 })

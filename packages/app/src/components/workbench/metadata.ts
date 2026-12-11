@@ -1,14 +1,16 @@
 import { Element } from '@core/element'
 import { html, css, nothing, type TemplateResult } from 'lit'
-import { customElement, state } from 'lit/decorators.js'
+import { customElement } from 'lit/decorators.js'
 import { consume } from '@lit/context'
 
 import { deviceLabel } from '@wdio/devtools-shared'
 import type { Metadata, MetadataBySession } from '@wdio/devtools-shared'
 import {
   metadataContext,
-  metadataBySessionContext
+  metadataBySessionContext,
+  selectedSessionContext
 } from '../../controller/context.js'
+import { SESSION_SELECT_EVENT } from '../../controller/constants.js'
 import { PENDING_SESSION_KEY } from '../../controller/contextUpdates.js'
 import { compactSelectStyles } from '../shared-styles.js'
 
@@ -29,8 +31,8 @@ export class DevtoolsMetadata extends Element {
   metadataBySession: MetadataBySession | undefined = undefined
 
   /** sessionId the user picked in the dropdown; falls back to the latest. */
-  @state()
-  private selectedSessionId?: string
+  @consume({ context: selectedSessionContext, subscribe: true })
+  selectedSessionId: string | undefined = undefined
 
   /** Section labels the user has collapsed. */
   #collapsed = new Set<string>()
@@ -278,7 +280,8 @@ export class DevtoolsMetadata extends Element {
     } catch {
       /* non-URL value — fall back to just the index */
     }
-    return host ? `Session ${index + 1} · ${host}` : `Session ${index + 1}`
+    const name = meta.instanceName || `Session ${index + 1}`
+    return host ? `${name} · ${host}` : name
   }
 
   #renderSessionSelect(sessions: Array<[string, Metadata]>) {
@@ -291,7 +294,13 @@ export class DevtoolsMetadata extends Element {
         class="compact-select session-select"
         .value=${selectedKey ?? ''}
         @change=${(e: Event) => {
-          this.selectedSessionId = (e.target as HTMLSelectElement).value
+          this.dispatchEvent(
+            new CustomEvent<string>(SESSION_SELECT_EVENT, {
+              detail: (e.target as HTMLSelectElement).value,
+              bubbles: true,
+              composed: true
+            })
+          )
         }}
       >
         ${sessions.map(

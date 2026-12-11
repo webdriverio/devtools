@@ -544,6 +544,9 @@
             "testrunner"
           ]
         },
+        "instanceName": {
+          "type": "string"
+        },
         "url": {
           "type": "string"
         },

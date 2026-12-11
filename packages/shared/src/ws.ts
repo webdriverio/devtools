@@ -54,6 +54,8 @@ export interface TestStoppedWsPayload {
 /** Discriminated-union envelope for every message that crosses the WS. */
 export interface SocketMessage<T extends WsMessageScope = WsMessageScope> {
   scope: T
+  /** The browser session a frame belongs to; set only for {@link SESSION_SCOPES}. Absent from older adapters, whose frames belong to one implicit session. */
+  sessionId?: string
   data: T extends keyof TraceLog
     ? TraceLog[T]
     : T extends 'clearExecutionData'
@@ -69,6 +71,26 @@ export interface SocketMessage<T extends WsMessageScope = WsMessageScope> {
               : T extends typeof WS_SCOPE.replayStrict
                 ? StrictReplayReport
                 : unknown
+}
+
+/** Scopes whose frames belong to one browser session; the rest are worker-level. */
+export const SESSION_SCOPES = [
+  'commands',
+  'replaceCommand',
+  'sources',
+  'consoleLogs',
+  'orderEvents',
+  'logs',
+  'mutations',
+  'networkRequests',
+  'metadata',
+  'screencast'
+] as const satisfies readonly WsMessageScope[]
+
+export type SessionScope = (typeof SESSION_SCOPES)[number]
+
+export function isSessionScope(scope: string): scope is SessionScope {
+  return (SESSION_SCOPES as readonly string[]).includes(scope)
 }
 
 /** Payload type for a given WS scope. Inverse of `SocketMessage<T>['data']` —

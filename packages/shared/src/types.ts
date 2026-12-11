@@ -548,6 +548,8 @@ export interface RunnerOptions {
 
 export interface Metadata {
   type: TraceType
+  /** WDIO multiremote instance name this session belongs to. */
+  instanceName?: string
   url?: string
   options?: unknown
   capabilities?: unknown

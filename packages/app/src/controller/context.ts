@@ -47,6 +47,10 @@ export const activeRerunContext = createContext<string | undefined>(
 export const baselineContext = createContext<Map<string, PreservedAttempt>>(
   Symbol('baselineContext')
 )
+/** The browser session the workbench shows when a worker drives several; undefined follows the latest. */
+export const selectedSessionContext = createContext<string | undefined>(
+  Symbol('selectedSessionContext')
+)
 export const selectedTestUidContext = createContext<string | undefined>(
   Symbol('selectedTestUidContext')
 )
