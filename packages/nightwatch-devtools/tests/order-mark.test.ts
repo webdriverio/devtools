@@ -86,7 +86,11 @@ afterEach(() => {
 /** An ordered replay running in this process, with the scheduler calls it gets; the scheduler itself is core's, tested there. */
 function replaying() {
   const ordered = {
-    beforeCommand: vi.fn(async (_command: string) => {}),
+    beforeCommand: vi.fn(
+      async (_command: string, onPlaced?: () => Promise<void>) => {
+        await onPlaced?.()
+      }
+    ),
     whileWaiting: vi.fn(async () => {}),
     passThrough: vi.fn((_on: boolean) => {}),
     releaseHeld: vi.fn()
@@ -155,8 +159,9 @@ describe('markBeforeCommand in an ordered replay', () => {
   it('releases the recorded events in the queue just before the command, and reads no mark when not recording', async () => {
     const ordered = replaying()
     const steps: string[] = []
-    ordered.beforeCommand.mockImplementation(async (command) => {
+    ordered.beforeCommand.mockImplementation(async (command, onPlaced) => {
       steps.push(`release before ${command}`)
+      await onPlaced?.()
     })
     const { browser, run } = queuedBrowser()
     markBeforeCommand(browser, pending(), PAGE)
@@ -170,8 +175,9 @@ describe('markBeforeCommand in an ordered replay', () => {
     const ordered = replaying()
     configureOrderRecording(true)
     const steps: string[] = []
-    ordered.beforeCommand.mockImplementation(async () => {
+    ordered.beforeCommand.mockImplementation(async (_command, onPlaced) => {
       steps.push('release')
+      await onPlaced?.()
     })
     ordered.whileWaiting.mockImplementation(async () => {
       steps.push('release while waiting')
@@ -188,7 +194,10 @@ describe('markBeforeCommand in an ordered replay', () => {
       PAGE
     )
     await run(() => undefined)
-    expect(ordered.beforeCommand).toHaveBeenCalledWith('waitForElementVisible')
+    expect(ordered.beforeCommand).toHaveBeenCalledWith(
+      'waitForElementVisible',
+      expect.any(Function)
+    )
     expect(steps).toEqual(['release', 'mark', 'release while waiting'])
   })
 
@@ -196,9 +205,10 @@ describe('markBeforeCommand in an ordered replay', () => {
     const ordered = replaying()
     const steps: string[] = []
     let released = 0
-    ordered.beforeCommand.mockImplementation(async (command) => {
+    ordered.beforeCommand.mockImplementation(async (command, onPlaced) => {
       steps.push(`release before ${command}`)
       released = Date.now()
+      await onPlaced?.()
     })
     let whileWaitingAt = 0
     ordered.whileWaiting.mockImplementation(async () => {
@@ -233,7 +243,10 @@ describe('a placed command row start', () => {
         await new Promise((resolve) => setTimeout(resolve, 20))
         placedAt = Date.now()
       }
-      ordered?.beforeCommand.mockImplementation(settle)
+      ordered?.beforeCommand.mockImplementation(async (_command, onPlaced) => {
+        await settle()
+        await onPlaced?.()
+      })
       webdriverExecute.mockImplementation(async () => {
         await settle()
         return MARK

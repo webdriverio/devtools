@@ -145,6 +145,8 @@ export interface CapturedCommand {
   selector?: string
   /** With recordOrder: the page's mark just before the command's first request, which places it among the page's events. */
   pageSeq?: PageSeq
+  /** With recordOrder, on a command that waited on the page: the page's mark when it returned. */
+  pageSeqEnd?: PageSeq
 }
 
 /** One user command's place in the page order: filled, or waited for in an ordered replay, before its first request. */
@@ -153,6 +155,8 @@ export interface OrderSlot {
   command: string
   claimed: boolean
   pageSeq?: PageSeq
+  /** On a command that waited on the page: the mark read when it returned (`CommandLog.pageSeqEnd`). */
+  pageSeqEnd?: PageSeq
   /** When the place was taken (the mark read, or an ordered replay's release done): the command's row starts there,
    *  so the events placed before it end before its row, in the recorded run and the replay alike. */
   placedAt?: number

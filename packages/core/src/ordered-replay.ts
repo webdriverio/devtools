@@ -163,7 +163,11 @@ export class OrderedReplay {
   }
 
   /** Before a top-level command: releases what the recording's page saw before this command started. */
-  beforeCommand(command: string): Promise<void> {
+  beforeCommand(
+    command: string,
+    /** Called once the command's own place is reached, before what an input command's own input follows. */
+    onPlaced?: () => Promise<void>
+  ): Promise<void> {
     const at = this.#commands
       .slice(this.#commandAt, this.#commandAt + COMMAND_LOOKAHEAD)
       .findIndex((recorded) => recorded.command === command)
@@ -173,14 +177,17 @@ export class OrderedReplay {
     }
     const index = this.#commandAt + at
     this.#commandAt = index + 1
-    const place = this.#commands[index].pageSeq
-    this.#windowEnd = this.#commands[index + 1]?.pageSeq ?? {
+    const { pageSeq: place, until } = this.#commands[index]
+    const next = this.#commands[index + 1]?.pageSeq ?? {
       doc: place.doc,
       seq: Number.POSITIVE_INFINITY
     }
+    // A command that waited on the page recorded where it returned: what came after that is the next command's.
+    this.#windowEnd = until && compareOrderPlace(until, next) < 0 ? until : next
     const end = this.#windowEnd
     return this.#serially(async () => {
       await this.#releaseThrough(place, false)
+      await onPlaced?.()
       if (isInputDispatchingCommand(command) && this.#inputBefore(end)) {
         await this.#releaseReadyBefore(end)
       }

@@ -77,6 +77,9 @@ export function orderEventTime(event: Pick<OrderEvent, 'doc' | 't'>): number {
 export interface OrderedCommand {
   command: string
   pageSeq: PageSeq
+  /** Where the page was when a command that waited on it returned (`CommandLog.pageSeqEnd`): what the replay releases
+   *  while it waits ends there, rather than at the next command's place. */
+  until?: PageSeq
 }
 
 /** What an ordered replay follows: the events the preserved test's pages saw and its commands, in recorded order. */

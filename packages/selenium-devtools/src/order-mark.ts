@@ -111,6 +111,40 @@ function commandName(command: unknown): string {
   return typeof name === 'string' ? name : ''
 }
 
+/** Places a user command's first request in the page's order, sends it, and, for a command that waited on the page,
+ *  notes where the page was when it returned. */
+function sendInPlace(
+  driver: SeleniumDriverLike,
+  command: unknown,
+  slot: OrderSlot,
+  readMark: (driver: SeleniumDriverLike) => Promise<PageSeq | undefined>,
+  original: (this: SeleniumDriverLike, command: unknown) => Promise<unknown>
+): Promise<unknown> {
+  const waits = waitsOnPage(driver, command)
+  const found = elementsFound(command)
+  const place = () => placeCommand(slot.command, waits, () => readMark(driver))
+  const placed = found
+    ? found.then(
+        place,
+        // The command fails on its own when its element is not found.
+        () => undefined
+      )
+    : place()
+  return placed
+    .then((taken) => {
+      slot.pageSeq = taken?.pageSeq
+      slot.placedAt = taken?.placedAt
+      return original.call(driver, command)
+    })
+    .then(async (result) => {
+      // Where the page was when a command that waited on it returned: a replay releases only through there.
+      if (waits && recordsOrder()) {
+        slot.pageSeqEnd = await readMark(driver)
+      }
+      return result
+    })
+}
+
 /** Wraps `WebDriver.execute`, every command's path to the driver; only a user command's first request claims its slot, so the mark's own script passes through. */
 export function patchExecuteForOrder(
   driverProto: Patchable,
@@ -137,26 +171,9 @@ export function patchExecuteForOrder(
     if (!marksCommand(commandName(command))) {
       return original.call(this, command)
     }
-    const found = elementsFound(command)
-    const placed = found
-      ? found.then(
-          () =>
-            placeCommand(slot.command, waitsOnPage(this, command), () =>
-              readMark(this)
-            ),
-          // The command fails on its own when its element is not found.
-          () => undefined
-        )
-      : placeCommand(slot.command, waitsOnPage(this, command), () =>
-          readMark(this)
-        )
-    return placed
-      .then((place) => {
-        slot.pageSeq = place?.pageSeq
-        slot.placedAt = place?.placedAt
-        return original.call(this, command)
-      })
-      .finally(() => afterOrderedCommand(slot.command))
+    return sendInPlace(this, command, slot, readMark, original).finally(() =>
+      afterOrderedCommand(slot.command)
+    )
   }
   driverProto.execute = Object.assign(orderedExecute, {
     [PATCHED_SYMBOL]: true

@@ -20,7 +20,9 @@ export const PAGE_SCRIPT_COMMANDS: ReadonlySet<string> = new Set([
  */
 export async function beforeOrderedCommand(
   command: string,
-  waits = false
+  waits = false,
+  /** Called once the command's own place is reached; see `OrderedReplay.beforeCommand`. */
+  onPlaced?: () => Promise<void>
 ): Promise<void> {
   const ordered = orderedReplay()
   if (!ordered) {
@@ -28,7 +30,9 @@ export async function beforeOrderedCommand(
   }
   // A script the adapter saw no end of (`afterOrderedCommand`) ends when the next command starts.
   ordered.passThrough(false)
-  await ordered.beforeCommand(command)
+  await (onPlaced
+    ? ordered.beforeCommand(command, onPlaced)
+    : ordered.beforeCommand(command))
   if (waits) {
     await ordered.whileWaiting()
   }
@@ -56,13 +60,18 @@ export async function placeCommand(
   waits: boolean,
   readMark: () => Promise<PageSeq | undefined>
 ): Promise<CommandPlace> {
-  await beforeOrderedCommand(command)
-  const pageSeq = recordsOrder() ? await readMark() : undefined
-  const placedAt = Date.now()
-  if (waits) {
-    await orderedReplay()?.whileWaiting()
+  let place: CommandPlace | undefined
+  const atPlace = async () => {
+    const pageSeq = recordsOrder() ? await readMark() : undefined
+    place = { pageSeq, placedAt: Date.now() }
   }
-  return { pageSeq, placedAt }
+  // Placed between the events before the command and what came after its place, such as what preceded its input.
+  await beforeOrderedCommand(command, waits, atPlace)
+  if (!place) {
+    // No ordered replay, or a command its recording did not place.
+    await atPlace()
+  }
+  return place!
 }
 
 /** A test script the recording places nowhere starts: its page's requests are answered at once until it ends. */

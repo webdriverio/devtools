@@ -29,6 +29,10 @@ function applyCapturedFields(
   if (cmd.pageSeq) {
     entry.pageSeq = cmd.pageSeq
   }
+  // The last attempt's end: a retried or polled row waited on the page until its last attempt returned.
+  if (cmd.pageSeqEnd) {
+    entry.pageSeqEnd = cmd.pageSeqEnd
+  }
   if (attempt) {
     entry.attempt = attempt
   }

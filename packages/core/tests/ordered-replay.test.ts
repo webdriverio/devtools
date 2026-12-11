@@ -344,6 +344,65 @@ describe('OrderedReplay', () => {
     expect(sent).toEqual(['answer /settings', 'answer /user'])
   })
 
+  it('releases while a command waits only through where the recorded command returned', async () => {
+    // A lookup that waited for /settings, then a timer the recording saw only after the lookup had returned.
+    const replay = new OrderedReplay(
+      {
+        events: [answer(1, SETTINGS), timer(2, 0)],
+        commands: [
+          {
+            command: 'findElement',
+            pageSeq: { doc: DOC, seq: 0 },
+            until: { doc: DOC, seq: 1 }
+          },
+          { command: 'getText', pageSeq: { doc: DOC, seq: 2 } }
+        ]
+      },
+      log
+    )
+    const { page, steps } = fakePage()
+    await replay.armPage(page)
+    replay.hold(held(SETTINGS, []))
+
+    await replay.beforeCommand('findElement')
+    await replay.whileWaiting()
+    expect(steps).toEqual([
+      'expect answer /settings',
+      'settle answer /settings'
+    ])
+    await replay.beforeCommand('getText')
+    expect(steps.slice(2)).toEqual(['fire timer'])
+  })
+
+  it("calls back at an input command's place, before what preceded its input, which came in while it ran", async () => {
+    const replay = new OrderedReplay(
+      {
+        events: [timer(1, 0), answer(2, USER), answer(3, SETTINGS), click(4)],
+        commands: [
+          { command: 'click', pageSeq: { doc: DOC, seq: 2 } },
+          { command: 'getText', pageSeq: { doc: DOC, seq: 4 } }
+        ]
+      },
+      log
+    )
+    const { page, steps } = fakePage()
+    await replay.armPage(page)
+    replay.hold(held(USER, []))
+    replay.hold(held(SETTINGS, []))
+
+    await replay.beforeCommand('click', async () => {
+      steps.push('placed')
+    })
+    expect(steps).toEqual([
+      'fire timer',
+      'expect answer /user',
+      'settle answer /user',
+      'placed',
+      'expect answer /settings',
+      'settle answer /settings'
+    ])
+  })
+
   it('answers each call to one URL as the call the recording released, whatever order they were made in', async () => {
     const second: OrderEvent = { ...answer(1, USER), call: 1 }
     const first: OrderEvent = { ...answer(2, USER), seq: 2, call: 0 }

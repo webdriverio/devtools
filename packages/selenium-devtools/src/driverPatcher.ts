@@ -161,6 +161,7 @@ function makeSettle(
       // Filled before the command's first request left, so it is read here, at settle.
       ...(slot?.pageSeq ? { pageSeq: slot.pageSeq } : {}),
       ...(slot?.placedAt ? { startTime: slot.placedAt } : {}),
+      ...(slot?.pageSeqEnd ? { pageSeqEnd: slot.pageSeqEnd } : {}),
       result: error ? undefined : safeSerialize(result),
       rawResult: error ? undefined : result,
       error,

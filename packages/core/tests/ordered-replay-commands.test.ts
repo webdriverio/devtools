@@ -16,9 +16,12 @@ function replay() {
   const calls: string[] = []
   const ordered = {
     passThrough: vi.fn((on: boolean) => calls.push(`passThrough ${on}`)),
-    beforeCommand: vi.fn(async (command: string) => {
-      calls.push(`before ${command}`)
-    }),
+    beforeCommand: vi.fn(
+      async (command: string, onPlaced?: () => Promise<void>) => {
+        calls.push(`before ${command}`)
+        await onPlaced?.()
+      }
+    ),
     whileWaiting: vi.fn(async () => {
       calls.push('while waiting')
     }),

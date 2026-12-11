@@ -73,7 +73,11 @@ afterEach(() => {
 /** An ordered replay running in this process, with the scheduler calls it gets; the scheduler itself is core's, tested there. */
 function replaying() {
   const ordered = {
-    beforeCommand: vi.fn(async (_command: string) => {}),
+    beforeCommand: vi.fn(
+      async (_command: string, onPlaced?: () => Promise<void>) => {
+        await onPlaced?.()
+      }
+    ),
     whileWaiting: vi.fn(async () => {}),
     passThrough: vi.fn((_on: boolean) => {}),
     releaseHeld: vi.fn()
@@ -99,8 +103,9 @@ describe('patchExecuteForOrder in an ordered replay', () => {
   it("releases the recorded events before the command's first request, under the command's own name, and reads no mark when not recording", async () => {
     const ordered = replaying()
     const order: string[] = []
-    ordered.beforeCommand.mockImplementation(async (command) => {
+    ordered.beforeCommand.mockImplementation(async (command, onPlaced) => {
       order.push(`release before ${command}`)
+      await onPlaced?.()
     })
     const { driver, sent, readMark } = orderedDriver()
     await inOrderSlot(newOrderSlot('click'), async () => {
@@ -115,8 +120,9 @@ describe('patchExecuteForOrder in an ordered replay', () => {
     const ordered = replaying()
     configureOrderRecording(true)
     const order: string[] = []
-    ordered.beforeCommand.mockImplementation(async () => {
+    ordered.beforeCommand.mockImplementation(async (_command, onPlaced) => {
       order.push('release')
+      await onPlaced?.()
     })
     const { driver } = orderedDriver(
       vi.fn<ReadMark>(async () => {
@@ -133,8 +139,9 @@ describe('patchExecuteForOrder in an ordered replay', () => {
   it('places a driver.wait poll at its own release, then gives it what the page saw while it polled', async () => {
     const ordered = replaying()
     const order: string[] = []
-    ordered.beforeCommand.mockImplementation(async (command) => {
+    ordered.beforeCommand.mockImplementation(async (command, onPlaced) => {
       order.push(`release before ${command}`)
+      await onPlaced?.()
     })
     ordered.whileWaiting.mockImplementation(async () => {
       order.push('release while waiting')
@@ -175,6 +182,22 @@ describe('patchExecuteForOrder in an ordered replay', () => {
     await setImplicit(0)
     await find()
     expect(ordered.whileWaiting).toHaveBeenCalledTimes(1)
+  })
+
+  it('reads where the page was when a command that waited on it returned, and not after any other', async () => {
+    configureOrderRecording(true)
+    const marks = [MARK, { doc: MARK.doc, seq: 9 }]
+    const { driver } = orderedDriver(vi.fn<ReadMark>(async () => marks.shift()))
+    vi.mocked(inWaitPoll).mockReturnValue(true)
+    const poll = newOrderSlot('isEnabled')
+    await inOrderSlot(poll, () => driver.execute(named('isElementEnabled')))
+    vi.mocked(inWaitPoll).mockReturnValue(false)
+    expect(poll?.pageSeq).toEqual(MARK)
+    expect(poll?.pageSeqEnd).toEqual({ doc: MARK.doc, seq: 9 })
+
+    const click = newOrderSlot('click')
+    await inOrderSlot(click, () => driver.execute(named('clickElement')))
+    expect(click?.pageSeqEnd).toBeUndefined()
   })
 
   it("answers a test script's page requests at once until the script ends, even when it fails", async () => {
@@ -362,7 +385,10 @@ describe('makeWrappedMethod with recordOrder', () => {
         await new Promise((resolve) => setTimeout(resolve, 20))
         placedAt = Date.now()
       }
-      ordered?.beforeCommand.mockImplementation(settle)
+      ordered?.beforeCommand.mockImplementation(async (_command, onPlaced) => {
+        await settle()
+        await onPlaced?.()
+      })
       const { driver, click, onCommand } = wrappedClick(
         vi.fn<ReadMark>(async () => {
           await settle()
