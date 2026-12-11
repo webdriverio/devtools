@@ -31,6 +31,40 @@ describe('rerunVerdict', () => {
     )
   })
 
+  it('reads a live failure on other data as the data, not a broken test', () => {
+    const baselineError = {
+      message:
+        'Expect $(`#user_value`) to have text\n\nExpected: /^.{6,}$/\nReceived: "1223"'
+    }
+    const liveOnOtherData: RerunOutcome = {
+      ...failed,
+      message:
+        'Expect $(`#user_value`) to have text\n\nExpected: /^.{6,}$/\nReceived: "erik"'
+    }
+    expect(
+      rerunVerdict(
+        { replayed: failed, live: liveOnOtherData },
+        'failed',
+        false,
+        baselineError
+      )
+    ).toBe(
+      'Failed when replayed and live, but live received "erik" where the baseline received "1223": the data differs between runs, so this failure follows the data. Rerun live again to see it pass.'
+    )
+    // The same value both times is the same failure.
+    expect(
+      rerunVerdict(
+        {
+          replayed: failed,
+          live: { ...failed, message: baselineError.message }
+        },
+        'failed',
+        false,
+        baselineError
+      )
+    ).toBe('Failed when replayed and live: the test or app is broken.')
+  })
+
   it('names Rerun live when only a replay has finished', () => {
     expect(rerunVerdict({ replayed: failed }, 'failed')).toBe(
       'Failed when replayed. Rerun live to see whether the recorded data caused it.'

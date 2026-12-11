@@ -364,9 +364,13 @@ class ReplayResponse(_ReplayResponseRequired, total=False):
     pageLoad: bool
 
 
-class RerunOutcome(TypedDict):
+class _RerunOutcomeRequired(TypedDict):
     status: Literal['passed', 'failed']
     finishedAt: float
+
+
+class RerunOutcome(_RerunOutcomeRequired, total=False):
+    message: str
 
 
 class RerunOutcomes(TypedDict, total=False):

@@ -1253,6 +1253,9 @@
         },
         "finishedAt": {
           "type": "number"
+        },
+        "message": {
+          "type": "string"
         }
       },
       "required": [

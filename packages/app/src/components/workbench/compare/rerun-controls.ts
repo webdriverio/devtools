@@ -82,7 +82,8 @@ export function renderRerunBar(
   const verdict = rerunVerdict(
     baseline.rerunOutcomes,
     baseline.test.state,
-    inOrder
+    inOrder,
+    baseline.test.error
   )
   const pageOrder = describePageOrder(baseline.orderEvents)
   const whose = baseline.test.state === 'failed' ? "Failed run's" : "Baseline's"
