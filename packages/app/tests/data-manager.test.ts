@@ -752,6 +752,22 @@ describe('DataManagerController', () => {
       expect(manager.metadataContextProvider.value?.testEnv).toBe('chrome')
     })
 
+    it('files a session-less frame under its envelope session, not the last one seen', async () => {
+      const { manager, socket } = await boot()
+      const send = (data: unknown, sessionId: string) =>
+        socket!.deliverRaw(
+          JSON.stringify({ scope: 'metadata', data, sessionId })
+        )
+
+      send({ sessionId: 'A', testEnv: 'chrome' }, 'A')
+      send({ sessionId: 'B', testEnv: 'firefox' }, 'B')
+      send({ url: LOGIN_URL }, 'A')
+
+      const bySession = manager.metadataBySessionContextProvider.value ?? {}
+      expect(bySession.A?.url).toBe(LOGIN_URL)
+      expect(bySession.B?.url).toBeUndefined()
+    })
+
     it('exposes the capture type of the active session', async () => {
       const { manager, deliver } = await boot()
 
@@ -798,6 +814,56 @@ describe('DataManagerController', () => {
       expect(
         manager.commandsContextProvider.value?.map((c) => c.command)
       ).toEqual(['b'])
+    })
+
+    it('shows the session the metadata dropdown shows when nothing is selected', async () => {
+      const { manager, socket } = await boot()
+      tagged(socket!, 'metadata', { sessionId: 'A' }, 'A')
+      tagged(socket!, 'metadata', { sessionId: 'B' }, 'B')
+      tagged(
+        socket!,
+        'commands',
+        [command({ command: 'b', timestamp: 1 })],
+        'B'
+      )
+      tagged(
+        socket!,
+        'commands',
+        [command({ command: 'a', timestamp: 1 })],
+        'A'
+      )
+      tagged(
+        socket!,
+        'commands',
+        [command({ command: 'c', timestamp: 1 })],
+        'C'
+      )
+      expect(
+        manager.commandsContextProvider.value?.map((c) => c.command)
+      ).toEqual(['b'])
+    })
+
+    it("shows an instance's bucket for its post-reload session", async () => {
+      const { manager, socket } = await boot()
+      tagged(socket!, 'metadata', { sessionId: 'A', instanceName: 'a' }, 'A')
+      tagged(socket!, 'metadata', { sessionId: 'B', instanceName: 'b' }, 'B')
+      tagged(
+        socket!,
+        'commands',
+        [command({ command: 'a', timestamp: 1 })],
+        'A'
+      )
+      tagged(
+        socket!,
+        'commands',
+        [command({ command: 'b', timestamp: 1 })],
+        'B'
+      )
+      tagged(socket!, 'metadata', { sessionId: 'A2', instanceName: 'a' }, 'A')
+      manager.setSelectedSession('A2')
+      expect(
+        manager.commandsContextProvider.value?.map((c) => c.command)
+      ).toEqual(['a'])
     })
 
     it('swaps every published stream when the selection changes', async () => {

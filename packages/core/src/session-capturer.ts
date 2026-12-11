@@ -253,13 +253,14 @@ export abstract class SessionCapturerBase {
    * runner. Subclasses that want diagnostics on drop or error override
    * {@link onUpstreamDrop}.
    */
-  sendUpstream(
-    event: string,
-    data: unknown,
-    sessionId: string | undefined = this.sessionId
-  ): void {
+  sendUpstream(event: string, data: unknown): void {
+    this.#send(event, data, this.sessionId)
+  }
+
+  // An explicit undefined means "untagged": a default parameter would stamp the receiver's id on it.
+  #send(event: string, data: unknown, sessionId: string | undefined): void {
     if (this.#upstream) {
-      this.#upstream.sendUpstream(event, data, sessionId)
+      this.#upstream.#send(event, data, sessionId)
       return
     }
     if (!this.ws) {
@@ -321,7 +322,7 @@ export abstract class SessionCapturerBase {
     const held = this.#held
     this.#held = []
     for (const { event, data, sessionId } of held) {
-      this.sendUpstream(event, data, sessionId)
+      this.#send(event, data, sessionId)
     }
   }
 
@@ -379,7 +380,7 @@ export abstract class SessionCapturerBase {
     const pending = this.#pending
     this.#pending = []
     for (const { event, data, sessionId } of pending) {
-      this.sendUpstream(event, data, sessionId)
+      this.#send(event, data, sessionId)
     }
   }
 

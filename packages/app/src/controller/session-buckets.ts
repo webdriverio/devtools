@@ -46,6 +46,10 @@ export class SessionBuckets {
     return data
   }
 
+  has(key: string): boolean {
+    return this.#buckets.has(key)
+  }
+
   get(key: string): SessionData {
     return this.#buckets.get(key) ?? emptySession()
   }
@@ -98,14 +102,17 @@ export class SessionBuckets {
     return [...this.#buckets.values()].some(hasData)
   }
 
-  /** The bucket to show: the selected session, else the default bucket once it has data, else the latest session. */
-  resolve(selected?: string): string {
+  /** The bucket to show: the selected session, else the default bucket once it has data, else the session the metadata dropdown falls back to, else the latest created. */
+  resolve(selected?: string, metadataKey?: string): string {
     if (selected !== undefined && this.#buckets.has(selected)) {
       return selected
     }
     const fallback = this.#buckets.get(DEFAULT_SESSION_KEY)
     if (fallback && hasData(fallback)) {
       return DEFAULT_SESSION_KEY
+    }
+    if (metadataKey !== undefined && this.#buckets.has(metadataKey)) {
+      return metadataKey
     }
     const sessions = [...this.#buckets.keys()].filter(
       (key) => key !== DEFAULT_SESSION_KEY

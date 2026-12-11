@@ -189,8 +189,10 @@ describe('a session-tagged frame', () => {
   })
 
   it('keeps its sessionId through the connecting buffer', () => {
-    capturer.sendUpstream('commands', [], 'a')
-    capturer.sendUpstream('mutations', [], 'b')
+    capturer.sessionId = 'a'
+    capturer.sendUpstream('commands', [])
+    capturer.sessionId = 'b'
+    capturer.sendUpstream('mutations', [])
     socket.open()
     expect(frames(socket).map((f) => f.sessionId)).toEqual(['a', 'b'])
   })
@@ -217,6 +219,30 @@ describe('a capturer with an upstream', () => {
 
     await secondary.closeWebSocket()
     expect(socket.readyState).toBe(1)
+  })
+
+  it("stamps the secondary's id on frames buffered or held before the socket opens", () => {
+    const secondary = new TestSessionCapturer({
+      upstream: capturer,
+      sessionId: 'second'
+    })
+    capturer.sessionId = 'first'
+    secondary.sendUpstream('commands', [])
+    capturer.sendUpstream('mutations', [])
+    capturer.sessionId = 'changed'
+    socket.open()
+    expect(socket.sent.map((raw) => JSON.parse(raw).sessionId)).toEqual([
+      'second',
+      'first'
+    ])
+  })
+
+  it("leaves a secondary with no sessionId untagged instead of borrowing the primary's", () => {
+    socket.open()
+    capturer.sessionId = 'first'
+    const secondary = new TestSessionCapturer({ upstream: capturer })
+    secondary.sendUpstream('commands', [])
+    expect(JSON.parse(socket.sent[0])).toEqual({ scope: 'commands', data: [] })
   })
 
   it('does not patch the console', () => {

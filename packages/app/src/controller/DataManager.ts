@@ -56,7 +56,7 @@ import {
 import { SessionBuckets, DEFAULT_SESSION_KEY } from './session-buckets.js'
 import { shouldResetForNewRun } from './run-detection.js'
 import type { SessionDataKind } from './session-buckets.js'
-import { mergeSessionMetadata } from './contextUpdates.js'
+import { PENDING_SESSION_KEY, mergeSessionMetadata } from './contextUpdates.js'
 
 export class DataManagerController implements ReactiveController {
   #ws?: WebSocket
@@ -157,9 +157,37 @@ export class DataManagerController implements ReactiveController {
     }
   }
 
+  /** The session the metadata dropdown shows with no selection, so the panes and the dropdown agree. */
+  #metadataFallbackKey(): string | undefined {
+    const keys = Object.keys(
+      this.metadataBySessionContextProvider.value ?? {}
+    ).filter((key) => key !== PENDING_SESSION_KEY)
+    return keys[keys.length - 1]
+  }
+
+  /** A reloaded multiremote instance's later session has metadata but no bucket: its frames keep the instance's first session id. */
+  #bucketKey(metadataKey: string | undefined): string | undefined {
+    if (metadataKey === undefined || this.#sessions.has(metadataKey)) {
+      return metadataKey
+    }
+    const bySession = this.metadataBySessionContextProvider.value ?? {}
+    const instanceName = bySession[metadataKey]?.instanceName
+    if (!instanceName) {
+      return metadataKey
+    }
+    return (
+      Object.keys(bySession).find(
+        (key) =>
+          bySession[key]?.instanceName === instanceName &&
+          this.#sessions.has(key)
+      ) ?? metadataKey
+    )
+  }
+
   #publish(kind?: SessionDataKind) {
     const key = this.#sessions.resolve(
-      this.selectedSessionContextProvider.value
+      this.#bucketKey(this.selectedSessionContextProvider.value),
+      this.#bucketKey(this.#metadataFallbackKey())
     )
     const all = key !== this.#publishedKey || !kind
     this.#publishedKey = key
@@ -426,7 +454,7 @@ export class DataManagerController implements ReactiveController {
       this.#sessions.addCommands(key, data as CommandLog[])
       this.#publish('commands')
     } else if (scope === 'metadata') {
-      this.#handleMetadataUpdate(data as Metadata)
+      this.#handleMetadataUpdate(data as Metadata, sessionId)
     } else if (scope === 'consoleLogs') {
       this.#sessions.addConsoleLogs(key, data as ConsoleLog[])
       this.#publish('consoleLogs')
@@ -499,13 +527,15 @@ export class DataManagerController implements ReactiveController {
     )
   }
 
-  #handleMetadataUpdate(data: Metadata) {
+  #handleMetadataUpdate(data: Metadata, envelopeSessionId?: string) {
     const { bySession, currentSessionId, active } = mergeSessionMetadata(
       {
         bySession: this.metadataBySessionContextProvider.value || {},
         currentSessionId: this.#currentSessionId
       },
-      data
+      data.sessionId || !envelopeSessionId
+        ? data
+        : { ...data, sessionId: envelopeSessionId }
     )
     this.#currentSessionId = currentSessionId
     this.metadataBySessionContextProvider.setValue(bySession)
