@@ -16,6 +16,7 @@ import { getCollectorSource, getDevtoolsApp } from './utils.js'
 import { DEFAULT_PORT } from './constants.js'
 import { testRunner } from './runner.js'
 import { baselineStore } from './baselineStore.js'
+import { replayOrder } from './baseline/replay-order.js'
 import { replayResponses } from './baseline/replay-responses.js'
 import { baselineSavedMessage } from './baseline/saved-message.js'
 import { createWorkerMessageHandler } from './worker-message-handler.js'
@@ -351,9 +352,11 @@ function registerBaselineRoutes(s: FastifyInstance): void {
       if (!attempt) {
         return reply.code(404).send({ error: 'No preserved run for this uid' })
       }
+      const order = replayOrder(attempt)
       const body: BaselineResponsesResponse = {
         testUid: attempt.testUid,
-        responses: replayResponses(attempt)
+        responses: replayResponses(attempt),
+        ...(order ? { order } : {})
       }
       return reply.send(body)
     }

@@ -477,6 +477,9 @@ export const compareStyles = css`
   }
   .net-answer-rank {
     font-size: 11px;
+    color: var(--vscode-descriptionForeground);
+  }
+  .net-answer-rank.moved {
     color: var(--vscode-errorForeground);
   }
   .net-cell.missing {

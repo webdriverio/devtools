@@ -55,5 +55,7 @@ export const WARM_RERUNS_SCOPE =
   'In live mode with one capability, a rerun of a Mocha or Jasmine test or suite runs in a browser session kept open for its spec file; Run all, Cucumber and multiremote reruns start a new browser. Turn it off with `warmReruns: false`.'
 export const COLD_RERUNS =
   'Every rerun starts the test command, its driver and a new browser.'
+export const ORDER_REPLAY_NEEDS_PLACEMENT =
+  'Replays the recorded responses, not their order: this adapter places its commands in the page order but does not hold them for an ordered replay yet.'
 export const PYTHON_NO_ORDER =
   'Not recorded: the Python collector source carries no `recordOrder` switch.'

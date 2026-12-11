@@ -28,7 +28,8 @@ export const config: WebdriverIO.Config = {
   waitforTimeout: 10000,
   connectionRetryTimeout: 120000,
   connectionRetryCount: 3,
-  services: [['devtools', { mode: 'live' as const }]],
+  // recordOrder: Replay network in Compare replays the answers in the order the preserved run saw them.
+  services: [['devtools', { mode: 'live' as const, recordOrder: true }]],
   framework: 'mocha',
   reporters: ['spec'],
   mochaOpts: {

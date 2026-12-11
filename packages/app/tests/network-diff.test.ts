@@ -370,12 +370,22 @@ describe('compareNetwork: the order fetch and XHR answers arrived in', () => {
     })
   })
 
-  it('marks nothing when the answers came in the same order', () => {
+  it('marks nothing when the answers came in the same order, and still ranks each answer', () => {
     const rows = compareNetwork(
       run(api('/user', 10, 30), api('/settings', 12, 90)),
       run(api('/user', 10, 50), api('/settings', 12, 60))
     )
     expect(rows.every((row) => row.differences.length === 0)).toBe(true)
+    const byKey = new Map(rows.map((row) => [row.key, row]))
+    // A replay that kept the failed run's order still says what that order was.
+    expect(byKey.get('GET /user')?.answerRank).toEqual({
+      baseline: 1,
+      latest: 1
+    })
+    expect(byKey.get('GET /settings')?.answerRank).toEqual({
+      baseline: 2,
+      latest: 2
+    })
   })
 
   it('leaves out requests page code does not await, such as a script', () => {

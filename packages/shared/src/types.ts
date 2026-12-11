@@ -752,6 +752,8 @@ export interface RerunOutcome {
   status: Extract<TestStatus, 'passed' | 'failed'>
   /** When the rerun's test ended, in ms since the epoch on the test runner's clock. */
   finishedAt: number
+  /** A failed rerun's error message, so Compare can tell a failure on other data from the baseline's own. */
+  message?: string
 }
 
 /** The most recent finished rerun of each kind against one baseline. Compare reads them together: failing only when replayed means the recorded data caused it. */

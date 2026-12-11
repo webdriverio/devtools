@@ -2,7 +2,9 @@ import { describe, it, expect, vi } from 'vitest'
 
 import { addInterceptParams } from '@wdio/devtools-core'
 
-import { wdioInterceptTransport } from '../src/network-replay.js'
+import { ORDER_REPLAY_EXPRESSION } from '@wdio/devtools-shared'
+
+import { wdioInterceptTransport, wdioOrderPage } from '../src/network-replay.js'
 
 describe('wdioInterceptTransport', () => {
   function fakeBrowser() {
@@ -43,5 +45,41 @@ describe('wdioInterceptTransport', () => {
     expect(browser.networkContinueRequest).toHaveBeenCalledWith({
       request: 'r1'
     })
+  })
+})
+
+describe('wdioOrderPage', () => {
+  it('runs each replay step in the page and keeps only a well-formed answer', async () => {
+    const execute = vi
+      .fn()
+      .mockResolvedValueOnce({ seen: true, settled: true, doc: 1 })
+      .mockResolvedValueOnce({ seen: true, settled: true })
+    const page = wdioOrderPage({ execute } as never)
+    const step = {
+      step: 'fire' as const,
+      event: { doc: 1, seq: 1, t: 0, kind: 'timer' as const, made: 0 }
+    }
+    expect(await page.step(step)).toEqual({ seen: true, settled: true, doc: 1 })
+    expect(execute).toHaveBeenCalledWith(ORDER_REPLAY_EXPRESSION, step)
+    expect(await page.step(step)).toBeUndefined()
+  })
+
+  it('adds and removes its preload through WebdriverIO’s BiDi commands', async () => {
+    const browser = {
+      scriptAddPreloadScript: vi.fn(async () => ({ script: 's1' })),
+      scriptRemovePreloadScript: vi.fn(async () => ({}))
+    }
+    const page = wdioOrderPage(browser as never)
+    expect(await page.addPreloadScript('() => {}')).toBe('s1')
+    await page.removePreloadScript('s1')
+    expect(browser.scriptRemovePreloadScript).toHaveBeenCalledWith({
+      script: 's1'
+    })
+  })
+
+  it('fails a held request over BiDi', async () => {
+    const browser = { networkFailRequest: vi.fn(async () => ({})) }
+    await wdioInterceptTransport(browser as never).failRequest?.('r9')
+    expect(browser.networkFailRequest).toHaveBeenCalledWith({ request: 'r9' })
   })
 })
