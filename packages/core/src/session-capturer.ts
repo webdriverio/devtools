@@ -564,7 +564,7 @@ export abstract class SessionCapturerBase {
       this.sendUpstream('consoleLogs', tagged)
     }
 
-    this.#listNetworkRows(
+    this.listNetworkRows(
       this.#acceptedNetworkRequests(networkRequests, opts).flatMap((req) =>
         isPageCallRow(req)
           ? this.#networkTwins.resolvePage(req, !opts.driverServesNetwork)
@@ -615,7 +615,7 @@ export abstract class SessionCapturerBase {
 
   /** Lists network rows and sends them in one message; a re-sent id replaces its row, as the dashboard does. */
   recordNetworkRequests(reqs: NetworkRequest[]): void {
-    this.#listNetworkRows(
+    this.listNetworkRows(
       reqs.flatMap((req) =>
         isDriverNetworkRow(req) ? this.#networkTwins.resolveDriver(req) : [req]
       )
@@ -624,7 +624,8 @@ export abstract class SessionCapturerBase {
 
   #networkTwins = new NetworkTwinLinker()
 
-  #listNetworkRows(rows: NetworkRequest[]): void {
+  /** Lists rows as they are, past the twin linker: for an adapter's own source that no page row pairs with. */
+  protected listNetworkRows(rows: NetworkRequest[]): void {
     if (rows.length === 0) {
       return
     }

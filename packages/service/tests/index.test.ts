@@ -512,6 +512,15 @@ describe('DevtoolsService - Internal Command Filtering', () => {
       expect(waitConditionId()).toBeUndefined()
     })
 
+    it("keeps the test's own condition source on a waitUntil row's args", async () => {
+      const condition = async () => (await Promise.resolve('hi')) !== ''
+      const args: unknown[] = [condition]
+      await service.beforeCommand('waitUntil' as any, args as string[])
+
+      expect(args[0]).not.toBe(condition)
+      expect(String(args[0])).toBe(condition.toString())
+    })
+
     // Service-fired commands (preload injection, Puppeteer handle for CDP,
     // post-command screenshots) must not surface as user actions.
     it.each(['scriptAddPreloadScript', 'getPuppeteer', 'takeScreenshot'])(

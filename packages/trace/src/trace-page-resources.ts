@@ -1,20 +1,18 @@
 // The stored stylesheets and fonts an archive keeps: what its DOM stream uses, under `resources/<sha1>`, and their index.
 
 import {
+  asVNode,
+  childrenOf,
   cssUrlReferences,
   documentBaseUrl,
   PAGE_RESOURCE_LIMITS,
   type PageResource,
   type PageResourceIndexEntry,
-  type TraceMutation
+  type TraceMutation,
+  type VNodeLike
 } from '@wdio/devtools-shared'
 import { sha1Hex } from './sha1.js'
 import type { TraceZipResource } from './trace-zip-writer.js'
-
-interface VNodeLike {
-  type?: string
-  props?: Record<string, unknown> & { children?: unknown }
-}
 
 /** A link that loads a stylesheet or a font: `stylesheet`, or a preload of one. */
 const LINKED_RELS = ['stylesheet', 'preload', 'prefetch']
@@ -30,20 +28,6 @@ function resolveUrl(url: string, base: string | undefined): string | undefined {
   } catch {
     return undefined
   }
-}
-
-function asVNode(node: unknown): VNodeLike | undefined {
-  return typeof node === 'object' && node !== null
-    ? (node as VNodeLike)
-    : undefined
-}
-
-function childrenOf(node: VNodeLike): unknown[] {
-  const children = node.props?.children
-  if (children === undefined || children === null) {
-    return []
-  }
-  return Array.isArray(children) ? children : [children]
 }
 
 function textOf(node: VNodeLike): string {

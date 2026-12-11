@@ -392,6 +392,7 @@ async function armReplacedSession(
   ctx.sessionCapturer.bidiActive = false
   ctx.sessionCapturer.bidiNetworkObserved = false
   ctx.sessionCapturer.loadsListedByLog = []
+  ctx.sessionCapturer.perfLogRequests.reset()
   // The old listener's session is gone; the new one starts only after the BiDi handshake.
   ctx.sessionCapturer.nativeNetwork.stop()
   log.info(`Session replaced — re-arming capture for ${sessionId}`)

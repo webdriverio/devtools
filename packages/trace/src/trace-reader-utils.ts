@@ -222,13 +222,21 @@ export function harToNetworkRequest(
       source: NETWORK_CAPTURE_SOURCE.RESOURCE_TIMING
     }
   }
+  const requestHeaders = headerArrayToRecord(snapshot.request.headers)
+  // Its status 0 and 0 ms are HAR's placeholders: read as such, it would show as a transport failure.
+  if (snapshot._inFlight) {
+    const open: NetworkRequest = { ...base, requestHeaders }
+    delete open.endTime
+    delete open.time
+    return open
+  }
   const responseHeaders = headerArrayToRecord(response?.headers)
   const responseBody = inlineResponseBody(content, mimeType)
   return {
     ...base,
     status,
     statusText: response?.statusText ?? '',
-    requestHeaders: headerArrayToRecord(snapshot.request.headers),
+    requestHeaders,
     responseHeaders,
     size: content?.size ?? 0,
     ...(response?._failureText ? { error: response._failureText } : {}),
@@ -380,4 +388,11 @@ export function buildMetadata(ctx: ContextOptionsEvent | undefined): Metadata {
     ...(isTestRunnerId(ctx?.runner) ? { runner: ctx.runner } : {}),
     ...(device ? { device } : {})
   }
+}
+
+/** An after event's error message when it is a string; a zip is untrusted input and may carry any value there. */
+export function errorMessageOf(
+  error: { message?: unknown } | undefined
+): string | undefined {
+  return typeof error?.message === 'string' ? error.message : undefined
 }
