@@ -210,13 +210,18 @@ const RESOURCE_TIMING_NETWORK: NetworkRequest[] = [
 ]
 
 /** A Chrome run with a failed API call, a transport failure, a stored body and a long header. */
-export function openChromeTrace(): Promise<TraceHandle> {
-  return openWritten({
-    commands: COMMANDS,
-    consoleLogs: CONSOLE,
-    networkRequests: CHROME_NETWORK,
-    startTime: START
-  })
+export function openChromeTrace(
+  options: Parameters<typeof openWritten>[1] = {}
+): Promise<TraceHandle> {
+  return openWritten(
+    {
+      commands: COMMANDS,
+      consoleLogs: CONSOLE,
+      networkRequests: CHROME_NETWORK,
+      startTime: START
+    },
+    options
+  )
 }
 
 /** A Safari run whose network comes only from Resource Timing. */

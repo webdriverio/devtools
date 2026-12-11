@@ -17,7 +17,7 @@ import {
 import { allows, countBy, sortedFilter } from './listing-filters.js'
 import { traceStateOf, type TraceState } from './open-trace.js'
 import { ownLevel, ownSource } from './own-unions.js'
-import { returnedText } from './returned-text.js'
+import { matchedText, returnedText } from './returned-text.js'
 import type {
   ConsoleLine,
   ConsolePage,
@@ -54,7 +54,10 @@ function matchingLines(state: TraceState, query: ConsoleQuery) {
         (log.source !== undefined && allows(query.sources, log.source))
     )
     .map((log) => ({ log, text: consoleText(log) }))
-    .filter(({ text }) => !needle || text.toLowerCase().includes(needle))
+    .filter(
+      ({ text }) =>
+        !needle || matchedText(state, text).toLowerCase().includes(needle)
+    )
 }
 
 /** Console and stdio lines in time order, filtered by level (errors unless asked), source, text and the time around an action. */

@@ -7,7 +7,8 @@ export function sourceAround(
   sources: Readonly<Record<string, string>>,
   callSource: string,
   contextLines: number,
-  lineChars = MAX_SOURCE_LINE_CHARS
+  lineChars = MAX_SOURCE_LINE_CHARS,
+  clip: (line: string, maxChars: number) => string = clipText
 ): string[] | undefined {
   const site = parseCallSource(callSource)
   const text = site ? sources[site.file] : undefined
@@ -24,7 +25,7 @@ export function sourceAround(
   return lines.slice(first - 1, last).map((line, at) => {
     const number = first + at
     const marker = number === site.line ? '>' : ' '
-    const code = clipText(line, lineChars)
+    const code = clip(line, lineChars)
     return `${marker}${String(number).padStart(width)} | ${code}`.trimEnd()
   })
 }

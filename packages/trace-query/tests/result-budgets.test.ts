@@ -87,6 +87,7 @@ describe('results within their budget', () => {
     const handle = await openWritten({
       commands: [
         row('setValue', 100, 200, {
+          selector: '#field',
           args: ['#field', 'v'.repeat(1_500)],
           callSource: `${SPEC}:5`
         })

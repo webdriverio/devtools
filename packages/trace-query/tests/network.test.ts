@@ -280,7 +280,10 @@ describe('traceNetwork', () => {
 
 describe('traceNetworkRequest', () => {
   it('cuts a long header value, saying how long it was', async () => {
-    const detail = await traceNetworkRequest(await openChromeTrace(), '0')
+    const detail = await traceNetworkRequest(
+      await openChromeTrace({ redact: false }),
+      '0'
+    )
     const cookie = detail.requestHeaders?.cookie
     expect(cookie).toHaveLength(2000)
     expect(cookie?.endsWith('… (cut, 3008 chars)')).toBe(true)
