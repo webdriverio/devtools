@@ -1159,7 +1159,7 @@ def _on_quit(capturer: SessionCapturer, driver: Any) -> None:
         return  # this driver never armed capture; nothing of its own to close
     # Its session is going: whatever an ordered replay still holds for it is answered first, and the replay stops
     # following it.
-    network_replay.end_test()
+    network_replay.end_test(driver)
     network_replay.forget_driver(driver)
     _close_entry(capturer, entry)
     _capture_unwinding_assertion(capturer)

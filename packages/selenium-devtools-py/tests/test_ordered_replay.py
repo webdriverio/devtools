@@ -188,6 +188,21 @@ class HoldAtTheInterceptTest(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 page.add_preload_script("() => {}")
 
+    def test_a_request_is_queued_in_the_section_that_picked_its_response(self):
+        locked = []
+        enqueue = self.ordered.enqueue
+        self.ordered.enqueue = lambda held: locked.append(self.stats["replay"]["lock"].locked()) or enqueue(held)
+        network_replay.handle_request_sent(self.stats, self.blocked())
+        self.assertEqual(locked, [True])
+        self.assertEqual(self.methods(), ["network.addIntercept"])
+
+    def test_closing_a_browser_the_replay_does_not_follow_releases_nothing(self):
+        network_replay.handle_request_sent(self.stats, self.blocked())
+        network_replay.end_test(mock.Mock())
+        self.assertEqual(self.methods(), ["network.addIntercept"])
+        network_replay.end_test(self.driver)
+        self.assertEqual(self.methods(), ["network.addIntercept", "network.provideResponse"])
+
     def test_the_test_end_answers_what_is_still_held(self):
         network_replay.handle_request_sent(self.stats, self.blocked())
         network_replay.end_test()

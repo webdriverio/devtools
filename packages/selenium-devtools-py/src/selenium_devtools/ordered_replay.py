@@ -189,17 +189,23 @@ class OrderedReplay:
     def hold(self, request: HeldRequest) -> None:
         """Holds a request for its turn. While a test script runs in the page it may wait on its own request, and no
         command comes to release it until it ends: it is answered at once, and keeps its place so later calls match."""
+        if not self.enqueue(request):
+            request.answer()
+
+    def enqueue(self, request: HeldRequest) -> bool:
+        """``hold`` without the answer: queues the request and says whether it waits for its turn (True), or must be
+        answered at once by the caller (False: a test script runs, or the replay has stopped). Lets a caller queue it
+        in the same section that picked its response, and answer it outside that section."""
         key = replay_request_key(request.method, request.url)
         with self._lock:
             queue = self._held.setdefault(key, [])
             if self._stopped:
-                pass
-            elif self._pass_through:
+                return False
+            if self._pass_through:
                 queue.append(HeldRequest(request.method, request.url, _nothing, _nothing))
-            else:
-                queue.append(request)
-                return
-        request.answer()
+                return False
+            queue.append(request)
+            return True
 
     def before_command(self, command: str) -> None:
         """Before a top-level command: releases what the recording's page saw before this command started."""

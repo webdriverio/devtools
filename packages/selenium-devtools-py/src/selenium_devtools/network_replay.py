@@ -196,21 +196,19 @@ def _fail(replay: Dict[str, Any], blocked: Dict[str, Any]) -> None:
         _log.warning("replay: %s %s was not failed (%s)", blocked["method"], blocked["url"], exc)
 
 
-def _answer_or_hold(replay: Dict[str, Any], blocked: Dict[str, Any], response: Optional[Dict[str, Any]]) -> None:
-    """Answers a held request from the recording at once, or, in an ordered replay, holds it for its turn. ``response``
-    was picked as the request started, in start order as the recording numbered its calls, whenever it is released."""
+def _held_or_now(
+    replay: Dict[str, Any], blocked: Dict[str, Any], response: Optional[Dict[str, Any]]
+) -> Optional[Callable[[], None]]:
+    """Under ``replay['lock']``, beside picking its response: in an ordered replay, queues a request the recording
+    ordered for its turn, so the queue keeps the order the requests started in, as their responses were numbered.
+    Returns what answers it now, for the caller to run outside the lock (no browser call is made under it), or None
+    once it waits for its turn."""
     ordered: Optional[OrderedReplay] = replay.get("ordered")
+    answer = lambda: _send(replay, blocked, response)  # noqa: E731
     if ordered is None or blocked.get("navigation") or not ordered.claims(blocked["method"], blocked["url"]):
-        _send(replay, blocked, response)
-        return
-    ordered.hold(
-        HeldRequest(
-            blocked["method"],
-            blocked["url"],
-            lambda: _send(replay, blocked, response),
-            lambda: _fail(replay, blocked),
-        )
-    )
+        return answer
+    held = HeldRequest(blocked["method"], blocked["url"], answer, lambda: _fail(replay, blocked))
+    return None if ordered.enqueue(held) else answer
 
 
 class _DriverOrderPage:
@@ -337,10 +335,13 @@ def forget_driver(driver: Any) -> None:
         _process.ordered.forget(driver)
 
 
-def end_test() -> None:
-    """At a test's end: whatever the ordered replay still holds is answered, so nothing waits on a turn that will not come."""
-    if _process.ordered is not None:
-        _process.ordered.release_held()
+def end_test(driver: Any = None) -> None:
+    """At a test's end: whatever the ordered replay still holds is answered, so nothing waits on a turn that will not
+    come. With ``driver`` (it is quitting), only when the replay follows that driver: closing another browser must not
+    release the followed one's requests before their turns."""
+    ordered = _process.ordered
+    if ordered is not None and (driver is None or ordered.follows(driver)):
+        ordered.release_held()
 
 
 def stop() -> None:
@@ -429,14 +430,15 @@ def arm(driver: Any, stats: Dict[str, Any], test_running: bool, ordered: Optiona
     # Numbered under the lock, so a request arriving now cannot take a buffered earlier one's response.
     with replay["lock"]:
         replay["intercept"] = intercept
-        held = [
-            (blocked, responder.answer(blocked["method"], blocked["url"]))
+        now = [
+            _held_or_now(replay, blocked, responder.answer(blocked["method"], blocked["url"]))
             for blocked in replay["early"]
             if intercept in blocked["intercepts"]
         ]
         replay["early"] = []
-    for blocked, response in held:
-        _answer_or_hold(replay, blocked, response)
+    for answer in now:
+        if answer is not None:
+            answer()
     _log.info("replay: serving %d recorded URL(s) from the preserved run", len(urls))
     return True
 
@@ -464,8 +466,12 @@ def handle_request_sent(stats: Optional[Dict[str, Any]], params: Any) -> None:
             replay["early"].append(blocked)
             return
         ours = bool(intercept) and intercept in blocked["intercepts"]
-        response = replay["responder"].answer(blocked["method"], blocked["url"]) if ours else None
-    if ours:
-        _answer_or_hold(replay, blocked, response)
-    elif abandoned and abandoned in blocked["intercepts"]:
+        answer = (
+            _held_or_now(replay, blocked, replay["responder"].answer(blocked["method"], blocked["url"]))
+            if ours
+            else None
+        )
+    if answer is not None:
+        answer()
+    elif not ours and abandoned and abandoned in blocked["intercepts"]:
         _release(replay["network"], blocked)
