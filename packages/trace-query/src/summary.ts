@@ -19,11 +19,12 @@ import { traceStateOf, type TraceState } from './open-trace.js'
 import { returnedText } from './returned-text.js'
 import { failedBranches, testTree, treeWithin } from './steps.js'
 import type {
-  PageRequest,
+  BlankScreens,
   TestNode,
   TraceError,
   TraceHandle,
-  TraceSummary
+  TraceSummary,
+  TraceSummaryRequest
 } from './types.js'
 
 function runInfo(state: TraceState, text: string): string {
@@ -91,10 +92,27 @@ function errorCutTo(error: TraceError, chars: number): TraceError {
   }
 }
 
-// The tree only gets half the budget, so a summary still over it cuts the first error's text, then leaves the tree out, counting it.
-function summaryWithin(summary: TraceSummary, budget: number): TraceSummary {
+/** The blank screens with only their first run listed, the rest counted. */
+function firstRunOnly(blank: BlankScreens): BlankScreens {
+  const { runs, omittedRuns = 0, ...rest } = blank
+  const omitted = omittedRuns + Math.max(0, runs.length - 1)
+  return {
+    ...rest,
+    runs: runs.slice(0, 1),
+    ...(omitted ? { omittedRuns: omitted } : {})
+  }
+}
+
+// The tree only gets half the budget, so a summary still over it lists one blank run, cuts the first error's text, then leaves the tree out, counting it.
+function summaryWithin(whole: TraceSummary, budget: number): TraceSummary {
   const fits = (candidate: TraceSummary) =>
     JSON.stringify(candidate).length <= budget
+  if (fits(whole)) {
+    return whole
+  }
+  const summary = whole.blankScreens
+    ? { ...whole, blankScreens: firstRunOnly(whole.blankScreens) }
+    : whole
   if (fits(summary)) {
     return summary
   }
@@ -116,10 +134,14 @@ function summaryWithin(summary: TraceSummary, budget: number): TraceSummary {
   }
 }
 
+/** Whether a blank-screen result says anything worth a place in the summary. */
+const worthListing = (blank: BlankScreens | undefined): blank is BlankScreens =>
+  Boolean(blank && (blank.blank || blank.unchecked || blank.unreadable))
+
 /** What the trace holds and how it went, small enough to read first. */
 export function traceSummary(
   handle: TraceHandle,
-  request: Pick<PageRequest, 'maxChars'> = {}
+  request: TraceSummaryRequest = {}
 ): TraceSummary {
   const budget = queryBudgetOf(request.maxChars)
   const state = traceStateOf(handle)
@@ -148,7 +170,10 @@ export function traceSummary(
         failedRequests: count(TRACE_ERROR_KIND.REQUEST)
       },
       ...(error ? { firstError: error } : {}),
-      ...boundedTests(testTree(state, retriedRows(commands)), budget)
+      ...boundedTests(testTree(state, retriedRows(commands)), budget),
+      ...(worthListing(request.blankScreens)
+        ? { blankScreens: request.blankScreens }
+        : {})
     },
     budget
   )

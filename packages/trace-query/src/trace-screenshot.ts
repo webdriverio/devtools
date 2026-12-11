@@ -1,23 +1,20 @@
 import {
   imageBytesDimensions,
   imageBytesMime,
-  nearestFrame,
   type ImageSize
 } from '@wdio/devtools-shared'
+import { imageFor, storedImage } from './action-image.js'
 import { actionByCallId } from './actions.js'
 import { positiveInteger } from './budget.js'
-import { captureSource, snapshotSourceOf } from './capture-source.js'
 import {
   API_IMAGE_MAX_EDGE,
   IMAGE_PIXELS_PER_TOKEN,
   MAX_LIST_TEXT_CHARS,
-  MAX_SCREENSHOT_BYTES,
   SCREENSHOT_MAX_EDGE
 } from './constants.js'
-import { traceStateOf, type TraceState } from './open-trace.js'
+import { traceStateOf } from './open-trace.js'
 import { returnedText } from './returned-text.js'
 import type {
-  CaptureSource,
   TraceHandle,
   TraceScreenshot,
   TraceScreenshotRequest
@@ -28,64 +25,6 @@ function fitWithin(size: ImageSize, maxEdge: number): ImageSize {
   return {
     width: Math.max(1, Math.round(size.width * scale)),
     height: Math.max(1, Math.round(size.height * scale))
-  }
-}
-
-/** The image of the capture the action shows, the same one `traceSnapshot` names; with no claim, the latest screencast frame at or before the action, as the player picks it but never falling forward to a later one. */
-function imageFor(
-  state: TraceState,
-  callId: string,
-  timestamp: number
-): { entry: string; capture: CaptureSource } | undefined {
-  const { data } = state
-  const claimed = snapshotSourceOf(data, callId)
-  if (claimed?.entry) {
-    const capture = captureSource(
-      state,
-      callId,
-      claimed.timestamp,
-      claimed.ownerCallId
-    )
-    return { entry: claimed.entry, capture }
-  }
-  // A frame that is some action's capture is left out: the writer's claims already said none is at or before this action.
-  const claimedEntries = new Set(
-    Object.values(data.snapshotSources ?? {}).map(({ entry }) => entry)
-  )
-  const frame = nearestFrame(
-    data.frames.filter(
-      (candidate) =>
-        candidate.timestamp <= timestamp && !claimedEntries.has(candidate.entry)
-    ),
-    timestamp
-  )
-  return (
-    frame && {
-      entry: frame.entry,
-      capture: captureSource(state, callId, frame.timestamp)
-    }
-  )
-}
-
-async function storedImage(
-  { archive }: TraceState,
-  entry: string
-): Promise<Uint8Array | { unavailable: string }> {
-  const declared = archive.sizeOf(entry)
-  if (declared === undefined) {
-    return { unavailable: 'The zip declares no size for the stored screenshot' }
-  }
-  if (declared > MAX_SCREENSHOT_BYTES) {
-    return {
-      unavailable: `The stored screenshot is ${declared} bytes, over the ${MAX_SCREENSHOT_BYTES}-byte read limit`
-    }
-  }
-  try {
-    return await archive.read(entry)
-  } catch (error) {
-    return {
-      unavailable: `The stored screenshot could not be read: ${error instanceof Error ? error.message : String(error)}`
-    }
   }
 }
 

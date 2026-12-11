@@ -8,6 +8,7 @@ export {
 } from '@wdio/devtools-trace/trace-reader'
 export { traceActionDetail } from './action-detail.js'
 export { traceActions } from './action-list.js'
+export { traceBlankScreens } from './blank-screens.js'
 export { pageOf, truncateText } from './budget.js'
 export {
   ACTION_STATUS,
@@ -41,6 +42,8 @@ export type {
   ActionRow,
   ActionStatus,
   ActionWindow,
+  BlankRun,
+  BlankScreens,
   CaptureSource,
   ConsoleLevel,
   ConsoleLine,
@@ -56,6 +59,7 @@ export type {
   Page,
   PageOptions,
   PageRequest,
+  ReadPixelGrid,
   RequestStatusKind,
   RequestType,
   SnapshotScope,
@@ -73,6 +77,7 @@ export type {
   TraceSnapshot,
   TraceSnapshotRequest,
   TraceSummary,
+  TraceSummaryRequest,
   TraceTarget,
   TruncatedText
 } from './types.js'
