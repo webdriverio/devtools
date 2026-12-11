@@ -75,9 +75,12 @@ export function withinWaitCondition<A extends unknown[], R>(
   condition: (...args: A) => R,
   waitId: number
 ): (...args: A) => R {
-  return function (this: unknown, ...args: A): R {
+  const scoped = function (this: unknown, ...args: A): R {
     return waitCondition.run(waitId, () => condition.apply(this, args))
   }
+  // The row's args hold this wrapper (WDIO runs the same array), and its title prints the condition's source.
+  scoped.toString = () => condition.toString()
+  return scoped
 }
 
 /** The row id of the wait whose condition the current code runs in, if any. */
