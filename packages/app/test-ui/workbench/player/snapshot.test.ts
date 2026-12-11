@@ -354,9 +354,6 @@ describe('wdio-devtools-browser', () => {
     ]
 
     it('follows the page as its mutations arrive, not the document it started as', async () => {
-      // A page that builds its content after load (the racy example's script
-      // writes every text) captured as an empty document first: the preview
-      // stayed on that and looked blank for the whole run.
       const el = await mountBrowser({ ...loginTrace, mutations: [] })
       await arrive(el, typedOnLogin)
       await waitUntil(
