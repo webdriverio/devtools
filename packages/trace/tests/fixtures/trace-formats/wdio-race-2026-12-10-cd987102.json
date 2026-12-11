@@ -28,7 +28,9 @@
       "http://127.0.0.1:4572/app.js",
       "http://127.0.0.1:4572/settings",
       "http://127.0.0.1:4572/user"
-    ]
+    ],
+    "inFlight": [],
+    "failedInTransport": []
   },
   "mutations": {
     "count": 4,
