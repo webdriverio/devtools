@@ -1005,9 +1005,18 @@ def _prepare_ordered_replay(driver: Any) -> Optional[Any]:
         return None
 
 
+def _wait_driver(wait: Any) -> Any:
+    """The driver a ``WebDriverWait`` polls: its own, or the one owning the element it was given
+    (``WebDriverWait(element, ...)``), whose session holds the page and the ordered replay."""
+    target = getattr(wait, "_driver", None)
+    if target is None or hasattr(target, "execute_script"):
+        return target
+    return getattr(target, "parent", None)
+
+
 def _place_wait(wait: Any, command: str) -> Optional[dict]:
     """A top-level ``WebDriverWait`` starts: placed like a command, and released before like one in an ordered replay."""
-    driver = getattr(wait, "_driver", None)
+    driver = _wait_driver(wait)
     if driver is None:
         return None
     try:
@@ -1019,7 +1028,7 @@ def _place_wait(wait: Any, command: str) -> Optional[dict]:
 
 def _end_wait(wait: Any) -> Optional[dict]:
     """A placed top-level ``WebDriverWait`` returned: where the page then was, so a replay's polls stop there."""
-    driver = getattr(wait, "_driver", None)
+    driver = _wait_driver(wait)
     if driver is None:
         return None
     try:

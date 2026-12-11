@@ -202,6 +202,21 @@ class WaitPlacementTest(unittest.TestCase):
         self.assertTrue(nested)
         self.assertTrue(all("pageSeq" not in row for row in nested))
 
+    def test_a_wait_on_an_element_is_placed_for_the_elements_driver(self):
+        from selenium_devtools import instrumentation
+
+        class Driver:
+            def execute_script(self, *args):
+                return None
+
+        driver = Driver()
+        class Element:
+            parent = driver
+
+        element = Element()
+        self.assertIs(instrumentation._wait_driver(mock.Mock(_driver=element)), driver)
+        self.assertIs(instrumentation._wait_driver(mock.Mock(_driver=driver)), driver)
+
     def test_an_alert_wait_runs_no_page_call(self):
         from selenium.webdriver.support import expected_conditions as EC
         from selenium.webdriver.support.wait import WebDriverWait

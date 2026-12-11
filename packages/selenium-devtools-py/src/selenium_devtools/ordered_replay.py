@@ -307,11 +307,13 @@ class OrderedReplay:
                 self._release_through(self._window_end, stop_at_input=True)
 
     def release_held(self) -> None:
-        """At a test's end: answers every request still held, so none waits on a turn that will not come."""
+        """At a test's end: answers every request still held, so none waits on a turn that will not come. Each keeps
+        its place as an answered one, as a script's requests do, so a later call to the same URL is still matched to
+        its own recorded event."""
         with self._lock:
             held = [request for queue in self._held.values() for request in queue]
             for queue in self._held.values():
-                queue.clear()
+                queue[:] = [HeldRequest(r.method, r.url, _nothing, _nothing) for r in queue]
         for request in held:
             request.answer()
 

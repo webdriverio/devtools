@@ -154,6 +154,22 @@ class SchedulerTest(unittest.TestCase):
         ordered.before_command("clickElement", lambda: log.append("placed"))
         self.assertEqual(log, ["placed", "answer"])
 
+    def test_a_flushed_request_keeps_its_call_position(self):
+        log = []
+        second = {**EVENT, "seq": 2, "call": 1}
+        order = {"events": [EVENT, second],
+                 "commands": [{"command": "clickElement", "pageSeq": {"doc": 1000, "seq": 2}}]}
+        ordered = ordered_replay.OrderedReplay(order)
+        ordered.arm_page(Page())
+        ordered.hold(self.held(log))
+        ordered.release_held()
+        self.assertEqual(log, ["answer"])
+        # The page's second call to the URL is held after the first was flushed: it is answered as call 1, not call 0.
+        later = []
+        ordered.hold(ordered_replay.HeldRequest("GET", URL, lambda: later.append("call 1"), lambda: None))
+        ordered.before_command("clickElement")
+        self.assertEqual(later, ["call 1"])
+
     def test_after_stop_a_request_is_answered_at_once(self):
         log = []
         ordered = ordered_replay.OrderedReplay(ORDER)
