@@ -5,15 +5,18 @@ import { consume } from '@lit/context'
 
 import '~icons/mdi/open-in-new.js'
 
-import type {
-  CommandLog,
-  PreservedAttempt,
-  PreservedStep
+import {
+  networkRequestOverlaps,
+  type CommandLog,
+  type NetworkRequest,
+  type PreservedAttempt,
+  type PreservedStep
 } from '@wdio/devtools-shared'
 import {
   baselineContext,
   selectedTestUidContext,
   commandContext,
+  networkRequestContext,
   suiteContext
 } from '../../controller/context.js'
 import type { SuiteStatsFragment } from '../../controller/types.js'
@@ -25,16 +28,22 @@ import {
   type ComparePairedStep,
   type DivergenceKind
 } from './compare/compareUtils.js'
-import { BASELINE_API, type BaselineClearRequest } from '@wdio/devtools-shared'
+import { clearBaseline } from '../../controller/baseline-api.js'
 import { POPOUT_QUERY, buildPopoutFeatures } from './compare/constants.js'
 import { renderMarker } from './compare/markers.js'
+import { renderRerunBar } from './compare/rerun-controls.js'
 import { compareStyles } from './compare/styles.js'
 import {
   liveStepsForUid,
+  liveWindowFor,
   findStepFor,
   isFailureSite
 } from './compare/stepResolution.js'
 import { renderDetailBlock } from './compare/renderDetailBlock.js'
+import { memoizedCompareNetwork } from './compare/memo-network.js'
+import { failureValue } from './compare/failure-value.js'
+import { renderNetworkSection } from './compare/render-network.js'
+import type { CompareSide } from './compare/types.js'
 
 const COMPONENT = 'wdio-devtools-compare'
 
@@ -65,6 +74,10 @@ export class DevtoolsCompare extends Element {
   @state()
   liveCommands: CommandLog[] | undefined = undefined
 
+  @consume({ context: networkRequestContext, subscribe: true })
+  @state()
+  liveRequests: NetworkRequest[] | undefined = undefined
+
   @consume({ context: suiteContext, subscribe: true })
   @state()
   liveSuites: Record<string, SuiteStatsFragment>[] | undefined = undefined
@@ -75,15 +88,33 @@ export class DevtoolsCompare extends Element {
   @state()
   differencesOnly = false
 
+  /** Network rows whose response bodies are open. */
+  @state()
+  openNetworkBodies: ReadonlySet<string> = new Set()
+
   @state()
   expandedIndex: number | null = null
 
   #autoScrolledForUid: string | null = null
 
+  /** The baseline the open bodies belong to: another test or a new preserve closes them. */
+  #openBodiesFor: string | undefined
+
   // Hide the Pop out button when we're already in a popout.
   #isPopout =
     new URLSearchParams(window.location.search).get(POPOUT_QUERY.viewKey) ===
     POPOUT_QUERY.viewValue
+
+  willUpdate() {
+    const baseline = this.#getBaseline()
+    const shownBaseline = baseline
+      ? `${baseline.testUid}@${baseline.capturedAt}`
+      : undefined
+    if (shownBaseline !== this.#openBodiesFor) {
+      this.#openBodiesFor = shownBaseline
+      this.openNetworkBodies = new Set()
+    }
+  }
 
   updated() {
     // Autoscroll to the first divergent row when a new baseline appears.
@@ -116,7 +147,7 @@ export class DevtoolsCompare extends Element {
 
   #findStepFor(
     cmd: CommandLog | undefined,
-    side: 'baseline' | 'latest'
+    side: CompareSide
   ): PreservedStep | undefined {
     return findStepFor(
       cmd,
@@ -130,49 +161,46 @@ export class DevtoolsCompare extends Element {
    *  test's step time windows (mirrors the backend's snapshot filter). */
   #liveCommandsForSelectedUid(): CommandLog[] {
     const all = this.liveCommands || []
-    // A step the runner reported with neither bound windows nothing, and must
-    // not widen the window of a step that does carry one.
-    const steps = this.#liveStepsForSelectedUid().filter(
-      (s) => typeof s.start === 'number' || typeof s.end === 'number'
-    )
-    if (steps.length === 0) {
+    const window = liveWindowFor(this.#liveStepsForSelectedUid())
+    if (!window) {
       return all
     }
-    let start = Number.POSITIVE_INFINITY
-    let end = 0
-    for (const s of steps) {
-      if (typeof s.start === 'number' && s.start < start) {
-        start = s.start
-      }
-      const candidateEnd = s.end ?? Date.now()
-      if (candidateEnd > end) {
-        end = candidateEnd
-      }
-    }
-    // An unreported start is unknown, not unbounded: keep filtering by the end
-    // rather than re-admitting the commands of whichever test ran next.
-    if (!Number.isFinite(start)) {
-      start = 0
-    }
     return all.filter(
-      (c) => c.timestamp !== null && c.timestamp >= start && c.timestamp <= end
+      (c) =>
+        c.timestamp !== null &&
+        c.timestamp >= window.start &&
+        c.timestamp <= window.end
     )
+  }
+
+  #columns(): [CompareSide, CompareSide] {
+    return this.swapped ? ['latest', 'baseline'] : ['baseline', 'latest']
+  }
+
+  #liveRequestsForSelectedUid(): NetworkRequest[] {
+    const all = this.liveRequests || []
+    const window = liveWindowFor(this.#liveStepsForSelectedUid())
+    return window ? all.filter((r) => networkRequestOverlaps(r, window)) : all
+  }
+
+  /** Shows every row when the differences-only filter hides the target. */
+  async #selectCommand(index: number) {
+    this.expandedIndex = index
+    await this.updateComplete
+    let row = this.renderRoot.querySelector(`[data-row-index="${index}"]`)
+    if (!row && this.differencesOnly) {
+      this.differencesOnly = false
+      await this.updateComplete
+      row = this.renderRoot.querySelector(`[data-row-index="${index}"]`)
+    }
+    row?.scrollIntoView({ block: 'center', behavior: 'smooth' })
   }
 
   async #clearBaseline() {
     if (!this.selectedTestUid) {
       return
     }
-    try {
-      const body: BaselineClearRequest = { testUid: this.selectedTestUid }
-      await fetch(BASELINE_API.clear, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(body)
-      })
-    } catch {
-      // best-effort; the server broadcast updates the context.
-    }
+    await clearBaseline(this.selectedTestUid)
   }
 
   #popOut() {
@@ -286,6 +314,11 @@ export class DevtoolsCompare extends Element {
       : undefined
     return html`
       ${this.#renderTopbar(baseline, latestCommands.length)}
+      ${renderRerunBar(
+        baseline,
+        // The pop-out has no sidebar to launch a run from.
+        this.#isPopout ? undefined : this.selectedTestUid
+      )}
       ${
         errorMessage
           ? html`<div class="error-banner">
@@ -304,8 +337,43 @@ export class DevtoolsCompare extends Element {
             this.#renderPair(pair, leftCommands, rightCommands, firstDivergent)
           )}
         </div>
+        ${this.#renderNetwork(baseline, baselineCommands, latestCommands)}
       </div>
     `
+  }
+
+  /** Reuses the last network comparison while the runs hold the same rows. */
+  #compareNetwork = memoizedCompareNetwork()
+
+  #renderNetwork(
+    baseline: PreservedAttempt,
+    baselineCommands: CommandLog[],
+    latestCommands: CommandLog[]
+  ) {
+    const received = failureValue(baseline.test.error)
+    return renderNetworkSection({
+      comparisons: this.#compareNetwork(
+        { commands: baselineCommands, requests: baseline.networkRequests },
+        {
+          commands: latestCommands,
+          requests: this.#liveRequestsForSelectedUid()
+        },
+        received
+      ),
+      columns: this.#columns(),
+      commands: { baseline: baselineCommands, latest: latestCommands },
+      onSelectCommand: (index) => void this.#selectCommand(index),
+      differencesOnly: this.differencesOnly,
+      failureValue: received,
+      expanded: this.openNetworkBodies,
+      onToggleBodies: (id) => {
+        const open = new Set(this.openNetworkBodies)
+        if (!open.delete(id)) {
+          open.add(id)
+        }
+        this.openNetworkBodies = open
+      }
+    })
   }
 
   #renderPair(
@@ -333,11 +401,9 @@ export class DevtoolsCompare extends Element {
       expanded,
       isFirstDivergent
     }
-    type Side = 'baseline' | 'latest'
-    const leftSide: Side = this.swapped ? 'latest' : 'baseline'
-    const rightSide: Side = this.swapped ? 'baseline' : 'latest'
+    const [leftSide, rightSide] = this.#columns()
     return html`
-      <div class="step-row">
+      <div class="step-row" data-row-index="${pair.index}">
         ${this.#renderPairCell(left, leftSide, ctx)}
         ${this.#renderPairCell(right, rightSide, ctx)}
         ${
@@ -366,7 +432,7 @@ export class DevtoolsCompare extends Element {
 
   #cellIsDivergent(
     cmd: CommandLog | undefined,
-    side: 'baseline' | 'latest',
+    side: CompareSide,
     ctx: RenderPairCtx
   ): boolean {
     if (!ctx.pair.divergent || ctx.isTruncation || !cmd) {
@@ -397,7 +463,7 @@ export class DevtoolsCompare extends Element {
 
   #renderPairCell(
     cmd: CommandLog | undefined,
-    side: 'baseline' | 'latest',
+    side: CompareSide,
     ctx: RenderPairCtx
   ) {
     const cls = ['step-cell']
@@ -443,7 +509,7 @@ export class DevtoolsCompare extends Element {
   #renderDetailBlock(
     label: string,
     cmd: CommandLog | undefined,
-    side: 'baseline' | 'latest'
+    side: CompareSide
   ) {
     return renderDetailBlock(label, cmd, side, {
       baseline: this.#getBaseline(),

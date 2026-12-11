@@ -142,6 +142,26 @@ function observedTiming(
     : null
 }
 
+/** Nightwatch ends a failed assertion's message with how long it waited, "(5276ms)". */
+const ELAPSED_SUFFIX = /\((\d+)ms\)\s*$/
+
+/** The window a failure message names, when the assertion's settlement was not observed. Nightwatch runs queued assertions one after another, so the wait ends that long after the one before it has ended (`after`). The start stays at enqueue, the ordering key beside `sequence`; the exporter raises it to the previous row's end, so the row shows its own wait. */
+function elapsedTiming(
+  call: NativeAssertCall,
+  outcome: Outcome,
+  after: number
+): { startTime: number; endTime: number } | null {
+  const elapsed = outcome.passed ? null : ELAPSED_SUFFIX.exec(outcome.message)
+  if (!elapsed) {
+    return null
+  }
+  const waitedFrom = Math.max(call.timestamp, after)
+  return {
+    startTime: call.timestamp,
+    endTime: waitedFrom + Number(elapsed[1])
+  }
+}
+
 /**
  * All assertion entries for the suite, in declaration order. Nightwatch's
  * plugin `afterEach` fires once per describe-suite (not per `it`), so the flat
@@ -413,6 +433,8 @@ export async function captureNativeAssertions(
   )
   // One shared screenshot for all rows — same DOM, ran consecutively.
   const screenshot = await resolveAssertionScreenshot(capturer, browser)
+  // Where the assertion queue has got to, for a row placed from its message.
+  let queueEnd = Number.NEGATIVE_INFINITY
 
   calls.forEach((call, index) => {
     if (!call.entry) {
@@ -421,20 +443,19 @@ export async function captureNativeAssertions(
     // Results-bag correlation first (it also carries the verbose per-assertion
     // message, which a settlement can't supply for a pass); the observed
     // settlement is the fallback that makes cucumber rows coloured at all. The
-    // timing comes from whichever source supplied the outcome — a correlated row
-    // keeps its enqueue timestamp when the bag reports no window (the BDD
-    // interface always does), which is what `sequence` ordering relies on.
+    // bag's execution window places the row when it has one; the BDD interface
+    // reports none, so the row ends when the assertion settled, or after the
+    // wait its failure message names. Its start stays at enqueue, which with
+    // `sequence` keeps the row in issue order.
     const correlated = outcomes[index]
     const outcome = correlated ?? call.observed
     if (outcome) {
-      finalizeAssertionRow(
-        capturer,
-        call,
-        outcome,
-        correlated ? timings[index] : observedTiming(call),
-        screenshot,
-        testUid
-      )
+      const timing =
+        (correlated ? timings[index] : null) ??
+        observedTiming(call) ??
+        elapsedTiming(call, outcome, queueEnd)
+      queueEnd = Math.max(queueEnd, timing?.endTime ?? call.timestamp)
+      finalizeAssertionRow(capturer, call, outcome, timing, screenshot, testUid)
       return
     }
     // No execution outcome correlated to this call (defensive): emit the

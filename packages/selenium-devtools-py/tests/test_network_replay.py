@@ -1,0 +1,240 @@
+import io
+import json
+import unittest
+from unittest import mock
+
+from selenium_devtools import network_replay
+from selenium_devtools._contract import ENV_REPLAY_FROM, ENV_REUSE_HOST, ENV_REUSE_PORT
+
+URL = "https://site.test/api/user"
+RESPONSE = {"method": "GET", "url": URL, "occurrence": 0, "status": 200, "statusText": "OK",
+            "headers": {"content-type": "application/json"}, "body": "{}"}
+ENV = {ENV_REPLAY_FROM: "tests/test_a.py::test_one", ENV_REUSE_HOST: "localhost", ENV_REUSE_PORT: "3000"}
+
+
+class FetchTest(unittest.TestCase):
+    def test_asks_nothing_outside_a_replayed_rerun(self):
+        opener = mock.Mock()
+        self.assertIsNone(network_replay.fetch_replay_responses({}, opener))
+        opener.assert_not_called()
+
+    def test_reads_the_preserved_tests_responses_from_the_backend(self):
+        opener = mock.MagicMock()
+        opener.return_value.__enter__.return_value = io.BytesIO(json.dumps({"responses": [RESPONSE]}).encode())
+        self.assertEqual(network_replay.fetch_replay_responses(ENV, opener), [RESPONSE])
+        self.assertEqual(
+            opener.call_args.args[0],
+            "http://localhost:3000/api/baseline/tests%2Ftest_a.py%3A%3Atest_one/responses",
+        )
+
+    def test_lets_the_run_reach_the_server_when_the_backend_cannot_answer(self):
+        opener = mock.Mock(side_effect=OSError("refused"))
+        self.assertIsNone(network_replay.fetch_replay_responses(ENV, opener))
+
+
+class ArmAndAnswerTest(unittest.TestCase):
+    def setUp(self):
+        process = mock.patch.object(network_replay, "_process", network_replay._ProcessReplay())
+        process.start()
+        self.addCleanup(process.stop)
+        self.network = mock.Mock()
+        self.network._conn.execute.side_effect = lambda cmd: self.sent.append(next(cmd)) or {"intercept": "i1"}
+        self.sent = []
+        self.stats = {}
+
+    def arm(self, responses=(RESPONSE,), test_running=False, stats=None, network=None, browser="chrome"):
+        driver = mock.Mock(network=network or self.network, caps={"browserName": browser, "browserVersion": "149.0"})
+        found = None if responses is None else list(responses)
+        with mock.patch.object(network_replay, "fetch_replay_responses", return_value=found):
+            return network_replay.arm(driver, self.stats if stats is None else stats, test_running=test_running)
+
+    @staticmethod
+    def held(request="r1", url=URL, intercepts=("i1",)):
+        return {"isBlocked": True, "intercepts": list(intercepts), "request": {"request": request, "method": "GET", "url": url}}
+
+    def test_intercepts_the_recorded_urls(self):
+        self.assertTrue(self.arm())
+        self.assertEqual(self.sent[0]["method"], "network.addIntercept")
+        self.assertEqual(self.sent[0]["params"]["urlPatterns"], [{"type": "string", "pattern": URL}])
+
+    def test_answers_from_the_recording_once_a_test_runs_and_lets_the_rest_through(self):
+        self.arm(test_running=True)
+        network_replay.handle_request_sent(self.stats, self.held("r1"))
+        network_replay.handle_request_sent(self.stats, self.held("r2"))
+        provided, continued = self.sent[1], self.sent[2]
+        self.assertEqual(provided["method"], "network.provideResponse")
+        self.assertEqual(provided["params"]["reasonPhrase"], "OK")
+        self.assertEqual(provided["params"]["body"], {"type": "string", "value": "{}"})
+        self.assertEqual(continued, {"method": "network.continueRequest", "params": {"request": "r2"}})
+
+    def test_counts_nothing_before_the_test_starts(self):
+        self.arm()
+        network_replay.handle_request_sent(self.stats, self.held("setup"))
+        network_replay.start_test()
+        network_replay.handle_request_sent(self.stats, self.held("r1"))
+        self.assertEqual([c["method"] for c in self.sent[1:]], ["network.continueRequest", "network.provideResponse"])
+
+    def test_lets_a_request_through_when_the_browser_refuses_its_recorded_response(self):
+        self.arm(test_running=True)
+
+        def refuse_provide(cmd):
+            command = next(cmd)
+            self.sent.append(command)
+            if command["method"] == "network.provideResponse":
+                raise RuntimeError("invalid argument")
+            return {}
+
+        self.network._conn.execute.side_effect = refuse_provide
+        network_replay.handle_request_sent(self.stats, self.held("r1"))
+        self.assertEqual(
+            [c["method"] for c in self.sent[1:]], ["network.provideResponse", "network.continueRequest"]
+        )
+
+    def test_notes_each_hop_it_answers_before_sending_the_answer_and_none_it_lets_through(self):
+        self.arm(test_running=True)
+        noted_when_sent = []
+
+        def provide(cmd):
+            command = next(cmd)
+            self.sent.append(command)
+            if command["method"] == "network.provideResponse":
+                noted_when_sent.append(network_replay.replayed(self.stats, "r1"))
+            return {}
+
+        self.network._conn.execute.side_effect = provide
+        network_replay.handle_request_sent(self.stats, self.held("r1"))
+        network_replay.handle_request_sent(self.stats, self.held("r2"))
+        self.assertEqual(noted_when_sent, [True])
+        self.assertTrue(network_replay.replayed(self.stats, "r1"))
+        self.assertFalse(network_replay.replayed(self.stats, "r2"))
+
+    def test_notes_a_redirect_hop_by_its_row(self):
+        self.arm(test_running=True)
+        network_replay.handle_request_sent(self.stats, {**self.held("r1"), "redirectCount": 1})
+        self.assertTrue(network_replay.replayed(self.stats, "r1#1"))
+        self.assertFalse(network_replay.replayed(self.stats, "r1"))
+
+    def test_forgets_a_hop_whose_recorded_response_the_browser_refused(self):
+        self.arm(test_running=True)
+
+        def refuse_provide(cmd):
+            command = next(cmd)
+            if command["method"] == "network.provideResponse":
+                raise RuntimeError("invalid argument")
+            return {}
+
+        self.network._conn.execute.side_effect = refuse_provide
+        network_replay.handle_request_sent(self.stats, self.held("r1"))
+        self.assertFalse(network_replay.replayed(self.stats, "r1"))
+
+    def test_nothing_is_replayed_outside_a_replayed_rerun(self):
+        self.assertFalse(network_replay.replayed({}, "r1"))
+        self.assertFalse(network_replay.replayed(None, "r1"))
+
+    def test_answers_a_request_held_before_the_intercept_id_came_back(self):
+        def add_intercept_while_a_request_is_held(cmd):
+            command = next(cmd)
+            self.sent.append(command)
+            if command["method"] == "network.addIntercept":
+                network_replay.handle_request_sent(self.stats, self.held("early"))
+                return {"intercept": "i1"}
+            return {}
+
+        self.network._conn.execute.side_effect = add_intercept_while_a_request_is_held
+        self.assertTrue(self.arm(test_running=True))
+        self.assertEqual(self.sent[1]["method"], "network.provideResponse")
+        self.assertEqual(self.sent[1]["params"]["request"], "early")
+
+    def test_a_test_started_before_its_driver_counts_from_arming(self):
+        network_replay.start_test()
+        self.arm(test_running=False)
+        network_replay.handle_request_sent(self.stats, self.held("r1"))
+        self.assertEqual(self.sent[1]["method"], "network.provideResponse")
+
+    def test_a_driver_armed_during_collection_counts_nothing_until_a_test_starts(self):
+        self.arm(test_running=False)
+        network_replay.handle_request_sent(self.stats, self.held("collect"))
+        self.assertEqual(self.sent[1], {"method": "network.continueRequest", "params": {"request": "collect"}})
+
+    def test_numbers_a_buffered_request_before_releasing_the_lock(self):
+        """Selenium calls back on other threads; numbering outside the lock let a later request take occurrence 0."""
+        locked_while_numbering = []
+        real_answer = network_replay.ReplayResponder.answer
+
+        def answer(responder, method, url):
+            locked_while_numbering.append(self.stats["replay"]["lock"].locked())
+            return real_answer(responder, method, url)
+
+        def add_intercept_while_a_request_is_held(cmd):
+            command = next(cmd)
+            self.sent.append(command)
+            if command["method"] == "network.addIntercept":
+                network_replay.handle_request_sent(self.stats, self.held("early"))
+                return {"intercept": "i1"}
+            return {}
+
+        self.network._conn.execute.side_effect = add_intercept_while_a_request_is_held
+        with mock.patch.object(network_replay.ReplayResponder, "answer", answer):
+            self.arm(test_running=True)
+            network_replay.handle_request_sent(self.stats, self.held("later"))
+        self.assertEqual(locked_while_numbering, [True, True])
+
+    def test_leaves_a_request_another_intercept_holds(self):
+        self.arm(test_running=True)
+        network_replay.handle_request_sent(self.stats, self.held(intercepts=["someone-elses"]))
+        self.assertEqual(len(self.sent), 1)
+
+    def test_leaves_a_page_load_to_the_server_under_chromedriver_and_holds_it_elsewhere(self):
+        page = {**RESPONSE, "url": "https://site.test/login", "body": "<h1>Login</h1>", "pageLoad": True}
+        with self.assertLogs("selenium_devtools", level="INFO") as logs:
+            self.assertTrue(self.arm(responses=(page, RESPONSE)))
+        self.assertEqual(self.sent[0]["params"]["urlPatterns"], [{"type": "string", "pattern": URL}])
+        self.assertTrue(any("1 page-load URL(s) reach the server" in line for line in logs.output))
+        self.sent.clear()
+        self.assertTrue(self.arm(responses=(page, RESPONSE), browser="firefox"))
+        self.assertEqual(
+            [pattern["pattern"] for pattern in self.sent[0]["params"]["urlPatterns"]],
+            ["https://site.test/login", URL],
+        )
+
+    def test_arms_nothing_with_no_responses(self):
+        self.assertFalse(self.arm(responses=()))
+        self.assertNotIn("replay", self.stats)
+
+    def test_arms_nothing_outside_a_rerun(self):
+        self.assertFalse(self.arm(responses=None))
+        self.assertNotIn("replay", self.stats)
+
+    def test_counts_every_driver_on_one_responder(self):
+        second = {"RESPONSE_1": dict(RESPONSE, occurrence=1, body="second")}
+        self.arm(responses=(RESPONSE, second["RESPONSE_1"]), test_running=True)
+        network_replay.handle_request_sent(self.stats, self.held("r1"))
+        other_stats, other_network = {}, mock.Mock()
+        other_sent = []
+        other_network._conn.execute.side_effect = lambda cmd: other_sent.append(next(cmd)) or {"intercept": "i2"}
+        self.arm(stats=other_stats, network=other_network)
+        network_replay.handle_request_sent(other_stats, self.held("r2", intercepts=["i2"]))
+        self.assertEqual(self.sent[1]["params"]["body"]["value"], "{}")
+        self.assertEqual(other_sent[1]["params"]["body"]["value"], "second")
+
+    def test_removes_an_intercept_that_lands_after_the_ceiling_and_releases_what_it_holds(self):
+        def late(driver, call, seconds, fallback, what, undo=None):
+            network_replay.handle_request_sent(self.stats, self.held("held", intercepts=["late"]))
+            undo({"intercept": "late"})
+            return fallback
+
+        with mock.patch.object(network_replay, "call_with_timeout", side_effect=late):
+            self.assertFalse(self.arm(test_running=True))
+        network_replay.handle_request_sent(self.stats, self.held("after", intercepts=["late"]))
+        self.assertEqual(
+            [(c["method"], c["params"]) for c in self.sent],
+            [
+                ("network.continueRequest", {"request": "held"}),
+                ("network.removeIntercept", {"intercept": "late"}),
+                ("network.continueRequest", {"request": "after"}),
+            ],
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()
