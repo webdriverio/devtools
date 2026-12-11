@@ -141,6 +141,57 @@ describe('OrderedReplay', () => {
     expect(sent).toEqual(['answer /settings', 'answer /user'])
   })
 
+  it('releases what the page saw between an input command place and its input before the command runs', async () => {
+    // /user and /settings answered after the click's place was read but before the click reached the page.
+    const replay = new OrderedReplay(
+      {
+        events: [timer(1, 0), answer(2, USER), answer(3, SETTINGS), click(4)],
+        commands: [
+          { command: 'click', pageSeq: { doc: DOC, seq: 1 } },
+          { command: 'getText', pageSeq: { doc: DOC, seq: 4 } }
+        ]
+      },
+      log
+    )
+    const { page, steps } = fakePage()
+    await replay.armPage(page)
+    const sent: string[] = []
+    replay.hold(held(USER, sent))
+    replay.hold(held(SETTINGS, sent))
+
+    await replay.beforeCommand('click')
+    expect(steps).toEqual([
+      'fire timer',
+      'expect answer /user',
+      'settle answer /user',
+      'expect answer /settings',
+      'settle answer /settings'
+    ])
+    expect(sent).toEqual(['answer /user', 'answer /settings'])
+
+    await replay.beforeCommand('getText')
+    expect(steps.slice(5)).toEqual(['settle input #0'])
+  })
+
+  it('leaves what came after a reading command place for the command after it', async () => {
+    const replay = new OrderedReplay(
+      {
+        events: [answer(1, USER), click(2)],
+        commands: [
+          { command: 'getText', pageSeq: { doc: DOC, seq: 0 } },
+          { command: 'click', pageSeq: { doc: DOC, seq: 1 } }
+        ]
+      },
+      log
+    )
+    const { page, steps } = fakePage()
+    await replay.armPage(page)
+    replay.hold(held(USER, []))
+
+    await replay.beforeCommand('getText')
+    expect(steps).toEqual([])
+  })
+
   it('answers each call to one URL as the call the recording released, whatever order they were made in', async () => {
     const second: OrderEvent = { ...answer(1, USER), call: 1 }
     const first: OrderEvent = { ...answer(2, USER), seq: 2, call: 0 }

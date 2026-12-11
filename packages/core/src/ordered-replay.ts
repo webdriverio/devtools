@@ -1,5 +1,6 @@
 import {
   compareOrderPlace,
+  isInputDispatchingCommand,
   ORDER_REPLAY_SETTLE_MS,
   orderReplayPreload,
   type OrderEvent,
@@ -171,7 +172,29 @@ export class OrderedReplay {
       doc: place.doc,
       seq: Number.POSITIVE_INFINITY
     }
-    return this.#serially(() => this.#releaseThrough(place, false))
+    const end = this.#windowEnd
+    return this.#serially(async () => {
+      await this.#releaseThrough(place, false)
+      // The page's place is read before the command runs, so what reached the page between that read and the input the
+      // command sent was recorded after its place but before its input: released here, it stays ahead of the input.
+      if (isInputDispatchingCommand(command) && this.#inputBefore(end)) {
+        await this.#releaseThrough(end, true)
+      }
+    })
+  }
+
+  /** Whether the next input the recording's page saw comes no later than `end`. */
+  #inputBefore(end: PageSeq): boolean {
+    for (let i = this.#next; i < this.#events.length; i++) {
+      const event = this.#events[i]
+      if (compareOrderPlace(event, end) > 0) {
+        return false
+      }
+      if (event.kind === 'input') {
+        return true
+      }
+    }
+    return false
   }
 
   /** While a command waits on the page: releases what the recording's page saw while it ran, up to the next input,
