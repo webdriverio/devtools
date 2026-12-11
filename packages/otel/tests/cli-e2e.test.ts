@@ -78,6 +78,7 @@ describe('wdio-otel push, built binary', () => {
   let dir: string
   let manifest: string
   let unsampledManifest: string
+  let newerManifest: string
   const collectors: Collector[] = []
   const listen = async (status: number): Promise<Collector> => {
     const collector = await startCollector(status)
@@ -124,6 +125,11 @@ describe('wdio-otel push, built binary', () => {
       JSON.stringify(
         manifestJson({ traceId: TRACE_ID, spanId: SPAN_ID, traceFlags: 0 })
       )
+    )
+    newerManifest = path.join(dir, 'newer.json')
+    await writeFile(
+      newerManifest,
+      JSON.stringify({ ...manifestJson(), manifestVersion: 3 })
     )
   })
 
@@ -224,6 +230,41 @@ describe('wdio-otel push, built binary', () => {
       expect(result.stdout).toContain(
         'pushed 1 test(s) from 1 manifest(s) across 1 run(s); 1 manifest(s) skipped as unsampled'
       )
+    }
+  )
+
+  it.skipIf(!built)(
+    'skips a manifest from a newer devtools with a warning and pushes the rest',
+    async () => {
+      const collector = await listen(200)
+      const result = await runCli(
+        ['push', manifest, newerManifest],
+        envFor(collector.port)
+      )
+
+      expect(result.code).toBe(0)
+      expect(result.stderr).toContain(
+        `${newerManifest}: manifest version 3 is newer than this @wdio/opentelemetry reads (max 2); upgrade @wdio/opentelemetry`
+      )
+      expect(result.stdout).toContain('pushed 1 test(s) from 1 manifest(s)')
+      expect(collector.bodies).toHaveLength(1)
+    }
+  )
+
+  it.skipIf(!built)(
+    'exits 1 and pushes nothing when every manifest is newer than this reader',
+    async () => {
+      const collector = await listen(200)
+      const result = await runCli(
+        ['push', newerManifest],
+        envFor(collector.port)
+      )
+
+      expect(result.code).toBe(1)
+      expect(result.stderr).toContain(
+        'wdio-otel: nothing pushed; all 1 manifest(s) are newer than this reader'
+      )
+      expect(collector.bodies).toHaveLength(0)
     }
   )
 })

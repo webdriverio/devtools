@@ -148,6 +148,42 @@ describe('pushRunManifests', () => {
     )
   })
 
+  it('warns each manifest skipped as newer and still pushes the loaded ones', async () => {
+    const good = entry(path.join(dir, MANIFEST))
+    const newer =
+      'newer.json: manifest version 3 is newer than this @wdio/opentelemetry reads (max 2); upgrade @wdio/opentelemetry'
+    otel.loadManifests.mockReturnValue({
+      loaded: [good],
+      problems: [],
+      skipped: [newer]
+    })
+
+    await run()
+
+    expect(log.warn).toHaveBeenCalledWith(newer)
+    expect(otel.pushManifests).toHaveBeenCalledWith(
+      expect.objectContaining({ manifests: [good] })
+    )
+  })
+
+  it('warns once that nothing was pushed when every manifest is newer', async () => {
+    const newer =
+      'newer.json: manifest version 3 is newer than this @wdio/opentelemetry reads (max 2); upgrade @wdio/opentelemetry'
+    otel.loadManifests.mockReturnValue({
+      loaded: [],
+      problems: [],
+      skipped: [newer]
+    })
+
+    await run()
+
+    expect(log.warn).toHaveBeenCalledWith(
+      'nothing pushed; 1 manifest(s) are newer than this @wdio/opentelemetry'
+    )
+    expect(log.info).not.toHaveBeenCalled()
+    expect(otel.pushManifests).not.toHaveBeenCalled()
+  })
+
   it('warns when the push rejects', async () => {
     otel.pushManifests.mockRejectedValue(new Error('collector down'))
 
