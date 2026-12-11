@@ -3,8 +3,8 @@ import type {
   OrderEvent,
   OrderReplayResult,
   OrderReplayStep,
-  ReplayDivergence,
-  ReplayOrder
+  ReplayOrder,
+  StrictReplayReport
 } from '@wdio/devtools-shared'
 
 import {
@@ -80,17 +80,20 @@ async function replayWith(
   page: OrderPage,
   options: { strict?: boolean; order?: ReplayOrder } = {}
 ) {
-  const reports: ReplayDivergence[] = []
+  const reports: StrictReplayReport[] = []
   const log = vi.fn()
   const replay = new OrderedReplay(options.order ?? RECORDED, log, {
     strict: options.strict ?? true,
-    report: (divergence) => reports.push(divergence)
+    report: (report) => reports.push(report)
   })
   await replay.armPage(page)
   replay.hold(held(USER))
   replay.hold(held(SETTINGS))
   await replay.beforeCommand('getText')
-  return { replay, reports, log }
+  const divergences = reports.flatMap((r) =>
+    r.divergence ? [r.divergence] : []
+  )
+  return { replay, reports, divergences, log }
 }
 
 const FAITHFUL = {
@@ -102,9 +105,9 @@ const FAITHFUL = {
 }
 
 describe('OrderedReplay in strict mode', () => {
-  it('reports nothing when every step matches the recording', async () => {
+  it('reports once that its checks ran, and no divergence, when every step matches the recording', async () => {
     const { replay, reports, log } = await replayWith(fakePage(FAITHFUL))
-    expect(reports).toEqual([])
+    expect(reports).toEqual([{}])
     expect(replay.divergence).toBeUndefined()
     await replay.stop()
     expect(log).toHaveBeenCalledWith(
@@ -114,7 +117,7 @@ describe('OrderedReplay in strict mode', () => {
   })
 
   it('reports the page after an event looking different from the recording, naming the event', async () => {
-    const { reports } = await replayWith(
+    const { divergences: reports } = await replayWith(
       fakePage({ ...FAITHFUL, [SETTINGS]: { dom: 'user shown' } })
     )
     expect(reports).toEqual([
@@ -126,7 +129,7 @@ describe('OrderedReplay in strict mode', () => {
   })
 
   it('reports the first thing the page did differently between events', async () => {
-    const { reports } = await replayWith(
+    const { divergences: reports } = await replayWith(
       fakePage({
         ...FAITHFUL,
         [USER]: { dom: 'empty', effects: [`request GET ${USER}`] }
@@ -141,7 +144,7 @@ describe('OrderedReplay in strict mode', () => {
   })
 
   it('reports the page before a command looking different, once, and stops checking', async () => {
-    const { replay, reports } = await replayWith(
+    const { replay, divergences: reports } = await replayWith(
       fakePage(FAITHFUL, 'Hello undefined')
     )
     expect(reports).toEqual([
@@ -161,7 +164,7 @@ describe('OrderedReplay in strict mode', () => {
           ? { seen: false, settled: false, doc: PAGE_DOC }
           : { seen: true, settled: true, doc: PAGE_DOC, ...FAITHFUL[USER] }
     )
-    const { reports } = await replayWith(page)
+    const { divergences: reports } = await replayWith(page)
     expect(reports).toEqual([
       {
         check: 'event',
@@ -172,7 +175,7 @@ describe('OrderedReplay in strict mode', () => {
 
   it('checks nothing in loose mode', async () => {
     const page = fakePage({ [USER]: { dom: 'other' } }, 'other')
-    const { reports } = await replayWith(page, { strict: false })
+    const { divergences: reports } = await replayWith(page, { strict: false })
     expect(reports).toEqual([])
     expect(page.step).not.toHaveBeenCalledWith(
       expect.objectContaining({ step: 'state' })
@@ -193,5 +196,31 @@ describe('OrderedReplay in strict mode', () => {
       'warn',
       expect.stringContaining('replays without strict checks')
     )
+  })
+
+  it('compares the first page before a command that comes before any released event', async () => {
+    const early: ReplayOrder = {
+      events: [answer(1, USER, { dom: 'empty' })],
+      commands: [
+        { command: 'getTitle', pageSeq: { doc: DOC, seq: 0, dom: 'blank' } }
+      ]
+    }
+    const page = fakePage({}, 'changed')
+    const reports: StrictReplayReport[] = []
+    const replay = new OrderedReplay(early, vi.fn(), {
+      strict: true,
+      report: (report) => reports.push(report)
+    })
+    await replay.armPage(page)
+    await replay.beforeCommand('getTitle')
+    expect(reports).toEqual([
+      {
+        divergence: {
+          check: 'dom',
+          message:
+            'The page before getTitle differs from the recording (as it loaded)'
+        }
+      }
+    ])
   })
 })

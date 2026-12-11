@@ -41,7 +41,6 @@ export function rerunVerdict(
 ): string | undefined {
   const divergence = outcomes?.replayed?.divergence
   if (divergence) {
-    // In place of a pass or fail, for any baseline: past the divergence, the replay no longer stood for the recorded run.
     return `Left the recording when replayed strictly: ${divergence.message}. Its pass or fail is not a reading of this baseline.`
   }
   if (baselineState !== 'failed') {

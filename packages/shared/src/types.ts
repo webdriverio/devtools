@@ -752,7 +752,7 @@ export interface RerunOutcome {
   status: Extract<TestStatus, 'passed' | 'failed'>
   /** When the rerun's test ended, in ms since the epoch on the test runner's clock. */
   finishedAt: number
-  /** A replay launched in strict mode, which checked each step against the recording. */
+  /** A strict replay whose worker reported comparing steps with the recording (not just one launched as strict). */
   strict?: boolean
   /** Where a strict replay first left the recording; its pass or fail then says nothing about the recorded run. */
   divergence?: ReplayDivergence

@@ -245,6 +245,14 @@ describe('OrderReplay', () => {
     replay.saw(event({ kind: 'input', seq: 1 }))
     replay.saw(event({ kind: 'input', seq: 2, dom: 'abc:1' }))
     expect(await pending).toMatchObject({ seen: true, dom: 'abc:1' })
+    // Read once: the record is let go after its step.
+    expect(
+      await replay.run({
+        step: 'settle',
+        event: event({ kind: 'input' }),
+        nth: 1
+      })
+    ).not.toHaveProperty('dom')
   })
 })
 

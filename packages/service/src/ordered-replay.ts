@@ -1,5 +1,5 @@
 import { orderedReplay, prepareOrderedReplay } from '@wdio/devtools-core'
-import { isWaitCommand, type ReplayDivergence } from '@wdio/devtools-shared'
+import { isWaitCommand, type StrictReplayReport } from '@wdio/devtools-shared'
 import logger from '@wdio/logger'
 
 import { wdioOrderPage } from './network-replay.js'
@@ -19,7 +19,7 @@ const PAGE_SCRIPTS: ReadonlySet<string> = new Set([
  *  strict replay reports where it left the recording through `report`. */
 export async function prepareOrderedSession(
   browser: WebdriverIO.Browser,
-  report: (divergence: ReplayDivergence) => void
+  report: (report: StrictReplayReport) => void
 ): Promise<void> {
   if (browser.isBidi) {
     await prepareOrderedReplay(wdioOrderPage(browser), logTo, report)

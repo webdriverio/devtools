@@ -208,14 +208,14 @@ describe('DevtoolsService - Internal Command Filtering', () => {
     })
   })
 
-  it('sends a strict replay’s divergence to the dashboard', async () => {
+  it('sends a strict replay’s reports to the dashboard', async () => {
     await service.before({} as any, [], mockBrowser)
     const report = vi.mocked(prepareOrderedReplay).mock.calls.at(-1)?.[2]
-    const divergence = { check: 'dom' as const, message: 'differs' }
-    report?.(divergence)
+    const sent = { divergence: { check: 'dom' as const, message: 'differs' } }
+    report?.(sent)
     expect(mockSessionCapturerInstance.sendUpstream).toHaveBeenCalledWith(
-      'replayDivergence',
-      divergence
+      'replayStrict',
+      sent
     )
   })
 

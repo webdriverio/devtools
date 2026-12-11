@@ -1,5 +1,5 @@
 import {
-  isReplayDivergence,
+  isStrictReplayReport,
   type PreservedAttempt,
   type ReplayDivergence,
   type RerunOutcome,
@@ -15,6 +15,8 @@ interface TrackedRerun {
   replayed: boolean
   /** A replay launched in strict mode. */
   strict?: boolean
+  /** Its worker reported that its checks ran. */
+  checked?: boolean
   /** Where that strict replay first left its recording, once its worker reported it. */
   divergence?: ReplayDivergence
   /** The test's end when the rerun was launched, on the runner's clock: only an attempt starting after it is the rerun's. */
@@ -71,10 +73,9 @@ export function withReplayKind(
   replayed: boolean,
   strict: boolean
 ): PreservedAttempt | undefined {
-  const replayStrict = replayed && strict
   if (
     baseline.networkReplayed === replayed &&
-    (baseline.networkReplayStrict === true) === replayStrict
+    (baseline.networkReplayStrict === true) === strict
   ) {
     return undefined
   }
@@ -82,7 +83,7 @@ export function withReplayKind(
   return {
     ...rest,
     networkReplayed: replayed,
-    ...(replayStrict ? { networkReplayStrict: true } : {})
+    ...(strict ? { networkReplayStrict: true } : {})
   }
 }
 
@@ -105,33 +106,26 @@ export class RerunTracker {
             uid,
             replayed,
             after: node?.end,
-            ...(replayed && strict ? { strict: true } : {})
+            ...(strict ? { strict: true } : {})
           }
         : undefined
   }
 
-  /** A strict replay's worker reported where it left its recording. Kept only while the rerun's own test runs, so a
-   *  hook or another test of the same process cannot speak for it; the first report stands. Nothing changes on a
-   *  baseline until the rerun ends, so this returns none. */
-  diverged(
-    data: unknown,
-    nodes: ReadonlyMap<string, TimeWindowNode>
-  ): undefined {
+  /** A strict replay's worker reported that its checks ran, and where it left the recording if it did. Kept only while
+   *  the rerun's own test runs, so a hook or another test of the same process cannot speak for it; the first
+   *  divergence stands. */
+  reported(data: unknown, nodes: ReadonlyMap<string, TimeWindowNode>): void {
     const rerun = this.#rerun
     const node = rerun && nodes.get(rerun.uid)
     const running =
       node?.start !== undefined &&
       node.end === undefined &&
       (rerun?.after === undefined || node.start > rerun.after)
-    if (
-      rerun?.strict &&
-      !rerun.divergence &&
-      running &&
-      isReplayDivergence(data)
-    ) {
-      rerun.divergence = data
+    if (!rerun?.strict || !running || !isStrictReplayReport(data)) {
+      return
     }
-    return undefined
+    rerun.checked = true
+    rerun.divergence ??= data.divergence
   }
 
   /** Stops tracking the rerun of `uid`, or any rerun when no uid is given. */
@@ -157,7 +151,7 @@ export class RerunTracker {
       outcome &&
       withOutcome(baseline, rerun.replayed, {
         ...outcome,
-        ...(rerun.strict ? { strict: true } : {}),
+        ...(rerun.checked ? { strict: true } : {}),
         ...(rerun.divergence ? { divergence: rerun.divergence } : {})
       })
     )

@@ -7,7 +7,7 @@ import {
   isPageResource,
   isResourceReRead,
   networkRequestOverlaps,
-  REPLAY_DIVERGENCE_SCOPE,
+  WS_SCOPE,
   replaceCommandIndex,
   type ActionSnapshot,
   type Metadata
@@ -70,8 +70,9 @@ class BaselineStore {
       this.#ingestSuites(data)
       return this.#recordRerunOutcome()
     }
-    if (scope === REPLAY_DIVERGENCE_SCOPE) {
-      return this.#reruns.diverged(data, this.#activeRun.nodes)
+    if (scope === WS_SCOPE.replayStrict) {
+      this.#reruns.reported(data, this.#activeRun.nodes)
+      return undefined
     }
     this.#recordStream(scope, data)
     return undefined
@@ -544,7 +545,7 @@ class BaselineStore {
     return this.#baselines.get(uid)
   }
 
-  /** Records whether the rerun compared with this baseline replayed its network; undefined when none is preserved or nothing changed. A fresh baseline has no kind yet, so its first rerun, live or replayed, is recorded: Preserve & Rerun reads it. */
+  /** Records whether the rerun compared with this baseline replayed its network, and strictly (`networkReplayStrict`); undefined when none is preserved or nothing changed. A fresh baseline has no kind yet, so its first rerun, live or replayed, is recorded: Preserve & Rerun reads it. */
   setNetworkReplayed(
     uid: string,
     replayed: boolean,

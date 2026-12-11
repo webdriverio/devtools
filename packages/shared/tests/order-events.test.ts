@@ -11,8 +11,11 @@ import {
   replaysInOrder,
   REPLAY_ORDER_GLOBAL,
   isReplayDivergence,
-  orderDomHash
+  isStrictReplayReport,
+  orderDomHash,
+  replaysStrictly
 } from '../src/order-events.js'
+import { replaysStrict } from '../src/runner.js'
 
 describe('orderRecordingPrelude', () => {
   it('declares the global the page recorder reads', () => {
@@ -132,5 +135,45 @@ describe('isReplayDivergence', () => {
     expect(isReplayDivergence({ check: 'colour', message: 'x' })).toBe(false)
     expect(isReplayDivergence({ check: 'dom' })).toBe(false)
     expect(isReplayDivergence(null)).toBe(false)
+  })
+})
+
+describe('isStrictReplayReport', () => {
+  it('accepts a bare report or one with a divergence, and nothing else', () => {
+    expect(isStrictReplayReport({})).toBe(true)
+    expect(
+      isStrictReplayReport({ divergence: { check: 'dom', message: 'x' } })
+    ).toBe(true)
+    expect(isStrictReplayReport({ divergence: { check: 'dom' } })).toBe(false)
+    expect(isStrictReplayReport('checked')).toBe(false)
+  })
+})
+
+describe('replaysStrictly', () => {
+  const placed = [{ pageSeq: { doc: 1, seq: 1 } }]
+  it('needs an order with what its pages looked like', () => {
+    const event = { doc: 1, seq: 1, t: 0, kind: 'timer' as const }
+    expect(
+      replaysStrictly({
+        orderEvents: [{ ...event, dom: 'a:1' }],
+        commands: placed
+      })
+    ).toBe(true)
+    expect(replaysStrictly({ orderEvents: [event], commands: placed })).toBe(
+      false
+    )
+    expect(
+      replaysStrictly({ orderEvents: [{ ...event, dom: 'a:1' }], commands: [] })
+    ).toBe(false)
+  })
+})
+
+describe('replaysStrict', () => {
+  it('is a strict replay only with a replay to be strict about', () => {
+    expect(replaysStrict({ replayFrom: 'spec::t', replayStrict: true })).toBe(
+      true
+    )
+    expect(replaysStrict({ replayStrict: true })).toBe(false)
+    expect(replaysStrict({ replayFrom: 'spec::t' })).toBe(false)
   })
 })

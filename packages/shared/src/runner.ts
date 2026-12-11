@@ -155,6 +155,13 @@ export interface RunnerRequestBody {
   replayStrict?: boolean
 }
 
+/** Whether a run request asks for a strict replay: strict means nothing without a replay. */
+export function replaysStrict(
+  body: Pick<RunnerRequestBody, 'replayFrom' | 'replayStrict'>
+): boolean {
+  return Boolean(body.replayFrom) && body.replayStrict === true
+}
+
 /** 200 response from /api/tests/run and /api/tests/stop. */
 export interface RunnerOkResponse {
   ok: true

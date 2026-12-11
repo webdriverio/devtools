@@ -1,3 +1,5 @@
+import { FNV1A_OFFSET, fnv1aStep } from './fnv1a.js'
+
 /**
  * Ordered recording (`recordOrder`): the order in which a page saw the events that move it forward, and where each test
  * command fell in that order, kept so a rerun can release the same events in the same order.
@@ -177,7 +179,8 @@ export function compareOrderPlace(a: PageSeq, b: PageSeq): number {
 
 /**
  * A hash of what a page shows, for a strict replay to compare with its recording: FNV-1a over the document's markup,
- * without the ref attribute (`refAttr`) the collector stamps, whose numbers depend on when it ran.
+ * without the ref attribute (`refAttr`) the collector stamps, whose numbers depend on when it ran. Over UTF-16 code
+ * units rather than UTF-8 bytes: only equality between two runs matters, and a large page skips an encoding pass.
  */
 export function orderDomHash(markup: string, refAttr: string): string {
   const text = markup
@@ -186,34 +189,45 @@ export function orderDomHash(markup: string, refAttr: string): string {
       index === 0 ? part : part.slice(part.indexOf('"') + 1)
     )
     .join('')
-  let hash = 0x811c9dc5
+  let hash = FNV1A_OFFSET
   for (let i = 0; i < text.length; i++) {
-    hash ^= text.charCodeAt(i)
-    hash = Math.imul(hash, 0x01000193)
+    hash = fnv1aStep(hash, text.charCodeAt(i))
   }
-  return `${(hash >>> 0).toString(16).padStart(8, '0')}:${text.length}`
+  return `${hash.toString(16).padStart(8, '0')}:${text.length}`
 }
 
 /** Which check a strict replay stopped at: what the page looked like, what it did, or an event it never saw. */
-export type ReplayDivergenceCheck = 'dom' | 'effects' | 'event'
+export const REPLAY_DIVERGENCE_CHECKS = ['dom', 'effects', 'event'] as const
+export type ReplayDivergenceCheck = (typeof REPLAY_DIVERGENCE_CHECKS)[number]
 
-/** Where a strict replay left its recording, as the rerun reports it to the dashboard (`REPLAY_DIVERGENCE_SCOPE`). */
+/** Where a strict replay left its recording. */
 export interface ReplayDivergence {
   check: ReplayDivergenceCheck
   /** What differed and where, in a sentence: "The page after answer GET /user differs from the recording". */
   message: string
 }
 
-/** The upstream scope a strict replay reports its first divergence under. */
-export const REPLAY_DIVERGENCE_SCOPE = 'replayDivergence'
+/** What a strict replay tells the dashboard (`WS_SCOPE.replayStrict`): that it compared a step with the recording, once
+ *  its first check ran, and where it first left the recording, if it did. Absent, no check ran. */
+export interface StrictReplayReport {
+  divergence?: ReplayDivergence
+}
 
-const DIVERGENCE_CHECKS: ReadonlySet<string> = new Set<ReplayDivergenceCheck>([
-  'dom',
-  'effects',
-  'event'
-])
+/** Whether a run recorded what its pages looked like, which a strict replay compares: an order to replay, with page
+ *  footprints (`OrderEvent.dom`). A recording made before strict mode has none. */
+export function replaysStrictly(run: {
+  orderEvents?: readonly OrderEvent[]
+  commands: readonly { pageSeq?: PageSeq }[]
+}): boolean {
+  return (
+    replaysInOrder(run) &&
+    (run.orderEvents ?? []).some((event) => event.dom !== undefined)
+  )
+}
 
-/** Whether a worker's message is a `ReplayDivergence`: it crosses the socket untyped, so it is checked, not cast. */
+const DIVERGENCE_CHECKS: ReadonlySet<string> = new Set(REPLAY_DIVERGENCE_CHECKS)
+
+/** Whether a value is a `ReplayDivergence`: it crosses the socket untyped, so it is checked, not cast. */
 export function isReplayDivergence(value: unknown): value is ReplayDivergence {
   const candidate = value as Partial<ReplayDivergence> | null
   return (
@@ -222,5 +236,18 @@ export function isReplayDivergence(value: unknown): value is ReplayDivergence {
     typeof candidate.message === 'string' &&
     typeof candidate.check === 'string' &&
     DIVERGENCE_CHECKS.has(candidate.check)
+  )
+}
+
+/** Whether a worker's message is a `StrictReplayReport`. */
+export function isStrictReplayReport(
+  value: unknown
+): value is StrictReplayReport {
+  const candidate = value as Partial<StrictReplayReport> | null
+  return (
+    typeof candidate === 'object' &&
+    candidate !== null &&
+    (candidate.divergence === undefined ||
+      isReplayDivergence(candidate.divergence))
   )
 }

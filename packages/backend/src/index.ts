@@ -32,6 +32,7 @@ import {
   NOTHING_TO_REPLAY,
   NOTHING_TO_REPLAY_STATUS,
   replaysPageLoads,
+  replaysStrict,
   buildElementScripts,
   buildPageScripts,
   isTestRunnerId,
@@ -172,14 +173,16 @@ function replayRefusal(
 }
 
 async function handleTestRun(
-  body: RunnerRequestBody,
+  request: RunnerRequestBody,
   host: string,
   port: number,
   reply: FastifyReply
 ): Promise<FastifyReply> {
-  if (!body?.uid || !body.entryType) {
+  if (!request?.uid || !request.entryType) {
     return reply.code(400).send({ error: 'Invalid run payload' })
   }
+  // Settled here, once: everything after reads `replayStrict` as "a strict replay".
+  const body = { ...request, replayStrict: replaysStrict(request) }
   const refusal = replayRefusal(body.replayFrom)
   if (refusal) {
     return reply.code(refusal.code).send({ error: refusal.error })

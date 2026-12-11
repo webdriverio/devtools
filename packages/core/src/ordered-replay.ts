@@ -8,7 +8,9 @@ import {
   type OrderedCommand,
   type PageSeq,
   type ReplayDivergence,
-  type ReplayOrder
+  type ReplayOrder,
+  replaysStrictly,
+  type StrictReplayReport
 } from '@wdio/devtools-shared'
 
 import {
@@ -32,7 +34,7 @@ export interface OrderPage {
 export interface OrderedReplayOptions {
   /** Check each step against the recording and report the first place the replay left it (`REUSE_ENV.REPLAY_STRICT`). */
   strict?: boolean
-  report?: (divergence: ReplayDivergence) => void
+  report?: (report: StrictReplayReport) => void
 }
 
 /** A request held at the intercept, and how to let it go. */
@@ -108,8 +110,10 @@ export class OrderedReplay {
   #passThrough = false
   /** Whether this replay checks its steps: strict, and the recording carries what the page looked like. */
   readonly #strict: boolean
-  readonly #report: ((divergence: ReplayDivergence) => void) | undefined
+  readonly #report: ((report: StrictReplayReport) => void) | undefined
   #divergence: ReplayDivergence | undefined
+  /** Whether a check has run and been reported, so the dashboard knows the replay was checked, not just asked to be. */
+  #checked = false
   /** The last event released in each of the replay's documents, to say where a difference was found. */
   #lastReleased = new Map<number, string>()
 
@@ -122,7 +126,8 @@ export class OrderedReplay {
     this.#commands = order.commands
     this.#log = log
     this.#report = options.report
-    this.#strict = options.strict === true && this.#recordsFootprints(log)
+    this.#strict =
+      options.strict === true && this.#recordsFootprints(order, log)
     this.#answered = new Set(
       this.#events
         .filter(isAnswer)
@@ -421,8 +426,10 @@ export class OrderedReplay {
 
   /** Whether the recording says what its pages looked like, which strict mode needs; a recording made before strict
    *  mode was available does not. */
-  #recordsFootprints(log: CaptureCallLog): boolean {
-    if (this.#events.some((event) => event.dom !== undefined)) {
+  #recordsFootprints(order: ReplayOrder, log: CaptureCallLog): boolean {
+    if (
+      replaysStrictly({ orderEvents: order.events, commands: order.commands })
+    ) {
       return true
     }
     log(
@@ -458,33 +465,66 @@ export class OrderedReplay {
         return
       }
     }
+    this.#reportChecked()
   }
 
   /** Strict: the page just before a command, against what it looked like when the recording placed the command. */
   async #checkBeforeCommand(command: string, place: PageSeq): Promise<void> {
-    const doc = this.#docs.get(place.doc)
     const page = this.#page
+    const mapped = this.#docs.get(place.doc)
+    // Only the replay's first page stands in for an unmapped one: a later page may be one a navigation is leaving.
+    const unmappable = mapped === undefined && this.#docs.size > 0
     if (
       !this.#strict ||
       this.#divergence ||
       !place.dom ||
-      doc === undefined ||
-      !page
+      !page ||
+      unmappable
     ) {
       return
     }
-    const now = await page.step({ step: 'state', doc }).catch((err) => {
-      this.#log(
-        'info',
-        `ordered replay: could not read the page before ${command} (${errorMessage(err)})`
-      )
-      return undefined
-    })
-    if (now?.seen && now.dom && now.dom !== place.dom) {
+    const now = await page
+      .step({ step: 'state', ...(mapped === undefined ? {} : { doc: mapped }) })
+      .catch((err) => {
+        this.#log(
+          'info',
+          `ordered replay: could not read the page before ${command} (${errorMessage(err)})`
+        )
+        return undefined
+      })
+    if (!now?.seen || !now.dom) {
+      return
+    }
+    if (mapped === undefined) {
+      this.#docs.set(place.doc, now.doc)
+      this.#pageDocs.add(now.doc)
+    }
+    if (now.dom !== place.dom) {
       this.#diverge({
         check: 'dom',
-        message: `The page before ${command} differs from the recording (${afterWhat(this.#lastReleased.get(doc))})`
+        message: `The page before ${command} differs from the recording (${afterWhat(this.#lastReleased.get(now.doc))})`
       })
+      return
+    }
+    this.#reportChecked()
+  }
+
+  /** The first check that found the replay on its recording: the dashboard then knows checks ran. */
+  #reportChecked(): void {
+    if (!this.#checked) {
+      this.#checked = true
+      this.#send({})
+    }
+  }
+
+  #send(report: StrictReplayReport): void {
+    try {
+      this.#report?.(report)
+    } catch (err) {
+      this.#log(
+        'warn',
+        `ordered replay: could not report to the dashboard (${errorMessage(err)})`
+      )
     }
   }
 
@@ -497,14 +537,8 @@ export class OrderedReplay {
       'warn',
       `ordered replay (strict): ${divergence.message}; the rest of the run replays without checks`
     )
-    try {
-      this.#report?.(divergence)
-    } catch (err) {
-      this.#log(
-        'warn',
-        `ordered replay: could not report where the replay left the recording (${errorMessage(err)})`
-      )
-    }
+    this.#checked = true
+    this.#send({ divergence })
   }
 
   #skip(event: OrderEvent, why: string): void {

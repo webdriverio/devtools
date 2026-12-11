@@ -38,7 +38,7 @@ function rerun(strict: boolean, report?: unknown) {
   const tracker = new RerunTracker()
   tracker.track(UID, true, node(0, 100), true, strict)
   if (report !== undefined) {
-    tracker.diverged(report, RUNNING)
+    tracker.reported(report, RUNNING)
   }
   return tracker.record(
     new Map([[UID, baseline]]),
@@ -48,7 +48,7 @@ function rerun(strict: boolean, report?: unknown) {
 
 describe('RerunTracker for a strict replay', () => {
   it('records the replay as strict, with where it first left the recording', () => {
-    expect(rerun(true, DIVERGENCE)).toEqual({
+    expect(rerun(true, { divergence: DIVERGENCE })).toEqual({
       status: 'passed',
       finishedAt: 300,
       strict: true,
@@ -57,30 +57,35 @@ describe('RerunTracker for a strict replay', () => {
   })
 
   it('records a strict replay that followed the recording as strict alone', () => {
-    expect(rerun(true)).toEqual({
+    expect(rerun(true, {})).toEqual({
       status: 'passed',
       finishedAt: 300,
       strict: true
     })
   })
 
-  it('ignores a divergence for a loose replay, and a report that is not one', () => {
-    expect(rerun(false, DIVERGENCE)).toEqual({
+  it('does not call a replay strict when its worker never reported a check', () => {
+    expect(rerun(true)).toEqual({ status: 'passed', finishedAt: 300 })
+  })
+
+  it('ignores a report for a loose replay, and a report that is not one', () => {
+    expect(rerun(false, { divergence: DIVERGENCE })).toEqual({
       status: 'passed',
       finishedAt: 300
     })
-    expect(rerun(true, { check: 'colour', message: 'x' })).toEqual({
-      status: 'passed',
-      finishedAt: 300,
-      strict: true
-    })
+    expect(
+      rerun(true, { divergence: { check: 'colour', message: 'x' } })
+    ).toEqual({ status: 'passed', finishedAt: 300 })
   })
 
   it('keeps the first divergence a rerun reported', () => {
     const tracker = new RerunTracker()
     tracker.track(UID, true, node(0, 100), true, true)
-    tracker.diverged(DIVERGENCE, RUNNING)
-    tracker.diverged({ check: 'event', message: 'later' }, RUNNING)
+    tracker.reported({ divergence: DIVERGENCE }, RUNNING)
+    tracker.reported(
+      { divergence: { check: 'event', message: 'later' } },
+      RUNNING
+    )
     expect(
       tracker.record(
         new Map([[UID, baseline]]),
@@ -97,7 +102,7 @@ describe('RerunTracker for a strict replay', () => {
     ]) {
       const tracker = new RerunTracker()
       tracker.track(UID, true, node(0, 100), true, true)
-      tracker.diverged(DIVERGENCE, nodes)
+      tracker.reported({ divergence: DIVERGENCE }, nodes)
       expect(
         tracker.record(
           new Map([[UID, baseline]]),
@@ -119,7 +124,7 @@ describe('withReplayKind', () => {
     expect(withReplayKind(strict!, true, false)).not.toHaveProperty(
       'networkReplayStrict'
     )
-    expect(withReplayKind(strict!, false, true)).toEqual({
+    expect(withReplayKind(strict!, false, false)).toEqual({
       ...baseline,
       networkReplayed: false
     })

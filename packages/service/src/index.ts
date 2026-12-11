@@ -54,13 +54,13 @@ import {
   capturesTrace,
   ignoredOptionsWarning,
   isWaitCommand,
-  REPLAY_DIVERGENCE_SCOPE,
   replaysPageLoads,
   sessionHasDocument,
   skipsCapture,
   startsBackend,
   type ActionSnapshot,
-  type ReplayDivergence,
+  type StrictReplayReport,
+  WS_SCOPE,
   type TestMetadataMap,
   observesPage
 } from '@wdio/devtools-shared'
@@ -210,10 +210,10 @@ export default class DevToolsHookService implements Services.ServiceInstance {
   }
 
   #orderedReplay = new OrderedReplayHooks()
-  /** A strict replay's first divergence, sent to the dashboard to show in Compare. Reads the capturer when called: a
-   *  reloaded session replaces it. */
-  #reportDivergence = (divergence: ReplayDivergence) =>
-    this.#sessionCapturer.sendUpstream(REPLAY_DIVERGENCE_SCOPE, divergence)
+  /** A strict replay's reports (its checks ran; where it left the recording), sent to the dashboard for Compare. Reads
+   *  the capturer when called: a reloaded session replaces it. */
+  #reportStrict = (report: StrictReplayReport) =>
+    this.#sessionCapturer.sendUpstream(WS_SCOPE.replayStrict, report)
   /** Which commands are rows: top-level user commands, and the commands an open wait issued. */
   #commandStack = new CommandStack()
   #hooksInFlight = new HooksInFlight()
@@ -1345,7 +1345,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     if (this.#browser && observesPage(this.#options.mode)) {
       const browser = this.#browser
       await runAsServiceWork(() =>
-        prepareOrderedSession(browser, this.#reportDivergence)
+        prepareOrderedSession(browser, this.#reportStrict)
       )
     }
     await this.#ensureInjected('reloadSession')
@@ -1395,7 +1395,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
 
     // Ahead of the collector's preload, whose recorder reads the replay's switch at document start.
     await runAsServiceWork(() =>
-      prepareOrderedSession(browser, this.#reportDivergence)
+      prepareOrderedSession(browser, this.#reportStrict)
     )
     await this.#sessionCapturer.injectScript(getBrowserObject(browser))
     log.info('✓ Devtools preload script active')

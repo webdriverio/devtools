@@ -75,8 +75,8 @@
     "replaceCommand": {
       "$ref": "#/$defs/ReplaceCommandWsPayload"
     },
-    "replayDivergence": {
-      "$ref": "#/$defs/ReplayDivergence"
+    "replayStrict": {
+      "$ref": "#/$defs/StrictReplayReport"
     },
     "resourceReReads": {
       "type": "array",
@@ -1397,6 +1397,16 @@
         "name",
         "message"
       ],
+      "additionalProperties": false
+    },
+    "StrictReplayReport": {
+      "type": "object",
+      "properties": {
+        "divergence": {
+          "$ref": "#/$defs/ReplayDivergence"
+        }
+      },
+      "required": [],
       "additionalProperties": false
     },
     "SuiteStats": {

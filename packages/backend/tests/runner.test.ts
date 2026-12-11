@@ -193,7 +193,7 @@ describe('TestRunner', () => {
       }
     })
 
-    it('asks for a strict replay only with a replay, and never passes an inherited one on', async () => {
+    it('asks the child for a strict replay when the run is one, and never passes an inherited one on', async () => {
       vi.mocked(spawn).mockReturnValue(mockChild)
       process.env[REUSE_ENV.REPLAY_STRICT] = '1'
       const payload: RunnerRequestBody = {
@@ -206,8 +206,7 @@ describe('TestRunner', () => {
       try {
         for (const [extra, expected] of [
           [{ replayFrom: payload.uid, replayStrict: true }, '1'],
-          [{ replayFrom: payload.uid }, undefined],
-          [{ replayStrict: true }, undefined]
+          [{ replayFrom: payload.uid }, undefined]
         ] as const) {
           vi.mocked(spawn).mockClear()
           const run = testRunner.run({ ...payload, ...extra })
@@ -218,7 +217,7 @@ describe('TestRunner', () => {
           >
           expect(env[REUSE_ENV.REPLAY_STRICT]).toBe(expected)
           testRunner.stop()
-          await run.catch(() => {})
+          await expect(run).resolves.toBeUndefined()
         }
       } finally {
         delete process.env[REUSE_ENV.REPLAY_STRICT]

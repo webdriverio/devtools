@@ -1,6 +1,13 @@
 import { html, nothing } from 'lit'
-import { replaysInOrder, type PreservedAttempt } from '@wdio/devtools-shared'
-import { requestBaselineRerun } from '../../../controller/baseline-api.js'
+import {
+  replaysInOrder,
+  replaysStrictly,
+  type PreservedAttempt
+} from '@wdio/devtools-shared'
+import {
+  requestBaselineRerun,
+  type BaselineRerunDetail
+} from '../../../controller/baseline-api.js'
 import {
   ORDERED_REPLAY_TITLE,
   REPLAY_TITLE,
@@ -24,10 +31,7 @@ function renderLatestKind(replayed: boolean) {
 }
 
 /** Which rerun a button launches: a replay (strict or not) or a live rerun. */
-interface RerunKind {
-  replay: boolean
-  strict?: boolean
-}
+type RerunKind = Omit<BaselineRerunDetail, 'testUid'>
 
 function rerunButton(
   testUid: string,
@@ -46,11 +50,11 @@ function rerunButton(
   </button>`
 }
 
-// The buttons show which way the latest run went, and each reruns that way again. Strict needs the recorded order.
+// The buttons show which way the latest run went, and each reruns that way again. Strict needs what the pages looked like.
 function renderRerunButtons(
   testUid: string,
   latest: { replayed: boolean; strict: boolean },
-  inOrder: boolean
+  can: { inOrder: boolean; strictly: boolean }
 ) {
   return html`
     <div
@@ -63,10 +67,10 @@ function renderRerunButtons(
         { replay: true },
         latest.replayed && !latest.strict,
         'Replay network',
-        inOrder ? ORDERED_REPLAY_TITLE : REPLAY_TITLE
+        can.inOrder ? ORDERED_REPLAY_TITLE : REPLAY_TITLE
       )}
       ${
-        inOrder
+        can.strictly
           ? rerunButton(
               testUid,
               { replay: true, strict: true },
@@ -110,7 +114,11 @@ export function renderRerunBar(
       <span class="rerun-label">Latest run</span>
       ${
         testUid
-          ? renderRerunButtons(testUid, { replayed, strict }, inOrder)
+          ? renderRerunButtons(
+              testUid,
+              { replayed, strict },
+              { inOrder, strictly: replaysStrictly(baseline) }
+            )
           : renderLatestKind(replayed)
       }
     </div>

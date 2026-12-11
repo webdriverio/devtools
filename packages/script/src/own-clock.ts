@@ -25,10 +25,11 @@ export const ownSetTimeout = (callback: () => void, delay: number): number =>
 export const ownFrame = (callback: FrameRequestCallback): number =>
   unwrapped(window.requestAnimationFrame).call(window, callback)
 
-/** The real `clearTimeout` and `cancelAnimationFrame`, for the collector's own: a clear is something the page did. */
+/** The real `clearTimeout`, for the collector's own: a wrapped clear is noted as something the page did. */
 export const ownClearTimeout = (id: number | undefined): void =>
   unwrapped(window.clearTimeout).call(window, id)
 
+/** The real `cancelAnimationFrame`, for the collector's own: a wrapped cancel is noted as something the page did. */
 export const ownCancelFrame = (id: number): void =>
   unwrapped(window.cancelAnimationFrame).call(window, id)
 

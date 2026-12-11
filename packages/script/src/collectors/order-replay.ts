@@ -29,6 +29,9 @@ const BODY_READERS = [
 /** How long past its due time a held timer or frame waits for the replay before it runs on its own: a command that
  *  itself waits on a page timer (an `executeAsync` around `setTimeout`) must not hang for want of a release. */
 const HOLD_CEILING_MS = 5000
+/** Records of seen events a step has not asked for yet (a timer that fired on its own, a request nobody ordered): the
+ *  newest are kept, since a step asks for an event soon after the page saw it. */
+const MAX_UNASKED_RECORDS = 256
 /** Seeds `Math.random`, so each replay draws the same numbers. */
 const RANDOM_SEED = 0x5eed
 
@@ -181,7 +184,12 @@ export class OrderReplay {
 
   /** The recorder numbered an event the page saw: an answer or input a step waits for, or a timer or frame it fired. */
   saw(event: OrderEvent): void {
-    this.#records.set(this.#stepKey(event, this.#inputs), event)
+    const key = this.#stepKey(event, this.#inputs)
+    this.#records.delete(key)
+    this.#records.set(key, event)
+    if (this.#records.size > MAX_UNASKED_RECORDS) {
+      this.#records.delete(this.#records.keys().next().value as string)
+    }
     if (event.kind === 'input') {
       this.#inputs++
     } else if (event.kind === 'answer' || event.kind === 'answer-failed') {
@@ -226,9 +234,9 @@ export class OrderReplay {
         ? await this.#fire(event)
         : await this.#seen(event, nth ?? 0)
     // Read before settling: a repeating timer's fallback may fire again meanwhile and replace its record.
-    const record = seen
-      ? this.#records.get(this.#stepKey(event, nth ?? 0))
-      : undefined
+    const key = this.#stepKey(event, nth ?? 0)
+    const record = seen ? this.#records.get(key) : undefined
+    this.#records.delete(key)
     const settled = seen ? await this.#settle(this.#readsMark) : false
     return {
       seen,

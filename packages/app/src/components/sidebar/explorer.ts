@@ -33,7 +33,11 @@ import {
 import { RUN_ALL_UID } from './constants.js'
 import { COMPARE_TAB, OPEN_DOCK_TAB_EVENT } from '../../controller/constants.js'
 import { findEntry, runDetailOf, runPayload, specFileOf } from './run-detail.js'
-import { TESTS_API, type RunnerRequestBody } from '@wdio/devtools-shared'
+import {
+  replaysStrict,
+  TESTS_API,
+  type RunnerRequestBody
+} from '@wdio/devtools-shared'
 import {
   BASELINE_RERUN_EVENT,
   notifyApp,
@@ -296,14 +300,15 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
     liveIfNothingToReplay = false,
     strict = false
   ): void {
+    // Set either way: the live fallback is handed the refused replay's detail.
+    const replayFrom = replay ? detail.uid : undefined
     this.dispatchEvent(
       new CustomEvent<TestRunRequest>('app-test-run', {
         detail: {
           ...detail,
           preserveBaseline: true,
-          // Set either way: the live fallback is handed the refused replay's detail.
-          replayFrom: replay ? detail.uid : undefined,
-          replayStrict: replay && strict ? true : undefined,
+          replayFrom,
+          replayStrict: replaysStrict({ replayFrom, replayStrict: strict }),
           liveIfNothingToReplay: replay && liveIfNothingToReplay
         },
         bubbles: true,
