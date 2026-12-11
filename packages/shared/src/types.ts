@@ -206,6 +206,9 @@ export interface CommandLog {
   sequence?: number
   /** With `recordOrder`: where the command started in its page's event order (`OrderEvent`). */
   pageSeq?: PageSeq
+  /** With `recordOrder`, on a command that waited on the page (a wait's poll, a lookup under an implicit wait): where
+   *  the page was when it returned, so an ordered replay releases only what the page saw while it ran. */
+  pageSeqEnd?: PageSeq
   callSource?: string
   screenshot?: string
   testUid?: string

@@ -275,6 +275,163 @@ describe('OrderedReplay', () => {
     expect(steps).toEqual([])
   })
 
+  it('releases, before each unplaced action sequence, the input an earlier one caused and what the page saw after it', async () => {
+    // Two clicks through actions(), with /user answered between them; no row places either sequence.
+    const twoClicks: ReplayOrder = {
+      events: [answer(1, SETTINGS), click(2), answer(3, USER), click(4)],
+      commands: [
+        { command: 'getTitle', pageSeq: { doc: DOC, seq: 0 } },
+        { command: 'getText', pageSeq: { doc: DOC, seq: 4 } }
+      ]
+    }
+    const replay = new OrderedReplay(twoClicks, log)
+    const { page, steps } = fakePage()
+    await replay.armPage(page)
+    const sent: string[] = []
+    replay.hold(held(USER, sent))
+    replay.hold(held(SETTINGS, sent))
+
+    await replay.beforeCommand('getTitle')
+    await replay.beforeUnplacedInput()
+    expect(sent).toEqual(['answer /settings'])
+    await replay.beforeUnplacedInput()
+    expect(steps.slice(2)).toEqual([
+      'settle input #0',
+      'expect answer /user',
+      'settle answer /user'
+    ])
+    expect(sent).toEqual(['answer /settings', 'answer /user'])
+
+    // The next placed command releases the second sequence's input only.
+    await replay.beforeCommand('getText')
+    expect(steps.slice(5)).toEqual(['settle input #1'])
+  })
+
+  it('leaves the click for the sequence that sends it, after a sequence that only moved the pointer', async () => {
+    // getTitle, a move-only actions(), a click through actions(), getText; /user answered after the click.
+    const moveThenClick: ReplayOrder = {
+      events: [answer(1, SETTINGS), click(2), answer(3, USER)],
+      commands: [
+        { command: 'getTitle', pageSeq: { doc: DOC, seq: 0 } },
+        { command: 'getText', pageSeq: { doc: DOC, seq: 3 } }
+      ]
+    }
+    let clicked = false
+    const { page } = fakePage()
+    const step = page.step.getMockImplementation()!
+    page.step.mockImplementation(async (s: OrderReplayStep) =>
+      s.event.kind === 'input' && !clicked
+        ? { seen: false, settled: false, doc: PAGE_DOC }
+        : step(s)
+    )
+    const replay = new OrderedReplay(moveThenClick, log)
+    await replay.armPage(page)
+    const sent: string[] = []
+    replay.hold(held(USER, sent))
+    replay.hold(held(SETTINGS, sent))
+
+    await replay.beforeCommand('getTitle')
+    await replay.beforeUnplacedInput()
+    // The move caused no input, so the click sequence must not take the recorded click as already seen.
+    await replay.beforeUnplacedInput()
+    expect(sent).toEqual(['answer /settings'])
+    // A short check: a pointer move caused nothing, so the page is not given its full bound to show the click.
+    expect(page.step).toHaveBeenCalledWith(
+      expect.objectContaining({ step: 'settle', within: 250 })
+    )
+    clicked = true
+    await replay.beforeCommand('getText')
+    expect(sent).toEqual(['answer /settings', 'answer /user'])
+  })
+
+  it('releases while a command waits only through where the recorded command returned', async () => {
+    // A lookup that waited for /settings, then a timer the recording saw only after the lookup had returned.
+    const replay = new OrderedReplay(
+      {
+        events: [answer(1, SETTINGS), timer(2, 0)],
+        commands: [
+          {
+            command: 'findElement',
+            pageSeq: { doc: DOC, seq: 0 },
+            until: { doc: DOC, seq: 1 }
+          },
+          { command: 'getText', pageSeq: { doc: DOC, seq: 2 } }
+        ]
+      },
+      log
+    )
+    const { page, steps } = fakePage()
+    await replay.armPage(page)
+    replay.hold(held(SETTINGS, []))
+
+    await replay.beforeCommand('findElement')
+    await replay.whileWaiting()
+    expect(steps).toEqual([
+      'expect answer /settings',
+      'settle answer /settings'
+    ])
+    await replay.beforeCommand('getText')
+    expect(steps.slice(2)).toEqual(['fire timer'])
+  })
+
+  it("calls back at an input command's place, before what preceded its input, which came in while it ran", async () => {
+    const replay = new OrderedReplay(
+      {
+        events: [timer(1, 0), answer(2, USER), answer(3, SETTINGS), click(4)],
+        commands: [
+          { command: 'click', pageSeq: { doc: DOC, seq: 2 } },
+          { command: 'getText', pageSeq: { doc: DOC, seq: 4 } }
+        ]
+      },
+      log
+    )
+    const { page, steps } = fakePage()
+    await replay.armPage(page)
+    replay.hold(held(USER, []))
+    replay.hold(held(SETTINGS, []))
+
+    await replay.beforeCommand('click', async () => {
+      steps.push('placed')
+    })
+    expect(steps).toEqual([
+      'fire timer',
+      'expect answer /user',
+      'settle answer /user',
+      'placed',
+      'expect answer /settings',
+      'settle answer /settings'
+    ])
+  })
+
+  it("gives an action sequence after a waiting command what came between that command's end and its input", async () => {
+    // A poll that returned at /settings, /user answered after it, then a click through actions(); no row places it.
+    const replay = new OrderedReplay(
+      {
+        events: [answer(1, SETTINGS), answer(2, USER), click(3)],
+        commands: [
+          {
+            command: 'isEnabled',
+            pageSeq: { doc: DOC, seq: 0 },
+            until: { doc: DOC, seq: 1 }
+          },
+          { command: 'getText', pageSeq: { doc: DOC, seq: 3 } }
+        ]
+      },
+      log
+    )
+    const { page } = fakePage()
+    await replay.armPage(page)
+    const sent: string[] = []
+    replay.hold(held(SETTINGS, sent))
+    replay.hold(held(USER, sent))
+
+    await replay.beforeCommand('isEnabled')
+    await replay.whileWaiting()
+    expect(sent).toEqual(['answer /settings'])
+    await replay.beforeUnplacedInput()
+    expect(sent).toEqual(['answer /settings', 'answer /user'])
+  })
+
   it('answers each call to one URL as the call the recording released, whatever order they were made in', async () => {
     const second: OrderEvent = { ...answer(1, USER), call: 1 }
     const first: OrderEvent = { ...answer(2, USER), seq: 2, call: 0 }

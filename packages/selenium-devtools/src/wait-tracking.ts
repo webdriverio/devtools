@@ -23,6 +23,11 @@ const WAIT_TRACKED_SYMBOL = Symbol.for('@wdio/selenium-devtools/wait-tracked')
 const waitPoll = new AsyncLocalStorage<WaitPoll>()
 
 /** The wait this command polls for, keyed as the nth call with this command, args and target, which every evaluation repeats. */
+/** Whether the running code is a `driver.wait` condition's poll. */
+export function inWaitPoll(): boolean {
+  return waitPoll.getStore() !== undefined
+}
+
 export function waitPollOf(
   command: string,
   args: unknown[],

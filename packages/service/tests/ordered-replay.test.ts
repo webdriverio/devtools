@@ -9,7 +9,8 @@ const ordered = {
 let running: typeof ordered | undefined
 const prepareOrderedReplay = vi.fn(async (..._args: unknown[]) => undefined)
 
-vi.mock('@wdio/devtools-core', async (importOriginal) => ({
+// Mocked where core keeps its process's replay, so core's own command helpers run against it.
+vi.mock('../../core/src/network-replay.js', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   orderedReplay: () => running,
   prepareOrderedReplay: (...args: unknown[]) => prepareOrderedReplay(...args)
@@ -58,7 +59,7 @@ describe('OrderedReplayHooks', () => {
     await hooks.beforeCommand('executeAsync', true)
     expect(ordered.passThrough).toHaveBeenLastCalledWith(true)
     hooks.afterCommand('getTitle')
-    expect(ordered.passThrough).toHaveBeenCalledTimes(1)
+    expect(ordered.passThrough).toHaveBeenCalledTimes(2)
     hooks.afterCommand('executeAsync')
     expect(ordered.passThrough).toHaveBeenLastCalledWith(false)
   })

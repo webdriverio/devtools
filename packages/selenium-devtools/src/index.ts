@@ -19,6 +19,7 @@ import {
   observesPage
 } from '@wdio/devtools-shared'
 import { registerProcessHooks } from './helpers/processHooks.js'
+import { readPageOrder } from './order-mark.js'
 import { patchSelenium } from './driverPatcher.js'
 import { ensureBidiCapability, ensureHeadlessChrome } from './bidi.js'
 import type { SessionCapturer } from './session.js'
@@ -66,6 +67,7 @@ import { noteTypedIntoElement } from './helpers/typed-input.js'
 import {
   configureInputMasking,
   configureOrderRecording,
+  endOrderedTest,
   configureSecretRedaction,
   RetryTracker,
   errorMessage,
@@ -495,6 +497,7 @@ class SeleniumDevToolsPlugin {
   // (trace slice + screenshot + video attach) completes while the test is still
   // open; otherwise allure closes the test before attachment() runs.
   async endTest(state: TestStats['state'] = 'passed', error?: string) {
+    endOrderedTest()
     const ended = this.#testManager?.getCurrentTest() ?? null
     tmEndTest(this.#getInternals(), state, error)
     await settlePageResources(this.#getInternals())
@@ -511,6 +514,7 @@ class SeleniumDevToolsPlugin {
   }
 
   async endScenario(state: TestStats['state'] = 'passed', error?: string) {
+    endOrderedTest()
     const ended = this.#testManager?.getCurrentTest() ?? null
     tmEndScenario(this.#getInternals(), state, error)
     await settlePageResources(this.#getInternals())
@@ -732,6 +736,8 @@ const patched = patchSelenium({
         )
       : Promise.resolve(),
   afterActions: (driver) => plugin.onActionsPerformed(driver),
+  orderMark: (driver) =>
+    readPageOrder(plugin.sessionCapturer, driver, plugin.options.mode),
   // Per-scenario cleanup ONLY here (finalizes that driver's screencast,
   // clears per-driver state). The session-wide teardown — set-finalized,
   // session summary, capturer cleanup, interactive shutdown — lives in
