@@ -28,12 +28,13 @@ import type {
   TraceHandle
 } from './types.js'
 
-// A zip's HAR keeps a transport failure's text, when the capture side had one, as the status text of its status 0.
+// A zip's HAR keeps a transport failure's text, when the capture side had one, as the status text of its status 0; the reader returns the browser's reason as `error`.
 function requestMessage(request: NetworkRequest): string {
   if (!request.status) {
-    return request.statusText || 'No response'
+    return request.error || request.statusText || 'No response'
   }
-  return `HTTP ${request.status} ${request.statusText ?? ''}`.trim()
+  const http = `HTTP ${request.status} ${request.statusText ?? ''}`.trim()
+  return request.error ? `${http}, then ${request.error}` : http
 }
 
 function titleOf(state: TraceState, title: string): string {
