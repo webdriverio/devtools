@@ -46,15 +46,14 @@ export interface TimeWindowNode {
 
 export type { PreservedAttempt, PreservedStep } from '@wdio/devtools-shared'
 
-export interface ActiveRun {
+/** What one browser session streamed. A run whose frames carry no session id has one. */
+export interface SessionStreams {
   commands: CommandLog[]
   consoleLogs: ConsoleLog[]
   networkRequests: NetworkRequest[]
   mutations: MutationLike[]
   sources: Record<string, string>
-  nodes: Map<string, TimeWindowNode>
-  startedAt: number
-  /** Last `metadata` frame the worker sent. Preserve & Rerun never needed it;
+  /** Last `metadata` frame the session sent. Preserve & Rerun never needed it;
    *  a trace artifact does — it carries the session identity and capabilities
    *  the viewer reads. */
   metadata?: Metadata
@@ -77,4 +76,10 @@ export interface ActiveRun {
   resourceReReads: ResourceReRead[]
   /** With `recordOrder`: the events the run's pages saw, in order. */
   orderEvents: OrderEvent[]
+}
+
+/** One session's streams beside the test tree every session shares, which is what the trace exporter reads. */
+export interface ActiveRun extends SessionStreams {
+  nodes: Map<string, TimeWindowNode>
+  startedAt: number
 }

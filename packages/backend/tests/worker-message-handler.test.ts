@@ -136,9 +136,36 @@ describe('createWorkerMessageHandler — pass-through behavior', () => {
     const msg = buf({ scope: 'commands', data: [{ command: 'click' }] })
     handler(msg)
     expect(broadcastToClients).toHaveBeenCalledWith(msg.toString())
-    expect(baselineStore.recordEvent).toHaveBeenCalledWith('commands', [
-      { command: 'click' }
-    ])
+    expect(baselineStore.recordEvent).toHaveBeenCalledWith(
+      'commands',
+      [{ command: 'click' }],
+      undefined
+    )
+  })
+
+  it("tees a frame under its envelope's session, so a multiremote instance's rows stay its own", () => {
+    const { ctx, baselineStore } = makeCtx()
+    const handler = createWorkerMessageHandler(ctx)
+    handler(
+      buf({
+        scope: 'commands',
+        sessionId: 'session-b',
+        data: [{ command: 'click' }]
+      })
+    )
+    handler(buf({ scope: 'commands', sessionId: 42, data: [] }))
+    expect(baselineStore.recordEvent).toHaveBeenNthCalledWith(
+      1,
+      'commands',
+      [{ command: 'click' }],
+      'session-b'
+    )
+    expect(baselineStore.recordEvent).toHaveBeenNthCalledWith(
+      2,
+      'commands',
+      [],
+      undefined
+    )
   })
 
   it('does NOT tee control-frame scopes (clearCommands/config/screencast) into the accumulator', () => {

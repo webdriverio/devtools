@@ -51,6 +51,10 @@ export const baselineContext = createContext<Map<string, PreservedAttempt>>(
 export const selectedSessionContext = createContext<string | undefined>(
   Symbol('selectedSessionContext')
 )
+/** The tagged session whose rows the panes show; undefined for a run whose frames carry no session id. A preserve names it so the backend keeps that instance's run. */
+export const shownSessionContext = createContext<string | undefined>(
+  Symbol('shownSessionContext')
+)
 export const selectedTestUidContext = createContext<string | undefined>(
   Symbol('selectedTestUidContext')
 )

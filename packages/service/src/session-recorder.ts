@@ -22,7 +22,7 @@ import type { WebDriverCommands } from '@wdio/protocols'
 import { SessionCapturer } from './session.js'
 import { TypedInputReads } from './typed-input.js'
 import type { ExpectAssertion } from './assert-capture.js'
-import { AssertionTracker } from './assertion-tracker.js'
+import { AssertionTracker, matcherCallKey } from './assertion-tracker.js'
 import { TraceSliceTracker } from './trace-slices.js'
 import { isServiceProbe } from './action-snapshot.js'
 import { chrome150InputRegressionWarning, getBrowserObject } from './utils.js'
@@ -91,8 +91,14 @@ export class SessionRecorder {
   #frames: ActionFrames
   #nativeNetwork?: InterceptedNetwork
   #assertionTracker: AssertionTracker
-  /** Whether a spec command ran on this session since the outermost open matcher began. */
-  #assertionRanCommand = false
+  /** The matcher calls a spec command ran on this session in since their outermost matcher began. */
+  #callsThatRanCommand = new WeakSet<object>()
+  /** This session's trace and video artifacts, for its own manifest; each is also added to the run-wide list. */
+  #artifacts: TraceArtifact[] = []
+  #recordArtifact = (artifact: TraceArtifact) => {
+    this.#artifacts.push(artifact)
+    this.#ctx.artifacts.push(artifact)
+  }
   #screencast: ScreencastLifecycle
   #slices: TraceSliceTracker
   #orderedReplay = new OrderedReplayHooks()
@@ -146,7 +152,7 @@ export class SessionRecorder {
       getOutputDir: () => this.#outputDir,
       getTestUid: ctx.getTestUid,
       getTestStartWallTime: ctx.getTestStartWallTime,
-      onArtifact: (artifact) => ctx.artifacts.push(artifact),
+      onArtifact: this.#recordArtifact,
       log: (level, message) => log[level](message)
     })
     this.#slices = new TraceSliceTracker({
@@ -191,8 +197,8 @@ export class SessionRecorder {
       resolveOutputDir: () => this.#outputDir,
       log: (level, msg) => log[level](msg),
       emitManifest: this.#ctx.emitsManifest(),
-      collectedArtifacts: this.#ctx.artifacts,
-      onArtifact: (a) => this.#ctx.artifacts.push(a),
+      collectedArtifacts: this.#artifacts,
+      onArtifact: this.#recordArtifact,
       // Settled under core's timeout cap before anything is written — every
       // slice as well as the final export, since a slice written before the
       // viewport read lands carries the fallback and cannot be corrected after
@@ -315,7 +321,7 @@ export class SessionRecorder {
     expectedValue?: unknown
   }): Promise<void> {
     if (!this.#assertionTracker.matcherPolling) {
-      this.#assertionRanCommand = false
+      this.#callsThatRanCommand.delete(matcherCallKey())
     }
     this.#assertionTracker.beforeAssertion(params)
     // As service work, so the page calls the release makes are not taken for the matcher's own reads.
@@ -329,8 +335,9 @@ export class SessionRecorder {
     return this.#assertionTracker.afterAssertion(params)
   }
 
+  /** Whether the running matcher call ran a spec command on this session. */
   get assertionRanCommand(): boolean {
-    return this.#assertionRanCommand
+    return this.#callsThatRanCommand.has(matcherCallKey())
   }
 
   discardAssertion(): void {
@@ -369,7 +376,7 @@ export class SessionRecorder {
         outputDir: this.#outputDir,
         testMetadata: this.#ctx.testMetadata,
         attemptTracker: this.#ctx.attemptTracker,
-        artifacts: this.#ctx.artifacts,
+        onArtifact: this.#recordArtifact,
         slices: this.#slices,
         screencast: this.#screencast
       },
@@ -415,7 +422,7 @@ export class SessionRecorder {
       return
     }
     if (!issuedByService && this.#assertionTracker.matcherPolling) {
-      this.#assertionRanCommand = true
+      this.#callsThatRanCommand.add(matcherCallKey())
     }
     // `url` is the one start-of-recording signal every runner reaches (Mocha,
     // Jasmine, Cucumber, standalone), so the video's start marker hangs off it.

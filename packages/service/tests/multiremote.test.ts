@@ -1,7 +1,20 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest'
+import assert from 'node:assert'
+import { realpathSync } from 'node:fs'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import type * as DevtoolsCore from '@wdio/devtools-core'
 import DevToolsHookService from '../src/index.js'
-import { finalizeTraceExport } from '@wdio/devtools-core'
+import {
+  captureExpect,
+  clearReadValues,
+  finalizeTraceExport,
+  rememberReadValue,
+  runningMatcherCall,
+  ASSERT_PATCHED_SYMBOL,
+  TRACKED_ASSERT_METHODS
+} from '@wdio/devtools-core'
+import { expect as jestExpect } from 'expect'
+import type { TraceArtifact } from '@wdio/devtools-shared'
 import { SessionCapturer } from '../src/session.js'
 
 vi.mock('stack-trace', () => ({
@@ -27,6 +40,8 @@ const makeCapturer = (opts: { sessionId?: string; upstream?: unknown }) => ({
   beginAssertionSelector: vi.fn(),
   coalesceAssertionIntoLastRead: vi.fn(() => false),
   captureMatcherCommand: vi.fn(),
+  captureExpectCommand: vi.fn(),
+  captureAssertCommand: vi.fn(),
   openWait: vi.fn(() => 42),
   openCommand: vi.fn(() => 43),
   restartOpenRow: vi.fn(),
@@ -98,6 +113,113 @@ const capturers = () =>
 
 /** The hook routed to the instance's recorder, after the shared ones. */
 const routed = <T>(hooks: T[]): T => hooks[hooks.length - 1]!
+
+/** WDIO's own command wrapper; `@wdio/utils` is webdriverio's dependency, not the service's, and exports ESM only. */
+const wdioUtils = (): Promise<{
+  wrapCommand: (
+    name: string,
+    fn: () => Promise<unknown>
+  ) => (this: object) => Promise<unknown>
+}> => {
+  const webdriverio = realpathSync(
+    fileURLToPath(new URL('../node_modules/webdriverio', import.meta.url))
+  )
+  return import(
+    pathToFileURL(`${webdriverio}/../@wdio/utils/build/index.js`).href
+  )
+}
+
+const ASSERT_MUT = assert as unknown as Record<string | symbol, unknown>
+const assertOriginals = new Map(
+  TRACKED_ASSERT_METHODS.map((method) => [method, ASSERT_MUT[method]])
+)
+/** node:assert is patched once per process, by the first service; the next one wires its own recorders only after this. */
+const unpatchAssert = () => {
+  delete ASSERT_MUT[ASSERT_PATCHED_SYMBOL]
+  for (const [method, original] of assertOriginals) {
+    ASSERT_MUT[method] = original
+  }
+}
+afterAll(unpatchAssert)
+
+/** Resolves once `parties` callers have reached it, so two matchers interleave step by step. */
+const barrier = (parties: number) => {
+  let arrived = 0
+  let open!: () => void
+  const opened = new Promise<void>((resolve) => (open = resolve))
+  return () => {
+    if (++arrived === parties) {
+      open()
+    }
+    return opened
+  }
+}
+
+type CommandHook = (
+  command: string,
+  args: unknown[],
+  result?: unknown
+) => unknown
+interface MatcherSteps {
+  service: () => DevToolsHookService
+  beforeCommand: CommandHook
+  afterCommand: CommandHook
+  armed: () => Promise<void>
+  commanded: () => Promise<void>
+}
+
+/** An expect-webdriverio matcher's hook sequence, run inside the user matcher call the spec's wrapped `expect` opened. */
+jestExpect.extend({
+  async toShowText(_received: unknown, text: string, steps: MatcherSteps) {
+    await steps.service().beforeAssertion({ matcherName: 'toHaveText' })
+    await steps.armed()
+    await steps.beforeCommand('getText', [])
+    await steps.afterCommand('getText', [], text)
+    await steps.commanded()
+    await steps.service().afterAssertion({
+      matcherName: 'toHaveText',
+      expectedValue: text,
+      result: { pass: true, message: () => '' }
+    } as never)
+    return { pass: true, message: () => '' }
+  }
+})
+jestExpect.extend({
+  async toRunCommand(
+    _received: unknown,
+    service: DevToolsHookService,
+    run: () => Promise<unknown>
+  ) {
+    await service.beforeAssertion({ matcherName: 'toHaveText' })
+    await run()
+    await service.afterAssertion({
+      matcherName: 'toHaveText',
+      expectedValue: 'ok',
+      result: { pass: true, message: () => '' }
+    } as never)
+    return { pass: true, message: () => '' }
+  }
+})
+type RunsCommand = {
+  toRunCommand(
+    service: DevToolsHookService,
+    run: () => Promise<unknown>
+  ): Promise<void>
+}
+type ShowText = {
+  toShowText(text: string, steps: MatcherSteps): Promise<void>
+}
+const specExpect = captureExpect(jestExpect, {
+  record: () => {},
+  isActive: () => true
+})
+const expectShows = (steps: MatcherSteps, text: string) =>
+  (specExpect({}) as unknown as ShowText).toShowText(text, steps)
+
+const writtenMatchers = (capturer: MockCapturer) =>
+  capturer.captureMatcherCommand.mock.calls.map(
+    ([row]) => (row as { args: unknown[] }).args
+  )
 
 describe('multiremote', () => {
   const foreignBeforeCommand = vi.fn()
@@ -263,6 +385,110 @@ describe('multiremote', () => {
     expect(b!.captureMatcherCommand).not.toHaveBeenCalled()
   })
 
+  it('writes each of two overlapping matchers on the instance it drove', async () => {
+    const [a, b] = capturers()
+    const armed = barrier(2)
+    const commanded = barrier(2)
+    const stepsOn = (name: 'a' | 'b'): MatcherSteps => ({
+      service: () => service,
+      beforeCommand: routed(instances[name]!.options.beforeCommand),
+      afterCommand: routed(instances[name]!.options.afterCommand),
+      armed,
+      commanded
+    })
+
+    await Promise.all([
+      expectShows(stepsOn('a'), 'on a'),
+      expectShows(stepsOn('b'), 'on b')
+    ])
+
+    expect(writtenMatchers(a!)).toEqual([['on a']])
+    expect(writtenMatchers(b!)).toEqual([['on b']])
+  })
+
+  it("sees the user matcher call inside an instance's routed hooks when WDIO's wrapCommand runs them", async () => {
+    const [a, b] = capturers()
+    const { wrapCommand } = await wdioUtils()
+    const getText = wrapCommand('getText', async () => 'ok')
+    const { options } = instances.b!
+    const seen: (object | undefined)[] = []
+    options.beforeCommand.push(
+      vi.fn(() => {
+        seen.push(runningMatcherCall())
+      })
+    )
+    let call: object | undefined
+
+    await (specExpect({}) as unknown as RunsCommand).toRunCommand(
+      service,
+      () => {
+        call = runningMatcherCall()
+        return getText.call({ ...instances.b, options })
+      }
+    )
+
+    expect(call).toBeDefined()
+    expect(seen).toEqual([call])
+    expect(b!.captureMatcherCommand).toHaveBeenCalledTimes(1)
+    expect(a!.captureMatcherCommand).not.toHaveBeenCalled()
+  })
+
+  it('writes a plain-value assertion on the instance that read the value', async () => {
+    unpatchAssert()
+    await start()
+    const [a, b] = capturers()
+    clearReadValues()
+    rememberReadValue('Admin panel', '#title', 'session-b')
+    rememberReadValue('Welcome', '#flash', 'session-a')
+    rememberReadValue('Welcome', '#flash', 'session-b')
+    assert.equal('Admin panel', 'Admin panel')
+    assert.equal('Welcome', 'Welcome')
+    assert.equal('never read', 'never read')
+
+    const owners = (capturer: MockCapturer) =>
+      capturer.captureAssertCommand.mock.calls.map(
+        ([row]) => (row as { args: unknown[] }).args[0]
+      )
+    expect(owners(b!)).toEqual(['Admin panel'])
+    expect(owners(a!)).toEqual(['Welcome', 'never read'])
+  })
+
+  it('lists only its own artifacts in each instance manifest, and announces every trace', async () => {
+    await start('trace')
+    const manifests: TraceArtifact[][] = []
+    vi.mocked(finalizeTraceExport).mockImplementation(async (ctx) => {
+      ctx.onArtifact?.({
+        kind: 'trace',
+        path: `${ctx.fileStem}.zip`,
+        scope: 'session',
+        testUids: [],
+        retained: true
+      })
+      manifests.push([...(ctx.collectedArtifacts ?? [])])
+      return []
+    })
+    const stdout = vi
+      .spyOn(process.stdout, 'write')
+      .mockImplementation(() => true)
+    try {
+      await service.after()
+      expect(manifests.map((list) => list.map(({ path }) => path))).toEqual([
+        ['trace-a-session-a.zip'],
+        ['trace-b-session-b.zip']
+      ])
+      const announced = stdout.mock.calls.map(([line]) => String(line))
+      expect(announced).toContain(
+        'DevTools trace saved to trace-a-session-a.zip\n'
+      )
+      expect(announced).toContain(
+        'DevTools trace saved to trace-b-session-b.zip\n'
+      )
+    } finally {
+      stdout.mockRestore()
+      vi.mocked(finalizeTraceExport).mockReset().mockResolvedValue([])
+    }
+  })
+
   it("keeps a's session tag across a's reload, so its bucket stays one", async () => {
     const [a, b] = capturers()
     await routed(instances.a!.options.onReload)('session-a', 'session-a2')
@@ -297,6 +523,40 @@ describe('multiremote', () => {
 })
 
 describe('single browser', () => {
+  it('writes both of two overlapping matchers', async () => {
+    const service = new DevToolsHookService({ mode: 'live' })
+    vi.mocked(SessionCapturer).mockClear()
+    await service.before({} as never, [], {
+      sessionId: 'solo',
+      isBidi: false,
+      capabilities: {},
+      addCommand: vi.fn(),
+      on: vi.fn()
+    } as never)
+    const [capturer] = capturers()
+    const armed = barrier(2)
+    const commanded = barrier(2)
+    const steps: MatcherSteps = {
+      service: () => service,
+      beforeCommand: (command, args) =>
+        service.beforeCommand(command, args as string[]),
+      afterCommand: (command, args, result) =>
+        service.afterCommand(command as never, args, result),
+      armed,
+      commanded
+    }
+
+    await Promise.all([
+      expectShows(steps, 'first'),
+      expectShows(steps, 'second')
+    ])
+
+    expect(writtenMatchers(capturer!)).toEqual(
+      expect.arrayContaining([['first'], ['second']])
+    )
+    expect(writtenMatchers(capturer!)).toHaveLength(2)
+  })
+
   it('stamps no session id on its capturer, before or after a reload', async () => {
     const service = new DevToolsHookService({ mode: 'live' })
     vi.mocked(SessionCapturer).mockClear()

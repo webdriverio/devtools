@@ -795,6 +795,28 @@ describe('DataManagerController', () => {
       deliver('consoleLogs', [{ type: 'log', args: ['x'] }])
       expect(manager.commandsContextProvider.value).toHaveLength(1)
       expect(manager.consoleLogsContextProvider.value).toHaveLength(1)
+      expect(manager.shownSessionContextProvider.value).toBeUndefined()
+    })
+
+    it('names the tagged session the panes show, for a preserve to capture', async () => {
+      const { manager, socket } = await boot()
+      tagged(socket!, 'commands', [command({ command: 'a' })], 'A')
+      tagged(socket!, 'commands', [command({ command: 'b' })], 'B')
+      manager.setSelectedSession('A')
+      expect(manager.shownSessionContextProvider.value).toBe('A')
+    })
+
+    it('shows the session a baseline was preserved from', async () => {
+      const { manager, socket, deliver } = await boot()
+      tagged(socket!, 'commands', [command({ command: 'a' })], 'A')
+      tagged(socket!, 'commands', [command({ command: 'b' })], 'B')
+      deliver(BASELINE_WS_SCOPE.saved, {
+        testUid: 'login-test',
+        attempt: attempt({ sessionId: 'A' })
+      })
+      expect(
+        manager.commandsContextProvider.value?.map((c) => c.command)
+      ).toEqual(['a'])
     })
 
     it('separates tagged sessions and shows the latest by default', async () => {

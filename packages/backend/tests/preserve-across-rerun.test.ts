@@ -432,4 +432,78 @@ describe('preserve and rerun across the run boundary', () => {
     )
     await closeWorker(rerun)
   })
+
+  it("ships the preserved session end to end: a multiremote instance's frames in, its attempt alone out", async () => {
+    const { server: target, port } = await boot()
+    const worker = await connectWorker(port, 'run-multiremote')
+    const tree = (end: number | null) =>
+      JSON.stringify({
+        scope: 'suites',
+        data: [
+          {
+            [SUITE_UID]: {
+              uid: SUITE_UID,
+              title: SUITE_UID,
+              start: 1000,
+              end,
+              tests: [{ uid: TEST_UID, title: 't', start: 1000, end }],
+              suites: []
+            }
+          }
+        ]
+      })
+    const tagged = (sessionId: string, name: string, timestamp: number) =>
+      JSON.stringify({
+        scope: 'commands',
+        sessionId,
+        data: [{ command: name, args: [], timestamp, testUid: TEST_UID }]
+      })
+    worker.send(tree(null))
+    worker.send(tagged('session-a', 'clickA', 1010))
+    worker.send(tagged('session-b', 'clickB', 1020))
+    worker.send(tree(1100))
+    await waitFor(
+      () =>
+        baselineStore.snapshot(TEST_UID, 'test', 'session-b')?.window.end ===
+        1100,
+      'the backend to record both sessions'
+    )
+    const dashboard = new WebSocket(`ws://localhost:${port}${WS_PATHS.client}`)
+    const told = new Promise<BaselineSavedWsPayload>((resolve) =>
+      dashboard.on('message', (raw) => {
+        const message = JSON.parse(String(raw))
+        if (message.scope === BASELINE_WS_SCOPE.saved) {
+          resolve(message.data)
+        }
+      })
+    )
+    await new Promise((resolve) => dashboard.once('open', resolve))
+
+    const preserved = await target.inject({
+      method: 'POST',
+      url: BASELINE_API.preserve,
+      payload: { testUid: TEST_UID, scope: 'test', sessionId: 'session-b' }
+    })
+
+    expect(preserved.statusCode).toBe(200)
+    const { attempt } = JSON.parse(preserved.body)
+    expect(attempt.sessionId).toBe('session-b')
+    expect(attempt.commands.map((c: { command: string }) => c.command)).toEqual(
+      ['clickB']
+    )
+    const payload = await told
+    dashboard.close()
+    expect(payload.attempt.sessionId).toBe('session-b')
+    await closeWorker(worker)
+  })
+
+  it('refuses a preserve whose session is not a string', async () => {
+    const { server: target } = await boot()
+    const refused = await target.inject({
+      method: 'POST',
+      url: BASELINE_API.preserve,
+      payload: { testUid: TEST_UID, scope: 'test', sessionId: 7 }
+    })
+    expect(refused.statusCode).toBe(400)
+  })
 })

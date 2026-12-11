@@ -8,6 +8,7 @@ import type { baselineStore as BaselineStore } from './baselineStore.js'
 import type { testRunner as TestRunner } from './runner.js'
 import { tryHandleTraceExportMessage } from './trace-export-message.js'
 import { baselineSavedMessage } from './baseline/saved-message.js'
+import { sessionIdOf } from './baseline/utils.js'
 
 /** Scopes the backend keeps for the trace writer and never forwards to dashboard clients. */
 const ARCHIVE_ONLY_SCOPES: ReadonlySet<string> = new Set<TraceScope>([
@@ -117,7 +118,11 @@ export function createWorkerMessageHandler(
       // Tee the event into the baseline accumulator for time-window
       // partitioning at preserve time. After special-case handling so we
       // don't accumulate control frames (clearCommands, screencast).
-      rerunEnded = ctx.baselineStore.recordEvent(parsed.scope, parsed.data)
+      rerunEnded = ctx.baselineStore.recordEvent(
+        parsed.scope,
+        parsed.data,
+        sessionIdOf(parsed.sessionId)
+      )
       // Bodies only the trace writer reads: a dashboard client has no use for them, and the replay buffer would hold them for the run.
       if (ARCHIVE_ONLY_SCOPES.has(parsed.scope)) {
         return

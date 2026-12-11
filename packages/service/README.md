@@ -272,8 +272,7 @@ The plugin supports Android. For HTTPS traffic the app has to trust the certific
 
 ## Multiremote
 
-With a `multiremote` capabilities object, each instance records on its own. Trace mode writes one trace per instance, named `trace-<instanceName>-<sessionId>`; the dashboard's session selector, labelled by instance name, switches commands, network, console and DOM between instances. Reruns work but always start new browsers: a multiremote run keeps no session for warm reruns. Known gap: in live mode, per-test exports and preserved runs mix the instances' rows, and the run metadata is the last instance's.
-
+With a `multiremote` capabilities object, each instance records on its own. Trace mode writes one trace per instance, named `trace-<instanceName>-<sessionId>`; the dashboard's session selector, labelled by instance name, switches commands, network, console and DOM between instances. Reruns work but always start new browsers: a multiremote run keeps no session for warm reruns. Known gaps with Preserve & Rerun: a replayed rerun serves one instance's recorded responses to every instance, a test keeps one preserved run so preserving the other instance replaces it, and Compare's latest side is empty once a new run connects.
 ## Reference
 
 ```ts

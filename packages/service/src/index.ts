@@ -8,6 +8,7 @@ import {
   stepMetadataUid,
   stopNetworkReplay,
   TestAttemptTracker,
+  type CapturedAssert,
   type TraceArtifact
 } from '@wdio/devtools-core'
 import {
@@ -121,6 +122,16 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     return this.#recorders.values().next().value!
   }
 
+  /** The recorder whose session read an asserted value; the primary when none or several did. */
+  #recorderFor({ owner }: CapturedAssert): SessionRecorder {
+    for (const recorder of this.#recorders.values()) {
+      if (owner !== undefined && recorder.capturer.sessionId === owner) {
+        return recorder
+      }
+    }
+    return this.#primary
+  }
+
   /** Runs `fn` on every recorder concurrently; a single recorder's promise is returned as is, so its timing is unchanged. */
   #each(
     fn: (recorder: SessionRecorder) => Promise<void>,
@@ -181,7 +192,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
       observesPage(this.#options.mode)
     ) {
       wireAssertCapture(
-        () => this.#primary.capturer,
+        (cmd) => this.#recorderFor(cmd).capturer,
         () => this.#currentTestUid
       )
     }
@@ -463,7 +474,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
 
   #captureSpecExpect() {
     wireSpecExpect(this.#options, (cmd) =>
-      this.#primary.recordPlainMatcher(cmd)
+      this.#recorderFor(cmd).recordPlainMatcher(cmd)
     )
   }
 

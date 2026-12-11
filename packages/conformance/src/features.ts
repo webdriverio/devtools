@@ -370,10 +370,7 @@ export const FEATURES = [
     name: 'Multiremote (one session per instance in a test)',
     tables: ['readme-dashboard', 'cross-framework'],
     cells: {
-      'devtools-service': partial(
-        REASONS.SERVICE_MULTIREMOTE_LIVE_EXPORT,
-        'live per-test export'
-      ),
+      'devtools-service': partial(REASONS.MULTIREMOTE_BASELINE_LIMITS),
       'selenium-devtools': unsupported(REASONS.NO_MULTIREMOTE),
       'nightwatch-devtools': unsupported(REASONS.NO_MULTIREMOTE),
       'selenium-devtools-py': unsupported(REASONS.NO_MULTIREMOTE)

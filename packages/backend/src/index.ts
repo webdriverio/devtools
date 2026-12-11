@@ -19,6 +19,7 @@ import { baselineStore } from './baselineStore.js'
 import { replayOrder } from './baseline/replay-order.js'
 import { replayResponses } from './baseline/replay-responses.js'
 import { baselineSavedMessage } from './baseline/saved-message.js'
+import { preserveRequestOf } from './baseline/utils.js'
 import { createWorkerMessageHandler } from './worker-message-handler.js'
 import { resolveByteRange } from './video-range.js'
 import { registerTraceRoutes, type TraceServe } from './trace-routes.js'
@@ -163,7 +164,7 @@ function replayRefusal(
   // A ChromeDriver rerun never holds a page load, so only what the preserved test's browser will be served counts.
   const capabilities = baseline.browserName
     ? { browserName: baseline.browserName }
-    : baselineStore.activeRun().metadata?.capabilities
+    : baselineStore.activeRun(baseline.sessionId).metadata?.capabilities
   const served = replayResponses(baseline).some(
     (response) => !response.pageLoad || replaysPageLoads(capabilities)
   )
@@ -263,13 +264,14 @@ async function handleBaselinePreserve(
   body: Partial<BaselinePreserveRequest>,
   reply: FastifyReply
 ): Promise<FastifyReply> {
-  const { testUid, scope } = body || {}
-  if (!testUid || (scope !== 'test' && scope !== 'suite')) {
+  const request = preserveRequestOf(body)
+  if (!request) {
     return reply.code(400).send({
       error: 'Invalid preserve payload: testUid and scope required'
     })
   }
-  const attempt = baselineStore.preserve(testUid, scope)
+  const { testUid, scope, sessionId } = request
+  const attempt = baselineStore.preserve(testUid, scope, sessionId)
   if (!attempt) {
     return reply
       .code(409)

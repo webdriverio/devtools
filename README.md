@@ -81,7 +81,7 @@ Want a portable artifact instead of a live UI (CI / agent diffing)? Switch to **
 
 ⁵ Every rerun starts the test command, its driver and a new browser.
 
-⁶ One trace per instance, and the dashboard's session selector switches commands, network, console and DOM between instances. In live mode, per-test exports and preserved runs mix the instances' rows and the run metadata is the last instance's, because the backend keeps one flat run.
+⁶ A replayed rerun serves one instance's recorded responses to every instance, a test keeps one preserved run so preserving the other instance replaces it, and Compare's latest side is empty once a new run connects.
 
 ⁷ The adapter drives one browser session per test run, with no multiremote equivalent.
 
@@ -675,7 +675,7 @@ Common options (all optional):
 | `maskSelectors` | `string[]` | `[]` | Also mask text and value under these selectors in the replayed page |
 | `secrets` | `Array<string \| { env: string }>` | `[]` | Values redacted from the dashboard and the trace |
 
-**Multiremote** (WebdriverIO): each instance records on its own. Trace mode writes one trace per instance, named `trace-<instanceName>-<sessionId>`; the dashboard's session selector, labelled by instance name, switches commands, network, console and DOM between instances. Reruns work but always start new browsers: a multiremote run keeps no session for warm reruns. Known gap: in live mode, per-test exports and preserved runs mix the instances' rows, and the run metadata is the last instance's. Try it with `pnpm demo:wdio:multiremote`.
+**Multiremote** (WebdriverIO): each instance records on its own. Trace mode writes one trace per instance, named `trace-<instanceName>-<sessionId>`; the dashboard's session selector, labelled by instance name, switches commands, network, console and DOM between instances. Reruns work but always start new browsers: a multiremote run keeps no session for warm reruns. Known gaps with Preserve & Rerun: a replayed rerun serves one instance's recorded responses to every instance, a test keeps one preserved run so preserving the other instance replaces it, and Compare's latest side is empty once a new run connects. Try it with `pnpm demo:wdio:multiremote`.
 
 **Full option reference:** [`@wdio/devtools-service` README](./packages/service/README.md#reference) — plus the [Nightwatch](./packages/nightwatch-devtools/README.md#reference) and [Selenium](./packages/selenium-devtools/README.md#reference) references.
 

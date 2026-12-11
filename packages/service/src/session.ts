@@ -257,7 +257,8 @@ export class SessionCapturer extends SessionCapturerBase {
     if (!error) {
       rememberReadValue(
         result,
-        isElementCommand(cmd) ? targetSelector : undefined
+        isElementCommand(cmd) ? targetSelector : undefined,
+        this.sessionId
       )
     }
 

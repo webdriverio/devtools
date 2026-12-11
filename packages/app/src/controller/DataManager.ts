@@ -25,6 +25,7 @@ import {
   baselineContext,
   selectedTestUidContext,
   selectedSessionContext,
+  shownSessionContext,
   framesContext,
   actionGroupsContext,
   transcriptContext,
@@ -85,6 +86,7 @@ export class DataManagerController implements ReactiveController {
   baselineContextProvider: ContextProvider<typeof baselineContext>
   selectedTestUidContextProvider: ContextProvider<typeof selectedTestUidContext>
   selectedSessionContextProvider: ContextProvider<typeof selectedSessionContext>
+  shownSessionContextProvider: ContextProvider<typeof shownSessionContext>
   framesContextProvider: ContextProvider<typeof framesContext>
   actionGroupsContextProvider: ContextProvider<typeof actionGroupsContext>
   transcriptContextProvider: ContextProvider<typeof transcriptContext>
@@ -123,6 +125,7 @@ export class DataManagerController implements ReactiveController {
     )
     this.selectedTestUidContextProvider = this.#provide(selectedTestUidContext)
     this.selectedSessionContextProvider = this.#provide(selectedSessionContext)
+    this.shownSessionContextProvider = this.#provide(shownSessionContext)
     this.framesContextProvider = this.#provide(framesContext, [])
     this.actionGroupsContextProvider = this.#provide(
       actionGroupsContext,
@@ -191,6 +194,9 @@ export class DataManagerController implements ReactiveController {
     )
     const all = key !== this.#publishedKey || !kind
     this.#publishedKey = key
+    this.shownSessionContextProvider.setValue(
+      key === DEFAULT_SESSION_KEY ? undefined : key
+    )
     const data = this.#sessions.get(key)
     if (all || kind === 'commands') {
       this.commandsContextProvider.setValue(data.commands)
@@ -217,6 +223,10 @@ export class DataManagerController implements ReactiveController {
     // Select a newly preserved test so Compare finds the pair; a rerun updating the same baseline leaves the selection alone.
     if (previous?.capturedAt !== attempt.capturedAt) {
       this.selectedTestUidContextProvider.setValue(testUid)
+      // Compare's latest side is the shown session, so show the instance the baseline was captured from.
+      if (attempt.sessionId && attempt.sessionId !== this.#publishedKey) {
+        this.setSelectedSession(attempt.sessionId)
+      }
     }
   }
 

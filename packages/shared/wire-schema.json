@@ -1122,6 +1122,9 @@
         "browserName": {
           "type": "string"
         },
+        "sessionId": {
+          "type": "string"
+        },
         "networkReplayed": {
           "type": "boolean"
         },

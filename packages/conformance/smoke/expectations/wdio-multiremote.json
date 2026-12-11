@@ -6,9 +6,9 @@
     "examples/wdio/pageobjects/page.ts"
   ],
   "traceBudget": {
-    "maxBytes": 334000,
-    "measuredBytes": 267381,
-    "measuredIn": "local run 2026-12-11, after per-instance assertion attribution"
+    "maxBytes": 398000,
+    "measuredBytes": 318280,
+    "measuredIn": "local run 2026-12-11, after the concurrent-matcher and plain-value-assert test"
   },
   "tests": [
     {
@@ -24,6 +24,18 @@
         "Element.click",
         "Assert.toHaveText",
         "Assert.toHaveText"
+      ],
+      "error": false
+    },
+    {
+      "test": "asserts both instances at once, and a value one of them read",
+      "rows": [
+        "Page.navigate",
+        "Page.navigate",
+        "Assert.toHaveText",
+        "Assert.toHaveText",
+        "Element.getText",
+        "Assert.toBe"
       ],
       "error": false
     },

@@ -23,7 +23,7 @@ export interface TestArtifactSources {
   outputDir: string
   testMetadata: TestMetadataMap
   attemptTracker: TestAttemptTracker
-  artifacts: TraceArtifact[]
+  onArtifact: (artifact: TraceArtifact) => void
   slices: TraceSliceTracker
   screencast: ScreencastLifecycle
 }
@@ -63,7 +63,7 @@ export async function emitTestArtifacts(
     testUid: uid,
     attempt,
     attach,
-    onArtifact: (a) => src.artifacts.push(a)
+    onArtifact: src.onArtifact
   })
   await src.screencast.attachTestVideo({
     testUid: uid,

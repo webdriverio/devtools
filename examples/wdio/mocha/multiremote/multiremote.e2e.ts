@@ -28,6 +28,21 @@ describe('Multiremote', () => {
     )
   })
 
+  it('asserts both instances at once, and a value one of them read', async () => {
+    const shopper = browser.getInstance('shopper')
+    const admin = browser.getInstance('admin')
+    await shopper.url(BASE_URL)
+    await admin.url(`${BASE_URL}/login`)
+
+    await Promise.all([
+      expect(shopper.$('h1')).toHaveText('Welcome to the-internet'),
+      expect(admin.$('h2')).toHaveText('Login Page')
+    ])
+
+    const heading = await admin.$('h2').getText()
+    expect(heading).toBe('Login Page')
+  })
+
   it('drives both instances through the top-level browser', async () => {
     await browser.url(`${BASE_URL}/login`)
     const titles = (await browser.getTitle()) as unknown as string[]
