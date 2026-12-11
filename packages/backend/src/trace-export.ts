@@ -137,7 +137,8 @@ function toCapturer(run: Readonly<ActiveRun>): TraceCapturer {
     metadata: run.metadata,
     startWallTime: run.startedAt,
     pageResources: run.pageResources,
-    resourceReReads: run.resourceReReads
+    resourceReReads: run.resourceReReads,
+    orderEvents: run.orderEvents
   }
 }
 

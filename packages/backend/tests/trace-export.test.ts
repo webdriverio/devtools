@@ -341,6 +341,20 @@ describe('exportActiveRunTrace', () => {
     expect(trace).toContain('boom')
   })
 
+  it('carries the recorded order events into the artifact', async () => {
+    const outputDir = await tmpDir()
+    const event = { doc: 1000, seq: 1, t: 150, kind: 'timer' as const }
+    const zipPath = await exportActiveRunTrace(run({ orderEvents: [event] }), {
+      outputDir,
+      sessionId: 'sess-order'
+    })
+
+    const files = unzipSync(new Uint8Array(await fs.readFile(zipPath)))
+    expect(JSON.parse(strFromU8(files[TRACE_ZIP_ENTRIES.order]!))).toEqual(
+      event
+    )
+  })
+
   it("names tracing groups from the run's suite tree", async () => {
     const outputDir = await tmpDir()
     const zipPath = await exportActiveRunTrace(

@@ -687,7 +687,7 @@ describe('recordNetworkRequests: one row per fetch when BiDi and the page both r
 })
 
 describe('processTracePayload: order events', () => {
-  it('forwards the order events a drain carries', () => {
+  it('keeps and forwards the order events a drain carries', () => {
     const capturer = new TestSessionCapturer()
     const events = [
       {
@@ -714,6 +714,7 @@ describe('processTracePayload: order events', () => {
       scope: 'orderEvents',
       data: events
     })
+    expect(capturer.orderEvents).toEqual(events)
   })
 
   it('sends nothing for a drain without order events', () => {
@@ -721,5 +722,6 @@ describe('processTracePayload: order events', () => {
     capturer.process({ orderEvents: [] })
     capturer.process({})
     expect(capturer.upstream.some((m) => m.scope === 'orderEvents')).toBe(false)
+    expect(capturer.orderEvents).toEqual([])
   })
 })

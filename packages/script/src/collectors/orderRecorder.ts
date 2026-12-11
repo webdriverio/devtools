@@ -60,6 +60,13 @@ function keepReal<T extends object>(wrapper: T, real: unknown): T {
   return wrapper
 }
 
+/** The delay to record: a number or numeric string as the browser reads it, anything else 0. Only primitives are read, so recording never runs page code (an object's `valueOf`). */
+function timerDelay(delay: unknown): number {
+  const ms =
+    typeof delay === 'number' || typeof delay === 'string' ? Number(delay) : 0
+  return Number.isFinite(ms) && ms > 0 ? ms : 0
+}
+
 /** `setTimeout` / `setInterval` as a browser has them: a handler, a delay, and a numeric id back. */
 type BrowserTimer = (
   handler: unknown,
@@ -137,8 +144,9 @@ export class OrderRecorder {
           return real.call(window, handler, delay, ...args)
         }
         let id = 0
+        const recordedDelay = timerDelay(delay)
         const fired = function (this: unknown, ...callArgs: unknown[]) {
-          self.#record('timer', { timer: id, delay: delay ?? 0, repeat })
+          self.#record('timer', { timer: id, delay: recordedDelay, repeat })
           return (handler as Callback).apply(this, callArgs)
         }
         id = real.call(window, fired, delay, ...args)

@@ -73,6 +73,23 @@ describe('sliceRunByTest', () => {
     expect(sliced[0]!.run.mutations).toHaveLength(1)
   })
 
+  it('bounds the recorded order events by the test window on their page clock', () => {
+    // doc + t is the event's epoch time; 40 + 60 = 100 sits on t1's start.
+    const sliced = sliceRunByTest(
+      run({
+        nodes: twoTests,
+        orderEvents: [
+          { doc: 40, seq: 1, t: 60, kind: 'timer' },
+          { doc: 40, seq: 2, t: 200, kind: 'input' },
+          { doc: 40, seq: 3, t: 261, kind: 'frame' }
+        ]
+      })
+    )
+
+    expect(sliced[0]!.run.orderEvents.map((e) => e.seq)).toEqual([1])
+    expect(sliced[1]!.run.orderEvents.map((e) => e.seq)).toEqual([2])
+  })
+
   it('places a request in the test it started in, by epoch time rather than its performance.now() start', () => {
     const request = (id: string, timestamp: number, wallTime?: number) => ({
       id,

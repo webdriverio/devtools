@@ -38,6 +38,8 @@ export interface SpecRange {
   networkStartIdx: number
   mutationStartIdx: number
   traceLogStartIdx: number
+  /** Index into the capturer's `orderEvents` (`recordOrder`); 0 for a capturer that keeps none. */
+  orderStartIdx: number
   /** How many in-flight captures the adapter had recorded when this slice
    *  opened — the same shape as the index fields above, over the capture list
    *  rather than a data array. A flush waits for the captures AFTER this point
@@ -186,7 +188,8 @@ export function buildSpecCapturer(
         console: nextRange.consoleStartIdx,
         network: nextRange.networkStartIdx,
         mutations: nextRange.mutationStartIdx,
-        traceLogs: nextRange.traceLogStartIdx
+        traceLogs: nextRange.traceLogStartIdx,
+        order: nextRange.orderStartIdx
       }
     : undefined
 
@@ -205,6 +208,14 @@ export function buildSpecCapturer(
       range.commandStartIdx,
       end?.commands
     ),
+    ...(capturer.orderEvents
+      ? {
+          orderEvents: capturer.orderEvents.slice(
+            range.orderStartIdx,
+            end?.order
+          )
+        }
+      : {}),
     sources: new Map(capturer.sources),
     metadata: capturer.metadata,
     startWallTime: capturer.startWallTime,
@@ -274,6 +285,7 @@ export interface SpecBoundaryContext {
     networkRequests: ArrayLike<unknown>
     mutations: ArrayLike<unknown>
     traceLogs: ArrayLike<unknown>
+    orderEvents?: ArrayLike<unknown>
   }
   /** The adapter's live in-flight capture list, stamped onto each range as
    *  `captureStartIdx`. Live by reference: it grows as the run does. */
@@ -309,6 +321,7 @@ function pushSliceRange(
     networkStartIdx: ctx.capturer.networkRequests.length,
     mutationStartIdx: ctx.capturer.mutations.length,
     traceLogStartIdx: ctx.capturer.traceLogs.length,
+    orderStartIdx: ctx.capturer.orderEvents?.length ?? 0,
     captureStartIdx: ctx.pendingCaptures?.length ?? 0
   })
 

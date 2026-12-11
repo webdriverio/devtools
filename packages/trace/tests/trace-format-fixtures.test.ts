@@ -207,6 +207,15 @@ describe('trace zips written by an older writer', () => {
       )
     })
 
+    it('keeps the recorded page order and where each action was placed in it', () => {
+      expect(parsed.trace.orderEvents?.map((event) => event.kind)).toEqual(
+        manifest.order?.kinds
+      )
+      expect(
+        parsed.trace.commands.filter((command) => command.pageSeq)
+      ).toHaveLength(manifest.order?.placedActions ?? 0)
+    })
+
     it('keeps the test sources and the transcript', () => {
       expect(Object.keys(parsed.trace.sources).sort()).toEqual(
         manifest.sourceFiles
