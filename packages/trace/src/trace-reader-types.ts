@@ -122,6 +122,7 @@ export interface HarSnapshot {
   _resourceType?: string
   _source?: string
   _replayed?: boolean
+  _inFlight?: boolean
 }
 
 /** One stream's trace events grouped by kind for the reconstruction pipeline. */
