@@ -77,19 +77,27 @@ describe('renderRerunBar', () => {
   const orderLine = (attempt: PreservedAttempt) => {
     const host = document.createElement('div')
     render(renderRerunBar(attempt, undefined), host)
-    return host.querySelector('.rerun-order')?.textContent?.trim()
+    const line = host.querySelector('.rerun-order')
+    return (
+      line && {
+        text: line.textContent?.trim(),
+        title: line.getAttribute('title')
+      }
+    )
   }
 
   it('says the order the failed run saw, so a replay that kept it still names it', () => {
-    expect(orderLine(baseline('failed', ORDER))).toBe(
-      "Failed run's page saw: answer /settings › timer › answer /user › click"
-    )
+    expect(orderLine(baseline('failed', ORDER))).toEqual({
+      text: "Failed run's page saw: answer /settings › timer › answer /user › click",
+      title:
+        'answer http://127.0.0.1:4570/settings › timer › answer http://127.0.0.1:4570/user › click'
+    })
   })
 
   it("names a passed baseline's order as the baseline's, and shows none without a recording", () => {
-    expect(orderLine(baseline('passed', ORDER))).toBe(
+    expect(orderLine(baseline('passed', ORDER))?.text).toBe(
       "Baseline's page saw: answer /settings › timer › answer /user › click"
     )
-    expect(orderLine(baseline('failed'))).toBeUndefined()
+    expect(orderLine(baseline('failed'))).toBeNull()
   })
 })

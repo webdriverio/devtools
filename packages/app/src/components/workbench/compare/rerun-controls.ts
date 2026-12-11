@@ -85,9 +85,8 @@ export function renderRerunBar(
     inOrder
   )
   const pageOrder = describePageOrder(baseline.orderEvents)
-  const order =
-    pageOrder &&
-    `${baseline.test.state === 'failed' ? "Failed run's" : "Baseline's"} page saw: ${pageOrder}`
+  const whose = baseline.test.state === 'failed' ? "Failed run's" : "Baseline's"
+  const order = pageOrder && `${whose} page saw: ${pageOrder}`
   return html`
     <div class="rerun-bar">
       <span class="rerun-label">Latest run</span>
@@ -101,7 +100,16 @@ export function renderRerunBar(
       verdict || order
         ? html`<div class="rerun-verdict">
             ${verdict ? html`<div>${verdict}</div>` : nothing}
-            ${order ? html`<div class="rerun-order">${order}</div>` : nothing}
+            ${
+              order
+                ? html`<div
+                    class="rerun-order"
+                    title="${describePageOrder(baseline.orderEvents, true) ?? ''}"
+                  >
+                    ${order}
+                  </div>`
+                : nothing
+            }
           </div>`
         : nothing
     }

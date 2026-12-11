@@ -44,7 +44,7 @@ describe('describePageOrder', () => {
         { ...answer(1, '/next'), doc: 2 }
       ])
     ).toBe(
-      'answer /user?id=1 (call 2) › failed /settings › interval › new page › answer /next'
+      'answer /user (call 2) › failed /settings › interval › new page › answer /next'
     )
   })
 
@@ -55,6 +55,25 @@ describe('describePageOrder', () => {
     expect(describePageOrder(events)).toBe(
       'answer /r1 › answer /r2 › answer /r3 › answer /r4 › answer /r5 › answer /r6 › answer /r7 › answer /r8 › +3 more'
     )
+  })
+
+  it('shortens a long path to its start and end, and names every event by its whole URL in full', () => {
+    const long = `/api/v1/${'segment/'.repeat(8)}user`
+    const events = [
+      answer(1, `${long}?token=abc`),
+      ...Array.from({ length: 9 }, (_, i) => answer(i + 2, `/r${i}`))
+    ]
+    const short = describePageOrder(events)!
+    expect(short.startsWith('answer /api/v1/segment/se…')).toBe(true)
+    expect(short.split(' › ')[0].length).toBeLessThanOrEqual(
+      'answer '.length + 40
+    )
+    expect(short.endsWith('+2 more')).toBe(true)
+    const full = describePageOrder(events, true)!
+    expect(
+      full.startsWith(`answer http://127.0.0.1:4570${long}?token=abc`)
+    ).toBe(true)
+    expect(full.split(' › ')).toHaveLength(10)
   })
 
   it('is undefined without events, or with animation frames only', () => {
