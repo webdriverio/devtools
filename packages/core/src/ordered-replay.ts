@@ -177,30 +177,54 @@ export class OrderedReplay {
     return this.#serially(async () => {
       await this.#releaseThrough(place, false)
       if (isInputDispatchingCommand(command) && this.#inputBefore(end)) {
-        await this.#releaseHeldAnswersBefore(end)
+        await this.#releaseReadyBefore(end)
       }
     })
   }
 
   /**
-   * Before a command that sends input. Its place is read before it runs, so an answer that reached the page between that
-   * read and its input was recorded after the place but before the input; released here, it stays ahead of the input.
-   * Only answers to requests already held qualify: the command cannot have caused those. The first event that is not one
-   * (a timer a `pointerdown` handler sets, say) ends it, and it and what follows wait for the command, as before.
+   * Before a command that sends input. Its place is read before it runs, so what reached the page between that read and
+   * its input was recorded after the place but before the input; released here, it stays ahead of the input. Only what
+   * already exists qualifies, since the command cannot have caused it: an answer whose request is held, a timer or frame
+   * the page holds. The first event that does not exist yet (a timer a `pointerdown` handler sets, say) ends it, and it
+   * and what follows wait for the command, as before.
    */
-  async #releaseHeldAnswersBefore(end: PageSeq): Promise<void> {
+  async #releaseReadyBefore(end: PageSeq): Promise<void> {
     while (this.#next < this.#events.length) {
       const event = this.#events[this.#next]
-      if (
-        compareOrderPlace(event, end) > 0 ||
-        !isAnswer(event) ||
-        !this.#isHeld(event)
-      ) {
+      if (compareOrderPlace(event, end) > 0 || event.kind === 'input') {
         return
       }
-      this.#next++
-      await this.#release(event)
+      if (isAnswer(event)) {
+        if (!this.#isHeld(event)) {
+          return
+        }
+        this.#next++
+        await this.#release(event)
+      } else if (await this.#firedIfHeld(event)) {
+        this.#next++
+        this.#released++
+      } else {
+        return
+      }
     }
+  }
+
+  /** Fires a timer or frame the page already holds; false, with nothing skipped, when it does not hold it yet. */
+  async #firedIfHeld(event: OrderEvent): Promise<boolean> {
+    const page = this.#page
+    const doc = page ? await this.#pageDocOf(page, event) : LEFT
+    if (!page || typeof doc === 'string') {
+      return false
+    }
+    const result = await page.step({ step: 'fire', event, doc })
+    if (result?.seen && !result.settled) {
+      this.#log(
+        'warn',
+        `ordered replay: ${describeEvent(event)} still had handlers reading a body after ${ORDER_REPLAY_SETTLE_MS / 1000} s; the next event is released anyway`
+      )
+    }
+    return result?.seen === true
   }
 
   /** Whether the request an answer goes to is already held, without taking it (`#heldNow`). */
