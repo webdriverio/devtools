@@ -79,6 +79,10 @@ export class OrderedReplay {
   #commandAt = 0
   /** Where the running command's recorded window ends: the next recorded command's place. */
   #windowEnd: PageSeq | undefined
+  /** Where the running command returned in the recording, when it waited on the page (`OrderedCommand.until`): what it
+   *  is given while it waits ends there; the window, for what no row places (action sequences), still runs to the next
+   *  command. */
+  #waitEnd: PageSeq | undefined
   #held = new Map<string, HeldRequest[]>()
   #queue: Promise<void> = Promise.resolve()
   #released = 0
@@ -173,6 +177,7 @@ export class OrderedReplay {
       .findIndex((recorded) => recorded.command === command)
     if (at < 0) {
       this.#windowEnd = undefined
+      this.#waitEnd = undefined
       return Promise.resolve()
     }
     const index = this.#commandAt + at
@@ -182,8 +187,10 @@ export class OrderedReplay {
       doc: place.doc,
       seq: Number.POSITIVE_INFINITY
     }
-    // A command that waited on the page recorded where it returned: what came after that is the next command's.
-    this.#windowEnd = until && compareOrderPlace(until, next) < 0 ? until : next
+    this.#windowEnd = next
+    // A command that waited on the page recorded where it returned: what came after that is not its to wait for.
+    this.#waitEnd =
+      until && compareOrderPlace(until, next) < 0 ? until : undefined
     const end = this.#windowEnd
     return this.#serially(async () => {
       await this.#releaseThrough(place, false)
@@ -265,7 +272,7 @@ export class OrderedReplay {
   /** While a command waits on the page: releases what the recording's page saw while it ran, up to the next input,
    *  which only the command after it can cause. */
   whileWaiting(): Promise<void> {
-    const end = this.#windowEnd
+    const end = this.#waitEnd ?? this.#windowEnd
     return end
       ? this.#serially(() => this.#releaseThrough(end, true))
       : Promise.resolve()

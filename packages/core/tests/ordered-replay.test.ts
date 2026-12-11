@@ -403,6 +403,35 @@ describe('OrderedReplay', () => {
     ])
   })
 
+  it("gives an action sequence after a waiting command what came between that command's end and its input", async () => {
+    // A poll that returned at /settings, /user answered after it, then a click through actions(); no row places it.
+    const replay = new OrderedReplay(
+      {
+        events: [answer(1, SETTINGS), answer(2, USER), click(3)],
+        commands: [
+          {
+            command: 'isEnabled',
+            pageSeq: { doc: DOC, seq: 0 },
+            until: { doc: DOC, seq: 1 }
+          },
+          { command: 'getText', pageSeq: { doc: DOC, seq: 3 } }
+        ]
+      },
+      log
+    )
+    const { page } = fakePage()
+    await replay.armPage(page)
+    const sent: string[] = []
+    replay.hold(held(SETTINGS, sent))
+    replay.hold(held(USER, sent))
+
+    await replay.beforeCommand('isEnabled')
+    await replay.whileWaiting()
+    expect(sent).toEqual(['answer /settings'])
+    await replay.beforeUnplacedInput()
+    expect(sent).toEqual(['answer /settings', 'answer /user'])
+  })
+
   it('answers each call to one URL as the call the recording released, whatever order they were made in', async () => {
     const second: OrderEvent = { ...answer(1, USER), call: 1 }
     const first: OrderEvent = { ...answer(2, USER), seq: 2, call: 0 }
