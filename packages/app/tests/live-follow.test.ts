@@ -61,6 +61,20 @@ describe('LiveFollow', () => {
     })
   })
 
+  it('keeps a selection made before the run captured anything, until the next run', () => {
+    const follow = new LiveFollow()
+    follow.observe([], true)
+    follow.stop()
+    follow.observe([], true)
+    const doc = { run: 1 }
+    follow.observe([doc], true)
+    expect(follow.following).toBe(false)
+    expect(follow.next([doc, 'a'], frame)).toBeUndefined()
+    follow.observe([], true)
+    follow.observe([{ run: 2 }], true)
+    expect(follow.following).toBe(true)
+  })
+
   it('stops once a row is selected, and follows again when the next run starts from empty', () => {
     const doc = { run: 1 }
     const follow = watching([doc])

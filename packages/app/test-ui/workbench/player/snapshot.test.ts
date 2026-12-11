@@ -373,6 +373,17 @@ describe('wdio-devtools-browser', () => {
       )
     })
 
+    it('stays on a command selected before the run captured anything', async () => {
+      const el = await mountBrowser({ ...loginTrace, mutations: [] })
+      selectCommand(loginTrace.findUsername)
+      await settle(el)
+
+      await arrive(el, loginTrace.mutations)
+      // Long enough for a follow step to have landed, had one been taken.
+      await new Promise((resolve) => setTimeout(resolve, 300))
+      expect(replayDoc(el)?.querySelector('#flash')).toBeNull()
+    })
+
     it('stays on a selected command while the run keeps going', async () => {
       const el = await mountBrowser({ ...loginTrace, mutations: [] })
       await arrive(el, typedOnLogin)

@@ -15,6 +15,10 @@ export class LiveFollow {
   #on = false
   /** The list was seen empty since its last run started: the next run's list is watched as it grows. */
   #watching = false
+  /** A row or mutation was selected in this run, even before its first capture: nothing follows until the next run. */
+  #pinned = false
+  /** The list held mutations when last observed: emptying it is a new run starting. */
+  #hadList = false
   /** Index of the last mutation applied into `#target`. */
   #through = -1
   /** The list's first mutation: a different one means a new run's list. */
@@ -30,9 +34,14 @@ export class LiveFollow {
   /** Notes the list before it renders: an empty one arms following, a new run's list starts it when armed and `live`. */
   observe(mutations: readonly unknown[], live: boolean): void {
     if (!mutations.length) {
-      this.#watching = true
+      if (this.#hadList) {
+        this.#pinned = false
+      }
+      this.#hadList = false
+      this.#watching = !this.#pinned
       return
     }
+    this.#hadList = true
     if (mutations[0] !== this.#first) {
       this.#first = mutations[0]
       this.#on = this.#watching && live
@@ -45,6 +54,8 @@ export class LiveFollow {
   /** A row or mutation was selected: the preview stays on it until the next run. */
   stop(): void {
     this.#on = false
+    this.#pinned = true
+    this.#watching = false
   }
 
   /** The step that brings `target` up to the newest of `mutations`, or undefined when there is nothing to apply. */
