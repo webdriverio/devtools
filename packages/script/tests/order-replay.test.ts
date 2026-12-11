@@ -147,6 +147,15 @@ describe('OrderReplay', () => {
     expect([Math.random(), Math.random()]).toEqual(first)
   })
 
+  it('leaves the clock alone when asked to fire a timer the page has not made yet', async () => {
+    const result = await replay.run({
+      step: 'fire',
+      event: event({ kind: 'timer', made: 3, t: 400 })
+    })
+    expect(result.seen).toBe(false)
+    expect(performance.now()).toBe(0)
+  })
+
   it('leaves the real clock to the collector', () => {
     expect(unwrapped(Date.now)).toBe(real.Date.now)
     expect(unwrapped(performance.now)).toBe(real.now)
