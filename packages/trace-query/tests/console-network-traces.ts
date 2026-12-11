@@ -257,6 +257,33 @@ export function openBusyTrace(): Promise<TraceHandle> {
   })
 }
 
+/** A request still in flight when the trace was written, and one the browser cancelled after a 200. */
+export function openUnfinishedTrace(): Promise<TraceHandle> {
+  return openWritten({
+    commands: COMMANDS,
+    networkRequests: [
+      request({
+        id: 'hang',
+        url: `${ORIGIN}/api/hang`,
+        startTime: START + 5100,
+        timestamp: START + 5100
+      }),
+      request({
+        id: 'cancelled',
+        url: `${ORIGIN}/api/cancelled`,
+        startTime: START + 5150,
+        timestamp: START + 5150,
+        endTime: START + 5190,
+        time: 40,
+        status: 200,
+        statusText: 'OK',
+        error: 'net::ERR_ABORTED'
+      })
+    ],
+    startTime: START
+  })
+}
+
 export const HEAVY_BODY = `{"rows":"${'b'.repeat(30_000)}"}`
 
 /** One request with more headers, and a longer body, than a small budget holds. */
