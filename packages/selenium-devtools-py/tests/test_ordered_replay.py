@@ -170,6 +170,25 @@ class SchedulerTest(unittest.TestCase):
         ordered.before_command("clickElement")
         self.assertEqual(later, ["call 1"])
 
+    def test_a_request_flushed_after_its_event_was_skipped_leaves_the_next_document_alone(self):
+        later = {**EVENT, "doc": 2000}
+        order = {"events": [EVENT, later],
+                 "commands": [{"command": "clickElement", "pageSeq": {"doc": 1000, "seq": 1}},
+                              {"command": "findElement", "pageSeq": {"doc": 2000, "seq": 1}}]}
+        ordered = ordered_replay.OrderedReplay(order)
+        ordered.arm_page(Page())
+        with mock.patch.object(ordered_replay, "REQUEST_WITHIN_S", 0.01):
+            ordered.before_command("clickElement")
+        self.assertEqual(len(ordered.skipped), 1)
+        log = []
+        ordered.hold(self.held(log))
+        ordered.release_held()
+        self.assertEqual(log, ["answer"])
+        new = []
+        ordered.hold(ordered_replay.HeldRequest("GET", URL, lambda: new.append("doc 2000 call 0"), lambda: None))
+        ordered.before_command("findElement")
+        self.assertEqual(new, ["doc 2000 call 0"])
+
     def test_after_stop_a_request_is_answered_at_once(self):
         log = []
         ordered = ordered_replay.OrderedReplay(ORDER)

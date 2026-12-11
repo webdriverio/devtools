@@ -132,6 +132,8 @@ class OrderedReplay:
         self._docs: Dict[float, float] = {}
         self._page_docs: Set[float] = set()
         self._taken_calls: Dict[str, Set[int]] = {}
+        #: Recorded answers whose requests were answered early, at a test's end, by ``doc key call``.
+        self._answered_early: Set[str] = set()
         self._pass_through = False
         #: Set once the replay has stopped: a request still reaching a live intercept is answered at once.
         self._stopped = False
@@ -276,6 +278,8 @@ class OrderedReplay:
         key = replay_request_key(event.get("method") or "GET", event.get("url") or "")
         call = event.get("call") or 0
         with self._lock:
+            if f"{event['doc']} {key} {call}" in self._answered_early:
+                return True
             taken = self._taken_calls.get(f"{event['doc']} {key}", set())
             index = call - sum(1 for done in taken if done < call)
             queue = self._held.get(key) or []
@@ -307,15 +311,36 @@ class OrderedReplay:
                 self._release_through(self._window_end, stop_at_input=True)
 
     def release_held(self) -> None:
-        """At a test's end: answers every request still held, so none waits on a turn that will not come. Each keeps
-        its place as an answered one, as a script's requests do, so a later call to the same URL is still matched to
-        its own recorded event."""
+        """At a test's end: answers every request still held, so none waits on a turn that will not come. Each is
+        tied to the recorded answer it stands for in the page's current document (the earliest of that URL not yet
+        released), which then counts as answered, so a later call to the same URL is matched to its own event, and a
+        document the page has left keeps nothing that could take a new document's request."""
         with self._lock:
-            held = [request for queue in self._held.values() for request in queue]
+            flushed = {key: list(queue) for key, queue in self._held.items() if queue}
             for queue in self._held.values():
-                queue[:] = [HeldRequest(r.method, r.url, _nothing, _nothing) for r in queue]
-        for request in held:
+                queue.clear()
+            doc = self._current_doc()
+            for key, requests in flushed.items() if doc is not None else ():
+                taken = self._taken_calls.setdefault(f"{doc} {key}", set())
+                pending = [
+                    e.get("call") or 0
+                    for e in self._events[self._next :]
+                    if _is_answer(e)
+                    and e["doc"] == doc
+                    and replay_request_key(e.get("method") or "GET", e.get("url") or "") == key
+                    and (e.get("call") or 0) not in taken
+                ]
+                for call in pending[: len(requests)]:
+                    taken.add(call)
+                    self._answered_early.add(f"{doc} {key} {call}")
+        for request in (request for requests in flushed.values() for request in requests):
             request.answer()
+
+    def _current_doc(self) -> Optional[float]:
+        """The recorded document the page is on: the last one a replay document stood for, else the next event's."""
+        if self._docs:
+            return next(reversed(list(self._docs)))
+        return self._events[self._next]["doc"] if self._next < len(self._events) else None
 
     def stop(self) -> None:
         """At the run's end: logs what the replay released and skipped, and removes its preload from every session. A
@@ -428,6 +453,9 @@ class OrderedReplay:
         call = event.get("call") or 0
         doc_key = f"{event['doc']} {key}"
         with self._lock:
+            if f"{doc_key} {call}" in self._answered_early:
+                # Its request was answered at an earlier test's end: the page has it already.
+                return HeldRequest(event.get("method") or "GET", event.get("url") or "", _nothing, _nothing)
             queue = self._held.get(key)
             taken = self._taken_calls.setdefault(doc_key, set())
             index = call - sum(1 for done in taken if done < call)
