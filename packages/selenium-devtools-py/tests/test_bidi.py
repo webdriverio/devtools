@@ -4,7 +4,7 @@ import types
 import unittest
 from unittest import mock
 
-from selenium_devtools import bidi
+from selenium_devtools import bidi, network_twins, page_bodies
 from selenium_devtools.capturer import SessionCapturer
 
 from wire_contract import RecordingTransport
@@ -231,6 +231,62 @@ class TestNetworkMapping(unittest.TestCase):
         self.assertEqual(failed["status_text"], "net::ERR_BLOCKED_BY_CLIENT")
         self.assertEqual(failed["time"], 250)
         self.assertEqual(failed["url"], "https://x/beacon")
+
+    def test_fetch_error_keeps_a_started_response_404(self):
+        pending = {}
+        req = bidi.request_sent_kwargs(
+            {"request": {"request": "S1", "url": "https://x/app.v2.js",
+                         "method": "GET"}, "timestamp": 1000}
+        )
+        pending[req["request_id"]] = req
+        # Chrome 158 sends responseStarted 404, then fetchError, for a 404 script.
+        started = {"S1": bidi.response_started_entry({
+            "request": {"request": "S1"},
+            "response": {
+                "status": 404, "statusText": "Not Found", "mimeType": "text/plain",
+                "headers": [{"name": "Content-Type",
+                             "value": {"type": "string", "value": "text/plain"}}],
+            },
+        })}
+        failed = bidi.fetch_error_kwargs(
+            {"request": {"request": "S1"}, "timestamp": 1010,
+             "errorText": "net::ERR_ABORTED"},
+            pending, started,
+        )
+        self.assertEqual(failed["status"], 404)
+        self.assertEqual(failed["status_text"], "Not Found")
+        self.assertEqual(failed["error"], "net::ERR_ABORTED")
+        self.assertEqual(failed["response_headers"], {"content-type": "text/plain"})
+        self.assertEqual(started, {})
+
+    def test_a_completed_response_frees_only_its_own_hop(self):
+        started = {"S1": {"status": 200}, "R1": {"status": 200}, "R1#1": {"status": 302}}
+        finished = {}
+        bidi.forget_started_response({"request": {"request": "R1"}}, started, finished)
+        bidi.forget_started_response({"response": {"status": 200}}, started, finished)
+        self.assertEqual(sorted(started), ["R1#1", "S1"])
+        self.assertEqual(finished, {})
+
+    def test_a_started_answer_handled_after_its_completion_is_not_kept(self):
+        started, finished = {}, {}
+        done = {"request": {"request": "R1"}, "response": {"status": 200}}
+        bidi.forget_started_response(done, started, finished)
+        bidi.keep_started_response(done, started, finished)
+        self.assertEqual((started, finished), ({}, {}))
+        bidi.keep_started_response(done, started, finished)
+        self.assertEqual(sorted(started), ["R1"])
+
+    def test_hops_remembered_as_finished_are_capped(self):
+        started, finished = {}, {}
+        for i in range(300):
+            bidi.forget_started_response({"request": {"request": f"R{i}"}}, started, finished)
+        self.assertEqual(len(finished), 256)
+        self.assertNotIn("R0", finished)
+
+    def test_a_started_response_without_a_status_is_not_kept(self):
+        self.assertIsNone(
+            bidi.response_started_entry({"request": {"request": "S1"}, "response": {}})
+        )
 
     def test_fetch_error_none_when_unmatched(self):
         self.assertIsNone(
@@ -608,7 +664,7 @@ class TestTheEventManagerPath(unittest.TestCase):
         self.assertEqual(frames[0]["url"], "https://x/a.js")
         self.assertEqual(frames[1]["status"], 200)  # correlated with the request
 
-    def _attached_capturer(self, transport=None):
+    def _attached_capturer(self, transport=None, stats=None):
         module = fake_network_module()
         network = module.Network()
         capturer = SessionCapturer(transport or RecordingTransport())
@@ -616,7 +672,7 @@ class TestTheEventManagerPath(unittest.TestCase):
             sys.modules, {"selenium.webdriver.common.bidi.network": module}
         ):
             self.assertTrue(
-                bidi._attach_network(NewSeleniumDriver(network, []), capturer)
+                bidi._attach_network(NewSeleniumDriver(network, []), capturer, stats)
             )
         return network, capturer
 
@@ -691,6 +747,59 @@ class TestTheEventManagerPath(unittest.TestCase):
         self.assertEqual([f.get("status") for f in frames], [None, 0])
         self.assertEqual(frames[1]["error"], "net::ERR_BLOCKED_BY_CLIENT")
 
+    def test_a_404_script_the_browser_stopped_loading_reads_as_404(self):
+        network, capturer = self._attached_capturer()
+        self._dispatch(network, "network.responseStarted", {
+            "request": {"request": "S1"}, "timestamp": 1010,
+            "response": {"status": 404, "statusText": "Not Found", "headers": []},
+        })
+        self._dispatch(network, "network.beforeRequestSent", {
+            "request": {"request": "S1", "url": "https://x/app.v2.js", "method": "GET"},
+            "timestamp": 1000,
+        })
+        self._dispatch(network, "network.fetchError", {
+            "request": {"request": "S1"}, "timestamp": 1020,
+            "errorText": "net::ERR_ABORTED",
+        })
+
+        frames = [b[0] for s, b in capturer._tx.sent if s == "networkRequests"]
+        self.assertEqual([f.get("status") for f in frames], [None, 404])
+        self.assertEqual(frames[1]["error"], "net::ERR_ABORTED")
+
+    def test_a_slow_download_keeps_its_answer_while_other_responses_finish(self):
+        network, capturer = self._attached_capturer()
+        self._dispatch(network, "network.beforeRequestSent", {
+            "request": {"request": "S1", "url": "https://x/big.zip", "method": "GET"},
+            "timestamp": 1000,
+        })
+        self._dispatch(network, "network.responseStarted", {
+            "request": {"request": "S1"}, "timestamp": 1010,
+            "response": {"status": 200, "statusText": "OK", "headers": []},
+        })
+        for i in range(600):
+            self._dispatch(network, "network.beforeRequestSent", {
+                "request": {"request": f"R{i}", "url": f"https://x/{i}.png", "method": "GET"},
+                "timestamp": 1020,
+            })
+            done = {"request": {"request": f"R{i}"}, "timestamp": 1030,
+                    "response": {"status": 200, "headers": []}}
+            # Selenium runs each callback on its own thread, so either can be handled first.
+            first, second = (
+                ("network.responseStarted", "network.responseCompleted") if i % 2
+                else ("network.responseCompleted", "network.responseStarted")
+            )
+            self._dispatch(network, first, done)
+            self._dispatch(network, second, done)
+        self._dispatch(network, "network.fetchError", {
+            "request": {"request": "S1"}, "timestamp": 2000,
+            "errorText": "net::ERR_ABORTED",
+        })
+
+        closed = [b[0] for s, b in capturer._tx.sent
+                  if s == "networkRequests" and b[0].get("url") == "https://x/big.zip"]
+        self.assertEqual([f.get("status") for f in closed], [None, 200])
+        self.assertEqual(closed[1]["error"], "net::ERR_ABORTED")
+
     def test_a_held_completion_closes_only_its_own_redirect_hop(self):
         network, capturer = self._attached_capturer()
         self._dispatch(network, "network.responseCompleted", {
@@ -704,6 +813,124 @@ class TestTheEventManagerPath(unittest.TestCase):
 
         frames = [b[0] for s, b in capturer._tx.sent if s == "networkRequests"]
         self.assertEqual([f.get("status") for f in frames], [None])
+
+    def _form_submit(self, network, hop_request_first=False):
+        """A login POST answered 303, then the page it names, under one request id."""
+        post_sent = ("network.beforeRequestSent", {
+            "request": {"request": "R1", "url": "https://x/authenticate", "method": "POST"},
+            "redirectCount": 0, "timestamp": 1000,
+        })
+        post_answered = ("network.responseCompleted", {
+            "request": {"request": "R1"}, "redirectCount": 0, "timestamp": 1100,
+            "response": {"status": 303},
+        })
+        get_sent = ("network.beforeRequestSent", {
+            "request": {"request": "R1", "url": "https://x/secure", "method": "GET"},
+            "redirectCount": 1, "timestamp": 1150,
+        })
+        get_answered = ("network.responseCompleted", {
+            "request": {"request": "R1"}, "redirectCount": 1, "timestamp": 1300,
+            "response": {"status": 200, "mimeType": "text/html"},
+        })
+        order = [post_sent, get_sent, post_answered, get_answered] if hop_request_first \
+            else [post_sent, post_answered, get_sent, get_answered]
+        for event, params in order:
+            self._dispatch(network, event, params)
+
+    def test_a_form_post_and_its_redirect_target_are_rows_of_their_own(self):
+        network, capturer = self._attached_capturer()
+        self._form_submit(network)
+
+        frames = [b[0] for s, b in capturer._tx.sent if s == "networkRequests"]
+        closed = [f for f in frames if f.get("status") is not None]
+        self.assertEqual(
+            [(f["id"], f["method"], f["url"], f["status"]) for f in closed],
+            [("R1", "POST", "https://x/authenticate", 303), ("R1#1", "GET", "https://x/secure", 200)],
+        )
+        self.assertEqual(closed[1]["startTime"], 1150)
+
+    def test_the_next_hops_request_handled_first_still_closes_each_hop(self):
+        # selenium runs every callback on a thread of its own, so the browser's order can arrive shuffled.
+        network, capturer = self._attached_capturer()
+        self._form_submit(network, hop_request_first=True)
+
+        frames = [b[0] for s, b in capturer._tx.sent if s == "networkRequests"]
+        closed = {f["id"]: f["status"] for f in frames if f.get("status") is not None}
+        self.assertEqual(closed, {"R1": 303, "R1#1": 200})
+
+    def test_a_page_load_is_sent_again_with_its_html_whichever_event_arrives_first(self):
+        """selenium runs each callback on its own thread, so a response can be handled before its request."""
+        sent = ("network.beforeRequestSent", {
+            "request": {"request": "R1", "url": "https://x/login", "method": "GET"},
+            "navigation": "nav-1", "timestamp": 1000,
+        })
+        answered = ("network.responseCompleted", {
+            "request": {"request": "R1"}, "navigation": "nav-1", "timestamp": 1100,
+            "response": {"status": 200, "headers": [
+                {"name": "Content-Type", "value": {"type": "string", "value": "text/html"}},
+            ]},
+        })
+        for request_first in (True, False):
+            with self.subTest(request_first=request_first):
+                stats = {}
+                network, capturer = self._attached_capturer(stats=stats)
+                stats["page_bodies"] = {"network": network, "collector": "c1", "warned": False}
+                with mock.patch.object(page_bodies, "_body_of", return_value="<h1>Login</h1>") as read:
+                    for event, params in ([sent, answered] if request_first else [answered, sent]):
+                        self._dispatch(network, event, params)
+                frames = [b[0] for s, b in capturer._tx.sent if s == "networkRequests"]
+                self.assertEqual(frames[-1].get("responseBody"), "<h1>Login</h1>")
+                read.assert_called_once_with(stats["page_bodies"], "R1")
+
+    def _redirected_fetch(self, fold_at, hop_request_first=False):
+        """A page fetch POSTed and answered 303, then the page it names, with the page's row drained at ``fold_at``."""
+        stats = {}
+        network, capturer = self._attached_capturer(stats=stats)
+        events = [
+            ("network.beforeRequestSent", {
+                "request": {"request": "R1", "url": "https://x/form", "method": "POST"},
+                "redirectCount": 0, "timestamp": 1000,
+            }),
+            ("network.responseCompleted", {
+                "request": {"request": "R1"}, "redirectCount": 0, "timestamp": 1100,
+                "response": {"status": 303, "headers": [
+                    {"name": "Location", "value": {"type": "string", "value": "/done"}},
+                ]},
+            }),
+            ("network.beforeRequestSent", {
+                "request": {"request": "R1", "url": "https://x/done", "method": "GET"},
+                "redirectCount": 1, "timestamp": 1150,
+            }),
+            ("network.responseCompleted", {
+                "request": {"request": "R1"}, "redirectCount": 1, "timestamp": 1300,
+                "response": {"status": 200},
+            }),
+        ]
+        if hop_request_first:
+            events[1], events[2] = events[2], events[1]
+        page_row = {
+            "id": "p1", "url": "/form", "method": "POST", "type": "fetch", "status": 200,
+            "timestamp": 1000, "startTime": 5, "requestBody": "name=a", "responseBody": "landed",
+        }
+        for at, (event, params) in enumerate(events):
+            if at == fold_at:
+                network_twins.fold_page_bodies(stats, capturer, [page_row])
+            self._dispatch(network, event, params)
+        if fold_at == len(events):
+            network_twins.fold_page_bodies(stats, capturer, [page_row])
+        rows = {}
+        for scope, batch in capturer._tx.sent:
+            if scope == "networkRequests":
+                rows[batch[0]["id"]] = (batch[0].get("requestBody"), batch[0].get("responseBody"))
+        return rows
+
+    def test_a_redirected_fetch_gives_each_body_to_its_own_hop_whenever_the_page_row_is_drained(self):
+        """The page records one row for the call; its request body is the POST's and its response body the page it landed on."""
+        expected = {"R1": ("name=a", None), "R1#1": (None, "landed")}
+        for fold_at in (1, 2, 3, 4):
+            for hop_request_first in (False, True):
+                with self.subTest(fold_at=fold_at, hop_request_first=hop_request_first):
+                    self.assertEqual(self._redirected_fetch(fold_at, hop_request_first), expected)
 
     def test_a_response_whose_request_never_arrives_is_reported_and_capped(self):
         module = fake_network_module()
@@ -723,7 +950,7 @@ class TestTheEventManagerPath(unittest.TestCase):
                 })
 
         self.assertEqual(capturer._tx.sent, [])
-        self.assertEqual(sorted(key[0] for key in stats["early"]), ["R2", "R3"])
+        self.assertEqual(sorted(stats["early"]), ["R2", "R3"])
         self.assertEqual(stats["early_dropped"], 1)
 
         # The evicted response's request arrives after all: a pending row, and the loss is named as a drop.
@@ -736,6 +963,68 @@ class TestTheEventManagerPath(unittest.TestCase):
             "network: 0 request(s) captured, 1 still awaiting a response at teardown, "
             "2 response(s) whose request was never seen, "
             "1 early response(s) dropped past the hold limit",
+        )
+
+    def test_a_request_replay_holds_is_answered_even_once_capture_is_abandoned(self):
+        module = fake_network_module()
+        network = module.Network()
+        capturer = SessionCapturer(RecordingTransport())
+        stats = {}
+        cancelled = threading.Event()
+        with mock.patch.dict(
+            sys.modules, {"selenium.webdriver.common.bidi.network": module}
+        ):
+            bidi._attach_network(NewSeleniumDriver(network, []), capturer, stats, cancelled)
+        cancelled.set()
+        held = {
+            "request": {"request": "R1", "url": "https://x/api", "method": "GET"},
+            "isBlocked": True, "intercepts": ["i1"], "timestamp": 1000,
+        }
+        with mock.patch.object(bidi.network_replay, "handle_request_sent") as answer:
+            self._dispatch(network, "network.beforeRequestSent", held)
+        answer.assert_called_once_with(stats, held)
+        self.assertEqual(capturer._tx.sent, [])
+
+    def test_a_hop_the_replay_answered_closes_marked_replayed_whichever_event_is_handled_first(self):
+        """Each event runs on its own thread, so a response can be handled before its request."""
+        module = fake_network_module()
+        network = module.Network()
+        capturer = SessionCapturer(RecordingTransport())
+        stats = {}
+        with mock.patch.dict(
+            sys.modules, {"selenium.webdriver.common.bidi.network": module}
+        ):
+            bidi._attach_network(NewSeleniumDriver(network, []), capturer, stats)
+        stats["replay"] = {"answered": {"SERVED", "EARLY", "HOP#1"}}
+
+        def request(request_id, redirect_count=0):
+            self._dispatch(network, "network.beforeRequestSent", {
+                "request": {"request": request_id, "url": "https://x/api", "method": "GET"},
+                "redirectCount": redirect_count, "timestamp": 1000,
+            })
+
+        def completed(request_id, redirect_count=0):
+            self._dispatch(network, "network.responseCompleted", {
+                "request": {"request": request_id}, "redirectCount": redirect_count,
+                "timestamp": 1100, "response": {"status": 200},
+            })
+
+        request("SERVED")
+        completed("SERVED")
+        request("LIVE")
+        completed("LIVE")
+        completed("EARLY")
+        request("EARLY")
+        request("HOP", 1)
+        completed("HOP", 1)
+
+        closed = [
+            batch[0] for scope, batch in capturer._tx.sent
+            if scope == "networkRequests" and batch[0].get("status") == 200
+        ]
+        self.assertEqual(
+            [(row["id"], row.get("replayed", False)) for row in closed],
+            [("SERVED", True), ("LIVE", False), ("EARLY", True), ("HOP#1", True)],
         )
 
     def test_a_request_the_browser_gave_up_on_is_closed_as_failed(self):
@@ -796,7 +1085,11 @@ class TestTheEventManagerPath(unittest.TestCase):
         self.assertTrue(attached)
         self.assertEqual(
             sorted(manager.subscribed),
-            ["network.beforeRequestSent", "network.responseCompleted"],
+            [
+                "network.beforeRequestSent",
+                "network.responseCompleted",
+                "network.responseStarted",
+            ],
         )
         self.assertTrue(any("fetchError" in line for line in logs.output))
         self._dispatch(network, "network.beforeRequestSent", {
@@ -871,6 +1164,7 @@ class TestTheEventManagerPath(unittest.TestCase):
             "network.beforeRequestSent",
             "network.fetchError",
             "network.responseCompleted",
+            "network.responseStarted",
         ]
         self.assertEqual(sorted(manager.subscribed), expected)
         self.assertEqual(sorted(event for event, _ in manager.tracked), expected)

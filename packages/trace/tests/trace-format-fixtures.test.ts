@@ -1,7 +1,11 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { basename } from 'node:path'
 import { beforeAll, describe, it, expect } from 'vitest'
-import { nearestFrame, type TracePlayerData } from '@wdio/devtools-shared'
+import {
+  nearestFrame,
+  type NetworkRequest,
+  type TracePlayerData
+} from '@wdio/devtools-shared'
 
 import {
   openTraceArchive,
@@ -38,6 +42,15 @@ function entryStem(entry: string): string {
   return basename(entry).replace(/\.(?:jpe?g|png)$/, '')
 }
 
+function requestUrls(
+  requests: NetworkRequest[],
+  matches: (request: NetworkRequest) => boolean
+): string[] {
+  return [
+    ...new Set(requests.filter(matches).map((request) => request.url))
+  ].sort()
+}
+
 // Frames as resources (#508) and stored stylesheets and fonts (#533).
 function isCurrentFormat(manifest: TraceFormatManifest): boolean {
   return (
@@ -65,6 +78,16 @@ describe('trace zips written by an older writer', () => {
       ).toBe(true)
     }
   )
+
+  it('has a fixture holding a request still in flight and a transport failure', () => {
+    expect(
+      fixtures.some(
+        ({ manifest }) =>
+          manifest.networkRequests.inFlight.length > 0 &&
+          manifest.networkRequests.failedInTransport.length > 0
+      )
+    ).toBe(true)
+  })
 
   describe.each(fixtures)('$name', ({ zipName, manifest }) => {
     let parsed: TracePlayerData
@@ -120,6 +143,23 @@ describe('trace zips written by an older writer', () => {
       expect(
         parsed.trace.mutations.filter((mutation) => mutation.url)
       ).toHaveLength(manifest.mutations.documentAnchors)
+    })
+
+    it('reads an unanswered request as in flight and a transport failure as status 0', () => {
+      const requests = parsed.trace.networkRequests
+      expect(
+        requestUrls(
+          requests,
+          (request) =>
+            request.status === undefined &&
+            request.time === undefined &&
+            request.endTime === undefined &&
+            !request.error
+        )
+      ).toEqual(manifest.networkRequests.inFlight)
+      expect(requestUrls(requests, (request) => request.status === 0)).toEqual(
+        manifest.networkRequests.failedInTransport
+      )
     })
 
     it('pairs each screencast frame with its own image', async () => {

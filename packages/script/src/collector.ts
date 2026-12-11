@@ -3,9 +3,17 @@ import { ConsoleLogCollector } from './collectors/consoleLogs.js'
 import { NetworkRequestCollector } from './collectors/networkRequests.js'
 import { ResourceTimingCollector } from './collectors/resourceTiming.js'
 import { PageResourceCollector } from './collectors/pageResources.js'
-import type { TraceDrainOptions } from '@wdio/devtools-shared'
+import {
+  TRACE_DRAIN_MAX_BYTES,
+  type TraceDrainOptions
+} from '@wdio/devtools-shared'
 import { assignRef, hasRef, parseDocument } from './utils.js'
 import { pageMask } from './masking.js'
+import {
+  emptyTraceData,
+  joinTraceData,
+  takeWithinBudget
+} from './drain-budget.js'
 
 /**
  * When THIS document came into existence, as epoch ms.
@@ -42,6 +50,8 @@ export class DataCollector {
   }
   #errors: string[] = []
   #mutations: TraceMutation[] = []
+  /** What earlier drains left for this one once their reply was full. */
+  #held = emptyTraceData()
   /** Whether THIS collector has emitted its full-DOM anchor. Instance-scoped on
    *  purpose: the document's refs outlive a replaced collector, so keying on
    *  them made a re-injected collector unable to anchor at all. */
@@ -104,6 +114,7 @@ export class DataCollector {
   reset() {
     this.#errors = []
     this.#mutations = []
+    this.#held = emptyTraceData()
     // `#anchored` deliberately survives a reset so a later drain doesn't
     // re-emit the whole document.
     this.#consoleLogs.clear()
@@ -123,8 +134,7 @@ export class DataCollector {
 
   /** `opts.resources` is set by a trace-mode drain alone; without it nothing is read back or returned. */
   getTraceData(opts?: TraceDrainOptions) {
-    const resources = this.#pageResources.drain(opts)
-    const data = {
+    const buffered = joinTraceData(this.#held, {
       errors: this.#errors,
       mutations: this.#mutations,
       consoleLogs: this.#consoleLogs.getArtifacts(),
@@ -132,12 +142,22 @@ export class DataCollector {
         ...this.#networkRequests.getArtifacts(),
         ...this.#resourceTiming.getArtifacts()
       ].sort((a, b) => a.startTime - b.startTime),
-      traceLogs: getLogs(),
-      metadata: this.getMetadata(),
-      ...resources
-    } as const
+      traceLogs: getLogs()
+    })
     this.reset()
-    return data
+    const { sent, held, heldCount, bytes } = takeWithinBudget(buffered)
+    this.#held = held
+    // A lone item over the drain budget fills this reply; resources wait for the next.
+    const resources = this.#pageResources.drain(
+      opts,
+      bytes <= TRACE_DRAIN_MAX_BYTES
+    )
+    return {
+      ...sent,
+      metadata: this.getMetadata(),
+      ...resources,
+      pendingTraceData: heldCount
+    } as const
   }
 }
 

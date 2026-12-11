@@ -1,5 +1,10 @@
-import { BASELINE_API, TESTS_API } from '@wdio/devtools-shared'
-import type { Metadata } from '@wdio/devtools-shared'
+import {
+  BASELINE_API,
+  NOTHING_TO_REPLAY,
+  NOTHING_TO_REPLAY_STATUS,
+  TESTS_API
+} from '@wdio/devtools-shared'
+import type { Metadata, PreservedAttempt } from '@wdio/devtools-shared'
 
 import '@components/sidebar/explorer.js'
 import type { DevtoolsSidebarExplorer } from '@components/sidebar/explorer.js'
@@ -9,7 +14,13 @@ import type {
   TestRunDetail,
   TestStatus
 } from '@components/sidebar/types.js'
-import { metadataContext, suiteContext } from '@/controller/context.js'
+import { requestBaselineRerun } from '@/controller/baseline-api.js'
+import { OPEN_DOCK_TAB_EVENT } from '@/controller/constants.js'
+import {
+  baselineContext,
+  metadataContext,
+  suiteContext
+} from '@/controller/context.js'
 import type { SuiteStatsFragment } from '@/controller/types.js'
 
 import { mount, mountWithContext, settle } from '../../support/mount.js'
@@ -78,34 +89,53 @@ afterEach(() => {
 
 /** The explorer reaches the runner over `fetch`; a component test starts no
  *  backend, so the requests are recorded rather than sent. */
-function recordBackend(options: { failing?: boolean } = {}): RecordedRequest[] {
+function recordBackend(
+  options: {
+    failing?: boolean
+    respond?: (request: RecordedRequest) => Response | undefined
+  } = {}
+): RecordedRequest[] {
   const requests: RecordedRequest[] = []
   globalThis.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
-    requests.push({
+    const request: RecordedRequest = {
       url: String(input),
       body: init?.body
         ? (JSON.parse(String(init.body)) as Record<string, unknown>)
         : {}
-    })
+    }
+    requests.push(request)
     return Promise.resolve(
-      options.failing
-        ? new Response('runner unavailable', { status: 500 })
-        : new Response('{}', { status: 200 })
+      options.respond?.(request) ??
+        (options.failing
+          ? new Response('runner unavailable', { status: 500 })
+          : new Response('{}', { status: 200 }))
     )
   }
   return requests
 }
+
+/** A backend that refuses a replay because the baseline recorded nothing this browser can be served. */
+const refuseReplays = (request: RecordedRequest) =>
+  request.url === TESTS_API.run && request.body.replayFrom
+    ? new Response(JSON.stringify({ error: NOTHING_TO_REPLAY }), {
+        status: NOTHING_TO_REPLAY_STATUS
+      })
+    : undefined
 
 /** Let the awaited fetch inside the explorer's handlers settle. */
 const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
 
 async function mountExplorer(
   registry: Record<string, SuiteStatsFragment>[],
-  metadata?: Metadata
+  metadata?: Metadata,
+  baselines?: Map<string, PreservedAttempt>
 ): Promise<DevtoolsSidebarExplorer> {
   const contexts: ContextValue[] = [{ context: suiteContext, value: registry }]
   if (metadata) {
     contexts.push({ context: metadataContext, value: metadata })
+  }
+  if (baselines) {
+    contexts.push({ context: baselineContext, value: baselines })
   }
   const explorer = await mountWithContext<DevtoolsSidebarExplorer>(
     EXPLORER,
@@ -1006,6 +1036,210 @@ describe('wdio-devtools-sidebar-explorer', () => {
         scope: 'test'
       })
       expect(requests[1]?.body.preserveBaseline).toBe(true)
+      expect(requests[1]?.body.replayFrom).toBe(mixedStateRun.failing.uid)
+    })
+
+    it('selects the preserved test and asks for Compare once it is preserved', async () => {
+      recordBackend()
+      const explorer = await mountExplorer(
+        mixedStateRun.registry,
+        mochaMetadata
+      )
+      const selected: string[] = []
+      const onSelect = (event: Event) =>
+        selected.push((event as CustomEvent<string>).detail)
+      document.addEventListener('app-test-select', onSelect)
+
+      try {
+        const opened = await capture<{
+          label: string
+          whenMounted: boolean
+          key: string
+        }>(window, OPEN_DOCK_TAB_EVENT, () =>
+          shadow(
+            rowByUid(explorer, mixedStateRun.failing.uid),
+            RERUN_BUTTON
+          )?.click()
+        )
+
+        expect(selected).toEqual([mixedStateRun.failing.uid])
+        expect(opened.map((event) => event.detail)).toEqual([
+          {
+            label: 'Compare',
+            whenMounted: true,
+            key: mixedStateRun.failing.uid
+          }
+        ])
+      } finally {
+        document.removeEventListener('app-test-select', onSelect)
+      }
+    })
+
+    it('opens no Compare when the preserve fails', async () => {
+      recordBackend({ failing: true })
+      const explorer = await mountExplorer(
+        mixedStateRun.registry,
+        mochaMetadata
+      )
+
+      // Listening from before the click, so a request at any point of the failed preserve counts.
+      const opened: Event[] = []
+      const onOpen = (event: Event) => opened.push(event)
+      window.addEventListener(OPEN_DOCK_TAB_EVENT, onOpen)
+      try {
+        const logs = await capture<string>(window, 'app-logs', () =>
+          shadow(
+            rowByUid(explorer, mixedStateRun.failing.uid),
+            RERUN_BUTTON
+          )?.click()
+        )
+        await flush()
+
+        expect(logs).toHaveLength(1)
+        expect(opened).toEqual([])
+      } finally {
+        window.removeEventListener(OPEN_DOCK_TAB_EVENT, onOpen)
+      }
+    })
+
+    it("reruns live when the test's last rerun against its baseline was Compare's Rerun live", async () => {
+      const requests = recordBackend()
+      const lastRerunLive = new Map([
+        [
+          mixedStateRun.failing.uid,
+          { networkReplayed: false } as unknown as PreservedAttempt
+        ]
+      ])
+      const explorer = await mountExplorer(
+        mixedStateRun.registry,
+        mochaMetadata,
+        lastRerunLive
+      )
+
+      shadow(
+        rowByUid(explorer, mixedStateRun.failing.uid),
+        RERUN_BUTTON
+      )?.click()
+      await flush()
+
+      expect(requests.map((request) => request.url)).toEqual([
+        BASELINE_API.preserve,
+        TESTS_API.run
+      ])
+      expect(requests[1]?.body.preserveBaseline).toBe(true)
+      expect(requests[1]?.body.replayFrom).toBeUndefined()
+    })
+
+    it('reruns live, and says why, when the failure recorded nothing this browser can replay', async () => {
+      const requests = recordBackend({ respond: refuseReplays })
+      const explorer = await mountExplorer(
+        mixedStateRun.registry,
+        mochaMetadata
+      )
+
+      const logs = await capture<string>(window, 'app-logs', () =>
+        shadow(
+          rowByUid(explorer, mixedStateRun.failing.uid),
+          RERUN_BUTTON
+        )?.click()
+      )
+      await flush()
+
+      expect(requests.map((request) => request.url)).toEqual([
+        BASELINE_API.preserve,
+        TESTS_API.run,
+        TESTS_API.run
+      ])
+      expect(requests[2]?.body.replayFrom).toBeUndefined()
+      expect(requests[2]?.body.preserveBaseline).toBe(true)
+      expect(logs[0]?.detail).toBe(
+        `${NOTHING_TO_REPLAY} This rerun reaches the live server instead.`
+      )
+    })
+
+    it('does not turn an asked-for replay into a live rerun', async () => {
+      const requests = recordBackend({ respond: refuseReplays })
+      await mountExplorer(mixedStateRun.registry, mochaMetadata)
+
+      const logs = await capture<string>(window, 'app-logs', () =>
+        requestBaselineRerun({
+          testUid: mixedStateRun.failing.uid,
+          replay: true
+        })
+      )
+      await flush()
+
+      expect(requests.map((request) => request.url)).toEqual([TESTS_API.run])
+      expect(logs[0]?.detail).toBe(
+        `${NOTHING_TO_REPLAY} Nothing was rerun; Rerun live runs it against the server.`
+      )
+    })
+
+    it('launches the test Compare asked for with its run fields, keeping its baseline', async () => {
+      const requests = recordBackend()
+      await mountExplorer(mixedStateRun.registry, mochaMetadata)
+
+      requestBaselineRerun({ testUid: mixedStateRun.failing.uid, replay: true })
+      await flush()
+      requestBaselineRerun({
+        testUid: mixedStateRun.failing.uid,
+        replay: false
+      })
+      await flush()
+
+      expect(requests.map((request) => request.url)).toEqual([
+        TESTS_API.run,
+        TESTS_API.run
+      ])
+      for (const { body } of requests) {
+        expect(body.uid).toBe(mixedStateRun.failing.uid)
+        expect(body.entryType).toBe('test')
+        expect(body.specFile).toBe(SPEC_FILE)
+        expect(body.runAll).toBe(false)
+        expect(body.framework).toBe(mochaRunnerOptions.framework)
+        expect(body.preserveBaseline).toBe(true)
+      }
+      expect(requests[0]?.body.replayFrom).toBe(mixedStateRun.failing.uid)
+      expect(requests[1]?.body.replayFrom).toBeUndefined()
+    })
+
+    it('leaves the execution data alone when a replay Compare asked for is refused', async () => {
+      recordBackend({ respond: refuseReplays })
+      const explorer = await mountExplorer(
+        mixedStateRun.registry,
+        mochaMetadata
+      )
+
+      const cleared = await capture(explorer, 'clear-execution-data', () =>
+        requestBaselineRerun({
+          testUid: mixedStateRun.failing.uid,
+          replay: true
+        })
+      )
+
+      expect(cleared).toHaveLength(0)
+    })
+
+    it('clears the execution data when Compare asks for a live rerun', async () => {
+      recordBackend()
+      const explorer = await mountExplorer(
+        mixedStateRun.registry,
+        mochaMetadata
+      )
+
+      const cleared = await capture<{ uid?: string }>(
+        explorer,
+        'clear-execution-data',
+        () =>
+          requestBaselineRerun({
+            testUid: mixedStateRun.failing.uid,
+            replay: false
+          })
+      )
+
+      expect(cleared.map((event) => event.detail.uid)).toEqual([
+        mixedStateRun.failing.uid
+      ])
     })
 
     it('skips the rerun when preserving the baseline fails', async () => {

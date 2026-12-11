@@ -9,7 +9,7 @@ name = "selenium-devtools-py"
 # Read from `selenium_devtools.__version__`, which has to carry it either way, so
 # the wheel and the running package cannot disagree.
 dynamic = ["version"]
-description = "Python Selenium adapter for the WebdriverIO DevTools dashboard"
+description = "Debug Python Selenium tests (pytest or plain scripts): a live dashboard and replayable trace files with each step's DOM, screenshot, network requests and console"
 readme = "README.md"
 # >=3.10 because selenium 4.44 requires it, and network capture needs 4.44+.
 # Not an independent choice: 3.9 left security support in October 2025.
@@ -20,7 +20,20 @@ requires-python = ">=3.10"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "WebdriverIO" }]
-keywords = ["selenium", "webdriver", "devtools", "pytest", "debugging"]
+keywords = [
+  "selenium",
+  "webdriver",
+  "pytest",
+  "pytest-plugin",
+  "appium",
+  "debugging",
+  "test-debugging",
+  "trace-viewer",
+  "flaky-tests",
+  "e2e-testing",
+  "test-automation",
+  "devtools",
+]
 
 # No `License ::` classifier: PyPI rejects a distribution that carries both that
 # and the `license` expression above.

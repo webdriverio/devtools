@@ -437,6 +437,7 @@ class NightwatchDevToolsPlugin {
   async cucumberBefore(browser: NightwatchBrowser, pickle: CucumberPickle) {
     this.#currentTestStartWallTime = Date.now()
     await cucumberLifecycleBefore(this.#getInternals(), browser, pickle)
+    this.sessionCapturer?.networkReplay?.startTest()
   }
 
   async cucumberBeforeQuit(browser: NightwatchBrowser, result: CucumberResult) {
@@ -529,6 +530,7 @@ class NightwatchDevToolsPlugin {
     }
     this.#currentTestStartWallTime = Date.now()
     await this.#ensureSessionInitialized(browser)
+    this.sessionCapturer?.networkReplay?.startTest()
 
     const currentTest = browser.currentTest as NightwatchCurrentTest | undefined
     if (!currentTest) {

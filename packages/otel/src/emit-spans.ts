@@ -170,7 +170,8 @@ function addTestEvents(
         {
           [attr.ATTR_URL_PATH]: urlPath(request.url),
           [attr.ATTR_HTTP_METHOD]: request.method,
-          [attr.ATTR_NETWORK_STATUS]: request.status ?? -1
+          [attr.ATTR_NETWORK_STATUS]: request.status ?? -1,
+          ...(request.error ? { [attr.ATTR_ERROR_MESSAGE]: request.error } : {})
         },
         new Date(request.startTime)
       )
@@ -234,9 +235,12 @@ function urlPath(url: string): string {
   }
 }
 
+/** A request the browser gave up on fails whatever status it was answered
+ *  with first: a 200 cancelled mid-body never delivered. */
 function isFailedRequest(request: NetworkRequest): boolean {
   return (
-    request.status !== undefined &&
-    (request.status === 0 || request.status >= 400)
+    Boolean(request.error) ||
+    (request.status !== undefined &&
+      (request.status === 0 || request.status >= 400))
   )
 }
