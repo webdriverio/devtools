@@ -157,6 +157,15 @@ class WaitPlacementTest(unittest.TestCase):
         self.assertTrue(nested)
         self.assertTrue(all("pageSeq" not in row for row in nested))
 
+    def test_an_alert_wait_runs_no_page_call(self):
+        from selenium.webdriver.support import expected_conditions as EC
+        from selenium.webdriver.support.wait import WebDriverWait
+
+        driver = mock.Mock()
+        driver.switch_to.alert = mock.Mock()
+        WebDriverWait(driver, 1).until(EC.alert_is_present())
+        self.place.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

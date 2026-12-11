@@ -276,6 +276,12 @@ def _in_poll(method: Any, scope: WaitScope) -> Any:
     return poll
 
 
+def _waits_on_alert(method: Any) -> bool:
+    """Whether a wait's condition looks for an alert: placing it would run a page script, which an open alert meets
+    first and is dismissed by, as the alert commands themselves are never placed."""
+    return "alert_is_present" in str(getattr(method, "__qualname__", ""))
+
+
 def _send_running(
     capturer: Any,
     wait: Any,
@@ -298,7 +304,7 @@ def _send_running(
     # A top-level wait is a test command of its own: placed in its page's order like one, and, in an ordered replay,
     # where what the page saw before it is released. A nested wait runs inside its outer wait's polls.
     page_seq = None
-    if outer is None and place_wait is not None:
+    if outer is None and place_wait is not None and not _waits_on_alert(method):
         try:
             page_seq = place_wait(wait, command)
         except Exception as place_exc:  # noqa: BLE001 - placing a wait must never stop it
