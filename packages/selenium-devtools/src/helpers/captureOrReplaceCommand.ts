@@ -25,6 +25,14 @@ function applyCapturedFields(
   if (cmd.selector) {
     entry.selector = cmd.selector
   }
+  // The attempt that produced the row places it; an attempt the page gave no mark for leaves the earlier one.
+  if (cmd.pageSeq) {
+    entry.pageSeq = cmd.pageSeq
+  }
+  // The last attempt's end: a retried or polled row waited on the page until its last attempt returned.
+  if (cmd.pageSeqEnd) {
+    entry.pageSeqEnd = cmd.pageSeqEnd
+  }
   if (attempt) {
     entry.attempt = attempt
   }
@@ -130,6 +138,7 @@ function replaceRow(
   )
   // Read before the replacement rewrites the row in place.
   const firstStart = previous?.startTime
+  const firstPlace = previous?.pageSeq
   const replaced = capturer.replaceCommand(
     targetId,
     cmd.command,
@@ -142,8 +151,12 @@ function replaceRow(
   )
   const entry = replaced.entry as CommandLog & { _id?: number }
   applyCapturedFields(entry, cmd, test.retries)
-  // A retry keeps its first attempt's start, so the time spent retrying stays on the row.
+  // A retry keeps its first attempt's start, so the time spent retrying stays on the row, and its first attempt's
+  // place with it: what the page saw after that came in while the row retried.
   entry.startTime = foldedStartTime(firstStart, cmd.startTime)
+  if (firstPlace) {
+    entry.pageSeq = firstPlace
+  }
   capturer.sendReplaceCommand(replaced.oldTimestamp, entry)
   return entry
 }

@@ -65,4 +65,25 @@ describe('replayOrder', () => {
       { command: 'getText', pageSeq: { doc: DOC, seq: 1 } }
     ])
   })
+
+  it("carries where a command that waited on the page returned, so the replay's wait ends there", () => {
+    const order = replayOrder({
+      orderEvents: [event(1)],
+      commands: [
+        {
+          ...row('findElement', 100, { doc: DOC, seq: 0 }),
+          pageSeqEnd: { doc: DOC, seq: 1 }
+        },
+        row('click', 200, { doc: DOC, seq: 2 })
+      ]
+    })
+    expect(order?.commands).toEqual([
+      {
+        command: 'findElement',
+        pageSeq: { doc: DOC, seq: 0 },
+        until: { doc: DOC, seq: 1 }
+      },
+      { command: 'click', pageSeq: { doc: DOC, seq: 2 } }
+    ])
+  })
 })

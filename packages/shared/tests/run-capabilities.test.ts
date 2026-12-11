@@ -3,8 +3,10 @@ import { describe, expect, it } from 'vitest'
 import {
   DEFAULT_CAPABILITIES,
   FRAMEWORK_CAPABILITIES,
+  configPathOf,
   resolveRunCapabilities,
-  runnerOf
+  runnerOf,
+  runPayload
 } from '../src/run-capabilities.js'
 import type { Metadata } from '../src/types.js'
 
@@ -48,5 +50,58 @@ describe('resolveRunCapabilities', () => {
       DEFAULT_CAPABILITIES
     )
     expect(resolveRunCapabilities(undefined)).toEqual(DEFAULT_CAPABILITIES)
+  })
+})
+
+describe('configPathOf', () => {
+  it('prefers configFilePath over configFile', () => {
+    const options = (o: object) => metadata({ options: o })
+    expect(
+      configPathOf(options({ configFilePath: '/a', configFile: '/b' }))
+    ).toBe('/a')
+    expect(configPathOf(options({ configFile: '/b' }))).toBe('/b')
+    expect(configPathOf(options({}))).toBeUndefined()
+    expect(configPathOf(undefined)).toBeUndefined()
+  })
+})
+
+describe('runPayload', () => {
+  it("adds the run's launch settings from its metadata to the entry", () => {
+    const md = metadata({
+      options: {
+        framework: 'mocha',
+        configFile: '/wdio.conf.ts',
+        rerunCommand: 'npx wdio run',
+        launchCommand: 'npx wdio'
+      }
+    })
+    expect(
+      runPayload(md, { uid: 'u', entryType: 'test', label: 'a' }, false)
+    ).toEqual({
+      uid: 'u',
+      entryType: 'test',
+      label: 'a',
+      runAll: false,
+      framework: 'mocha',
+      configFile: '/wdio.conf.ts',
+      rerunCommand: 'npx wdio run',
+      launchCommand: 'npx wdio'
+    })
+  })
+
+  it('names the typed runner over the older option, and leaves out what the metadata lacks', () => {
+    const md = metadata({
+      runner: 'nightwatch',
+      options: { framework: 'stale' }
+    })
+    expect(runPayload(md, { uid: 'u', entryType: 'suite' }, true)).toEqual({
+      uid: 'u',
+      entryType: 'suite',
+      runAll: true,
+      framework: 'nightwatch',
+      configFile: undefined,
+      rerunCommand: undefined,
+      launchCommand: undefined
+    })
   })
 })

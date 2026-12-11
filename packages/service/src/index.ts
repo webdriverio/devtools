@@ -7,6 +7,7 @@ import {
   clearReadValues,
   configureInputMasking,
   configureOrderRecording,
+  marksCommand,
   recordsOrder,
   configureSecretRedaction,
   errorMessage,
@@ -110,7 +111,7 @@ import {
   withinWaitCondition,
   type CommandFrame
 } from './command-stack.js'
-import { marksCommand, readOrderMark } from './order-mark.js'
+import { readOrderMark } from './order-mark.js'
 import { OrderedReplayHooks, prepareOrderedSession } from './ordered-replay.js'
 
 export * from './types.js'

@@ -27,6 +27,7 @@ Run from repo root unless noted.
 | `pnpm dev` | Run all packages in parallel dev mode. |
 | `pnpm smoke:fixtures [--port N]` | Serve the local fixture site the desktop examples drive (default `http://127.0.0.1:4567`). Details: .claude/rules/examples-smoke.md |
 | `pnpm smoke:assert --expect <name> ...` | Check trace zips against `packages/conformance/smoke/expectations/<name>.json`. Details: packages/conformance/CLAUDE.md |
+| `pnpm smoke:ordered-replay --adapter <name>` | Replay the race example's preserved failure in its recorded order on Selenium or Nightwatch, live; fails unless every replay fails the same way. Details: packages/conformance/CLAUDE.md |
 | `pnpm player:hosted` | Build and serve the hosted trace player at `http://localhost:4173`. Details: .claude/rules/hosted-player.md |
 | `pnpm player:e2e [--headed] [--port N]` | Hosted-player check in headless Chrome. Details: packages/conformance/CLAUDE.md, .claude/rules/hosted-player.md |
 | `pnpm docs:capabilities` | Render the capability tables into `README.md` (`--website`, `--check`, `--parity`). Details: .claude/rules/capability-tables.md |

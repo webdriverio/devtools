@@ -105,12 +105,21 @@ vi.mock('../src/screencast.js', () => ({
   })
 }))
 
+// One stand-in for the process's ordered replay, where the service reads it and where core's own command helpers do.
+const { orderedReplayMock } = vi.hoisted(() => ({
+  orderedReplayMock: vi.fn((): unknown => undefined)
+}))
+vi.mock('../../core/src/network-replay.js', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  orderedReplay: orderedReplayMock
+}))
+
 vi.mock('@wdio/devtools-core', async (importOriginal) => {
   const actual = await importOriginal<typeof DevtoolsCore>()
   return {
     ...actual,
     startNetworkReplay: vi.fn().mockResolvedValue(undefined),
-    orderedReplay: vi.fn(() => undefined),
+    orderedReplay: orderedReplayMock,
     stopNetworkReplay: vi.fn().mockResolvedValue(undefined),
     encodeToVideo: vi.fn().mockResolvedValue(undefined),
     finalizeScreencast: vi.fn(async (opts: any) => {

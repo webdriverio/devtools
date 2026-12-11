@@ -30,6 +30,7 @@ export {
 import type {
   BaseDevToolsOptions,
   CommandLog,
+  PageSeq,
   TraceScreenshotPolicy,
   TraceVideoPolicy
 } from '@wdio/devtools-shared'
@@ -82,6 +83,11 @@ export interface PendingCommand extends CommandInvocation {
   wait?: OpenWait
   /** The open wait whose condition issued this call. */
   parent?: OpenWait
+  /** With recordOrder: the page's mark, read in the queue just before the command ran. */
+  pageSeq?: PageSeq
+  /** When the command's place was taken in the queue (the mark read, or an ordered replay's release done): its row
+   *  starts there rather than at enqueue, so the events placed before it end before its row in both runs. */
+  placedAt?: number
 }
 
 /** Everything a captured row carries beyond the call itself. Named rather than
@@ -101,6 +107,8 @@ export interface CommandCaptureMeta {
   selector?: string
   /** `id` of the open wait whose condition issued this row. */
   parentId?: number
+  /** With recordOrder: where the page was in its event order just before the command ran. */
+  pageSeq?: PageSeq
 }
 
 /** How a native assertion's own returned promise settled. */

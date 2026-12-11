@@ -299,7 +299,10 @@ export class SessionCapturer extends SessionCapturerBase {
       error,
       {
         ...meta,
-        startTime: foldedStartTime(previous?.startTime, meta.startTime)
+        startTime: foldedStartTime(previous?.startTime, meta.startTime),
+        // The first attempt's place, as its start is: what the page saw after it came in while the row polled. A first
+        // attempt the page gave no mark for takes a later one's.
+        pageSeq: previous?.pageSeq ?? meta.pageSeq
       },
       previous?.id
     )
@@ -330,7 +333,8 @@ export class SessionCapturer extends SessionCapturerBase {
       callSource: meta.callSource,
       testUid: meta.testUid,
       selector: meta.selector,
-      parentId: meta.parentId
+      parentId: meta.parentId,
+      ...(meta.pageSeq ? { pageSeq: meta.pageSeq } : {})
     }
   }
 
