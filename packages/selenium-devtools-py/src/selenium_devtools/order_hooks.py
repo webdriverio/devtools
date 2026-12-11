@@ -30,9 +30,14 @@ def note_timeouts(driver: Any, command: str, params: Any) -> None:
             pass
 
 
+#: The script command that waits in the page for its callback; a plain ``execute_script`` reads the page at its
+#: recorded place and is left there.
+ASYNC_SCRIPT_COMMAND = "w3cExecuteScriptAsync"
+
+
 def _blocks_in_browser(driver: Any, command: str) -> bool:
     """A command that waits inside the browser for something the replay would release only after it."""
-    if command in EXECUTE_SCRIPT_COMMANDS:
+    if command == ASYNC_SCRIPT_COMMAND:
         return True
     try:
         return command in FIND_COMMANDS and _implicit_ms.get(driver, 0) > 0

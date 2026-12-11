@@ -284,10 +284,10 @@ class OrderedReplay:
         return False
 
     def release_ready_in_window(self) -> None:
-        """Before a command that blocks inside the browser (a test script, a find under an implicit wait): ChromeDriver
-        answers no BiDi call while a classic command runs, so what the recorded page saw while it ran is released ahead
-        of it, up to the next input, as far as it exists already (``_release_ready_before``). Python only: core's
-        commands that wait poll from the client, where ``whileWaiting`` releases between polls."""
+        """Before a command that blocks inside the browser (an async test script, a find under an implicit
+        wait): ChromeDriver answers no BiDi call while a classic command runs, so what the recorded page saw while it
+        ran is released ahead of it, up to the next input, as far as it exists already (``_release_ready_before``).
+        Python only: core's commands that wait poll from the client, where ``whileWaiting`` releases between polls."""
         with self._releasing:
             if self._window_end is not None:
                 self._release_ready_before(self._window_end)

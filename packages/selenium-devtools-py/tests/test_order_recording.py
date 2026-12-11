@@ -126,6 +126,8 @@ class HooksTest(unittest.TestCase):
             order_hooks.note_timeouts(self.driver, "setTimeouts", {"implicit": 5000})
             order_hooks.before_command(self.driver, "findElement", False, self.run_script, has_page=True)
             order_hooks.before_command(self.driver, "w3cExecuteScriptAsync", False, self.run_script, has_page=True)
+            order_hooks.before_command(self.driver, "w3cExecuteScript", False, self.run_script, has_page=True)
+        # A plain script reads the page at its recorded place: only the waiting forms get the early release.
         self.assertEqual(ordered.release_ready_in_window.call_count, 2)
 
     def test_a_browser_the_replay_does_not_follow_releases_nothing(self):
