@@ -1,6 +1,8 @@
 import { html, nothing } from 'lit'
 import { customElement, property } from 'lit/decorators.js'
 
+import { isDocumentRoot } from '@components/browser/mutation-replay.js'
+
 import { ActionItem, ICON_CLASS } from './item.js'
 import type { SimplifiedVNode } from '../../../../../script/types'
 import '~icons/mdi/document.js'
@@ -37,7 +39,7 @@ export class MutationItem extends ActionItem {
   }
 
   #getChildListMutationLabel(mutation: TraceMutation) {
-    if (mutation.addedNodes.length === 1 && Boolean(mutation.url)) {
+    if (isDocumentRoot(mutation)) {
       return html`
         ${this.iconChip(
           html`<icon-mdi-document class="${ICON_CLASS}"></icon-mdi-document>`
