@@ -43,7 +43,7 @@ formatting pass — matching `serializeWebSnapshot()`'s shape.
 
 ### 2.1 Merge interactive-element checks
 
-`mobile-snapshot.ts` duplicates `locators/element-filter.ts`:
+`mobile-snapshot.ts` duplicates `packages/trace/src/locators/element-filter.ts`:
 - `isMobileInteractive` / `isExplicitlyInteractive` → use
   `isInteractableElement`
 - `isMobileInViewport` → use shared `isWithinViewport`

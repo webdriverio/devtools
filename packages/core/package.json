@@ -47,6 +47,7 @@
     "@wdio/devtools-script": "workspace:*",
     "@wdio/devtools-shared": "workspace:^",
     "@wdio/devtools-trace": "workspace:^",
+    "expect": "^30.5.2",
     "stacktrace-parser": "^0.1.11",
     "ws": "^8.23.0"
   }

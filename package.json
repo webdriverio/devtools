@@ -1,6 +1,6 @@
 {
   "name": "devtools-monorepo",
-  "version": "11.2.0",
+  "version": "11.2.1",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@10.26.1+sha512.664074abc367d2c9324fdc18037097ce0a8f126034160f709928e9e9f95d98714347044e5c3164d65bd5da6c59c6be362b107546292a8eecb7999196e5ce58fa",
@@ -15,6 +15,8 @@
     "demo:wdio:retention": "DEVTOOLS_MODE=trace DEVTOOLS_SPECS=all DEVTOOLS_TRACE_GRANULARITY=spec DEVTOOLS_TRACE_POLICY=retain-on-failure wdio run ./examples/wdio/cucumber/wdio.conf.ts",
     "demo:wdio:mocha": "wdio run ./examples/wdio/mocha/wdio.conf.ts",
     "demo:wdio:retry": "wdio run ./examples/wdio/mocha/wdio.retry.conf.ts",
+    "demo:wdio:replay": "wdio run ./examples/wdio/mocha/wdio.replay.conf.ts",
+    "demo:wdio:race": "wdio run ./examples/wdio/mocha/wdio.race.conf.ts",
     "demo:wdio:native": "wdio run ./examples/wdio/mocha/wdio.native.conf.ts",
     "demo:nightwatch": "pnpm --filter @wdio/nightwatch-devtools example",
     "demo:nightwatch:retry": "pnpm --filter @wdio/nightwatch-devtools example:retry",

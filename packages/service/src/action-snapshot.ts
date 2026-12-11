@@ -9,9 +9,15 @@
 // a false positive given the closed input set.
 
 import { AsyncLocalStorage } from 'node:async_hooks'
+import logger from '@wdio/logger'
 import {
+  beginDriverCapture,
   captureActionSnapshot as coreCapture,
-  upsertRichestSnapshot
+  errorMessage,
+  ScreencastRecorderBase,
+  SNAPSHOT_DRIVER_PROBE_TIMEOUT_MS,
+  upsertRichestSnapshot,
+  withTimeout
 } from '@wdio/devtools-core'
 import {
   sessionHasDocument,
@@ -22,6 +28,8 @@ import { mobilePlatform } from './mobile.js'
 import { directProbes } from './direct-probes.js'
 import { captureCallsFor, pollWithin } from './capture-calls.js'
 import { wdioRunnerId } from './wdio-runner-id.js'
+
+const log = logger('@wdio/devtools-service:action-snapshot')
 
 function reviveScript(src: string): () => unknown {
   // `src` from core/element-scripts is already a self-invoking IIFE
@@ -129,6 +137,48 @@ export async function pushActionSnapshotAt(
   }
 }
 
+function takeProbeScreenshot(
+  browser: WebdriverIO.Browser
+): Promise<string | null | undefined> {
+  const direct = directProbes(browser)
+  return direct
+    ? direct.takeScreenshot()
+    : browser.takeScreenshot().catch(() => undefined)
+}
+
+/** Ceilinged like core's probes, because it runs in the hook of the user's command. */
+export function takeGuardedScreenshot(
+  browser: WebdriverIO.Browser,
+  command: string
+): Promise<string | null | undefined> {
+  return withTimeout(
+    guardScreenshot(browser, command),
+    SNAPSHOT_DRIVER_PROBE_TIMEOUT_MS,
+    undefined
+  )
+}
+
+async function guardScreenshot(
+  browser: WebdriverIO.Browser,
+  command: string
+): Promise<string | null | undefined> {
+  const closeDriverWindow = beginDriverCapture()
+  try {
+    const shot = await (directProbes(browser) ?? browser).takeScreenshot()
+    if (shot) {
+      ScreencastRecorderBase.offerCapturedFrame(shot, Date.now())
+    }
+    return shot
+  } catch (err) {
+    log.warn(
+      `end-frame check screenshot for ${command} failed, taking a full capture: ${errorMessage(err)}`
+    )
+    return undefined
+  } finally {
+    closeDriverWindow()
+  }
+}
+
 export function captureActionSnapshot(
   browser: WebdriverIO.Browser,
   command: string,
@@ -156,9 +206,7 @@ export function captureActionSnapshot(
           // takes a function body — the string form of `reviveScript`.
           (src: string) => direct.runScript(`return (${src})`)
         : (src: string) => browser.execute(reviveScript(src)),
-    takeScreenshot:
-      direct?.takeScreenshot ??
-      (() => browser.takeScreenshot().catch(() => undefined)),
+    takeScreenshot: () => takeProbeScreenshot(browser),
     // url/title are browser-only concepts — they fail with "Method has not
     // yet been implemented" on native mobile, costing a round-trip each.
     getUrl: native

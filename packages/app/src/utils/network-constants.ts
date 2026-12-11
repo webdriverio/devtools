@@ -89,3 +89,9 @@ export const FAILED_STATUS_LABEL = 'ERR'
 
 /** The list's and the detail card's glyph for a value the capture never had. */
 export const NO_VALUE = '—'
+
+/** The request detail's General row for a request a replayed rerun answered from the preserved run's recording. */
+export const REPLAYED_ROW = {
+  key: 'Served from',
+  value: "The baseline's recording; this request did not reach the server"
+} as const
