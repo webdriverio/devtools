@@ -4,7 +4,6 @@ import { traceNetwork } from '../src/network.js'
 import { traceNetworkRequest } from '../src/network-request.js'
 import { traceStateOf } from '../src/open-trace.js'
 import {
-  ORIGIN,
   STORED_BODY,
   openBusyTrace,
   openChromeTrace,
@@ -14,17 +13,46 @@ import {
 } from './console-network-traces.js'
 import { allPages, fixtures, openFixture } from './traces.js'
 
+/** The origin most of a fixture's request URLs share: the site its test drove. */
+function commonestOrigin(urls: readonly string[]): string {
+  const counts = new Map<string, number>()
+  for (const url of urls) {
+    const { origin } = new URL(url)
+    counts.set(origin, (counts.get(origin) ?? 0) + 1)
+  }
+  return [...counts].sort((a, b) => b[1] - a[1])[0][0]
+}
+
+/** A listed URL with its origin back: rows on the main origin are listed without it. */
+function fullUrl(url: string, origin: string | undefined): string {
+  return url.startsWith('/') && origin ? `${origin}${url}` : url
+}
+
+function nonZero(counts: Record<string, number>): Record<string, number> {
+  return Object.fromEntries(Object.entries(counts).filter(([, n]) => n > 0))
+}
+
 describe('traceNetwork over every adapter fixture', () => {
   it.each(fixtures)(
     'lists every request of $zipName without headers, its origin stated once',
     async ({ zipName, manifest }) => {
       const page = traceNetwork(await openFixture(zipName))
-      expect(page.total).toBe(manifest.networkRequests.count)
+      const { count, urls, inFlight, failedInTransport } =
+        manifest.networkRequests
+      expect(page.total).toBe(count)
       expect(page.nextCursor).toBeUndefined()
-      expect(page.origin).toBe(ORIGIN)
-      expect(page.byStatus).toEqual({ ok: manifest.networkRequests.count })
+      expect(page.origin).toBe(commonestOrigin(urls))
+      expect(page.byStatus).toEqual(
+        nonZero({
+          ok: count - inFlight.length - failedInTransport.length,
+          pending: inFlight.length,
+          error: failedInTransport.length
+        })
+      )
       expect(
-        [...new Set(page.items.map((row) => `${page.origin}${row.url}`))].sort()
+        [
+          ...new Set(page.items.map((row) => fullUrl(row.url, page.origin)))
+        ].sort()
       ).toEqual([...manifest.networkRequests.urls].sort())
       for (const row of page.items) {
         expect(Object.keys(row)).not.toContain('requestHeaders')
@@ -34,17 +62,21 @@ describe('traceNetwork over every adapter fixture', () => {
 
   it.each(fixtures)(
     'returns the headers of a $zipName request, and a body only when asked',
-    async ({ zipName }) => {
+    async ({ zipName, manifest }) => {
       const handle = await openFixture(zipName)
       const detail = await traceNetworkRequest(handle, '0')
-      expect(detail.url).toMatch(/^http:\/\/127\.0\.0\.1:4567\//)
+      expect(manifest.networkRequests.urls).toContain(detail.url)
       expect(Object.keys(detail.requestHeaders ?? {}).length).toBeGreaterThan(0)
       expect(detail).not.toHaveProperty('body')
       expect(detail).not.toHaveProperty('bodyUnavailable')
       const asked = await traceNetworkRequest(handle, '0', { body: true })
-      expect(asked.bodyUnavailable).toBe(
-        'The trace stored no body for this request'
-      )
+      // Writers since page bodies store a document's HTML; older ones stored none.
+      expect(
+        asked.body
+          ? asked.body.length > 0
+          : asked.bodyUnavailable ===
+              'The trace stored no body for this request'
+      ).toBe(true)
     }
   )
 })
