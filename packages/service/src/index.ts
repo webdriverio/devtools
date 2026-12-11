@@ -1017,6 +1017,15 @@ export default class DevToolsHookService implements Services.ServiceInstance {
       if (marking && topFrame) {
         topFrame.pageSeq = await readOrderMark(browser)
       }
+      // What an ordered replay released is its own wait, not the command's: the command starts after it, as in the
+      // recorded run, so its row's time and the answers it follows match that run's.
+      if (releasing && topFrame) {
+        topFrame.startTimestamp = Date.now()
+        const rowId = this.#commandStack.openRowOf(topFrame)
+        if (rowId !== undefined) {
+          this.#sessionCapturer.restartOpenRow(rowId, topFrame.startTimestamp)
+        }
+      }
     })()
   }
 

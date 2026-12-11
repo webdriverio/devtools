@@ -390,6 +390,11 @@ export class SessionCapturer extends SessionCapturerBase {
     return id
   }
 
+  /** Moves the start of a row still running, such as a wait's, keeping the key its finished row replaces it by. */
+  restartOpenRow(id: number, startTime: number): void {
+    this.#waitRows.restart(id, startTime)
+  }
+
   /** Sends a page-changing command as a running row while the page loads, so a slow navigation shows at once; its finished row replaces it by id. */
   openCommand(entry: CommandLog): number {
     entry.running = true

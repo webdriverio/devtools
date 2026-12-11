@@ -814,6 +814,34 @@ describe('WaitRows lookups', () => {
   })
 })
 
+describe('WaitRows restart', () => {
+  it("moves an open row's start, keeping the key its finished row replaces it by", () => {
+    const replaced: [number, CommandLog][] = []
+    const log: CommandLog[] = []
+    let next = 1
+    const waitRows = new WaitRows({
+      log: () => log,
+      nextId: () => next++,
+      sendCommand: (row) => row.id!,
+      sendReplaceCommand: (oldTimestamp, row) =>
+        void replaced.push([oldTimestamp, { ...row }])
+    })
+    const id = waitRows.send(
+      logRow('waitForEnabled', { timestamp: 100, startTime: 100 })
+    )
+    waitRows.restart(id, 140)
+    expect(replaced.at(-1)?.[0]).toBe(100)
+    expect(replaced.at(-1)?.[1].startTime).toBe(140)
+
+    waitRows.close(
+      logRow('waitForEnabled', { timestamp: 200, startTime: 100 }),
+      id
+    )
+    expect(replaced.at(-1)?.[0]).toBe(100)
+    expect(replaced.at(-1)?.[1].startTime).toBe(140)
+  })
+})
+
 describe('HooksInFlight', () => {
   it('returns the hook it tracks and settles once every tracked hook has, a rejected one included', async () => {
     const hooks = new HooksInFlight()
