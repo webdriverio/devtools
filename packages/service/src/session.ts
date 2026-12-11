@@ -58,6 +58,7 @@ import {
   readPerformanceWithin,
   readWithin,
   registerPreloadWithin,
+  removePreloadWithin,
   screenshotWithin
 } from './capture-calls.js'
 import type { CommandNesting } from './command-stack.js'
@@ -78,6 +79,8 @@ export class SessionCapturer extends SessionCapturerBase {
   traceMode: DevToolsMode = 'live'
 
   #isScriptInjected = false
+  /** This run's collector preload: a kept session outlives the run, so it is removed when the run ends. */
+  #preloadScript: string | undefined
   #replacedDocumentInLastDrain = false
   /** Whether BiDi has delivered at least one network event. `browser.isBidi`
    *  says a session advertised BiDi; Appium's shim advertises it and sends
@@ -558,7 +561,11 @@ export class SessionCapturer extends SessionCapturerBase {
       const functionDeclaration = `async () => { ${await loadCollectorSource()} }`
 
       // A timed-out registration stays marked injected; a retry would wait out the same ceiling.
-      registered = await registerPreloadWithin(browser, functionDeclaration)
+      this.#preloadScript = await registerPreloadWithin(
+        browser,
+        functionDeclaration
+      )
+      registered = this.#preloadScript !== undefined
     } catch (err) {
       // Leave the guard open so a later attempt (context change, reload) can
       // retry — a stuck guard silently disables DOM capture for the session.
@@ -567,6 +574,24 @@ export class SessionCapturer extends SessionCapturerBase {
     }
     if (registered) {
       log.info('✓ Script injected successfully')
+    }
+  }
+
+  /**
+   * Removes this run's collector preload. A kept session (warm reruns, watch mode) outlives the run, and the preloads of
+   * every earlier run would otherwise start first in each new document: the first collector to start is the one that
+   * stays, so the next run's own (an ordered replay reads its switch when its collector starts) would never run.
+   */
+  async removePreload(browser: WebdriverIO.Browser): Promise<void> {
+    const script = this.#preloadScript
+    this.#preloadScript = undefined
+    this.#isScriptInjected = false
+    if (!script) {
+      return
+    }
+    const failed = await removePreloadWithin(browser, script)
+    if (failed) {
+      log.warn(`Collector preload not removed: ${failed}`)
     }
   }
 
@@ -598,6 +623,7 @@ export class SessionCapturer extends SessionCapturerBase {
    *  prevents double-adding within a single session. */
   resetScriptInjection() {
     this.#isScriptInjected = false
+    this.#preloadScript = undefined
   }
 
   /** Whether the most recent `captureTrace` brought a document this session had

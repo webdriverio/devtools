@@ -1315,6 +1315,8 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     await finalizeTraceExport(this.#traceContext(this.#browser))
     // A kept session (watch mode, warm reruns) outlives this worker; an intercept left on it would hold the next run's requests.
     await stopNetworkReplay((level, message) => log[level](message))
+    // Its collector preload too: each new document runs every preload still registered, and the first collector stays.
+    await this.#sessionCapturer.removePreload(this.#browser)
 
     // Clean up console patching
     this.#sessionCapturer.cleanup()

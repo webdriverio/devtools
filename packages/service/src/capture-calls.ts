@@ -4,6 +4,7 @@ import {
   CAPTURE_CALL_TIMED_OUT,
   CAPTURE_PERFORMANCE_SCRIPT,
   captureCallGuardFor,
+  errorMessage,
   SNAPSHOT_PROBE_TIMEOUT_MS,
   WEBDRIVER_REQUEST_TIMEOUT_MS,
   type CaptureCallGuard,
@@ -91,12 +92,12 @@ export function injectWithin(
   )
 }
 
-/** Register the document-start preload; false when it was cut off. */
+/** Register the document-start preload; its script id, or undefined when it was cut off. */
 export function registerPreloadWithin(
   browser: WebdriverIO.Browser,
   functionDeclaration: string
-): Promise<boolean> {
-  return captureCallsFor(browser).setup(
+): Promise<string | undefined> {
+  return captureCallsFor(browser).setup<string | undefined>(
     async (signal) => {
       const added = await browser.scriptAddPreloadScript({
         functionDeclaration
@@ -108,12 +109,30 @@ export function registerPreloadWithin(
             .scriptRemovePreloadScript({ script: added.script })
             .catch(() => {})
         }
-        return false
+        return undefined
       }
-      return true
+      // A driver that answers without an id still registered it; only its removal is lost.
+      return added?.script ?? ''
     },
     BIDI_SETUP_TIMEOUT_MS,
-    false,
+    undefined,
     'BiDi preload registration'
+  )
+}
+
+/** Remove a preload this run registered, within the setup ceiling; resolves to the error message when it failed. */
+export function removePreloadWithin(
+  browser: WebdriverIO.Browser,
+  script: string
+): Promise<string | undefined> {
+  return captureCallsFor(browser).setup<string | undefined>(
+    () =>
+      browser.scriptRemovePreloadScript({ script }).then(
+        () => undefined,
+        (err: unknown) => errorMessage(err)
+      ),
+    BIDI_SETUP_TIMEOUT_MS,
+    'timed out',
+    'BiDi preload removal'
   )
 }

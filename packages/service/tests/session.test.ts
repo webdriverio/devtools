@@ -630,6 +630,42 @@ describe('SessionCapturer', () => {
       }
     })
 
+    it('removes the preload it registered, so a kept session starts the next run with its own collector', async () => {
+      const capturer = new SessionCapturer()
+      const browser = {
+        isBidi: true,
+        scriptAddPreloadScript: vi
+          .fn()
+          .mockResolvedValueOnce({ script: 'collector-1' })
+          .mockResolvedValueOnce({ script: 'collector-2' }),
+        scriptRemovePreloadScript: vi.fn().mockResolvedValue(undefined)
+      } as unknown as WebdriverIO.Browser
+      await capturer.injectScript(browser)
+      await capturer.removePreload(browser)
+      expect(browser.scriptRemovePreloadScript).toHaveBeenCalledWith({
+        script: 'collector-1'
+      })
+      // The next run in the same session registers its own again.
+      await capturer.injectScript(browser)
+      expect(browser.scriptAddPreloadScript).toHaveBeenCalledTimes(2)
+      await capturer.removePreload(browser)
+      await capturer.removePreload(browser)
+      expect(browser.scriptRemovePreloadScript).toHaveBeenCalledTimes(2)
+      expect(browser.scriptRemovePreloadScript).toHaveBeenLastCalledWith({
+        script: 'collector-2'
+      })
+    })
+
+    it('removes nothing when no preload was registered', async () => {
+      const capturer = new SessionCapturer()
+      const browser = {
+        isBidi: true,
+        scriptRemovePreloadScript: vi.fn()
+      } as unknown as WebdriverIO.Browser
+      await capturer.removePreload(browser)
+      expect(browser.scriptRemovePreloadScript).not.toHaveBeenCalled()
+    })
+
     it('re-adds the preload script for the new session after a reload reset', async () => {
       const capturer = new SessionCapturer()
       const browser = bidiBrowser()

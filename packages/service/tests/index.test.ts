@@ -62,6 +62,7 @@ const mockSessionCapturerInstance = {
   injectScript: vi.fn().mockResolvedValue(undefined),
   captureTrace: vi.fn().mockResolvedValue(undefined),
   resetScriptInjection: vi.fn(),
+  removePreload: vi.fn().mockResolvedValue(undefined),
   noteResolvedSelector: vi.fn(),
   resetLastSelector: vi.fn(),
   resetRetryTracker: vi.fn(),
@@ -932,6 +933,19 @@ describe('DevtoolsService - Screencast Integration', () => {
     await service.after()
 
     expect(stopNetworkReplay).toHaveBeenCalledTimes(1)
+  })
+
+  // A kept session outlives the worker: the next run's collector, not this one's, must start in its documents.
+  it('removes its collector preload when the worker run ends', async () => {
+    service = new DevToolsHookService({})
+    await service.before({} as any, [], mockBrowser)
+    mockSessionCapturerInstance.removePreload.mockClear()
+
+    await service.after()
+
+    expect(mockSessionCapturerInstance.removePreload).toHaveBeenCalledWith(
+      mockBrowser
+    )
   })
 
   // ChromeDriver runs a BiDi command only after a running classic one returns, so a held page load would hang a click.
