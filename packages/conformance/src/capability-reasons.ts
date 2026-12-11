@@ -42,6 +42,8 @@ export const SERVICE_MANIFEST_BY_HAND =
   'No test covers the service turning the manifest on when an Allure reporter is configured; check by hand with one configured.'
 export const PYTHON_NO_MANIFEST =
   'The Python adapter writes no artifacts manifest.'
+export const OTEL_PUSH_CLI_ONLY =
+  'Not wired into this adapter; push with the wdio-otel CLI after the run.'
 export const SERVICE_SCREENSHOT_ALWAYS =
   'No option: every command row takes a screenshot, except on Appium, where only native sessions in live mode do.'
 export const SELENIUM_SCREENSHOT_SWITCH_BY_HAND =

@@ -14,7 +14,6 @@ import {
   finalizeTraceExport,
   lastRenderedScreenshot,
   mapCommandToAction,
-  resolveAdapterOutputDir,
   orderedReplay,
   startNetworkReplay,
   stopNetworkReplay,
@@ -71,6 +70,7 @@ import type { WebDriverCommands } from '@wdio/protocols'
 import { SessionCapturer } from './session.js'
 import { TestReporter } from './reporter.js'
 import { DevToolsAppLauncher } from './launcher.js'
+import { resolveServiceOutputDir } from './output-dir.js'
 import {
   chrome150InputRegressionWarning,
   getBrowserObject,
@@ -207,6 +207,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     if (policyWarning) {
       log.warn(policyWarning)
     }
+    this.#warnManifestOverride(options)
   }
 
   #orderedReplay = new OrderedReplayHooks()
@@ -281,7 +282,8 @@ export default class DevToolsHookService implements Services.ServiceInstance {
       resolveOutputDir: () => this.#outputDir,
       log: (level, msg) => log[level](msg),
       emitManifest:
-        this.#options.emitArtifactsManifest ?? this.#allureReporterConfigured,
+        this.#options.otel !== undefined ||
+        (this.#options.emitArtifactsManifest ?? this.#allureReporterConfigured),
       collectedArtifacts: this.#artifacts,
       onArtifact: (a) => this.#artifacts.push(a),
       // Settled under core's timeout cap before anything is written — every
@@ -1389,9 +1391,17 @@ export default class DevToolsHookService implements Services.ServiceInstance {
   get #outputDir(): string {
     const opts = this.#browser?.options as
       { outputDir?: string; rootDir?: string } | undefined
-    return resolveAdapterOutputDir({
-      userConfiguredDir: opts?.outputDir || opts?.rootDir
-    })
+    return resolveServiceOutputDir(opts ?? {})
+  }
+
+  #warnManifestOverride(options: ServiceOptions) {
+    if (
+      options.mode === 'trace' &&
+      options.otel !== undefined &&
+      options.emitArtifactsManifest === false
+    ) {
+      log.warn('emitArtifactsManifest: false is ignored because otel is set')
+    }
   }
 
   /**

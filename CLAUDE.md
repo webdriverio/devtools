@@ -70,6 +70,7 @@ The `@core/*` name is a historical alias for app-internal helpers and predates `
 - `backend` and `app` import `shared` and each other over WS/HTTP. Neither imports an adapter. `app` may also import `@wdio/devtools-trace/trace-reader`, the reader the hosted player runs in the browser; no other trace module.
 - `otel` imports `shared` and `trace` by subpath only, never the package index. It is not an adapter and imports neither `core` nor an adapter; no ESLint rule enforces this.
 - `trace-query` imports `shared`, and `trace` by subpath only, never the package index; `eslint.config.cjs` refuses the index and every other workspace package. `@wdio/mcp` therefore installs no capture, server or adapter code with it.
+- The service loads `@wdio/opentelemetry` with a dynamic import, as an optional peer, only when its `otel` option is set.
 - Boundaries are typed: every `fetch` and `ws.send` has a `shared` type, and no `any` crosses a package boundary.
 - `shared`, `trace` and `core` are bundled into their consumers, never externalised: .claude/rules/bundling.md.
 - Files own one concern. Size caps and style: .claude/rules/code-style.md. `max-lines` (500), `max-lines-per-function` (50) and `no-explicit-any` are `warn` in `eslint.config.cjs`, so `pnpm lint` passes with violations; size caps are not a CI gate.
