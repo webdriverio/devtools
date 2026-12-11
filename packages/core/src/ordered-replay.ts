@@ -40,6 +40,9 @@ export interface HeldRequest {
 /** How long a replay waits for the page to make a request it is about to answer, or to reach a new document. */
 const REQUEST_WITHIN_MS = 1000
 const POLL_MS = 5
+/** How long a page is given to show an input an earlier action sequence may have caused: a real one is already there
+ *  when the sequence returns, and a pointer move or pause caused none, so the wait is kept short. */
+const INPUT_SEEN_WITHIN_MS = 250
 const DOC_POLL_MS = 50
 const RELEASED = 'released'
 const LEFT = 'its page was left'
@@ -221,7 +224,13 @@ export class OrderedReplay {
       return false
     }
     const result = await page
-      .step({ step: 'settle', event, nth: this.#inputIndex(event), doc })
+      .step({
+        step: 'settle',
+        event,
+        nth: this.#inputIndex(event),
+        doc,
+        within: INPUT_SEEN_WITHIN_MS
+      })
       .catch((err: unknown) => {
         this.#log(
           'info',

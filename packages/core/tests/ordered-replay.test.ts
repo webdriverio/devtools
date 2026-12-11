@@ -201,6 +201,10 @@ describe('OrderedReplay', () => {
     // The move caused no input, so the click sequence must not take the recorded click as already seen.
     await replay.beforeUnplacedInput()
     expect(sent).toEqual(['answer /settings'])
+    // A short check: a pointer move caused nothing, so the page is not given its full bound to show the click.
+    expect(page.step).toHaveBeenCalledWith(
+      expect.objectContaining({ step: 'settle', within: 250 })
+    )
     clicked = true
     await replay.beforeCommand('getText')
     expect(sent).toEqual(['answer /settings', 'answer /user'])

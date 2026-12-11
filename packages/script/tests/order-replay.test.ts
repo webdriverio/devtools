@@ -236,4 +236,17 @@ describe('OrderReplay', () => {
     replay.sawInput()
     expect((await pending).seen).toBe(true)
   })
+
+  it('gives up on an input it was not shown within the bound the step names', async () => {
+    const started = Date.now()
+    const result = await replay.run({
+      step: 'settle',
+      event: event({ kind: 'input' }),
+      nth: 0,
+      within: 30
+    })
+    expect(result.seen).toBe(false)
+    // Far short of the page's own 1.5 s bound.
+    expect(Date.now() - started).toBeLessThan(1000)
+  })
 })
