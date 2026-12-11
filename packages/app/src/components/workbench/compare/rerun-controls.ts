@@ -11,6 +11,7 @@ import {
 import {
   ORDERED_REPLAY_TITLE,
   REPLAY_TITLE,
+  STRICT_REPLAY_IN_UI,
   STRICT_REPLAY_TITLE
 } from './constants.js'
 import { rerunVerdict } from './rerun-verdict.js'
@@ -91,7 +92,7 @@ function renderRerunButtons(
         can.inOrder ? ORDERED_REPLAY_TITLE : REPLAY_TITLE
       )}
       ${
-        can.strictly
+        STRICT_REPLAY_IN_UI && can.strictly
           ? rerunButton(
               testUid,
               { replay: true, strict: true },
