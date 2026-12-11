@@ -56,11 +56,13 @@ const mockSessionCapturerInstance = {
   afterCommand: vi.fn(),
   openWait: vi.fn(() => 42),
   openCommand: vi.fn(() => 43),
+  restartOpenRow: vi.fn(),
   sendUpstream: vi.fn(),
   mergeMetadata: vi.fn(),
   injectScript: vi.fn().mockResolvedValue(undefined),
   captureTrace: vi.fn().mockResolvedValue(undefined),
   resetScriptInjection: vi.fn(),
+  removePreload: vi.fn().mockResolvedValue(undefined),
   noteResolvedSelector: vi.fn(),
   resetLastSelector: vi.fn(),
   resetRetryTracker: vi.fn(),
@@ -109,6 +111,7 @@ vi.mock('@wdio/devtools-core', async (importOriginal) => {
   return {
     ...actual,
     startNetworkReplay: vi.fn().mockResolvedValue(undefined),
+    orderedReplay: vi.fn(() => undefined),
     stopNetworkReplay: vi.fn().mockResolvedValue(undefined),
     encodeToVideo: vi.fn().mockResolvedValue(undefined),
     finalizeScreencast: vi.fn(async (opts: any) => {
@@ -406,6 +409,57 @@ describe('DevtoolsService - Internal Command Filtering', () => {
         expect(row?.[10]).toEqual({ doc: 1_796_000_000_000, seq: 3 })
       } finally {
         configureOrderRecording(false)
+      }
+    })
+
+    it("starts a command's row after what an ordered replay released before it", async () => {
+      const { orderedReplay } = await import('@wdio/devtools-core')
+      let released = 0
+      vi.mocked(orderedReplay).mockReturnValue({
+        beforeCommand: async () => {
+          await new Promise((resolve) => setTimeout(resolve, 40))
+          released = Date.now()
+        },
+        whileWaiting: async () => {},
+        passThrough: () => {}
+      } as never)
+      try {
+        await service.before({} as any, [], mockBrowser)
+        mockSessionCapturerInstance.afterCommand.mockClear()
+        await service.beforeCommand('getText' as any, ['#greeting'])
+        await service.afterCommand('getText' as any, ['#greeting'], 'Hello')
+        const row = mockSessionCapturerInstance.afterCommand.mock.calls.find(
+          (call) => call[1] === 'getText'
+        )
+        expect(released).toBeGreaterThan(0)
+        expect(row?.[6]).toBeGreaterThanOrEqual(released)
+      } finally {
+        vi.mocked(orderedReplay).mockReturnValue(undefined)
+      }
+    })
+
+    it("moves the start of a command's open row past what an ordered replay released before it", async () => {
+      const { orderedReplay } = await import('@wdio/devtools-core')
+      vi.mocked(orderedReplay).mockReturnValue({
+        beforeCommand: async () =>
+          await new Promise((resolve) => setTimeout(resolve, 40)),
+        whileWaiting: async () => {},
+        passThrough: () => {}
+      } as never)
+      try {
+        await service.before({} as any, [], mockBrowser)
+        mockSessionCapturerInstance.restartOpenRow.mockClear()
+        const before = Date.now()
+        await service.beforeCommand('waitUntil' as any, [(() => true) as never])
+        expect(mockSessionCapturerInstance.restartOpenRow).toHaveBeenCalledWith(
+          42,
+          expect.any(Number)
+        )
+        const [, startTime] =
+          mockSessionCapturerInstance.restartOpenRow.mock.calls[0]
+        expect(startTime).toBeGreaterThanOrEqual(before + 40)
+      } finally {
+        vi.mocked(orderedReplay).mockReturnValue(undefined)
       }
     })
 
@@ -888,6 +942,19 @@ describe('DevtoolsService - Screencast Integration', () => {
     await service.after()
 
     expect(stopNetworkReplay).toHaveBeenCalledTimes(1)
+  })
+
+  // A kept session outlives the worker: the next run's collector, not this one's, must start in its documents.
+  it('removes its collector preload when the worker run ends', async () => {
+    service = new DevToolsHookService({})
+    await service.before({} as any, [], mockBrowser)
+    mockSessionCapturerInstance.removePreload.mockClear()
+
+    await service.after()
+
+    expect(mockSessionCapturerInstance.removePreload).toHaveBeenCalledWith(
+      mockBrowser
+    )
   })
 
   // ChromeDriver runs a BiDi command only after a running classic one returns, so a held page load would hang a click.

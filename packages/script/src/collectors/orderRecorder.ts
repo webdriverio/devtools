@@ -1,7 +1,10 @@
-import { UNWRAPPED } from '../utils.js'
+import { keepReal, pageNow } from '../own-clock.js'
+import type { OrderReplay } from './order-replay.js'
 import {
   type OrderEvent,
   type OrderEventKind,
+  type OrderReplayResult,
+  type OrderReplayStep,
   type PageSeq
 } from '@wdio/devtools-shared'
 
@@ -54,12 +57,6 @@ function describeTarget(target: EventTarget | null): string | undefined {
 
 type Callback = (...args: unknown[]) => unknown
 
-/** The wrapper, carrying the real function for the collector's own timers (`utils` `UNWRAPPED`). */
-function keepReal<T extends object>(wrapper: T, real: unknown): T {
-  Object.defineProperty(wrapper, UNWRAPPED, { value: real })
-  return wrapper
-}
-
 /** The delay to record: a number or numeric string as the browser reads it, anything else 0. Only primitives are read, so recording never runs page code (an object's `valueOf`). */
 function timerDelay(delay: unknown): number {
   const ms =
@@ -85,8 +82,14 @@ export class OrderRecorder {
   #events: OrderEvent[] = []
   /** Calls made so far to each `METHOD URL`, so a repeated call is told apart from the first. */
   #calls = new Map<string, number>()
+  /** Timers and frames made so far, so a replay finds each by its place rather than the browser's id. */
+  #timersMade = 0
+  #framesMade = 0
+  /** In an ordered replay: holds timers and frames until released, and is told what the page saw. */
+  readonly #replay: OrderReplay | undefined
 
-  constructor() {
+  constructor(replay?: OrderReplay) {
+    this.#replay = replay
     this.#wrapTimers()
     this.#listenToInput()
   }
@@ -111,6 +114,12 @@ export class OrderRecorder {
       url: request.url,
       call: request.call
     })
+    this.#replay?.sawAnswer(method, request.url, request.call)
+  }
+
+  /** Runs a replay step in the page; null when this recorder is not replaying. */
+  replay(step: OrderReplayStep): Promise<OrderReplayResult> | null {
+    return this.#replay?.run(step) ?? null
   }
 
   getArtifacts(): OrderEvent[] {
@@ -126,7 +135,7 @@ export class OrderRecorder {
     this.#events.push({
       doc: this.#doc,
       seq: this.#seq,
-      t: performance.now(),
+      t: pageNow(),
       kind,
       ...detail
     })
@@ -134,22 +143,35 @@ export class OrderRecorder {
 
   #wrapTimers(): void {
     const self = this
+    const replay = this.#replay
     // The browser's signature; the Node typings merged into this build would type the id as a Timeout object.
     const realSetTimeout = window.setTimeout as unknown as BrowserTimer
     const realSetInterval = window.setInterval as unknown as BrowserTimer
-    const realFrame = window.requestAnimationFrame
     const wrapTimer = (real: BrowserTimer, repeat: boolean): BrowserTimer =>
       function (this: unknown, handler, delay, ...args) {
         if (typeof handler !== 'function') {
           return real.call(window, handler, delay, ...args)
         }
+        const made = self.#timersMade++
         let id = 0
         const recordedDelay = timerDelay(delay)
         const fired = function (this: unknown, ...callArgs: unknown[]) {
-          self.#record('timer', { timer: id, delay: recordedDelay, repeat })
+          self.#record('timer', {
+            timer: id,
+            delay: recordedDelay,
+            repeat,
+            made
+          })
           return (handler as Callback).apply(this, callArgs)
         }
-        id = real.call(window, fired, delay, ...args)
+        id = replay
+          ? replay.holdTimer(
+              made,
+              () => fired.apply(window, args),
+              repeat,
+              recordedDelay
+            )
+          : real.call(window, fired, delay, ...args)
         return id
       }
     window.setTimeout = keepReal(
@@ -160,21 +182,61 @@ export class OrderRecorder {
       wrapTimer(realSetInterval, true),
       realSetInterval
     ) as unknown as typeof window.setInterval
-    if (typeof realFrame === 'function') {
-      window.requestAnimationFrame = keepReal(function (
-        callback: FrameRequestCallback
-      ) {
-        if (typeof callback !== 'function') {
-          return realFrame.call(window, callback)
-        }
-        let id = 0
-        id = realFrame.call(window, (time: number) => {
-          self.#record('frame', { timer: id })
-          callback.call(window, time)
-        })
-        return id
-      }, realFrame)
+    if (replay) {
+      this.#releaseHeldOnClear(replay)
     }
+    this.#wrapFrames()
+  }
+
+  /** In a replay, clearing a held timer or frame drops it there; any other id goes to the browser. */
+  #releaseHeldOnClear(replay: OrderReplay): void {
+    const realClearTimeout = window.clearTimeout
+    const realClearInterval = window.clearInterval
+    const realCancelFrame = window.cancelAnimationFrame
+    // The browser's signature, as for the timers above.
+    window.clearTimeout = keepReal(function (id?: number) {
+      if (!replay.clearTimer(id)) {
+        realClearTimeout.call(window, id)
+      }
+    }, realClearTimeout) as unknown as typeof window.clearTimeout
+    window.clearInterval = keepReal(function (id?: number) {
+      if (!replay.clearTimer(id)) {
+        realClearInterval.call(window, id)
+      }
+    }, realClearInterval) as unknown as typeof window.clearInterval
+    if (typeof realCancelFrame === 'function') {
+      window.cancelAnimationFrame = keepReal(function (id: number) {
+        if (!replay.cancelFrame(id)) {
+          realCancelFrame.call(window, id)
+        }
+      }, realCancelFrame)
+    }
+  }
+
+  #wrapFrames(): void {
+    const self = this
+    const replay = this.#replay
+    const realFrame = window.requestAnimationFrame
+    if (typeof realFrame !== 'function') {
+      return
+    }
+    window.requestAnimationFrame = keepReal(function (
+      callback: FrameRequestCallback
+    ) {
+      if (typeof callback !== 'function') {
+        return realFrame.call(window, callback)
+      }
+      const made = self.#framesMade++
+      let id = 0
+      const fired = (time: number) => {
+        self.#record('frame', { timer: id, made })
+        callback.call(window, time)
+      }
+      id = replay
+        ? replay.holdFrame(made, () => fired(replay.now()))
+        : realFrame.call(window, fired)
+      return id
+    }, realFrame)
   }
 
   #listenToInput(): void {
@@ -187,6 +249,7 @@ export class OrderRecorder {
               input: type,
               target: describeTarget(event.target)
             })
+            this.#replay?.sawInput()
           }
         },
         { capture: true }

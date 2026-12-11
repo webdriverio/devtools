@@ -1,6 +1,8 @@
 import { html, nothing } from 'lit'
-import type { PreservedAttempt } from '@wdio/devtools-shared'
+import { replaysInOrder, type PreservedAttempt } from '@wdio/devtools-shared'
 import { requestBaselineRerun } from '../../../controller/baseline-api.js'
+import { ORDERED_REPLAY_TITLE, REPLAY_TITLE } from './constants.js'
+import { describePageOrder } from './page-order.js'
 import { rerunVerdict } from './rerun-verdict.js'
 
 /** Which rerun the latest run was launched as, where it cannot be rerun from (the pop-out). */
@@ -36,7 +38,11 @@ function rerunButton(
 }
 
 // The pair shows which way the latest run went, and each reruns that way again.
-function renderRerunButtons(testUid: string, replayed: boolean) {
+function renderRerunButtons(
+  testUid: string,
+  replayed: boolean,
+  inOrder: boolean
+) {
   return html`
     <div
       class="rerun-actions"
@@ -48,7 +54,7 @@ function renderRerunButtons(testUid: string, replayed: boolean) {
         true,
         replayed,
         'Replay network',
-        "Rerun this test with this baseline's recorded network responses, so a difference cannot come from them"
+        inOrder ? ORDERED_REPLAY_TITLE : REPLAY_TITLE
       )}
       ${rerunButton(
         testUid,
@@ -72,16 +78,41 @@ export function renderRerunBar(
   testUid: string | undefined
 ) {
   const replayed = baseline.networkReplayed === true
-  const verdict = rerunVerdict(baseline.rerunOutcomes, baseline.test.state)
+  const inOrder = replaysInOrder(baseline)
+  const verdict = rerunVerdict(
+    baseline.rerunOutcomes,
+    baseline.test.state,
+    inOrder,
+    baseline.test.error
+  )
+  const pageOrder = describePageOrder(baseline.orderEvents)
+  const whose = baseline.test.state === 'failed' ? "Failed run's" : "Baseline's"
+  const order = pageOrder && `${whose} page saw: ${pageOrder}`
   return html`
     <div class="rerun-bar">
       <span class="rerun-label">Latest run</span>
       ${
         testUid
-          ? renderRerunButtons(testUid, replayed)
+          ? renderRerunButtons(testUid, replayed, inOrder)
           : renderLatestKind(replayed)
       }
     </div>
-    ${verdict ? html`<div class="rerun-verdict">${verdict}</div>` : nothing}
+    ${
+      verdict || order
+        ? html`<div class="rerun-verdict">
+            ${verdict ? html`<div>${verdict}</div>` : nothing}
+            ${
+              order
+                ? html`<div
+                    class="rerun-order"
+                    title="${describePageOrder(baseline.orderEvents, true) ?? ''}"
+                  >
+                    ${order}
+                  </div>`
+                : nothing
+            }
+          </div>`
+        : nothing
+    }
   `
 }

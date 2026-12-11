@@ -1,6 +1,7 @@
 import type { SimplifiedVNode } from '../types.ts'
 
 import { log } from './logger.js'
+import { ownFrame, ownSetTimeout } from './own-clock.js'
 import { pageMask } from './masking.js'
 
 /** Build the wire node the replay reads.
@@ -146,23 +147,6 @@ export const SLOW_BODY_NOTICE_MS = 10_000
  *  still reaches its body, and giving up loses that document's whole capture.
  *  A body that is late is reported instead, so a page that never gets one is
  *  visible in the collector's logs rather than silently uncaptured. */
-/** The real timer under one `recordOrder` wrapped: the collector's own timers are not page events to order by. */
-export const UNWRAPPED = '__wdioUnwrapped'
-
-function unwrapped<T>(fn: T): T {
-  return (fn as { [UNWRAPPED]?: T })[UNWRAPPED] ?? fn
-}
-
-const ownSetTimeout = (callback: () => void, delay: number): number =>
-  (
-    unwrapped(window.setTimeout) as unknown as (
-      callback: () => void,
-      delay: number
-    ) => number
-  ).call(window, callback, delay)
-const ownFrame = (callback: FrameRequestCallback): number =>
-  unwrapped(window.requestAnimationFrame).call(window, callback)
-
 export async function waitForBody() {
   // Injected into a loaded document, the body is already there, and a frame is
   // not: Safari's automation window paints only when something, such as a

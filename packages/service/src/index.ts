@@ -15,6 +15,7 @@ import {
   lastRenderedScreenshot,
   mapCommandToAction,
   resolveAdapterOutputDir,
+  orderedReplay,
   startNetworkReplay,
   stopNetworkReplay,
   stepMetadataUid,
@@ -110,6 +111,7 @@ import {
   type CommandFrame
 } from './command-stack.js'
 import { marksCommand, readOrderMark } from './order-mark.js'
+import { OrderedReplayHooks, prepareOrderedSession } from './ordered-replay.js'
 
 export * from './types.js'
 export const launcher = DevToolsAppLauncher
@@ -205,6 +207,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     }
   }
 
+  #orderedReplay = new OrderedReplayHooks()
   /** Which commands are rows: top-level user commands, and the commands an open wait issued. */
   #commandStack = new CommandStack()
   #hooksInFlight = new HooksInFlight()
@@ -639,6 +642,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
   ) {
     // Read before the hook settle below, which is the service's teardown, not the scenario's.
     const endTime = Date.now()
+    this.#orderedReplay.endTest()
     await this.#closeOpenRows(result?.error, endTime)
     const { uri, name, astNodeIds } = world?.pickle ?? {}
     const uid =
@@ -662,6 +666,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     result?: TestOutcomeResult
   ) {
     const endTime = Date.now()
+    this.#orderedReplay.endTest()
     await this.#closeOpenRows(result?.error, endTime)
     await this.#assertionTracker.handleOutcome(result?.error)
     const testTitle = test?.fullTitle || test?.title
@@ -729,11 +734,16 @@ export default class DevToolsHookService implements Services.ServiceInstance {
   beforeAssertion(params: {
     matcherName: string
     expectedValue?: unknown
-  }): void {
+  }): Promise<void> {
     this.#assertionTracker.beforeAssertion(params)
+    // As service work, so the page calls the release makes are not taken for the matcher's own reads.
+    return runAsServiceWork(() =>
+      this.#orderedReplay.beginAssertion(params.matcherName)
+    )
   }
 
   afterAssertion(params: ExpectAssertion): Promise<void> {
+    this.#orderedReplay.endAssertion()
     return this.#assertionTracker.afterAssertion(params)
   }
 
@@ -981,6 +991,44 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     )
   }
 
+  /** In an ordered replay, releases what the recording's page saw before this command; when recording order, notes
+   *  where a top-level command falls in its page's order. Undefined when neither applies, so the hook stays
+   *  synchronous: a hook that settles even a tick later widens the window in which WDIO drops other hooks. */
+  #placeInOrder(
+    command: string,
+    topFrame: CommandFrame | undefined,
+    issuedByService: boolean
+  ): Promise<void> | undefined {
+    const browser = this.#browser
+    const releasing = !issuedByService && orderedReplay() !== undefined
+    const marking =
+      browser !== undefined &&
+      topFrame !== undefined &&
+      recordsOrder() &&
+      marksCommand(command) &&
+      !inPageProbesDeadlock(browser, this.#sessionCapturer.currentContext)
+    if (!releasing && !marking) {
+      return undefined
+    }
+    return (async () => {
+      if (releasing) {
+        await this.#orderedReplay.beforeCommand(command, topFrame !== undefined)
+      }
+      if (marking && topFrame) {
+        topFrame.pageSeq = await readOrderMark(browser)
+      }
+      // What an ordered replay released is its own wait, not the command's: the command starts after it, as in the
+      // recorded run, so its row's time and the answers it follows match that run's.
+      if (releasing && topFrame) {
+        topFrame.startTimestamp = Date.now()
+        const rowId = this.#commandStack.openRowOf(topFrame)
+        if (rowId !== undefined) {
+          this.#sessionCapturer.restartOpenRow(rowId, topFrame.startTimestamp)
+        }
+      }
+    })()
+  }
+
   async #beforeCommand(
     command: string,
     args: string[],
@@ -1012,13 +1060,9 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     // afterCommand miss the frame.
     const topFrame = this.#enterCommand(command, args, issuedByService)
     const topLevelUserCommand = topFrame !== undefined
-    if (
-      topFrame &&
-      recordsOrder() &&
-      marksCommand(command) &&
-      !inPageProbesDeadlock(this.#browser, this.#sessionCapturer.currentContext)
-    ) {
-      topFrame.pageSeq = await readOrderMark(this.#browser)
+    const placing = this.#placeInOrder(command, topFrame, issuedByService)
+    if (placing) {
+      await placing
     }
     // Flush the outgoing page's buffered mutations (e.g. field edits from prior
     // fills — value/checked changes fire no page transition) BEFORE a navigating
@@ -1143,6 +1187,9 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     error?: Error
   ) {
     const issuedByService = isServiceWork()
+    if (!issuedByService) {
+      this.#orderedReplay.afterCommand(command)
+    }
     return this.#hooksInFlight.track(
       runAsServiceWork(() =>
         this.#afterCommand(command, args, result, error, issuedByService)
@@ -1268,6 +1315,8 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     await finalizeTraceExport(this.#traceContext(this.#browser))
     // A kept session (watch mode, warm reruns) outlives this worker; an intercept left on it would hold the next run's requests.
     await stopNetworkReplay((level, message) => log[level](message))
+    // Its collector preload too: each new document runs every preload still registered, and the first collector stays.
+    await this.#sessionCapturer.removePreload(this.#browser)
 
     // Clean up console patching
     this.#sessionCapturer.cleanup()
@@ -1298,6 +1347,10 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     // independent of screencast, so it runs before that early-returns.
     this.#sessionCapturer.resetScriptInjection()
     this.#forgetFinalFrame()
+    if (this.#browser && observesPage(this.#options.mode)) {
+      const browser = this.#browser
+      await runAsServiceWork(() => prepareOrderedSession(browser))
+    }
     await this.#ensureInjected('reloadSession')
     if (this.#browser?.isBidi && observesPage(this.#options.mode)) {
       await subscribeResponseStarted(this.#browser)
@@ -1343,6 +1396,8 @@ export default class DevToolsHookService implements Services.ServiceInstance {
       )
     }
 
+    // Ahead of the collector's preload, whose recorder reads the replay's switch at document start.
+    await runAsServiceWork(() => prepareOrderedSession(browser))
     await this.#sessionCapturer.injectScript(getBrowserObject(browser))
     log.info('✓ Devtools preload script active')
   }

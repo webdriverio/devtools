@@ -1,3 +1,4 @@
+import { wallNow } from './own-clock.js'
 import { waitForBody, getRef } from './utils.js'
 import {
   dropCoveredRecords,
@@ -22,7 +23,7 @@ if (!alreadyInstalled) {
     log('added initial page structure')
 
     const observer = new MutationObserver((ml) => {
-      const timestamp = Date.now()
+      const timestamp = wallNow()
       const mutationList = dropCoveredRecords(ml).filter(shouldCapture)
       log(`observed ${mutationList.length} mutations`)
       try {
@@ -70,7 +71,7 @@ if (!alreadyInstalled) {
               : String(el.value),
           addedNodes: [],
           removedNodes: [],
-          timestamp: Date.now()
+          timestamp: wallNow()
         } as TraceMutation
       ])
     }

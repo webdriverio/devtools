@@ -253,6 +253,9 @@
           "items": {
             "$ref": "#/$defs/ReplayResponse"
           }
+        },
+        "order": {
+          "$ref": "#/$defs/ReplayOrder"
         }
       },
       "required": [
@@ -756,6 +759,22 @@
       "required": [],
       "additionalProperties": false
     },
+    "OrderedCommand": {
+      "type": "object",
+      "properties": {
+        "command": {
+          "type": "string"
+        },
+        "pageSeq": {
+          "$ref": "#/$defs/PageSeq"
+        }
+      },
+      "required": [
+        "command",
+        "pageSeq"
+      ],
+      "additionalProperties": false
+    },
     "OrderEvent": {
       "type": "object",
       "properties": {
@@ -795,6 +814,9 @@
         },
         "repeat": {
           "type": "boolean"
+        },
+        "made": {
+          "type": "number"
         },
         "input": {
           "type": "string"
@@ -1156,6 +1178,28 @@
       ],
       "additionalProperties": false
     },
+    "ReplayOrder": {
+      "type": "object",
+      "properties": {
+        "events": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/OrderEvent"
+          }
+        },
+        "commands": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/OrderedCommand"
+          }
+        }
+      },
+      "required": [
+        "events",
+        "commands"
+      ],
+      "additionalProperties": false
+    },
     "ReplayResponse": {
       "type": "object",
       "properties": {
@@ -1209,6 +1253,9 @@
         },
         "finishedAt": {
           "type": "number"
+        },
+        "message": {
+          "type": "string"
         }
       },
       "required": [
