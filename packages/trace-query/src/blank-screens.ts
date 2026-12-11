@@ -1,7 +1,6 @@
 import { imageBytesDimensions, type ImageSize } from '@wdio/devtools-shared'
-import { imageFor, storedImage } from './action-image.js'
+import { imageEntryFor, storedImage, unclaimedFrames } from './action-image.js'
 import { actionTree } from './action-list.js'
-import { clipText } from './budget.js'
 import {
   BLANK_CELL_TOLERANCE,
   BLANK_EDGE_BAND,
@@ -12,6 +11,7 @@ import {
   MAX_LIST_TEXT_CHARS
 } from './constants.js'
 import { traceStateOf, type TraceState } from './open-trace.js'
+import { returnedText } from './returned-text.js'
 import type {
   BlankRun,
   BlankScreens,
@@ -118,10 +118,18 @@ function sampled(entries: readonly string[]): string[] {
   )
 }
 
-/** Each top-level action that shows a screenshot, with the zip entry of its image. */
-function actionImages(state: TraceState): { callId: string; entry: string }[] {
-  return actionTree(state.data).flatMap(({ action }) => {
-    const found = imageFor(state, action.callId, action.command.timestamp)
+/** Each top-level action that shows a screenshot, with the zip entry of its image, in one pass over a single frame index. */
+function actionImages({
+  data
+}: TraceState): { callId: string; entry: string }[] {
+  const frames = unclaimedFrames(data)
+  return actionTree(data).flatMap(({ action }) => {
+    const found = imageEntryFor(
+      data,
+      frames,
+      action.callId,
+      action.command.timestamp
+    )
     return found ? [{ callId: action.callId, entry: found.entry }] : []
   })
 }
@@ -195,7 +203,11 @@ export async function traceBlankScreens(
       ? {
           unreadable: {
             actions: unreadable,
-            reason: clipText(reason!, MAX_LIST_TEXT_CHARS)
+            reason: returnedText(reason!, {
+              state,
+              kind: 'screenshot-unavailable',
+              maxChars: MAX_LIST_TEXT_CHARS
+            })
           }
         }
       : {})

@@ -92,18 +92,18 @@ function errorCutTo(error: TraceError, chars: number): TraceError {
   }
 }
 
-/** The blank screens with only their first run listed, the rest counted. */
-function firstRunOnly(blank: BlankScreens): BlankScreens {
+/** The blank screens with only their first `kept` runs listed, the rest counted. */
+function runsCutTo(blank: BlankScreens, kept: number): BlankScreens {
   const { runs, omittedRuns = 0, ...rest } = blank
-  const omitted = omittedRuns + Math.max(0, runs.length - 1)
+  const omitted = omittedRuns + Math.max(0, runs.length - kept)
   return {
     ...rest,
-    runs: runs.slice(0, 1),
+    runs: runs.slice(0, kept),
     ...(omitted ? { omittedRuns: omitted } : {})
   }
 }
 
-// The tree only gets half the budget, so a summary still over it lists one blank run, cuts the first error's text, then leaves the tree out, counting it.
+// The tree only gets half the budget, so a summary still over it lists one blank run, cuts the first error's text, leaves the tree out, then lists no run, counting each.
 function summaryWithin(whole: TraceSummary, budget: number): TraceSummary {
   const fits = (candidate: TraceSummary) =>
     JSON.stringify(candidate).length <= budget
@@ -111,7 +111,7 @@ function summaryWithin(whole: TraceSummary, budget: number): TraceSummary {
     return whole
   }
   const summary = whole.blankScreens
-    ? { ...whole, blankScreens: firstRunOnly(whole.blankScreens) }
+    ? { ...whole, blankScreens: runsCutTo(whole.blankScreens, 1) }
     : whole
   if (fits(summary)) {
     return summary
@@ -127,11 +127,15 @@ function summaryWithin(whole: TraceSummary, budget: number): TraceSummary {
   }
   const { tests, omittedTests, ...rest } = summary
   const omitted = (omittedTests ?? 0) + nodeCount(tests ?? [])
-  return {
+  const treeless: TraceSummary = {
     ...rest,
     ...(error ? { firstError: errorCutTo(error, MIN_TEXT_CHARS) } : {}),
     ...(omitted > 0 ? { omittedTests: omitted } : {})
   }
+  // A run's callIds are as long as the zip wrote them, so a run alone can outgrow the budget.
+  return fits(treeless) || !treeless.blankScreens
+    ? treeless
+    : { ...treeless, blankScreens: runsCutTo(treeless.blankScreens, 0) }
 }
 
 /** Whether a blank-screen result says anything worth a place in the summary. */

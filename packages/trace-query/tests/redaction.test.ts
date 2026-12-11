@@ -4,6 +4,7 @@ import { REDACTED_SECRET, type TraceMutation } from '@wdio/devtools-shared'
 import { describe, expect, it } from 'vitest'
 import { traceActionDetail } from '../src/action-detail.js'
 import { traceActions } from '../src/action-list.js'
+import { traceBlankScreens } from '../src/blank-screens.js'
 import { orderedActions } from '../src/actions.js'
 import { traceConsole } from '../src/console.js'
 import { traceErrors } from '../src/errors.js'
@@ -171,7 +172,11 @@ async function everyResult(handle: TraceHandle): Promise<unknown[]> {
       requestIds.map((id) =>
         traceNetworkRequest(handle, id, { ...ROOMY, body: true })
       )
-    ))
+    )),
+    // A decoder's error can echo what it read, such as an entry name holding a recorded value.
+    await traceBlankScreens(handle, async () => {
+      throw new Error(`cannot decode resources/${PASSWORD}.png`)
+    })
   ]
 }
 

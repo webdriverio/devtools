@@ -1,41 +1,89 @@
-import { nearestFrame } from '@wdio/devtools-shared'
+import type { TracePlayerData } from '@wdio/devtools-shared'
 import { captureSource, snapshotSourceOf } from './capture-source.js'
 import { MAX_SCREENSHOT_BYTES } from './constants.js'
 import type { TraceState } from './open-trace.js'
 import type { CaptureSource } from './types.js'
 
-/** The image of the capture an action shows, the same one `traceSnapshot` names; with no claim, the latest screencast frame at or before the action, as the player picks it but never falling forward to a later one. */
+type Frame = TracePlayerData['frames'][number]
+
+/** Where an action's image is stored, with the capture's time and, for a claimed capture, the action that took it. */
+interface ImageEntry {
+  entry: string
+  timestamp: number
+  ownerCallId?: string
+}
+
+/** The screencast frames no action claimed, by time, earlier position first among frames of one time; built once per lookup pass. */
+export function unclaimedFrames(data: TracePlayerData): Frame[] {
+  // A frame that is some action's capture is left out: the writer's claims already said none is at or before an unclaimed action.
+  const claimed = new Set(
+    Object.values(data.snapshotSources ?? {}).map(({ entry }) => entry)
+  )
+  return data.frames
+    .filter((frame) => !claimed.has(frame.entry))
+    .sort((a, b) => a.timestamp - b.timestamp)
+}
+
+/** The latest frame at or before `timestamp`, the earliest-listed of those sharing its time, as the player's `nearestFrame` picks it. */
+function latestAtOrBefore(
+  frames: readonly Frame[],
+  timestamp: number
+): Frame | undefined {
+  let low = 0
+  let high = frames.length
+  while (low < high) {
+    const middle = (low + high) >> 1
+    if (frames[middle]!.timestamp <= timestamp) {
+      low = middle + 1
+    } else {
+      high = middle
+    }
+  }
+  if (low === 0) {
+    return undefined
+  }
+  let at = low - 1
+  while (at > 0 && frames[at - 1]!.timestamp === frames[at]!.timestamp) {
+    at--
+  }
+  return frames[at]
+}
+
+/** The stored image an action shows: its claimed capture, else the latest unclaimed frame at or before it, never a later one. */
+export function imageEntryFor(
+  data: TracePlayerData,
+  frames: readonly Frame[],
+  callId: string,
+  timestamp: number
+): ImageEntry | undefined {
+  const claimed = snapshotSourceOf(data, callId)
+  if (claimed?.entry) {
+    return {
+      entry: claimed.entry,
+      timestamp: claimed.timestamp,
+      ownerCallId: claimed.ownerCallId
+    }
+  }
+  const frame = latestAtOrBefore(frames, timestamp)
+  return frame && { entry: frame.entry, timestamp: frame.timestamp }
+}
+
+/** The image of the capture an action shows, the same one `traceSnapshot` names, with where that capture came from. */
 export function imageFor(
   state: TraceState,
   callId: string,
   timestamp: number
 ): { entry: string; capture: CaptureSource } | undefined {
-  const { data } = state
-  const claimed = snapshotSourceOf(data, callId)
-  if (claimed?.entry) {
-    const capture = captureSource(
-      state,
-      callId,
-      claimed.timestamp,
-      claimed.ownerCallId
-    )
-    return { entry: claimed.entry, capture }
-  }
-  // A frame that is some action's capture is left out: the writer's claims already said none is at or before this action.
-  const claimedEntries = new Set(
-    Object.values(data.snapshotSources ?? {}).map(({ entry }) => entry)
-  )
-  const frame = nearestFrame(
-    data.frames.filter(
-      (candidate) =>
-        candidate.timestamp <= timestamp && !claimedEntries.has(candidate.entry)
-    ),
+  const found = imageEntryFor(
+    state.data,
+    unclaimedFrames(state.data),
+    callId,
     timestamp
   )
   return (
-    frame && {
-      entry: frame.entry,
-      capture: captureSource(state, callId, frame.timestamp)
+    found && {
+      entry: found.entry,
+      capture: captureSource(state, callId, found.timestamp, found.ownerCallId)
     }
   )
 }

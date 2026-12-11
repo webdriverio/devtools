@@ -1,6 +1,12 @@
-import { imageBytesDimensions, type CommandLog } from '@wdio/devtools-shared'
+import {
+  imageBytesDimensions,
+  nearestFrame,
+  type CommandLog,
+  type TracePlayerData
+} from '@wdio/devtools-shared'
 import { nativeSnapshotFromPageSource } from '@wdio/devtools-trace/native-snapshot'
 import { describe, expect, it, vi } from 'vitest'
+import { imageEntryFor, unclaimedFrames } from '../src/action-image.js'
 import {
   blankColor,
   blankGrid,
@@ -297,5 +303,46 @@ describe('traceSummary with blank screens', () => {
       runs: wide.runs.slice(0, 1),
       omittedRuns: 9
     })
+  })
+})
+
+describe('traceSummary with a blank run longer than its budget', () => {
+  it('drops the run, counting it, when its callIds alone outgrow the budget', async () => {
+    const trace = await openTaps([2400, 2401])
+    const huge: BlankScreens = {
+      checked: 2,
+      blank: 2,
+      runs: [black(`call@${'x'.repeat(600)}`, `call@${'y'.repeat(600)}`, 2)]
+    }
+    const tight = traceSummary(trace, { blankScreens: huge, maxChars: 1000 })
+    expect(JSON.stringify(tight).length).toBeLessThanOrEqual(1000)
+    expect(tight.blankScreens).toEqual({
+      checked: 2,
+      blank: 2,
+      runs: [],
+      omittedRuns: 1
+    })
+  })
+})
+
+describe('imageEntryFor', () => {
+  it('picks the frame the player would, the earliest listed among frames of one time', () => {
+    const times = [20, 10, 30, 20, 5, 10, 20]
+    const frames = times.map((timestamp, i) => ({
+      timestamp,
+      entry: `resources/f${i}.png`
+    }))
+    // Only the fields the lookup reads; a whole player payload would add nothing to what this checks.
+    const data = { frames, snapshotSources: {} } as unknown as TracePlayerData
+    const index = unclaimedFrames(data)
+    for (const at of [0, 5, 7, 10, 15, 20, 25, 30, 40]) {
+      const expected = nearestFrame(
+        frames.filter((frame) => frame.timestamp <= at),
+        at
+      )
+      expect(imageEntryFor(data, index, 'call@1', at)?.entry, `at ${at}`).toBe(
+        expected?.entry
+      )
+    }
   })
 })
