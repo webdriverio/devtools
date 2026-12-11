@@ -46,7 +46,9 @@
     "73151b13e263052b9a8d82c9deb177018ebf150e",
     "24ffcd41fd6edb80b0de00d0430132f430363ae8"
   ],
-  "sourceFiles": [],
+  "sourceFiles": [
+    "/home/runner/work/devtools/devtools/examples/nightwatch/bdd/inflight-check.js"
+  ],
   "transcript": true,
   "inlineScreenshots": 0,
   "snapshotScreenshots": [
