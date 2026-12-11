@@ -290,7 +290,7 @@ describe('DevToolsAppLauncher', () => {
       })
       expect(mockBrowser.url).not.toHaveBeenCalled()
 
-      const completing = launcher.onComplete()
+      const completing = launcher.onComplete(0, {})
       openWindow(mockBrowser)
       await completing
       expect(mockBrowser.url).toHaveBeenCalledWith('http://localhost:3000')
