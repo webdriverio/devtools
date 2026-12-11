@@ -189,6 +189,23 @@ class SchedulerTest(unittest.TestCase):
         ordered.before_command("findElement")
         self.assertEqual(new, ["doc 2000 call 0"])
 
+    def test_a_flushed_request_keeps_its_own_call_when_the_recording_answered_out_of_call_order(self):
+        # The recording answered call 1 (seq 1) before call 0 (seq 2); only call 0 is held at the test's end.
+        order = {"events": [{**EVENT, "call": 1}, {**EVENT, "seq": 2, "call": 0}],
+                 "commands": [{"command": "clickElement", "pageSeq": {"doc": 1000, "seq": 2}}]}
+        log = []
+        page = Page()
+        page.step = lambda step: (log.append(f"{step['step']} {step['event']['seq']}") if step["step"] == "settle" else None) or {
+            "seen": step["step"] != "expect", "settled": True, "doc": step["event"]["doc"]}
+        ordered = ordered_replay.OrderedReplay(order)
+        ordered.arm_page(page)
+        ordered.hold(ordered_replay.HeldRequest("GET", URL, lambda: log.append("answer call 0"), lambda: None))
+        ordered.release_held()
+        ordered.hold(ordered_replay.HeldRequest("GET", URL, lambda: log.append("answer call 1"), lambda: None))
+        ordered.before_command("clickElement")
+        # Call 1 is answered on its own turn, seq 1; call 0's turn finds it answered at the flush.
+        self.assertEqual(log, ["answer call 0", "answer call 1", "settle 1", "settle 2"])
+
     def test_after_stop_a_request_is_answered_at_once(self):
         log = []
         ordered = ordered_replay.OrderedReplay(ORDER)

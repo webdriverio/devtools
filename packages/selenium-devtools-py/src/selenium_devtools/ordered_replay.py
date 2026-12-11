@@ -312,9 +312,9 @@ class OrderedReplay:
 
     def release_held(self) -> None:
         """At a test's end: answers every request still held, so none waits on a turn that will not come. Each is
-        tied to the recorded answer it stands for in the page's current document (the earliest of that URL not yet
-        released), which then counts as answered, so a later call to the same URL is matched to its own event, and a
-        document the page has left keeps nothing that could take a new document's request."""
+        tied to its own call in the page's current document, which then counts as answered, so a later call to the
+        same URL is matched to its own event, and a document the page has left keeps nothing that could take a new
+        document's request."""
         with self._lock:
             flushed = {key: list(queue) for key, queue in self._held.items() if queue}
             for queue in self._held.values():
@@ -322,15 +322,12 @@ class OrderedReplay:
             doc = self._current_doc()
             for key, requests in flushed.items() if doc is not None else ():
                 taken = self._taken_calls.setdefault(f"{doc} {key}", set())
-                pending = [
-                    e.get("call") or 0
-                    for e in self._events[self._next :]
-                    if _is_answer(e)
-                    and e["doc"] == doc
-                    and replay_request_key(e.get("method") or "GET", e.get("url") or "") == key
-                    and (e.get("call") or 0) not in taken
-                ]
-                for call in pending[: len(requests)]:
+                # The queue holds a URL's calls in the order the page made them, so its nth request is the nth call
+                # not yet taken (``_held_now``'s rule), whatever order the recording answered them in.
+                call = 0
+                for _request in requests:
+                    while call in taken:
+                        call += 1
                     taken.add(call)
                     self._answered_early.add(f"{doc} {key} {call}")
         for request in (request for requests in flushed.values() for request in requests):
