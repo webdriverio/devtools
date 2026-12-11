@@ -67,6 +67,43 @@ function elementsFound(command: unknown): Promise<unknown> | undefined {
   return pending.length > 0 ? Promise.all(pending) : undefined
 }
 
+/** The implicit wait each driver last set (`setTimeout` with `implicit`), in ms: under one, a lookup waits on the page
+ *  in the driver, where an ordered replay cannot answer a held request until it returns. */
+const implicitWaits = new WeakMap<object, number>()
+
+/** The lookups an implicit wait applies to, by their driver request names. */
+const LOOKUPS: ReadonlySet<string> = new Set([
+  'findElement',
+  'findElements',
+  'findChildElement',
+  'findChildElements',
+  'findElementsRelative',
+  'findElementFromShadowRoot',
+  'findElementsFromShadowRoot'
+])
+
+function noteImplicitWait(driver: object, command: unknown): void {
+  if (commandName(command) !== 'setTimeout') {
+    return
+  }
+  const implicit = (
+    (command as { getParameters?: () => unknown }).getParameters?.() as
+      { implicit?: unknown } | undefined
+  )?.implicit
+  if (typeof implicit === 'number') {
+    implicitWaits.set(driver, implicit)
+  }
+}
+
+/** Whether a command waits on the page while it runs: a `driver.wait` poll, or a lookup under an implicit wait. Either
+ *  is given, after its start, what the recording's page saw while it ran, since nothing else can release it then. */
+function waitsOnPage(driver: object, command: unknown): boolean {
+  return (
+    inWaitPoll() ||
+    (LOOKUPS.has(commandName(command)) && (implicitWaits.get(driver) ?? 0) > 0)
+  )
+}
+
 function commandName(command: unknown): string {
   const getName = (command as { getName?: () => unknown } | null)?.getName
   const name: unknown =
@@ -91,6 +128,7 @@ export function patchExecuteForOrder(
     this: SeleniumDriverLike,
     command: unknown
   ): Promise<unknown> {
+    noteImplicitWait(this, command)
     const slot = slots.getStore()
     if (!slot || slot.claimed) {
       return original.call(this, command)
@@ -102,11 +140,16 @@ export function patchExecuteForOrder(
     const found = elementsFound(command)
     const placed = found
       ? found.then(
-          () => placeCommand(slot.command, inWaitPoll(), () => readMark(this)),
+          () =>
+            placeCommand(slot.command, waitsOnPage(this, command), () =>
+              readMark(this)
+            ),
           // The command fails on its own when its element is not found.
           () => undefined
         )
-      : placeCommand(slot.command, inWaitPoll(), () => readMark(this))
+      : placeCommand(slot.command, waitsOnPage(this, command), () =>
+          readMark(this)
+        )
     return placed
       .then((place) => {
         slot.pageSeq = place?.pageSeq

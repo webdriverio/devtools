@@ -149,6 +149,34 @@ describe('patchExecuteForOrder in an ordered replay', () => {
     expect(sent).toEqual(['isElementEnabled'])
   })
 
+  it('gives a lookup under an implicit wait what the page saw while it waited, and one without none', async () => {
+    const ordered = replaying()
+    const { driver } = orderedDriver()
+    const find = () =>
+      inOrderSlot(newOrderSlot('findElement'), () =>
+        driver.execute(named('findElement'))
+      )
+    const setImplicit = (implicit: number) =>
+      driver.execute({
+        ...named('setTimeout'),
+        getParameters: () => ({ implicit })
+      })
+
+    await find()
+    expect(ordered.whileWaiting).not.toHaveBeenCalled()
+    await setImplicit(5000)
+    await find()
+    expect(ordered.whileWaiting).toHaveBeenCalledTimes(1)
+    // A click under the same implicit wait is not a lookup: what came after it is the next command's.
+    await inOrderSlot(newOrderSlot('click'), () =>
+      driver.execute(named('clickElement'))
+    )
+    expect(ordered.whileWaiting).toHaveBeenCalledTimes(1)
+    await setImplicit(0)
+    await find()
+    expect(ordered.whileWaiting).toHaveBeenCalledTimes(1)
+  })
+
   it("answers a test script's page requests at once until the script ends, even when it fails", async () => {
     const ordered = replaying()
     const proto: Patchable = {
