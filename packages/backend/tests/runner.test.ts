@@ -162,6 +162,68 @@ describe('TestRunner', () => {
       await run.catch(() => {})
     })
 
+    it('names the preserved test a replayed rerun serves, and nothing for a plain rerun', async () => {
+      vi.mocked(spawn).mockReturnValue(mockChild)
+      process.env[REUSE_ENV.REPLAY_FROM] = 'inherited-from-an-earlier-run'
+      const payload: RunnerRequestBody = {
+        uid: 'tests/test_a.py::test_two',
+        entryType: 'test',
+        devtoolsHost: 'localhost',
+        devtoolsPort: 3000,
+        rerunCommand: `python -m pytest ${RERUN_SLOT.testId}`
+      }
+      try {
+        for (const [replayFrom, expected] of [
+          ['tests/test_a.py::test_two', 'tests/test_a.py::test_two'],
+          [undefined, undefined]
+        ] as const) {
+          vi.mocked(spawn).mockClear()
+          const run = testRunner.run({ ...payload, replayFrom })
+          await new Promise((resolve) => setTimeout(resolve, 10))
+          const env = vi.mocked(spawn).mock.calls[0][2]?.env as Record<
+            string,
+            string
+          >
+          expect(env[REUSE_ENV.REPLAY_FROM]).toBe(expected)
+          testRunner.stop()
+          await run.catch(() => {})
+        }
+      } finally {
+        delete process.env[REUSE_ENV.REPLAY_FROM]
+      }
+    })
+
+    it('asks the child for a strict replay when the run is one, and never passes an inherited one on', async () => {
+      vi.mocked(spawn).mockReturnValue(mockChild)
+      process.env[REUSE_ENV.REPLAY_STRICT] = '1'
+      const payload: RunnerRequestBody = {
+        uid: 'tests/test_a.py::test_two',
+        entryType: 'test',
+        devtoolsHost: 'localhost',
+        devtoolsPort: 3000,
+        rerunCommand: `python -m pytest ${RERUN_SLOT.testId}`
+      }
+      try {
+        for (const [extra, expected] of [
+          [{ replayFrom: payload.uid, replayStrict: true }, '1'],
+          [{ replayFrom: payload.uid }, undefined]
+        ] as const) {
+          vi.mocked(spawn).mockClear()
+          const run = testRunner.run({ ...payload, ...extra })
+          await new Promise((resolve) => setTimeout(resolve, 10))
+          const env = vi.mocked(spawn).mock.calls[0][2]?.env as Record<
+            string,
+            string
+          >
+          expect(env[REUSE_ENV.REPLAY_STRICT]).toBe(expected)
+          testRunner.stop()
+          await expect(run).resolves.toBeUndefined()
+        }
+      } finally {
+        delete process.env[REUSE_ENV.REPLAY_STRICT]
+      }
+    })
+
     it('should handle spawn errors', async () => {
       const errorChild = createMockChild(false, true)
       vi.mocked(spawn).mockReturnValue(errorChild)
@@ -631,6 +693,102 @@ describe('TestRunner', () => {
 
       expect(spawnedArgs()).toContain('--grep')
       expect(spawnedArgs()).toContain('Login \\(failing\\)')
+    })
+  })
+
+  describe('warm reruns', () => {
+    const payload: RunnerRequestBody = {
+      uid: 'test-1',
+      entryType: 'test',
+      framework: 'mocha',
+      fullTitle: 'Login.signs in',
+      specFile: mockSpecFile,
+      configFile: mockConfigPath,
+      devtoolsHost: 'localhost',
+      devtoolsPort: 3000
+    }
+    const handler = (started: boolean | Error) => ({
+      run: vi.fn(() =>
+        started instanceof Error
+          ? Promise.reject(started)
+          : Promise.resolve(started)
+      ),
+      stop: vi.fn()
+    })
+
+    beforeEach(() => {
+      vi.mocked(spawn).mockReturnValue(mockChild)
+    })
+    afterEach(() => {
+      testRunner.setWarmRerunHandler(undefined)
+    })
+
+    it('hands a mocha rerun to the warm handler, with its filter as options, and spawns nothing', async () => {
+      const warm = handler(true)
+      testRunner.setWarmRerunHandler(warm)
+
+      await testRunner.run(payload)
+
+      expect(warm.run).toHaveBeenCalledWith(
+        {
+          specFile: mockSpecFile,
+          args: { mochaOpts: { grep: 'Login[.\\s]signs in' } },
+          env: expect.objectContaining({ [REUSE_ENV.PORT]: '3000' })
+        },
+        expect.any(Function)
+      )
+      expect(spawn).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['declines', false],
+      ['fails to start', new Error('no runner')]
+    ])('spawns the rerun when the handler %s', async (_, started) => {
+      testRunner.setWarmRerunHandler(handler(started))
+
+      await testRunner.run(payload)
+
+      expect(spawn).toHaveBeenCalledTimes(1)
+    })
+
+    it.each([
+      ['Run all', { runAll: true }],
+      ['a cucumber scenario', { framework: 'cucumber' }],
+      ['a rerun with its own command', { rerunCommand: 'npx mocha' }]
+    ])('never asks the handler for %s', async (_, overrides) => {
+      const warm = handler(true)
+      testRunner.setWarmRerunHandler(warm)
+
+      await testRunner.run({ ...payload, ...overrides } as RunnerRequestBody)
+
+      expect(warm.run).not.toHaveBeenCalled()
+      expect(spawn).toHaveBeenCalledTimes(1)
+    })
+
+    it('reports a warm rerun that ended before its session started as an early exit', async () => {
+      const warm = handler(true)
+      const exits: string[] = []
+      testRunner.onEarlyExit((reason) => exits.push(reason))
+      testRunner.setWarmRerunHandler(warm)
+
+      await testRunner.run(payload)
+      const [, onEarlyExit] = warm.run.mock.calls[0] as unknown as [
+        unknown,
+        (reason: string) => void
+      ]
+      onEarlyExit('Rerun exited before its browser session started')
+
+      expect(exits).toEqual(['Rerun exited before its browser session started'])
+    })
+
+    it('stops a warm rerun with Stop, and before the next rerun starts', async () => {
+      const warm = handler(true)
+      testRunner.setWarmRerunHandler(warm)
+
+      await testRunner.run(payload)
+      testRunner.stop()
+
+      expect(warm.stop).toHaveBeenCalledTimes(2)
     })
   })
 

@@ -58,7 +58,8 @@ function makeCapturer() {
     traceLogs: [],
     actionSnapshots: ['snap-1'],
     sendUpstream: vi.fn(),
-    nativeNetwork: { start: vi.fn(async () => {}), stop: vi.fn() }
+    nativeNetwork: { start: vi.fn(async () => {}), stop: vi.fn() },
+    perfLogRequests: { reset: vi.fn() }
   }
 }
 

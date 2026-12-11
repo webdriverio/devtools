@@ -1,6 +1,8 @@
+import { ownRandom, pageNow, wallNow } from '../own-clock.js'
 import type { Collector } from './collector.js'
 import type { NetworkRequest } from '../../types.js'
 import { resourceTimingUrl, shouldIgnoreRequest } from './network-helpers.js'
+import type { OrderedCall, OrderRecorder } from './orderRecorder.js'
 
 /** A Resource Timing entry under a claimed URL that started within this many
  *  ms of the claim is the same request, seen from the other side. */
@@ -35,7 +37,37 @@ export class NetworkRequestCollector implements Collector<NetworkRequest> {
   #originalXhrOpen?: typeof XMLHttpRequest.prototype.open
   #originalXhrSend?: typeof XMLHttpRequest.prototype.send
 
-  constructor() {
+  /** With `recordOrder`, told of each answer the moment page code gets it. */
+  readonly #order: OrderRecorder | undefined
+  /** With `recordOrder`: each sent XHR's identity, until it is done. */
+  readonly #xhrOrder = new WeakMap<
+    XMLHttpRequest,
+    OrderedCall & { method: string }
+  >()
+  /** XHRs already watched for DONE, so reusing one adds no second listener. */
+  readonly #xhrWatched = new WeakSet<XMLHttpRequest>()
+
+  /** Records an XHR's answer at DONE, from a listener added at `open()`: `readystatechange` fires before `load`,
+   *  `error` and `abort`, so the answer is recorded before page handlers added after `open()` see it. */
+  #watchXhrDone(xhr: XMLHttpRequest): void {
+    if (!this.#order || this.#xhrWatched.has(xhr)) {
+      return
+    }
+    this.#xhrWatched.add(xhr)
+    xhr.addEventListener('readystatechange', () => {
+      const ordered = this.#xhrOrder.get(xhr)
+      if (xhr.readyState !== 4 || !ordered) {
+        return
+      }
+      this.#xhrOrder.delete(xhr)
+      // A network failure ends with status 0 and no response URL; a successful file read has status 0 too, but a URL.
+      const ok = xhr.status !== 0 || Boolean(xhr.responseURL)
+      this.#order?.answered(ordered.method, ordered, ok)
+    })
+  }
+
+  constructor(order?: OrderRecorder) {
+    this.#order = order
     this.#patchFetch()
     this.#patchXHR()
   }
@@ -130,7 +162,7 @@ export class NetworkRequestCollector implements Collector<NetworkRequest> {
   }
 
   #generateId(): string {
-    return `${Date.now()}-${Math.random().toString(36).substr(2, 9)}`
+    return `${wallNow()}-${ownRandom().toString(36).substr(2, 9)}`
   }
 
   #extractFetchUrl(input: RequestInfo | URL): string {
@@ -165,7 +197,7 @@ export class NetworkRequestCollector implements Collector<NetworkRequest> {
     response: Response,
     startTime: number
   ): Promise<NetworkRequest | undefined> {
-    const endTime = performance.now()
+    const endTime = pageNow()
     const responseHeaders = this.#extractHeaders(response.headers)
     const contentType = responseHeaders['content-type']?.trim()
     if (!contentType || contentType === '-') {
@@ -210,16 +242,18 @@ export class NetworkRequestCollector implements Collector<NetworkRequest> {
         return self.#originalFetch!.apply(this, [input, init])
       }
       const id = self.#generateId()
-      const startTime = performance.now()
+      const startTime = pageNow()
       const claim = self.#claim(url, startTime)
+      const method = self.#fetchMethod(input, init)
+      const ordered = self.#order?.callOf(method, url)
       const request: Partial<NetworkRequest> = {
         id,
         url,
-        method: init?.method?.toUpperCase() || 'GET',
+        method,
         type: 'fetch',
-        timestamp: Date.now(),
+        timestamp: wallNow(),
         startTime,
-        requestHeaders: init?.headers ? self.#extractHeaders(init.headers) : {},
+        requestHeaders: self.#fetchHeaders(input, init),
         requestBody: init?.body ? String(init.body) : undefined
       }
       self.#pendingRequests.set(id, request)
@@ -236,10 +270,16 @@ export class NetworkRequestCollector implements Collector<NetworkRequest> {
         } else {
           self.#releaseClaim(claim)
         }
+        if (ordered) {
+          self.#order?.answered(method, ordered, true)
+        }
         return response
       } catch (error) {
         self.#pendingRequests.delete(id)
         self.#releaseClaim(claim)
+        if (ordered) {
+          self.#order?.answered(method, ordered, false)
+        }
         throw error
       }
     }
@@ -250,7 +290,7 @@ export class NetworkRequestCollector implements Collector<NetworkRequest> {
     requestData: Partial<NetworkRequest>,
     startTime: number
   ): NetworkRequest | undefined {
-    const endTime = performance.now()
+    const endTime = pageNow()
     const responseHeaders = this.#extractXHRHeaders(xhr)
     const contentType = responseHeaders['content-type']?.trim()
     if (!contentType || contentType === '-') {
@@ -297,14 +337,13 @@ export class NetworkRequestCollector implements Collector<NetworkRequest> {
       password?: string | null
     ) {
       const urlString = typeof url === 'string' ? url : url.href
+      self.#watchXhrDone(this)
       if (!shouldIgnoreRequest(urlString)) {
         self.#pendingXHRRequests.set(this, {
           id: self.#generateId(),
           url: urlString,
           method: method.toUpperCase(),
           type: 'xhr',
-          timestamp: Date.now(),
-          startTime: performance.now(),
           requestHeaders: {}
         })
       }
@@ -330,10 +369,18 @@ export class NetworkRequestCollector implements Collector<NetworkRequest> {
       if (body) {
         requestData.requestBody = String(body)
       }
-      const startTime = requestData.startTime || performance.now()
-      // Claimed at send, not open: Resource Timing clocks the request from
-      // the send, and a page may open an XHR long before it sends it.
-      const claim = self.#claim(requestData.url!, performance.now())
+      // Stamped and claimed at send, not open: the browser starts the request
+      // at the send, and a page may open an XHR long before it sends it.
+      const startTime = pageNow()
+      requestData.timestamp = wallNow()
+      requestData.startTime = startTime
+      const claim = self.#claim(requestData.url!, startTime)
+      if (self.#order) {
+        self.#xhrOrder.set(this, {
+          method: requestData.method!,
+          ...self.#order.callOf(requestData.method!, requestData.url!)
+        })
+      }
       const xhr = this
       const listeners: Record<string, () => void> = {}
       // One send's listeners must not outlive it: a page that reuses the
@@ -373,6 +420,27 @@ export class NetworkRequestCollector implements Collector<NetworkRequest> {
     this.#originalXhrSend = XMLHttpRequest.prototype.send
     this.#patchXHROpen(this)
     this.#patchXHRSend(this)
+  }
+
+  // A `Request` carries its own method and headers; `init` overrides them, as fetch() does.
+  #fetchMethod(input: RequestInfo | URL, init?: RequestInit): string {
+    const fromRequest =
+      typeof Request !== 'undefined' && input instanceof Request
+        ? input.method
+        : undefined
+    return (init?.method ?? fromRequest ?? 'GET').toUpperCase()
+  }
+
+  #fetchHeaders(
+    input: RequestInfo | URL,
+    init?: RequestInit
+  ): Record<string, string> {
+    if (init?.headers) {
+      return this.#extractHeaders(init.headers)
+    }
+    return typeof Request !== 'undefined' && input instanceof Request
+      ? this.#extractHeaders(input.headers)
+      : {}
   }
 
   #extractHeaders(headers: HeadersInit | Headers): Record<string, string> {

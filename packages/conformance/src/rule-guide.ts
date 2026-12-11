@@ -207,6 +207,20 @@ export const RULE_GUIDE: Record<RuleId, RuleGuide> = {
       "With BiDi live, the driver's events were not subscribed or not folded into the row. Without BiDi, the page's Resource Timing rows were rewritten as if a driver had seen them.",
     responsibility: 'collector'
   },
+  'fetch-row-carries-its-body': {
+    meaning:
+      "The row listing a fetch the page made lacks the response body the page's patch read.",
+    cause:
+      "With BiDi live, the page's fetch row was dropped or not folded into the driver's row for the same request, so the driver's row, which never carries a body, is the only one listed.",
+    responsibility: 'collector'
+  },
+  'page-row-carries-its-html': {
+    meaning:
+      'With BiDi live, the row listing a page load lacks the HTML the browser answered it with.',
+    cause:
+      "The adapter registered no WebDriver BiDi data collector when it attached, or did not read the page load's body (network.getData) and list its row again with it.",
+    responsibility: 'collector'
+  },
   'adapters-agree-on-requests': {
     meaning:
       'For the same scenario, the adapters list different requests in the Network tab.',

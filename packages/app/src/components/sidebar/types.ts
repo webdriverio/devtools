@@ -12,21 +12,27 @@ export interface TestEntry {
   suiteType?: string
 }
 
+import type { RunnerRequestBody } from '@wdio/devtools-shared'
+
 export type { RunCapabilities, RunnerOptions } from '@wdio/devtools-shared'
 
-export interface TestRunDetail {
-  uid: string
-  entryType: 'suite' | 'test'
-  specFile?: string
-  fullTitle?: string
-  label?: string
-  callSource?: string
-  configFile?: string
-  featureFile?: string
-  featureLine?: number
-  suiteType?: string
-  preserveBaseline?: boolean
-}
+/** What a sidebar row hands the explorer to launch: the run body's entry fields. */
+export type TestRunDetail = Pick<
+  RunnerRequestBody,
+  | 'uid'
+  | 'entryType'
+  | 'specFile'
+  | 'fullTitle'
+  | 'label'
+  | 'callSource'
+  | 'configFile'
+  | 'featureFile'
+  | 'featureLine'
+  | 'suiteType'
+  | 'preserveBaseline'
+  | 'replayFrom'
+  | 'replayStrict'
+>
 
 import type { TestStatus } from '@wdio/devtools-shared'
 
@@ -50,3 +56,9 @@ export const TestState = {
 } as const satisfies Record<string, TestStatus>
 
 export type { TestStatus } from '@wdio/devtools-shared'
+
+/** The `app-test-run` event's detail: what to launch, and how a replay the browser can be served nothing of is handled. */
+export interface TestRunRequest extends TestRunDetail {
+  /** Rerun live, with a notice, instead of refusing such a replay. */
+  liveIfNothingToReplay?: boolean
+}

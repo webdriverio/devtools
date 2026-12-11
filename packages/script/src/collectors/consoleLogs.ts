@@ -1,3 +1,4 @@
+import { wallNow } from '../own-clock.js'
 import type { Collector } from './collector.js'
 
 const consoleMethods = ['log', 'info', 'warn', 'error'] as const
@@ -26,7 +27,7 @@ export class ConsoleLogCollector implements Collector<ConsoleLogs> {
     const orig = console[type]
     console[type] = (...args) => {
       this.#logs.push({
-        timestamp: Date.now(),
+        timestamp: wallNow(),
         type,
         args
       })

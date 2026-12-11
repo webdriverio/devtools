@@ -1,4 +1,7 @@
-import { NETWORK_CAPTURE_SOURCE } from '@wdio/devtools-shared'
+import {
+  NETWORK_CAPTURE_SOURCE,
+  type NetworkRequest
+} from '@wdio/devtools-shared'
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { SessionCapturerBase } from '../src/session-capturer.js'
 
@@ -28,11 +31,11 @@ class TestSessionCapturer extends SessionCapturerBase {
       pageResources?: unknown
       resourceReReads?: unknown
       pendingResources?: unknown
+      orderEvents?: unknown
     },
     opts?: {
       skipConsoleLogs?: boolean
-      skipNetworkRequests?: boolean
-      skipResourceTimingRequests?: boolean
+      driverServesNetwork?: boolean
     }
   ) {
     return this.processTracePayload(payload, opts)
@@ -126,30 +129,13 @@ describe('mergeMetadata — the driver-side writer', () => {
 })
 
 describe('processTracePayload — BiDi gating (the duplicate-suppression contract)', () => {
-  it('skips consoleLogs/networkRequests entirely when their skip flag is set', () => {
+  it('skips consoleLogs entirely when skipConsoleLogs is set', () => {
     cap.process(
-      {
-        consoleLogs: [{ type: 'info', args: ['x'], timestamp: 1 }],
-        networkRequests: [
-          {
-            id: 'r1',
-            url: 'https://x',
-            method: 'GET',
-            timestamp: 1,
-            startTime: 0,
-            type: 'fetch'
-          }
-        ]
-      },
-      { skipConsoleLogs: true, skipNetworkRequests: true }
+      { consoleLogs: [{ type: 'info', args: ['x'], timestamp: 1 }] },
+      { skipConsoleLogs: true }
     )
     expect(cap.consoleLogs).toEqual([])
-    expect(cap.networkRequests).toEqual([])
-    expect(
-      cap.upstream.find(
-        (u) => u.scope === 'consoleLogs' || u.scope === 'networkRequests'
-      )
-    ).toBeUndefined()
+    expect(cap.upstream.find((u) => u.scope === 'consoleLogs')).toBeUndefined()
   })
 
   it('still pushes consoleLogs/networkRequests when no gate is set, tagging logs source="browser"', () => {
@@ -160,23 +146,22 @@ describe('processTracePayload — BiDi gating (the duplicate-suppression contrac
     expect(cap.upstream.find((u) => u.scope === 'consoleLogs')).toBeDefined()
   })
 
-  it('drops only the Resource Timing rows under skipResourceTimingRequests', () => {
-    // A driver-side source reports the script load with its headers; the
-    // patched fetch is the one row still carrying a body.
+  it('drops the Resource Timing rows and holds an unpaired fetch while a driver serves', () => {
+    // The driver reports the script load with its headers; the patched fetch waits for its driver row.
     cap.process(
       { networkRequests: [patchedFetch, resourceTimingRow] },
-      { skipResourceTimingRequests: true }
+      { driverServesNetwork: true }
     )
-    expect(cap.networkRequests).toEqual([patchedFetch])
+    expect(cap.networkRequests).toEqual([])
     expect(
-      cap.upstream.find((u) => u.scope === 'networkRequests')?.data
-    ).toEqual([patchedFetch])
+      cap.upstream.find((u) => u.scope === 'networkRequests')
+    ).toBeUndefined()
   })
 
   it('sends nothing when the gate leaves no row', () => {
     cap.process(
       { networkRequests: [resourceTimingRow] },
-      { skipResourceTimingRequests: true }
+      { driverServesNetwork: true }
     )
     expect(cap.networkRequests).toEqual([])
     expect(
@@ -590,5 +575,151 @@ describe('processTracePayload: page resources', () => {
     ])
     expect(cap.pageResourceStore.pending).toBe(0)
     expect(cap.upstream.map((u) => u.scope)).not.toContain('pageResources')
+  })
+})
+
+describe('recordNetworkRequests: one row per fetch when BiDi and the page both report it', () => {
+  const T0 = 1_800_000_000_000
+  const bidiRow = (extra: Partial<NetworkRequest> = {}): NetworkRequest => ({
+    id: 'bidi-7',
+    url: 'https://site.test/api/user',
+    method: 'GET',
+    type: 'fetch',
+    timestamp: T0 + 3,
+    startTime: T0 + 2,
+    wallTime: T0 + 2,
+    ...extra
+  })
+  const pageRow = (extra: Partial<NetworkRequest> = {}): NetworkRequest => ({
+    id: 'page-1',
+    url: '/api/user',
+    method: 'GET',
+    type: 'fetch',
+    status: 200,
+    timestamp: T0,
+    startTime: 120,
+    endTime: 180,
+    requestBody: 'q=1',
+    responseBody: '{"name":"Ada"}',
+    ...extra
+  })
+  const sent = () =>
+    cap.upstream
+      .filter((u) => u.scope === 'networkRequests')
+      .flatMap((u) => u.data as NetworkRequest[])
+
+  it('folds a page row into the BiDi row listed before it, keeping the driver id and timing', () => {
+    cap.recordNetworkRequests([bidiRow()])
+    cap.process({ networkRequests: [pageRow()] })
+
+    expect(cap.networkRequests).toEqual([
+      { ...bidiRow(), requestBody: 'q=1', responseBody: '{"name":"Ada"}' }
+    ])
+    expect(sent().map((r) => [r.id, r.responseBody])).toEqual([
+      ['bidi-7', undefined],
+      ['bidi-7', '{"name":"Ada"}']
+    ])
+  })
+
+  it('keeps the bodies when BiDi rebuilds its row on the response', () => {
+    cap.recordNetworkRequests([bidiRow()])
+    cap.process({ networkRequests: [pageRow()] })
+    cap.recordNetworkRequests([bidiRow({ status: 200, endTime: T0 + 60 })])
+
+    expect(cap.networkRequests).toHaveLength(1)
+    expect(cap.networkRequests[0]).toMatchObject({
+      id: 'bidi-7',
+      status: 200,
+      responseBody: '{"name":"Ada"}'
+    })
+  })
+
+  it('lists the BiDi row under the page row it arrived after, so neither id is listed twice', () => {
+    cap.process({ networkRequests: [pageRow()] })
+    cap.recordNetworkRequests([bidiRow()])
+    cap.recordNetworkRequests([bidiRow({ status: 200 })])
+
+    expect(cap.networkRequests).toEqual([
+      {
+        ...bidiRow({ status: 200 }),
+        id: 'page-1',
+        requestBody: 'q=1',
+        responseBody: '{"name":"Ada"}'
+      }
+    ])
+    expect(new Set(sent().map((r) => r.id))).toEqual(new Set(['page-1']))
+  })
+
+  it('pairs each call to one URL with its own BiDi row', () => {
+    cap.recordNetworkRequests([
+      bidiRow({ id: 'b1', wallTime: T0 }),
+      bidiRow({ id: 'b2', wallTime: T0 + 500 })
+    ])
+    cap.process({
+      networkRequests: [
+        pageRow({ id: 'p2', timestamp: T0 + 501, responseBody: 'second' }),
+        pageRow({ id: 'p1', timestamp: T0 + 1, responseBody: 'first' })
+      ]
+    })
+
+    expect(cap.networkRequests.map((r) => [r.id, r.responseBody])).toEqual([
+      ['b1', 'first'],
+      ['b2', 'second']
+    ])
+  })
+
+  it('holds a page row while a driver serves, until its driver row takes the bodies under the driver id', () => {
+    cap.process({ networkRequests: [pageRow()] }, { driverServesNetwork: true })
+    expect(cap.networkRequests).toEqual([])
+    cap.recordNetworkRequests([bidiRow()])
+
+    expect(cap.networkRequests).toEqual([
+      { ...bidiRow(), requestBody: 'q=1', responseBody: '{"name":"Ada"}' }
+    ])
+  })
+
+  it('lists a page row alone when no driver serves and no driver row is its twin', () => {
+    cap.recordNetworkRequests([bidiRow({ url: 'https://site.test/api/other' })])
+    cap.process({ networkRequests: [pageRow()] })
+
+    expect(cap.networkRequests.map((r) => r.id)).toEqual(['bidi-7', 'page-1'])
+  })
+})
+
+describe('processTracePayload: order events', () => {
+  it('forwards the order events a drain carries', () => {
+    const capturer = new TestSessionCapturer()
+    const events = [
+      {
+        doc: 1,
+        seq: 1,
+        t: 10,
+        kind: 'answer',
+        method: 'GET',
+        url: '/user',
+        call: 0
+      },
+      {
+        doc: 1,
+        seq: 2,
+        t: 12,
+        kind: 'timer',
+        timer: 3,
+        delay: 150,
+        repeat: false
+      }
+    ]
+    capturer.process({ orderEvents: events })
+    expect(capturer.upstream).toContainEqual({
+      scope: 'orderEvents',
+      data: events
+    })
+  })
+
+  it('sends nothing for a drain without order events', () => {
+    const capturer = new TestSessionCapturer()
+    capturer.process({ orderEvents: [] })
+    capturer.process({})
+    expect(capturer.upstream.some((m) => m.scope === 'orderEvents')).toBe(false)
   })
 })
