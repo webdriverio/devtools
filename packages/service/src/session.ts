@@ -25,22 +25,16 @@ import {
   collectorDrainExpression,
   drainCollectorWithRecovery,
   errorMessage,
-  failedRowFields,
   foldedStartTime,
-  forgetStartedResponse,
-  getRequestType,
-  handleBidiResponseStarted,
   isSessionGoneError,
   loadCollectorSource,
   loadInjectableScript,
   LOG_SOURCES,
-  networkRowId,
   rememberReadValue,
   RetryTracker,
   runningMatcherCall,
   SessionCapturerBase,
-  type SessionCapturerOptions,
-  type StartedResponse
+  type SessionCapturerOptions
 } from '@wdio/devtools-core'
 import { startsBackend } from '@wdio/devtools-shared'
 import type { DevToolsMode, TraceMutation } from '@wdio/devtools-shared'
@@ -78,7 +72,7 @@ export class SessionCapturer extends SessionCapturerBase {
   /** Whether BiDi has delivered at least one network event. `browser.isBidi`
    *  says a session advertised BiDi; Appium's shim advertises it and sends
    *  nothing, so only a delivered event makes BiDi the network source. */
-  #bidiNetworkObserved = false
+  bidiNetworkObserved = false
   /** Session start wall time for trace event timestamps. */
   readonly startWallTime = Date.now()
   /** Last find-element selector — carried forward to the next element command. */
@@ -101,9 +95,6 @@ export class SessionCapturer extends SessionCapturerBase {
   })
   /** The selector each open wait was issued with, restored when it ends: what its condition located is not the test's. */
   #waitSelectors = new Map<number, string | undefined>()
-  /** The row of each request hop still waiting for its answer, by `networkRowId`. */
-  #pendingNetworkRequests = new Map<string, NetworkRequest>()
-  #startedResponses = new Map<string, StartedResponse>()
 
   constructor(devtoolsOptions: SessionCapturerOptions = {}) {
     super(devtoolsOptions)
@@ -648,7 +639,7 @@ export class SessionCapturer extends SessionCapturerBase {
         this.#replacedDocumentInLastDrain = true
       }
       this.processTracePayload(payload as Record<string, unknown>, {
-        driverServesNetwork: this.#bidiNetworkObserved
+        driverServesNetwork: this.bidiNetworkObserved
       })
     } catch (err) {
       log.error(`Failed to capture trace: ${errorMessage(err)}`)
@@ -742,149 +733,5 @@ export class SessionCapturer extends SessionCapturerBase {
     }
     this.consoleLogs.push(entry)
     this.sendUpstream('consoleLogs', [entry])
-  }
-
-  handleNetworkRequestStarted(event: {
-    request: {
-      request: string
-      url: string
-      method: string
-      headers?: {
-        name: string
-        value: { type?: string; value?: string } | string
-      }[]
-    }
-    /** Which redirect hop this sends; 0 or absent for the request itself. */
-    redirectCount?: number
-    timestamp: number
-  }) {
-    try {
-      this.#bidiNetworkObserved = true
-      const { request, timestamp } = event
-      const rowId = networkRowId(request.request, event.redirectCount)
-      // Listed when sent, so a request the test outlives stays in the trace with no response.
-      const row: NetworkRequest = {
-        // Each hop of a redirect chain is a row of its own, even when it is sent in the same millisecond.
-        id: `${timestamp}-${rowId}`,
-        url: request.url,
-        method: request.method,
-        type: getRequestType(request.url),
-        timestamp,
-        startTime: performance.now(),
-        wallTime: timestamp,
-        requestHeaders: this.#flattenBidiHeaders(request.headers)
-      }
-      // Kept unmarked: the browser can still refuse a replayed answer.
-      this.#pendingNetworkRequests.set(rowId, row)
-      this.recordNetworkRequests([this.replayedRequests.mark(rowId, row)])
-    } catch (err) {
-      log.error(`handleNetworkRequestStarted error: ${err}`)
-    }
-  }
-
-  #flattenBidiHeaders(
-    headers:
-      | {
-          name: string
-          value: { type?: string; value?: string } | string
-        }[]
-      | undefined
-  ): Record<string, string> {
-    const out: Record<string, string> = {}
-    if (!headers) {
-      return out
-    }
-    for (const h of headers) {
-      const name = typeof h.name === 'string' ? h.name.toLowerCase() : ''
-      const value =
-        typeof h.value === 'string'
-          ? h.value
-          : typeof h.value === 'object' && h.value?.value
-            ? h.value.value
-            : ''
-      if (name) {
-        out[name] = value
-      }
-    }
-    return out
-  }
-
-  handleNetworkResponseCompleted(event: {
-    request: { request: string }
-    /** Which redirect hop this answers; 0 or absent for the request itself. */
-    redirectCount?: number
-    response: {
-      status?: number
-      statusText?: string
-      headers?: {
-        name: string
-        value: { type?: string; value?: string } | string
-      }[]
-      bytesReceived?: number
-    }
-    timestamp: number
-  }) {
-    // A finished hop can no longer fail, so its started answer is not needed.
-    forgetStartedResponse(event, this.#startedResponses)
-    try {
-      const { request, response } = event
-      const rowId = networkRowId(request.request, event.redirectCount)
-      const sent = this.#pendingNetworkRequests.get(rowId)
-      if (!sent) {
-        return
-      }
-      this.#pendingNetworkRequests.delete(rowId)
-      const responseHeaders = this.#flattenBidiHeaders(response.headers)
-      // A response with no body type (a redirect, a 204, a CORS preflight) is
-      // still a request the page made, so it is typed by its URL instead.
-      const declared = responseHeaders['content-type']?.trim()
-      const contentType = declared && declared !== '-' ? declared : undefined
-      const endTime = performance.now()
-      const networkRequest = this.replayedRequests.mark(rowId, {
-        ...sent,
-        status: response.status,
-        statusText: response.statusText,
-        type: getRequestType(sent.url, contentType),
-        endTime,
-        time: endTime - sent.startTime,
-        responseHeaders,
-        size: response.bytesReceived
-      })
-      this.recordNetworkRequests([networkRequest])
-      return networkRequest
-    } catch (err) {
-      log.error(`handleNetworkResponseCompleted error: ${err}`)
-      return undefined
-    }
-  }
-
-  handleNetworkResponseStarted(event: unknown) {
-    handleBidiResponseStarted(event, this.#startedResponses, (level, message) =>
-      log[level](message)
-    )
-  }
-
-  handleNetworkFetchError(event: {
-    request: { request: string }
-    redirectCount?: number
-    errorText?: string
-  }) {
-    const rowId = networkRowId(event.request.request, event.redirectCount)
-    const answered = this.#startedResponses.get(rowId)
-    this.#startedResponses.delete(rowId)
-    const sent = this.#pendingNetworkRequests.get(rowId)
-    if (sent) {
-      // Closed rather than left open, so the trace viewer shows the failed request.
-      this.#pendingNetworkRequests.delete(rowId)
-      const endTime = performance.now()
-      const networkRequest = this.replayedRequests.mark(rowId, {
-        ...sent,
-        type: 'other',
-        ...failedRowFields(sent.url, event.errorText ?? 'Failed', answered),
-        endTime,
-        time: endTime - sent.startTime
-      })
-      this.recordNetworkRequests([networkRequest])
-    }
   }
 }

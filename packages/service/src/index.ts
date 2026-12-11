@@ -74,7 +74,7 @@ import {
 import { ScreencastLifecycle } from './screencast-lifecycle.js'
 import {
   attachBidiListeners,
-  restartPageBodies,
+  restartBidiCapture,
   subscribeResponseStarted
 } from './bidi-listeners.js'
 import { wdioInterceptTransport } from './network-replay.js'
@@ -1293,7 +1293,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
       await subscribeResponseStarted(this.#browser)
     }
     await this.#nativeNetwork?.start(this.#browser)
-    await restartPageBodies(this.#browser)
+    await restartBidiCapture(this.#browser)
     if (this.#browser) {
       await this.#armReplay(this.#browser, this.#sessionCapturer)
     }

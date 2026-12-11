@@ -1,8 +1,13 @@
 import { describe, it, expect, vi } from 'vitest'
+import { BidiNetworkEvents, buildBidiSinks } from '@wdio/devtools-core'
 import { SessionCapturer } from '../src/session.js'
 
 vi.mock('ws')
 vi.mock('node:fs/promises')
+
+/** What the BiDi listeners feed: core's rows, landing in this capturer. */
+const networkOf = (capturer: SessionCapturer) =>
+  new BidiNetworkEvents(buildBidiSinks(capturer), () => {})
 
 const sent = (
   id: string,
@@ -23,11 +28,12 @@ const completed = (id: string, redirectCount = 0) => ({
 describe('SessionCapturer: a replayed rerun', () => {
   it('marks the row of a request answered from the recording, and no other', () => {
     const capturer = new SessionCapturer()
+    const network = networkOf(capturer)
     capturer.replayedRequests.answering('API')
-    capturer.handleNetworkRequestStarted(sent('API'))
-    capturer.handleNetworkResponseCompleted(completed('API'))
-    capturer.handleNetworkRequestStarted(sent('PAGE', 'https://randomuser.me/'))
-    capturer.handleNetworkResponseCompleted(completed('PAGE'))
+    network.requestSent(sent('API'))
+    network.responseCompleted(completed('API'))
+    network.requestSent(sent('PAGE', 'https://randomuser.me/'))
+    network.responseCompleted(completed('PAGE'))
     expect(
       capturer.networkRequests.map((row) => [row.url, row.replayed ?? false])
     ).toEqual([
@@ -38,13 +44,12 @@ describe('SessionCapturer: a replayed rerun', () => {
 
   it('marks a redirect hop by its own hop, not by the request it continues', () => {
     const capturer = new SessionCapturer()
+    const network = networkOf(capturer)
     capturer.replayedRequests.answering('R#1')
-    capturer.handleNetworkRequestStarted(sent('R'))
-    capturer.handleNetworkResponseCompleted(completed('R', 0))
-    capturer.handleNetworkRequestStarted(
-      sent('R', 'https://randomuser.me/next', 1)
-    )
-    capturer.handleNetworkResponseCompleted(completed('R', 1))
+    network.requestSent(sent('R'))
+    network.responseCompleted(completed('R', 0))
+    network.requestSent(sent('R', 'https://randomuser.me/next', 1))
+    network.responseCompleted(completed('R', 1))
     expect(capturer.networkRequests.map((row) => row.replayed)).toEqual([
       undefined,
       true
@@ -53,9 +58,10 @@ describe('SessionCapturer: a replayed rerun', () => {
 
   it('marks a replayed request the browser then gave up on', () => {
     const capturer = new SessionCapturer()
+    const network = networkOf(capturer)
     capturer.replayedRequests.answering('API')
-    capturer.handleNetworkRequestStarted(sent('API'))
-    capturer.handleNetworkFetchError({
+    network.requestSent(sent('API'))
+    network.fetchError({
       request: { request: 'API' },
       errorText: 'net::ERR_ABORTED'
     })

@@ -1,8 +1,13 @@
 import { describe, it, expect, vi } from 'vitest'
+import { BidiNetworkEvents, buildBidiSinks } from '@wdio/devtools-core'
 import { SessionCapturer } from '../src/session.js'
 
 vi.mock('ws')
 vi.mock('node:fs/promises')
+
+/** What the BiDi listeners feed: core's rows, landing in this capturer. */
+const networkOf = (capturer: SessionCapturer) =>
+  new BidiNetworkEvents(buildBidiSinks(capturer), () => {})
 
 const scriptRequest = {
   request: {
@@ -29,10 +34,11 @@ const scriptNotFound = {
 describe('SessionCapturer: a request answered and then given up on', () => {
   it('records a 404 script Chrome stopped loading as 404', () => {
     const capturer = new SessionCapturer()
+    const network = networkOf(capturer)
     // Chrome 158 delivered responseStarted before the request's beforeRequestSent.
-    capturer.handleNetworkResponseStarted(scriptNotFound)
-    capturer.handleNetworkRequestStarted(scriptRequest as any)
-    capturer.handleNetworkFetchError({
+    network.responseStarted(scriptNotFound)
+    network.requestSent(scriptRequest)
+    network.fetchError({
       request: { request: 'S1' },
       errorText: 'net::ERR_ABORTED'
     })
@@ -47,8 +53,9 @@ describe('SessionCapturer: a request answered and then given up on', () => {
 
   it('keeps a slow download’s answer while hundreds of other responses finish', () => {
     const capturer = new SessionCapturer()
-    capturer.handleNetworkRequestStarted(scriptRequest as any)
-    capturer.handleNetworkResponseStarted({
+    const network = networkOf(capturer)
+    network.requestSent(scriptRequest)
+    network.responseStarted({
       request: { request: 'S1' },
       response: { status: 200, statusText: 'OK', headers: [] }
     })
@@ -58,10 +65,10 @@ describe('SessionCapturer: a request answered and then given up on', () => {
         response: { status: 200, headers: [] },
         timestamp: 3
       }
-      capturer.handleNetworkResponseStarted(done)
-      capturer.handleNetworkResponseCompleted(done)
+      network.responseStarted(done)
+      network.responseCompleted(done)
     }
-    capturer.handleNetworkFetchError({
+    network.fetchError({
       request: { request: 'S1' },
       errorText: 'net::ERR_ABORTED'
     })
@@ -73,17 +80,18 @@ describe('SessionCapturer: a request answered and then given up on', () => {
     })
   })
 
-  it('records a request blocked before any answer as status 0', () => {
+  it('records a request blocked before any answer as status 0, typed by its URL', () => {
     const capturer = new SessionCapturer()
-    capturer.handleNetworkRequestStarted(scriptRequest as any)
-    capturer.handleNetworkFetchError({
+    const network = networkOf(capturer)
+    network.requestSent(scriptRequest)
+    network.fetchError({
       request: { request: 'S1' },
       errorText: 'net::ERR_BLOCKED_BY_CLIENT'
     })
     expect(capturer.networkRequests[0]).toMatchObject({
       status: 0,
       statusText: 'net::ERR_BLOCKED_BY_CLIENT',
-      type: 'other'
+      type: 'script'
     })
   })
 })

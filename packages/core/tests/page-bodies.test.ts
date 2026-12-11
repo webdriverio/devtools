@@ -166,7 +166,7 @@ describe('PageBodies', () => {
     }
   })
 
-  it('finds a redirect hop by its row id in core-kept rows', async () => {
+  it('finds a redirect hop by its row id in core-kept rows, and leaves its HTML out of them', async () => {
     const cmds = commands()
     const bodies = new PageBodies()
     await bodies.start(cmds, () => {})
@@ -178,7 +178,8 @@ describe('PageBodies', () => {
     expect(cmds.getData).toHaveBeenCalledWith(
       expect.objectContaining({ request: 'R1' })
     )
-    expect(rows.get('R1#1')?.responseBody).toBe('<h1>Login</h1>')
+    expect(rows.get('R1#1')).toMatchObject({ navigation: 'nav-1' })
+    expect(rows.get('R1#1')?.responseBody).toBeUndefined()
     expect(replace).toHaveBeenCalledWith(
       'R1#1',
       expect.objectContaining({ responseBody: '<h1>Login</h1>' })
