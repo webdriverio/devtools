@@ -63,13 +63,26 @@ describe('LiveFollow', () => {
 
   it('keeps a selection made before the run captured anything, until the next run', () => {
     const follow = new LiveFollow()
-    follow.observe([], true)
+    const empty: unknown[] = []
+    follow.observe(empty, true)
     follow.stop()
-    follow.observe([], true)
+    follow.observe(empty, true)
     const doc = { run: 1 }
     follow.observe([doc], true)
     expect(follow.following).toBe(false)
     expect(follow.next([doc, 'a'], frame)).toBeUndefined()
+    follow.observe([], true)
+    follow.observe([{ run: 2 }], true)
+    expect(follow.following).toBe(true)
+  })
+
+  it('unpins at the next run even when the pinned run captured nothing', () => {
+    const follow = new LiveFollow()
+    const firstRun: unknown[] = []
+    follow.observe(firstRun, true)
+    follow.stop()
+    follow.observe(firstRun, true)
+    // The next run starts with a new empty list.
     follow.observe([], true)
     follow.observe([{ run: 2 }], true)
     expect(follow.following).toBe(true)

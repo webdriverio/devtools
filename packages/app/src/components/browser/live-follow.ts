@@ -17,8 +17,9 @@ export class LiveFollow {
   #watching = false
   /** A row or mutation was selected in this run, even before its first capture: nothing follows until the next run. */
   #pinned = false
-  /** The list held mutations when last observed: emptying it is a new run starting. */
-  #hadList = false
+  /** The empty list last observed. The dashboard starts every run with a new empty list, so a different one is a run
+   *  starting, whether or not the last run captured anything. */
+  #lastEmpty: unknown
   /** Index of the last mutation applied into `#target`. */
   #through = -1
   /** The list's first mutation: a different one means a new run's list. */
@@ -34,14 +35,13 @@ export class LiveFollow {
   /** Notes the list before it renders: an empty one arms following, a new run's list starts it when armed and `live`. */
   observe(mutations: readonly unknown[], live: boolean): void {
     if (!mutations.length) {
-      if (this.#hadList) {
+      if (mutations !== this.#lastEmpty) {
+        this.#lastEmpty = mutations
         this.#pinned = false
       }
-      this.#hadList = false
       this.#watching = !this.#pinned
       return
     }
-    this.#hadList = true
     if (mutations[0] !== this.#first) {
       this.#first = mutations[0]
       this.#on = this.#watching && live
