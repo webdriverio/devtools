@@ -8,13 +8,36 @@ the page's order. A poll inside a wait only lets the replay release what the pag
 from __future__ import annotations
 
 import logging
+import weakref
 from typing import Any, Callable, Dict, Optional
 
 from . import network_replay
-from .constants import EXECUTE_SCRIPT_COMMANDS, LOGGER_NAME
+from .constants import EXECUTE_SCRIPT_COMMANDS, FIND_COMMANDS, LOGGER_NAME
 from .order_recording import marks_command, read_order_mark, records_order
 
 _log = logging.getLogger(LOGGER_NAME)
+
+#: Each driver's implicit wait in ms, from its ``setTimeouts`` commands: a find under one blocks inside the browser.
+_implicit_ms: "weakref.WeakKeyDictionary[Any, float]" = weakref.WeakKeyDictionary()
+
+
+def note_timeouts(driver: Any, command: str, params: Any) -> None:
+    """Keeps the implicit wait a ``setTimeouts`` command sets."""
+    if command == "setTimeouts" and isinstance(params, dict) and isinstance(params.get("implicit"), (int, float)):
+        try:
+            _implicit_ms[driver] = params["implicit"]
+        except TypeError:  # not weak-referenceable: its finds are treated as not waiting
+            pass
+
+
+def _blocks_in_browser(driver: Any, command: str) -> bool:
+    """A command that waits inside the browser for something the replay would release only after it."""
+    if command in EXECUTE_SCRIPT_COMMANDS:
+        return True
+    try:
+        return command in FIND_COMMANDS and _implicit_ms.get(driver, 0) > 0
+    except TypeError:
+        return False
 
 
 def before_command(
@@ -31,6 +54,8 @@ def before_command(
                 ordered.while_waiting()
             else:
                 ordered.before_command(command)
+                if _blocks_in_browser(driver, command):
+                    ordered.release_ready_in_window()
             if command in EXECUTE_SCRIPT_COMMANDS:
                 # The test's script, polled in a wait or not, may wait on a request of its own, which no later command
                 # can release while it runs.

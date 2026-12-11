@@ -118,6 +118,16 @@ class HooksTest(unittest.TestCase):
         ordered.while_waiting.assert_called_once_with()
         self.assertEqual(ordered.pass_through.call_args_list, [mock.call(True), mock.call(False)])
 
+    def test_a_command_that_blocks_in_the_browser_gets_what_is_ready_first(self):
+        ordered = mock.Mock()
+        with mock.patch.object(order_hooks.network_replay, "ordered_replay", return_value=ordered):
+            order_hooks.before_command(self.driver, "findElement", False, self.run_script, has_page=True)
+            ordered.release_ready_in_window.assert_not_called()
+            order_hooks.note_timeouts(self.driver, "setTimeouts", {"implicit": 5000})
+            order_hooks.before_command(self.driver, "findElement", False, self.run_script, has_page=True)
+            order_hooks.before_command(self.driver, "w3cExecuteScriptAsync", False, self.run_script, has_page=True)
+        self.assertEqual(ordered.release_ready_in_window.call_count, 2)
+
     def test_a_browser_the_replay_does_not_follow_releases_nothing(self):
         ordered = mock.Mock()
         ordered.follows.return_value = False

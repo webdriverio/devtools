@@ -1346,6 +1346,7 @@ def install(
         target = element_locators.selector_for_command(driver_command, params)
         poll = wait_tracking.poll_of(driver_command, params, target)
         _note_typed_input(self, capturer, orig_execute, driver_command, params)
+        order_hooks.note_timeouts(self, driver_command, params)
         page_seq = _order_place(self, driver_command, poll, entry)
         # After the ordered replay's release, as the command started after what preceded it in the recorded run.
         start = now_ms()

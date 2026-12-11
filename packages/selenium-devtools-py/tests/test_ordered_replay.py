@@ -102,6 +102,22 @@ class SchedulerTest(unittest.TestCase):
         self.assertTrue(ordered.arm_page(Page(), second))
         self.assertTrue(ordered.follows(second))
 
+    def test_a_blocking_command_gets_its_windows_held_answers_up_to_the_input(self):
+        log = []
+        order = {
+            "events": [EVENT, {**EVENT, "seq": 2, "kind": "input", "input": "click"}],
+            "commands": [{"command": "w3cExecuteScriptAsync", "pageSeq": {"doc": 1000, "seq": 0}},
+                         {"command": "clickElement", "pageSeq": {"doc": 1000, "seq": 2}}],
+        }
+        ordered = ordered_replay.OrderedReplay(order)
+        ordered.arm_page(Page())
+        ordered.hold(self.held(log))
+        ordered.before_command("w3cExecuteScriptAsync")
+        self.assertEqual(log, [])
+        ordered.release_ready_in_window()
+        self.assertEqual(log, ["answer"])
+        self.assertEqual(ordered.released, 1)
+
     def test_after_stop_a_request_is_answered_at_once(self):
         log = []
         ordered = ordered_replay.OrderedReplay(ORDER)
