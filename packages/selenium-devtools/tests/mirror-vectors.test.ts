@@ -1007,6 +1007,7 @@ describe('orderedReplayRelease', () => {
       order: ReplayOrder
       held: [string, string][]
       refusedPage?: boolean
+      notYetHeld?: number[]
       calls: Call[]
       expect: string[][]
     }
@@ -1014,16 +1015,19 @@ describe('orderedReplayRelease', () => {
     it(c.name, async () => {
       const seen: string[] = []
       const ordered = new OrderedReplay(c.order, () => {})
+      // A timer the page does not hold yet: its first `fire` reports it unseen.
+      const notYetHeld = new Set(c.notYetHeld)
       await ordered.armPage({
         async step(step: OrderReplayStep) {
-          if (step.step !== 'expect') {
-            seen.push(`${step.step} ${step.event.seq}`)
+          if (step.step === 'expect') {
+            return { seen: false, settled: true, doc: step.event.doc }
           }
-          return {
-            seen: step.step !== 'expect',
-            settled: true,
-            doc: step.event.doc
-          }
+          const unseen =
+            step.step === 'fire' && notYetHeld.delete(step.event.seq)
+          seen.push(
+            `${step.step} ${step.event.seq}${unseen ? ' not held yet' : ''}`
+          )
+          return { seen: !unseen, settled: true, doc: step.event.doc }
         },
         addPreloadScript: async () => 'preload',
         removePreloadScript: async () => undefined

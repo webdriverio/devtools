@@ -748,12 +748,17 @@ class TestOrderedReplayRelease(unittest.TestCase):
         for case in _cases("orderedReplayRelease"):
             with self.subTest(case["name"]):
                 seen: List[str] = []
+                # A timer the page does not hold yet: its first `fire` reports it unseen.
+                not_yet_held = set(case.get("notYetHeld", []))
 
                 class Page:
                     def step(self, step):
-                        if step["step"] != "expect":
-                            seen.append(f"{step['step']} {step['event']['seq']}")
-                        return {"seen": step["step"] != "expect", "settled": True, "doc": step["event"]["doc"]}
+                        if step["step"] == "expect":
+                            return {"seen": False, "settled": True, "doc": step["event"]["doc"]}
+                        unseen = step["step"] == "fire" and step["event"]["seq"] in not_yet_held
+                        not_yet_held.discard(step["event"]["seq"])
+                        seen.append(f"{step['step']} {step['event']['seq']}{' not held yet' if unseen else ''}")
+                        return {"seen": not unseen, "settled": True, "doc": step["event"]["doc"]}
 
                     def add_preload_script(self, _declaration):
                         return "preload"

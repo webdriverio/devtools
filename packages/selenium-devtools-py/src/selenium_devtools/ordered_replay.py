@@ -200,20 +200,44 @@ class OrderedReplay:
         self._window_end = end = _place(following) if following else (place["doc"], math.inf)
         self._release_through(_place(place), stop_at_input=False)
         if command in INPUT_COMMANDS and self._input_before(end):
-            self._release_held_answers_before(end)
+            self._release_ready_before(end)
 
-    def _release_held_answers_before(self, end: Tuple[float, float]) -> None:
-        """Before a command that sends input. Its place is read before it runs, so an answer that reached the page
-        between that read and its input was recorded after the place but before the input; released here, it stays
-        ahead of the input. Only answers to requests already held qualify: the command cannot have caused those. The
-        first event that is not one (a timer a ``pointerdown`` handler sets, say) ends it, and it and what follows wait
-        for the command, as before. Mirrors core ``#releaseHeldAnswersBefore``."""
+    def _release_ready_before(self, end: Tuple[float, float]) -> None:
+        """Before a command that sends input. Its place is read before it runs, so what reached the page between that
+        read and its input was recorded after the place but before the input; released here, it stays ahead of the
+        input. Only what already exists qualifies, since the command cannot have caused it: an answer whose request is
+        held, a timer or frame the page holds. The first event that does not exist yet (a timer a ``pointerdown``
+        handler sets, say) ends it, and it and what follows wait for the command, as before. Mirrors core
+        ``#releaseReadyBefore``."""
         while self._next < len(self._events):
             event = self._events[self._next]
-            if _place(event) > end or not _is_answer(event) or not self._is_held(event):
+            if _place(event) > end or event.get("kind") == "input":
                 return
-            self._next += 1
-            self._release(event)
+            if _is_answer(event):
+                if not self._is_held(event):
+                    return
+                self._next += 1
+                self._release(event)
+            elif self._fired_if_held(event):
+                self._next += 1
+                self.released += 1
+            else:
+                return
+
+    def _fired_if_held(self, event: Dict[str, Any]) -> bool:
+        """Fires a timer or frame the page already holds; False, with nothing skipped, when it does not hold it yet."""
+        page = self._page
+        doc = self._page_doc_of(page, event) if page is not None else _LEFT
+        if page is None or isinstance(doc, str):
+            return False
+        result = page.step({"step": "fire", "event": event, "doc": doc})
+        if result and result["seen"] and not result["settled"]:
+            self._log.warning(
+                "ordered replay: %s still had handlers reading a body after %g s; the next event is released anyway",
+                describe_event(event),
+                ORDER_REPLAY_SETTLE_S,
+            )
+        return bool(result and result["seen"] is True)
 
     def _is_held(self, event: Dict[str, Any]) -> bool:
         """Whether the request an answer goes to is already held, without taking it (``_held_now``)."""
