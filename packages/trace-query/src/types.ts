@@ -166,7 +166,10 @@ export interface TraceSummary {
     actions: number
     failedActions: number
     failedSteps: number
+    /** Error-level lines the page logged. */
     consoleErrors: number
+    /** Error-level lines from the test runner's own output, such as its failure report; listed by `traceConsole`, not `traceErrors`. */
+    testOutputErrors: number
     failedRequests: number
   }
   /** The first failed action, else the first step that failed on its own; in a trace that did not fail, the first console error or failed request. */
