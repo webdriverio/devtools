@@ -7,7 +7,7 @@ paths:
 
 # Examples smoke job
 
-Scope: the `examples-smoke` job in `ci.yml`, which runs one desktop example per adapter plus WDIO Cucumber (both features, `DEVTOOLS_SPECS=all`) in trace mode against the fixture site and checks the rows and byte budget of the zips. It does not check rendering. It runs with `DEVTOOLS_CAPTURE_TIMING=1`, and the `examples-smoke` artifact keeps each example's `capture-timing-*.ndjson` under `capture-timing/` beside its zips.
+Scope: the `examples-smoke` job in `ci.yml`, which runs one desktop example per adapter plus WDIO Cucumber (both features, `DEVTOOLS_SPECS=all`) and WDIO multiremote in trace mode against the fixture site and checks the rows and byte budget of the zips. It does not check rendering. It runs with `DEVTOOLS_CAPTURE_TIMING=1`, and the `examples-smoke` artifact keeps each example's `capture-timing-*.ndjson` under `capture-timing/` beside its zips.
 
 ## Rules
 

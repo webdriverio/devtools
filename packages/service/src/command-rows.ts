@@ -79,8 +79,7 @@ export function openIfPageChange(
 }
 
 /** In an ordered replay, releases what the recording's page saw before this command; when recording order, notes
- *  where a top-level command falls in its page's order. Undefined when neither applies, so the hook stays
- *  synchronous: a hook that settles even a tick later widens the window in which WDIO drops other hooks. */
+ *  where a top-level command falls in its page's order. Undefined when neither applies, so the hook adds no await. */
 export function placeInOrder(
   rows: Pick<CommandRows, 'capturer' | 'stack'>,
   replay: OrderedReplayHooks,

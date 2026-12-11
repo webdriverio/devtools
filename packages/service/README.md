@@ -270,6 +270,10 @@ Appium 3 only: appium-interceptor 1.0.x declares a peer of `appium@^3.0.1`, so o
 
 The plugin supports Android. For HTTPS traffic the app has to trust the certificate the plugin installs on the device, which a release build usually does not (see Android's network security configuration).
 
+## Multiremote
+
+With a `multiremote` capabilities object, each instance records on its own. Trace mode writes one trace per instance, named `trace-<instanceName>-<sessionId>`; the dashboard's session selector, labelled by instance name, switches commands, network, console and DOM between instances. Reruns work but always start new browsers: a multiremote run keeps no session for warm reruns. Known gap: in live mode, per-test exports and preserved runs mix the instances' rows, and the run metadata is the last instance's.
+
 ## Reference
 
 ```ts

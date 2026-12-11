@@ -1,6 +1,6 @@
 import { browser } from '@wdio/globals'
 
-const BASE_URL = (
+export const BASE_URL = (
   process.env.DEVTOOLS_EXAMPLE_BASE_URL || 'https://the-internet.herokuapp.com'
 ).replace(/\/+$/, '')
 

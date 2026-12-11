@@ -26,6 +26,18 @@ Accepted residual: a navigation that has not committed when the anchor is read s
 - An element wait's first hook fires with no arguments, before the wait has issued anything. It is skipped by argument, not by stack.
 - Commands the service issues from its own hooks are told apart by `AsyncLocalStorage` (`runAsServiceWork`), not by stack, because a wait's polls carry no spec frame.
 
+### Multiremote
+
+- WDIO calls `before()` once with the multiremote browser; command and reload hooks fire once per instance. `before()` builds one `SessionRecorder` per name in `browser.instances` (`browser.getInstance(name)`; `browser[name]` does not exist) and assigns each instance's `options.beforeCommand`/`afterCommand`/`onReload` a new array: the shared hooks (the user's and other services') followed by a closure bound to its recorder (`multiremote.ts` `routeInstanceHooks`). The shared array is never mutated, since every instance holds the same reference. The service's own bound command and reload hooks return early in a multiremote run, so each command lands only on the recorder of the instance that ran it.
+  The arrays are new because before the swap every instance holds the same array: pushing into it, or replacing an entry, would route every instance's commands to one recorder.
+- The first instance's capturer is the primary: it owns the worker socket and the console/stdout patch. The rest are built with `upstream` and send through it, each stamping its own `sessionId` on session frames. Worker-level frames (suites, the config file) and the plain-value `expect` and node:assert rows go through the primary.
+- Only multiremote capturers carry a session id, so single-browser frames match a pre-multiremote run. The tag stays the instance's first session id across `reloadSession`, keeping the app's per-instance bucket stable. Metadata carries `instanceName`, a session trace is `trace-<instanceName>-<sessionId>.zip`, and a per-test trace folder adds the instance name after the browser (core `buildTestSliceFolder`).
+- Known gap: plain-value `expect` and node:assert rows land on the primary session whichever instance the spec was driving.
+- expect-webdriverio passes no subject to `beforeAssertion`/`afterAssertion` (only `{matcherName, expectedValue, options, result}`), so every recorder arms the matcher, and at `afterAssertion` only the recorders whose routed command hooks saw a spec command since the outermost `beforeAssertion` (`SessionRecorder.assertionRanCommand`) write the row; the rest discard it. A matcher that ran no command (a value matcher) is written on the primary.
+  Residual: matchers on two instances that overlap in time (`Promise.all` of two `expect`s) share one depth-counted window, so both sessions write the outer matcher's row and the inner one's is lost, as with overlapping matchers on one browser. A matcher that hard-throws never reaches `afterAssertion`, so its pending row is synthesized at test end on every recorder.
+- Known gap: every recorder's `devtools-artifacts-<sessionId>.json` lists all instances' artifacts, because shared `TraceArtifact` records no session id.
+- Known gap: the backend's `baselineStore` `ActiveRun` is flat, so in live mode per-test exports and preserved runs mix both instances' rows. Warm reruns stay single-browser: the launcher registers none for a multiremote capability.
+
 ## Known debt
 
 - **The per-test `screenshot` and `video` options live on WDIO `ServiceOptions` only.** Putting them on `BaseDevToolsOptions` made them appear available in Selenium and Nightwatch and broke those adapters' `Required<>` option types.
@@ -38,7 +50,8 @@ Accepted residual: a navigation that has not committed when the anchor is read s
 
 Caps are eslint `warn`, not a CI gate.
 
-- `packages/service/src/index.ts` keeps test- and worker-level state and delegates per-session work to `SessionRecorder` (`session-recorder.ts`, 498 logic lines). The recorder composes `ActionFrames` (`action-frames.ts`), `command-rows.ts`, `session-start.ts` and `test-artifacts.ts`.- `packages/service/src/session.ts` is over the cap (673 lines by eslint's max-lines, 173 over 500).
+- `packages/service/src/index.ts` keeps test- and worker-level state and delegates per-session work to `SessionRecorder` (`session-recorder.ts`, 532 lines by eslint's max-lines, 32 over 500). The recorder composes `ActionFrames` (`action-frames.ts`), `command-rows.ts`, `session-start.ts` and `test-artifacts.ts`.
+- `packages/service/src/session.ts` is over the cap (702 lines by eslint's max-lines, 202 over 500).
 
 ## Test coverage gaps
 

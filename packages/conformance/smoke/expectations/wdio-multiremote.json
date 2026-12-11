@@ -1,0 +1,42 @@
+{
+  "example": "wdio-multiremote",
+  "runFails": false,
+  "sourceFiles": [
+    "examples/wdio/mocha/multiremote/multiremote.e2e.ts",
+    "examples/wdio/pageobjects/page.ts"
+  ],
+  "traceBudget": {
+    "maxBytes": 334000,
+    "measuredBytes": 267381,
+    "measuredIn": "local run 2026-12-11, after per-instance assertion attribution"
+  },
+  "tests": [
+    {
+      "test": "drives each instance on its own",
+      "rows": [
+        "Page.navigate",
+        "Page.navigate",
+        "Element.fill",
+        "Element.fill",
+        "Element.fill",
+        "Element.fill",
+        "Element.click",
+        "Element.click",
+        "Assert.toHaveText",
+        "Assert.toHaveText"
+      ],
+      "error": false
+    },
+    {
+      "test": "drives both instances through the top-level browser",
+      "rows": [
+        "Page.navigate",
+        "Page.navigate",
+        "Page.getTitle",
+        "Page.getTitle",
+        "Assert.toHaveLength"
+      ],
+      "error": false
+    }
+  ]
+}

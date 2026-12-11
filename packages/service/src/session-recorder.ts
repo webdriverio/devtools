@@ -62,8 +62,11 @@ import {
 import { ActionFrames } from './action-frames.js'
 import { enterCommand, placeInOrder, type CommandRows } from './command-rows.js'
 import { emitTestArtifacts } from './test-artifacts.js'
+import type { SessionIdentity } from './multiremote.js'
 
 const log = logger('@wdio/devtools-service')
+
+type CommandHook = (...args: never[]) => unknown
 
 /** What a recorder reads from the worker-level service: test identity, the run's ledgers and its options. */
 export interface RecorderContext {
@@ -84,9 +87,12 @@ export class SessionRecorder {
   readonly #options: ServiceOptions
   #sessionCapturer: SessionCapturer
   #browser?: WebdriverIO.Browser
+  #instanceName?: string
   #frames: ActionFrames
   #nativeNetwork?: InterceptedNetwork
   #assertionTracker: AssertionTracker
+  /** Whether a spec command ran on this session since the outermost open matcher began. */
+  #assertionRanCommand = false
   #screencast: ScreencastLifecycle
   #slices: TraceSliceTracker
   #orderedReplay = new OrderedReplayHooks()
@@ -114,9 +120,8 @@ export class SessionRecorder {
   constructor(ctx: RecorderContext) {
     this.#ctx = ctx
     this.#options = ctx.options
-    this.#sessionCapturer = new SessionCapturer({
-      captureOutput: observesPage(ctx.options.mode)
-    })
+    // open() replaces it; patching here would leave a console patch no one restores.
+    this.#sessionCapturer = new SessionCapturer({ captureOutput: false })
     this.#frames = new ActionFrames({
       options: this.#options,
       getBrowser: () => this.#browser,
@@ -173,6 +178,10 @@ export class SessionRecorder {
       actionSnapshots: this.#frames.snapshots,
       screencastFrames: this.#screencast.filmstripFramesForExport(),
       sessionId: browser.sessionId,
+      fileStem: this.#instanceName
+        ? `trace-${this.#instanceName}-${browser.sessionId}`
+        : undefined,
+      instanceName: this.#instanceName,
       capabilities: browser.capabilities,
       testMetadata: this.#ctx.testMetadata,
       attemptInfoAvailable: true,
@@ -194,15 +203,24 @@ export class SessionRecorder {
   }
 
   /** The synchronous half of session start: binds the browser and replaces the placeholder capturer. */
-  open(browser: WebdriverIO.Browser, caps: Capabilities.W3CCapabilities) {
+  open(
+    browser: WebdriverIO.Browser,
+    caps: Capabilities.RequestedStandaloneCapabilities,
+    { instanceName, upstream }: SessionIdentity = {}
+  ) {
     this.#browser = browser
+    this.#instanceName = instanceName
 
     const versionWarning = chrome150InputRegressionWarning(browser.capabilities)
     if (versionWarning) {
       log.warn(versionWarning)
     }
 
-    this.#sessionCapturer = createSessionCapturer(caps, this.#options)
+    // Only multiremote tags frames, so a single-browser run's frames stay as they were and a reload keeps one bucket.
+    this.#sessionCapturer = createSessionCapturer(caps, this.#options, {
+      sessionId: instanceName ? browser.sessionId : undefined,
+      upstream
+    })
     this.#frames.forgetFinalFrame()
     this.#sessionCapturer.traceMode = this.#options.mode ?? 'live'
     this.#sessionCapturer.pageResourceStore.configure(this.#options)
@@ -210,15 +228,18 @@ export class SessionRecorder {
     stampRunnerMetadata(
       this.#sessionCapturer,
       browser,
-      this.#ctx.getCaptureType()
+      this.#ctx.getCaptureType(),
+      instanceName
     )
-    publishConfigFile(this.#sessionCapturer)
+    if (!upstream) {
+      publishConfigFile(this.#sessionCapturer)
+    }
   }
 
   /** The driver half of session start: injection, BiDi, screencast, network and metadata. */
   async start(
     browser: WebdriverIO.Browser,
-    caps: Capabilities.W3CCapabilities
+    caps: Capabilities.RequestedStandaloneCapabilities
   ) {
     /**
      * Block until injection completes BEFORE any test commands.
@@ -293,6 +314,9 @@ export class SessionRecorder {
     matcherName: string
     expectedValue?: unknown
   }): Promise<void> {
+    if (!this.#assertionTracker.matcherPolling) {
+      this.#assertionRanCommand = false
+    }
     this.#assertionTracker.beforeAssertion(params)
     // As service work, so the page calls the release makes are not taken for the matcher's own reads.
     return runAsServiceWork(() =>
@@ -303,6 +327,15 @@ export class SessionRecorder {
   afterAssertion(params: ExpectAssertion): Promise<void> {
     this.#orderedReplay.endAssertion()
     return this.#assertionTracker.afterAssertion(params)
+  }
+
+  get assertionRanCommand(): boolean {
+    return this.#assertionRanCommand
+  }
+
+  discardAssertion(): void {
+    this.#orderedReplay.endAssertion()
+    this.#assertionTracker.discardAssertion()
   }
 
   handleOutcome(error: unknown): Promise<void> {
@@ -358,13 +391,16 @@ export class SessionRecorder {
     return this.#frames.finalize()
   }
 
-  // Not `async`: WDIO skips every command's hooks while any hook is running, so a hook that settles even a tick later
-  // than before widens the window in which a concurrent command's hooks are dropped.
-  beforeCommand(command: string, args: string[]): Promise<void> {
+  // Not `async`: the command's frame is pushed synchronously, before any await, so its afterCommand always finds it.
+  beforeCommand(
+    command: string,
+    args: string[],
+    hook: CommandHook
+  ): Promise<void> {
     const issuedByService = isServiceWork()
     return this.#hooksInFlight.track(
       runAsServiceWork(() =>
-        this.#beforeCommand(command, args, issuedByService)
+        this.#beforeCommand(command, args, hook, issuedByService)
       )
     )
   }
@@ -372,10 +408,14 @@ export class SessionRecorder {
   async #beforeCommand(
     command: string,
     args: string[],
+    hook: CommandHook,
     issuedByService: boolean
   ) {
     if (!this.#browser || isServiceProbe(command)) {
       return
+    }
+    if (!issuedByService && this.#assertionTracker.matcherPolling) {
+      this.#assertionRanCommand = true
     }
     // `url` is the one start-of-recording signal every runner reaches (Mocha,
     // Jasmine, Cucumber, standalone), so the video's start marker hangs off it.
@@ -401,7 +441,7 @@ export class SessionRecorder {
     const topFrame = enterCommand(
       this.#rows(),
       this.#options.mode,
-      SessionRecorder.prototype.beforeCommand,
+      hook,
       command,
       args,
       issuedByService
@@ -561,12 +601,10 @@ export class SessionRecorder {
   }
 
   async cleanup() {
-    if (!this.#browser) {
-      return
+    if (this.#browser) {
+      // Its collector preload too: each new document runs every preload still registered, and the first collector stays.
+      await this.#sessionCapturer.removePreload(this.#browser)
     }
-    // Its collector preload too: each new document runs every preload still registered, and the first collector stays.
-    await this.#sessionCapturer.removePreload(this.#browser)
-    // Clean up console patching
     this.#sessionCapturer.cleanup()
   }
 
@@ -575,7 +613,7 @@ export class SessionRecorder {
    * session (and its CDP connection) is destroyed at this point, so both the
    * page instrumentation and the screencast have to be re-armed for the new one.
    */
-  async onReload(oldSessionId: string, _newSessionId: string) {
+  async onReload(oldSessionId: string) {
     // reloadSession starts a fresh session with no preload script (BiDi preload
     // scripts are per-session), so DOM-mutation capture would silently stop
     // after the first session — every post-reload scenario would replay the

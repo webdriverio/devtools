@@ -29,7 +29,6 @@ import {
   observesPage,
   type TestMetadataMap
 } from '@wdio/devtools-shared'
-import { SevereServiceError } from 'webdriverio'
 import type { Services, Capabilities, Options, Reporters } from '@wdio/types'
 import type { WebDriverCommands } from '@wdio/protocols'
 
@@ -43,6 +42,12 @@ import {
 } from './reused-session.js'
 import { runAsServiceWork } from './command-stack.js'
 import { SessionRecorder } from './session-recorder.js'
+import type { SessionCapturer } from './session.js'
+import {
+  isMultiremoteBrowser,
+  isMultiremoteCapabilities,
+  routeInstanceHooks
+} from './multiremote.js'
 
 export * from './types.js'
 export const launcher = DevToolsAppLauncher
@@ -51,6 +56,12 @@ const log = logger('@wdio/devtools-service')
 
 const DEFAULT_RECORDER_KEY = 'default'
 
+interface OpenedSession {
+  recorder: SessionRecorder
+  instance: WebdriverIO.Browser
+  instanceCaps: Capabilities.RequestedStandaloneCapabilities
+}
+
 export { setupForDevtools } from './standalone.js'
 
 export default class DevToolsHookService implements Services.ServiceInstance {
@@ -58,6 +69,8 @@ export default class DevToolsHookService implements Services.ServiceInstance {
   #options: ServiceOptions
   #resetsReusedSession = false
   #recorders = new Map<string, SessionRecorder>()
+  /** Set before the instances' hooks are swapped; from then on the service's own command and reload hooks are no-ops. */
+  #multiremote = false
 
   constructor(
     serviceOptions: ServiceOptions = {},
@@ -68,21 +81,22 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     this.#options = serviceOptions
     this.#resetsReusedSession = resetsReusedSession(config)
     this.#applyOptions(serviceOptions)
-    this.#recorders.set(
-      DEFAULT_RECORDER_KEY,
-      new SessionRecorder({
-        options: this.#options,
-        testMetadata: this.#testMetadata,
-        attemptTracker: this.#attemptTracker,
-        artifacts: this.#artifacts,
-        getCaptureType: () => this.captureType,
-        getTestUid: () => this.#currentTestUid,
-        getStepUid: () => this.#currentStepUid,
-        getTestStartWallTime: () => this.#currentTestStartWallTime,
-        emitsManifest: () =>
-          this.#options.emitArtifactsManifest ?? this.#allureReporterConfigured
-      })
-    )
+    this.#recorders.set(DEFAULT_RECORDER_KEY, this.#createRecorder())
+  }
+
+  #createRecorder(): SessionRecorder {
+    return new SessionRecorder({
+      options: this.#options,
+      testMetadata: this.#testMetadata,
+      attemptTracker: this.#attemptTracker,
+      artifacts: this.#artifacts,
+      getCaptureType: () => this.captureType,
+      getTestUid: () => this.#currentTestUid,
+      getStepUid: () => this.#currentStepUid,
+      getTestStartWallTime: () => this.#currentTestStartWallTime,
+      emitsManifest: () =>
+        this.#options.emitArtifactsManifest ?? this.#allureReporterConfigured
+    })
   }
 
   /** Applies the masking and redaction options, and warns about any the run's mode ignores. */
@@ -102,8 +116,9 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     }
   }
 
+  /** The first session's recorder; its capturer owns the worker socket, so worker-level frames go through it. */
   get #primary(): SessionRecorder {
-    return this.#recorders.get(DEFAULT_RECORDER_KEY)!
+    return this.#recorders.values().next().value!
   }
 
   /** Runs `fn` on every recorder concurrently; a single recorder's promise is returned as is, so its timing is unchanged. */
@@ -152,13 +167,14 @@ export default class DevToolsHookService implements Services.ServiceInstance {
   async before(
     caps: Capabilities.W3CCapabilities,
     __: string[],
-    browser: WebdriverIO.Browser
+    browser: WebdriverIO.Browser | WebdriverIO.MultiRemoteBrowser
   ) {
     if (this.#resetsReusedSession) {
-      await runAsServiceWork(() => resetReusedSession(browser))
+      await runAsServiceWork(() =>
+        resetReusedSession(browser as WebdriverIO.Browser)
+      )
     }
-    const recorder = this.#primary
-    recorder.open(browser, caps)
+    const sessions = await this.#openSessions(caps, browser)
 
     if (
       this.#options.captureAssertions !== false &&
@@ -171,22 +187,47 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     }
     this.#captureSpecExpect()
 
-    await recorder.start(browser, caps)
+    await Promise.all(
+      sessions.map(({ recorder, instance, instanceCaps }) =>
+        recorder.start(instance, instanceCaps)
+      )
+    )
+  }
+
+  /** One recorder per browser; a multiremote run replaces the default one with a recorder per instance. */
+  async #openSessions(
+    caps: Capabilities.W3CCapabilities,
+    browser: WebdriverIO.Browser | WebdriverIO.MultiRemoteBrowser
+  ): Promise<OpenedSession[]> {
+    if (!isMultiremoteBrowser(browser)) {
+      this.#primary.open(browser, caps)
+      return [
+        { recorder: this.#primary, instance: browser, instanceCaps: caps }
+      ]
+    }
+    this.#multiremote = true
+    await this.#each((recorder) => recorder.cleanup())
+    this.#recorders.clear()
+    let upstream: SessionCapturer | undefined
+    return browser.instances.map((name) => {
+      const instance = browser.getInstance(name)
+      const instanceCaps =
+        (isMultiremoteCapabilities(caps) && caps[name]?.capabilities) ||
+        instance.requestedCapabilities
+      const recorder = this.#createRecorder()
+      this.#recorders.set(name, recorder)
+      recorder.open(instance, instanceCaps, { instanceName: name, upstream })
+      upstream ??= recorder.capturer
+      routeInstanceHooks(instance, recorder)
+      return { recorder, instance, instanceCaps }
+    })
   }
 
   // The method signature is corrected to use W3CCapabilities
   beforeSession(
     config: Options.Testrunner,
-    capabilities: Capabilities.W3CCapabilities
+    _capabilities: Capabilities.W3CCapabilities
   ) {
-    const isMultiRemote =
-      !('browserName' in capabilities) && !('platformName' in capabilities)
-    if (isMultiRemote) {
-      throw new SevereServiceError(
-        'The DevTools hook does not support multiremote yet'
-      )
-    }
-
     if ('reporters' in config) {
       // Detect the Allure reporter (before we append our own) so the artifacts
       // manifest auto-enables for session/spec-scoped Allure attach.
@@ -426,7 +467,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     )
   }
 
-  /** expect-webdriverio matcher hooks — delegated to each recorder's assertion tracker. */
+  /** expect-webdriverio matcher hooks — every recorder arms the matcher; afterAssertion picks which ones write its row. */
   beforeAssertion(params: {
     matcherName: string
     expectedValue?: unknown
@@ -434,8 +475,17 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     return this.#each((recorder) => recorder.beforeAssertion(params))
   }
 
+  /** expect-webdriverio names no subject, so the row goes to the sessions the matcher ran commands on, else to the primary. */
   afterAssertion(params: ExpectAssertion): Promise<void> {
-    return this.#each((recorder) => recorder.afterAssertion(params))
+    const recorders = [...this.#recorders.values()]
+    const ran = recorders.filter((recorder) => recorder.assertionRanCommand)
+    const owners = ran.length > 0 ? ran : [this.#primary]
+    for (const recorder of recorders) {
+      if (!owners.includes(recorder)) {
+        recorder.discardAssertion()
+      }
+    }
+    return this.#each((recorder) => recorder.afterAssertion(params), owners)
   }
 
   private resetStack() {
@@ -447,7 +497,14 @@ export default class DevToolsHookService implements Services.ServiceInstance {
 
   // Not `async`, so the hook settles exactly when the recorder's does.
   beforeCommand(command: string, args: string[]): Promise<void> {
-    return this.#primary.beforeCommand(command, args)
+    if (this.#multiremote) {
+      return Promise.resolve()
+    }
+    return this.#primary.beforeCommand(
+      command,
+      args,
+      DevToolsHookService.prototype.beforeCommand
+    )
   }
 
   afterCommand(
@@ -456,6 +513,9 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     result: unknown,
     error?: Error
   ) {
+    if (this.#multiremote) {
+      return Promise.resolve()
+    }
     return this.#primary.afterCommand(command, args, result, error)
   }
 
@@ -490,7 +550,11 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     }
   }
 
-  async onReload(oldSessionId: string, newSessionId: string) {
-    await this.#primary.onReload(oldSessionId, newSessionId)
+  // WDIO's hook shape; the new id is read off the browser, which reloadSession has already updated.
+  async onReload(oldSessionId: string, _newSessionId: string) {
+    if (this.#multiremote) {
+      return
+    }
+    await this.#primary.onReload(oldSessionId)
   }
 }

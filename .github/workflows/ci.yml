@@ -194,6 +194,9 @@ jobs:
       - name: 🧪 WebdriverIO + Mocha (examples/wdio/mocha)
         if: ${{ !cancelled() && steps.fixture.outcome == 'success' }}
         run: bash .github/scripts/examples-smoke/run-example.sh wdio-mocha pnpm demo:wdio:mocha
+      - name: 🧪 WebdriverIO multiremote (examples/wdio/mocha/multiremote)
+        if: ${{ !cancelled() && steps.fixture.outcome == 'success' }}
+        run: bash .github/scripts/examples-smoke/run-example.sh wdio-multiremote pnpm demo:wdio:multiremote
       # Both features, so the deliberately failing one is in the run.
       - name: 🧪 WebdriverIO + Cucumber (examples/wdio/cucumber)
         if: ${{ !cancelled() && steps.fixture.outcome == 'success' }}

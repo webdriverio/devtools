@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { ScreencastRecorder } from '../src/screencast.js'
+import { isServiceWork } from '../src/command-stack.js'
 
 vi.mock('@wdio/logger', () => {
   const mockLogger = {
@@ -106,6 +107,19 @@ describe('ScreencastRecorder', () => {
     await recorder.stop()
     expect(recorder.isRecording).toBe(false)
     vi.useRealTimers()
+  })
+
+  it('polling: takes each frame as service work, so no matcher counts it as a spec command', async () => {
+    const browser = {
+      getPuppeteer: vi.fn().mockRejectedValue(new Error('No puppeteer')),
+      takeScreenshot: vi.fn(async () => (isServiceWork() ? 'service' : 'spec'))
+    } as any
+
+    const recorder = new ScreencastRecorder()
+    await recorder.start(browser)
+
+    expect(recorder.frames[0].data).toBe('service')
+    await recorder.stop()
   })
 
   it('polling: screenshot failure stops timer, initial failure skips recording', async () => {

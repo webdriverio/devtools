@@ -397,6 +397,15 @@ describe('writeTestSliceTrace / writeSpecTrace output layout', () => {
     await expect(fs.access(written)).resolves.toBeUndefined()
   })
 
+  it('gives each multiremote instance of one browser its own test slice folder', async () => {
+    const a = await writeTestSliceTrace(input({ instanceName: 'a' }))
+    const b = await writeTestSliceTrace(input({ instanceName: 'b' }))
+    expect(path.basename(path.dirname(a))).toMatch(
+      /^login-my-test-firefox-a-[a-z0-9]{1,8}$/
+    )
+    expect(path.dirname(b)).not.toBe(path.dirname(a))
+  })
+
   it('windows a test slice to its own commands and rebases to its start', async () => {
     // Two tests in one session; the second's slice must exclude the first's
     // frames (the reloadSession-desync bug) and rebase to its own start, not

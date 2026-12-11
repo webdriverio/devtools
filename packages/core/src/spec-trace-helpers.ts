@@ -143,7 +143,7 @@ function slugify(text: string): string {
 }
 
 /**
- * Build the per-test output folder name: `<spec>-<title>-<browser>[-retryN]`.
+ * Build the per-test output folder name: `<spec>-<title>-<browser>[-<instance>]-<hash>[-retryN]`.
  * The spec basename is sanitized via {@link sanitizeSpecName}; title and browser
  * are slugified. An empty title falls back to a short hash of `key`, and a
  * `${uid}-retry${n}` key appends a `-retry<N>` suffix so retries don't collide.
@@ -152,7 +152,8 @@ export function buildTestSliceFolder(
   specFile: string,
   testTitle: string | undefined,
   browser: string | undefined,
-  key: string
+  key: string,
+  instanceName?: string
 ): string {
   const specBase = sanitizeSpecName(path.basename(specFile))
   // A short hash of the slice key disambiguates two tests that share a title
@@ -162,9 +163,10 @@ export function buildTestSliceFolder(
   const keyHash = deterministicUid(key).split('-').pop()!.slice(0, 8)
   const titleSlug = slugify(testTitle ?? '') || keyHash
   const browserSlug = slugify(browser ?? '') || 'browser'
+  const instanceSlug = instanceName ? `-${slugify(instanceName)}` : ''
   const retryMatch = key.match(/-retry(\d+)$/)
   const retrySuffix = retryMatch ? `-retry${retryMatch[1]}` : ''
-  return `${specBase}-${titleSlug}-${browserSlug}-${keyHash}${retrySuffix}`
+  return `${specBase}-${titleSlug}-${browserSlug}${instanceSlug}-${keyHash}${retrySuffix}`
 }
 
 // ─── TraceCapturer slice ─────────────────────────────────────────────────────
@@ -378,6 +380,8 @@ export interface WriteSpecTraceInput {
   /** Full session frame buffer; windowed to this slice's wall-clock span. */
   screencastFrames?: readonly ScreencastFrame[]
   sessionId: string
+  /** A multiremote instance's name; keeps two instances of one browser in separate test slice folders. */
+  instanceName?: string
   outputDir: string
   format?: TraceFormat
   /** Full test-metadata map (all specs); filtered to `range.specFile` internally. */
@@ -514,7 +518,8 @@ export async function writeTestSliceTrace(
     input.range.specFile,
     title,
     browserName,
-    input.range.key
+    input.range.key,
+    input.instanceName
   )
   return writeSliceTrace(
     input,

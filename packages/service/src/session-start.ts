@@ -15,6 +15,7 @@ import type { Capabilities } from '@wdio/types'
 import type { GetSnapshotOptions, GetSnapshotResult } from '@wdio/elements'
 
 import { SessionCapturer } from './session.js'
+import type { SessionCapturerOptions } from '@wdio/devtools-core'
 import { attachBidiListeners } from './bidi-listeners.js'
 import { wdioInterceptTransport } from './network-replay.js'
 import { runAsServiceWork } from './command-stack.js'
@@ -27,15 +28,17 @@ import type { ServiceOptions, TraceType } from './types.js'
 const log = logger('@wdio/devtools-service')
 
 export function createSessionCapturer(
-  caps: Capabilities.W3CCapabilities,
-  options: ServiceOptions
+  caps: Capabilities.RequestedStandaloneCapabilities,
+  options: ServiceOptions,
+  link: Pick<SessionCapturerOptions, 'sessionId' | 'upstream'> = {}
 ): SessionCapturer {
-  const wdioCaps = caps as Capabilities.W3CCapabilities & {
+  const wdioCaps = caps as Capabilities.RequestedStandaloneCapabilities & {
     'wdio:devtoolsOptions'?: ServiceOptions
   }
   return new SessionCapturer({
     ...dashboardAddress(wdioCaps['wdio:devtoolsOptions']),
-    captureOutput: observesPage(options.mode)
+    captureOutput: observesPage(options.mode),
+    ...link
   })
 }
 

@@ -239,6 +239,17 @@ export class AssertionTracker {
     await this.#recordFreshRow(entry)
   }
 
+  /** Closes a matcher another session's recorder owns, so this one writes no row for it. */
+  discardAssertion(): void {
+    if (!this.#capturing()) {
+      return
+    }
+    this.#assertionDepth = Math.max(0, this.#assertionDepth - 1)
+    if (this.#assertionDepth === 0) {
+      this.#pendingAssertion = undefined
+    }
+  }
+
   #noteFailure(entry: CommandLog): void {
     const message = entry.error && failureMessageOf(entry.error)
     if (message) {
