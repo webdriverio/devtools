@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { crc32 } from 'node:zlib'
 import { strFromU8, unzipSync } from 'fflate'
 import yazl from 'yazl'
+import { NETWORK_CAPTURE_SOURCE } from '@wdio/devtools-shared'
 
 import type { TraceFormatManifest } from './fixture-manifest.js'
 
@@ -231,6 +232,7 @@ interface HarSnapshot {
   request: { url: string }
   response?: { status?: number }
   _inFlight?: boolean
+  _source?: string
 }
 
 /** The sorted, distinct URLs of the HAR rows that match. */
@@ -275,7 +277,10 @@ function describe(entries: Entries, source: string): TraceFormatManifest {
       failedInTransport: requestUrls(
         requests,
         (snapshot) =>
-          snapshot._inFlight !== true && snapshot.response?.status === 0
+          snapshot._inFlight !== true &&
+          // A Resource Timing row's status 0 stands for a status the browser does not expose.
+          snapshot._source !== NETWORK_CAPTURE_SOURCE.RESOURCE_TIMING &&
+          snapshot.response?.status === 0
       )
     },
     mutations: {

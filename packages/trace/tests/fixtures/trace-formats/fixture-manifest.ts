@@ -16,7 +16,7 @@ export interface TraceFormatManifest {
     urls: string[]
     /** URLs of the rows the writer marked `_inFlight` (#621): no answer had arrived when the zip was written. */
     inFlight: string[]
-    /** URLs of the other rows stored with status 0: requests that failed in transport. */
+    /** URLs of the other rows stored with status 0, Resource Timing rows aside: requests that failed in transport. */
     failedInTransport: string[]
   }
   mutations: { count: number; documentAnchors: number }
