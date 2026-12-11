@@ -19,26 +19,28 @@ export function resolveAssertTarget(args: unknown[]): string | undefined {
   return resolveAssertTargetFromArgs(args, selectorForElement)
 }
 
+/** A captured assertion in selenium's wider `CapturedCommand` shape, with the `fromElement: false` bookkeeping field. */
+export function toCapturedCommand(cmd: CapturedAssert): CapturedCommand {
+  return {
+    ...cmd,
+    // An assert is instantaneous, so its capture timestamp is also its start
+    // — matching what core's own capturedAssertToCommandLog does.
+    startTime: cmd.timestamp,
+    rawResult: undefined,
+    fromElement: false
+  }
+}
+
 /**
- * Selenium-specific wrapper around the core `patchNodeAssert`. Maps each
- * captured assert to selenium's wider `CapturedCommand` shape (adding the
- * `fromElement: false` bookkeeping field) and routes its logger through the
- * adapter's namespace.
+ * Selenium-specific wrapper around the core `patchNodeAssert`, routing its
+ * logger through the adapter's namespace.
  */
 export function patchNodeAssert(
   onCommand: (cmd: CapturedCommand) => void,
   isActive: () => boolean
 ): boolean {
   return patchNodeAssertCore(
-    (cmd: CapturedAssert) =>
-      onCommand({
-        ...cmd,
-        // An assert is instantaneous, so its capture timestamp is also its start
-        // — matching what core's own capturedAssertToCommandLog does.
-        startTime: cmd.timestamp,
-        rawResult: undefined,
-        fromElement: false
-      }),
+    (cmd: CapturedAssert) => onCommand(toCapturedCommand(cmd)),
     (level, message) => log[level](message),
     resolveAssertTarget,
     isActive

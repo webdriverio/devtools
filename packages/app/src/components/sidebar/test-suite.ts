@@ -327,7 +327,7 @@ export class ExplorerTestEntry extends CollapseableEntry {
           ? html`
               <button
                 class="${ACTION_BTN}"
-                title="Preserve current run and rerun for comparison"
+                title="Preserve this failure and rerun it with its recorded network, to compare with it"
                 @click="${(event: Event) => this.#launchEntry(event, 'app-test-preserve-rerun')}"
               >
                 <icon-mdi-bug-play

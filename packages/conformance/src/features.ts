@@ -183,10 +183,7 @@ export const FEATURES = [
     tables: ['readme-trace', 'cross-framework'],
     cells: {
       'devtools-service': covered(`${WDIO}assert-capture.test.ts`),
-      'selenium-devtools': partial(
-        '`node:assert` rows pass and fail; jest-style `expect()` and chai produce no rows at all, and a failing matcher only marks its test failed.',
-        '`node:assert` only'
-      ),
+      'selenium-devtools': covered(`${SELENIUM}expect-capture.test.ts`),
       'nightwatch-devtools': partial(
         "`assert.*`, `verify.*` and `node:assert` rows pass and fail; Nightwatch's `expect` API produces no rows.",
         'no `expect`'
@@ -207,14 +204,22 @@ export const FEATURES = [
         'No test covers `webSocketUrl` being set on the Builder and BiDi attached; check by hand with `pnpm demo:selenium`.',
         'Attached by itself when the session supports BiDi.'
       ),
-      'nightwatch-devtools': partial(
-        'Nightwatch turns it on with `bidi: true` plus `webSocketUrl: true` in the capabilities.',
-        'opt-in'
-      ),
+      'nightwatch-devtools': partial(REASONS.NIGHTWATCH_BIDI_OPT_IN, 'opt-in'),
       'selenium-devtools-py': covered(
         `${PYTHON}test_instrumentation.py`,
         'Attached by itself when the session supports BiDi.'
       )
+    }
+  },
+  {
+    id: 'page-bodies',
+    name: "Page loads' and form submits' HTML in the Network tab (WebDriver BiDi)",
+    tables: ['readme-trace', 'cross-framework'],
+    cells: {
+      'devtools-service': tested([RULES.pageHtmlKept]),
+      'selenium-devtools': tested([RULES.pageHtmlKept]),
+      'nightwatch-devtools': partial(REASONS.NIGHTWATCH_BIDI_OPT_IN, 'opt-in'),
+      'selenium-devtools-py': tested([RULES.pageHtmlKept])
     }
   },
   {
@@ -235,6 +240,12 @@ export const FEATURES = [
     name: 'Transcript + Copy-for-LLM (trace player)',
     tables: ['readme-trace', 'cross-framework'],
     cells: allCovered('packages/trace/tests/trace-transcript.test.ts')
+  },
+  {
+    id: 'agent-trace-queries',
+    name: 'Trace queries for coding agents (`@wdio/mcp` trace tools, `@wdio/devtools-trace-query`)',
+    tables: ['readme-trace', 'cross-framework'],
+    cells: allCovered('packages/trace-query/tests/fixture-queries.test.ts')
   },
   {
     id: 'input-masking',
@@ -258,6 +269,17 @@ export const FEATURES = [
         'A `waitUntil` row holds the commands its condition issued; a `waitForElement*` row has nothing under it, because Nightwatch polls for the element through its own transport rather than `browser`.',
         'no element-wait polls'
       )
+    }
+  },
+  {
+    id: 'running-rows',
+    name: 'Slow commands show while they run',
+    tables: ['readme-dashboard', 'cross-framework'],
+    cells: {
+      'devtools-service': covered(`${WDIO}wait-rows.test.ts`),
+      'selenium-devtools': partial(REASONS.RUNNING_WAITS_ONLY, 'waits only'),
+      'nightwatch-devtools': partial(REASONS.RUNNING_WAITS_ONLY, 'waits only'),
+      'selenium-devtools-py': partial(REASONS.RUNNING_WAITS_ONLY, 'waits only')
     }
   },
   {
@@ -328,6 +350,31 @@ export const FEATURES = [
     name: 'Preserve & Rerun (compare a failed run with its rerun)',
     tables: ['readme-dashboard', 'cross-framework'],
     cells: allCovered('packages/backend/tests/preserve-across-rerun.test.ts')
+  },
+  {
+    id: 'warm-reruns',
+    name: 'Reruns reuse an open browser session',
+    tables: ['readme-dashboard', 'cross-framework'],
+    cells: {
+      'devtools-service': partial(
+        REASONS.WARM_RERUNS_SCOPE,
+        'Mocha and Jasmine'
+      ),
+      'selenium-devtools': unsupported(REASONS.COLD_RERUNS),
+      'nightwatch-devtools': unsupported(REASONS.COLD_RERUNS),
+      'selenium-devtools-py': unsupported(REASONS.COLD_RERUNS)
+    }
+  },
+  {
+    id: 'replay-network',
+    name: 'Replay a failed run with its recorded network responses (WebDriver BiDi)',
+    tables: ['readme-dashboard', 'cross-framework'],
+    cells: {
+      'devtools-service': covered(`${WDIO}network-replay.test.ts`),
+      'selenium-devtools': covered(`${SELENIUM}network-replay.test.ts`),
+      'nightwatch-devtools': covered(`${NIGHTWATCH}sessionRearm.test.ts`),
+      'selenium-devtools-py': covered(`${PYTHON}test_network_replay.py`)
+    }
   },
   {
     id: 'dashboard-window',

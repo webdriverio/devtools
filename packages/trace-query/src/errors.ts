@@ -7,7 +7,7 @@ import {
 import { actionTree } from './action-list.js'
 import { ownFailure, sinceStart } from './actions.js'
 import { pageOf, queryBudgetOf } from './budget.js'
-import { consoleText } from './console-text.js'
+import { consoleText, isPageError } from './console-text.js'
 import {
   ACTION_STATUS,
   MAX_LIST_TEXT_CHARS,
@@ -28,12 +28,13 @@ import type {
   TraceHandle
 } from './types.js'
 
-// A zip's HAR keeps a transport failure's text, when the capture side had one, as the status text of its status 0.
+// A zip's HAR keeps a transport failure's text, when the capture side had one, as the status text of its status 0; the reader returns the browser's reason as `error`.
 function requestMessage(request: NetworkRequest): string {
   if (!request.status) {
-    return request.statusText || 'No response'
+    return request.error || request.statusText || 'No response'
   }
-  return `HTTP ${request.status} ${request.statusText ?? ''}`.trim()
+  const http = `HTTP ${request.status} ${request.statusText ?? ''}`.trim()
+  return request.error ? `${http}, then ${request.error}` : http
 }
 
 function titleOf(state: TraceState, title: string): string {
@@ -136,8 +137,9 @@ export function collectErrors(state: TraceState): TraceError[] {
     ...stepsFailedOnTheirOwn(data, retriedRows(commands)).map((step) =>
       stepError(state, step)
     ),
+    // The runner's own failure output repeats the failed action or step listed above, so only the page's errors are listed.
     ...consoleLogs
-      .filter((log) => log.type === 'error')
+      .filter(isPageError)
       .map((log) => consoleError(state, log, near)),
     ...networkRequests
       .filter(isFailedRequest)

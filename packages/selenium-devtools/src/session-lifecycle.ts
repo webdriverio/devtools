@@ -20,6 +20,8 @@ import {
   recordSpecBoundary as coreRecordSpecBoundary,
   registerCollectorPreload,
   resolveAdapterOutputDir,
+  seleniumInterceptTransport,
+  startNetworkReplay,
   type SpecBoundaryContext,
   type SpecRange,
   type TraceArtifact,
@@ -38,6 +40,7 @@ import { gracefulShutdown } from './helpers/processHooks.js'
 import { isRunnerless } from './helpers/runtime.js'
 import {
   capturesTrace,
+  replaysPageLoads,
   startsBackend,
   observesPage
 } from '@wdio/devtools-shared'
@@ -241,6 +244,14 @@ async function initPerDriverCapture(
     registerPreload(ctx, driver),
     startNativeNetwork(ctx, ctx.sessionCapturer!, driver)
   ])
+  // Sequential after the attach: racing selenium-webdriver's getBidi() cache opens a second websocket.
+  ctx.sessionCapturer!.networkReplay = await startNetworkReplay(
+    () => seleniumInterceptTransport(driver),
+    (level, message) => log[level](message),
+    Boolean(ctx.testManager?.getCurrentTest()),
+    replaysPageLoads(ctx.sessionCapturer!.metadata?.capabilities),
+    ctx.sessionCapturer!.replayedRequests
+  )
 }
 
 /** Through the unpatched `executeScript`, so the plugin's commands never render as action rows. */
