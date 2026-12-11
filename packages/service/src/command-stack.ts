@@ -9,6 +9,10 @@ export type CommandFrame = {
   startTimestamp: number
   /** The running row sent when it started, which its finished row replaces. */
   rowId?: number
+  /** Attempts of this same command still running inside it: WDIO 9 and 10.0's element wrapper fires hooks per attempt. */
+  attempts?: number
+  /** The spec's arguments, as an attempt's hook saw them: the wrapper's own hook fires with none. */
+  attemptArgs?: unknown[]
 }
 
 /** Where a captured row sits: `id` is the wait it closes, `parentId` the wait that issued it. */
@@ -35,6 +39,21 @@ interface OpenWait {
 /** An element wait polls through its own `waitUntil`; that loop and what the wait does around it are its implementation. */
 const isElementWait = (command: string) =>
   mapCommandToAction(command)?.class === 'Element'
+
+/** The errors WDIO 9 and 10.0's element wrapper retries the command on, after finding the element again. */
+const isRetriedError = (error: Error) =>
+  error.name === 'stale element reference' ||
+  error.name === 'element not interactable' ||
+  /stale element|no longer attached to the DOM/i.test(error.message)
+
+/** Ends a hook on `frame`, true when that closes its row; only a retried attempt waits for the wrapper's own hook. */
+function endHook(frame: CommandFrame, error: Error | undefined): boolean {
+  if (!frame.attempts) {
+    return true
+  }
+  frame.attempts -= 1
+  return !error || !isRetriedError(error)
+}
 
 /** Marks the commands the service issues from its own hooks (screenshots, drains, injection): WDIO runs a command's
  *  hooks inside the async context that issued it, so they are told apart from the commands a wait issued. */
@@ -128,6 +147,14 @@ export class CommandStack {
       return undefined
     }
     const frames = wait ? wait.frames : this.#topLevel
+    const open = frames.at(-1)
+    if (open?.command === command && !issuedByService) {
+      open.attempts = (open.attempts ?? 0) + 1
+      if (args.length > 0) {
+        open.attemptArgs = [...args]
+      }
+      return undefined
+    }
     if (
       frames.length > 0 ||
       INTERNAL_COMMANDS.includes(command) ||
@@ -182,12 +209,16 @@ export class CommandStack {
   /** The row a finished command settles: a top-level command, a command an open wait issued, or the wait itself. */
   settle(
     command: string,
-    issuedByService: boolean
+    issuedByService: boolean,
+    error?: Error
   ): { frame: CommandFrame; nesting: CommandNesting } | undefined {
     const wait = this.#waits.at(-1)
     if (!wait) {
       const frame = this.#topLevel.at(-1)
-      if (frame?.command !== command) {
+      if (
+        frame?.command !== command ||
+        (!issuedByService && !endHook(frame, error))
+      ) {
         return undefined
       }
       this.#topLevel.pop()
@@ -205,6 +236,9 @@ export class CommandStack {
     }
     const issued = wait.frames.at(-1)
     if (issued?.command === command) {
+      if (!endHook(issued, error)) {
+        return undefined
+      }
       wait.frames.pop()
       return { frame: issued, nesting: { parentId: wait.id } }
     }
