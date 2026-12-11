@@ -3,7 +3,7 @@ import {
   beginDriverCommand,
   errorMessage,
   orderedReplay,
-  releaseWhileWaiting
+  beforeUnplacedInput
 } from '@wdio/devtools-core'
 import { PATCHED_SYMBOL } from '../constants.js'
 import type {
@@ -33,7 +33,7 @@ function patchActionsPerform(
     // No row places an action sequence in the recorded order, so in an ordered replay it releases what the page saw
     // up to its next recorded input: the input these actions cause, which the next placed command then waits for.
     if (orderedReplay()) {
-      await releaseWhileWaiting()
+      await beforeUnplacedInput()
     }
     // perform() goes through execute(), which no wrapped method opens a window for.
     const closeInputWindow = beginDriverCommand('performActions')

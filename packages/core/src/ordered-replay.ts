@@ -86,6 +86,8 @@ export class OrderedReplay {
   /** Calls of each recorded document's request already released, by `doc key`: which held request a call is. */
   #takenCalls = new Map<string, Set<number>>()
   #passThrough = false
+  /** Inputs that sequences no row places (Selenium's actions) have caused and the replay has not yet released. */
+  #unplacedInputs = 0
 
   constructor(order: ReplayOrder, log: CaptureCallLog) {
     this.#events = [...order.events].sort(compareOrderPlace)
@@ -183,6 +185,28 @@ export class OrderedReplay {
       : Promise.resolve()
   }
 
+  /**
+   * Before input no row places (a Selenium action sequence): releases the inputs earlier such sequences caused, then
+   * what the page saw up to its next input, which this one causes. Without the first step a second sequence would
+   * stop at the first one's input, and what the page saw between the two would reach it only after both.
+   */
+  beforeUnplacedInput(): Promise<void> {
+    const end = this.#windowEnd
+    return this.#serially(async () => {
+      while (
+        this.#unplacedInputs > 0 &&
+        this.#events[this.#next]?.kind === 'input'
+      ) {
+        this.#unplacedInputs--
+        await this.#release(this.#events[this.#next++])
+      }
+      if (end) {
+        await this.#releaseThrough(end, true)
+      }
+      this.#unplacedInputs++
+    })
+  }
+
   /** At a test's end: answers every request still held, so none is left waiting on a turn that will not come. */
   releaseHeld(): void {
     for (const queue of this.#held.values()) {
@@ -231,6 +255,10 @@ export class OrderedReplay {
         return
       }
       this.#next++
+      if (event.kind === 'input' && this.#unplacedInputs > 0) {
+        // A placed command reached an input an action sequence caused.
+        this.#unplacedInputs--
+      }
       await this.#release(event)
     }
   }

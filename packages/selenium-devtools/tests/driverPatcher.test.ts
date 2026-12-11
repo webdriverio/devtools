@@ -233,10 +233,10 @@ describe('patchActions', () => {
   it('in an ordered replay, releases what the page saw up to its next input before the sequence is sent', async () => {
     const steps: string[] = []
     vi.mocked(orderedReplay).mockReturnValue({
-      whileWaiting: async () => {
+      beforeUnplacedInput: async () => {
         steps.push('released up to the next input')
       }
-    } as unknown as OrderedReplay) // only whileWaiting is called here
+    } as unknown as OrderedReplay) // only beforeUnplacedInput is called here
     class FakeActions {
       async perform() {
         steps.push('actions sent')

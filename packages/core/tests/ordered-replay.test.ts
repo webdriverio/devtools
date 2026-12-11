@@ -141,6 +141,38 @@ describe('OrderedReplay', () => {
     expect(sent).toEqual(['answer /settings', 'answer /user'])
   })
 
+  it('releases, before each unplaced action sequence, the input an earlier one caused and what the page saw after it', async () => {
+    // Two clicks through actions(), with /user answered between them; no row places either sequence.
+    const twoClicks: ReplayOrder = {
+      events: [answer(1, SETTINGS), click(2), answer(3, USER), click(4)],
+      commands: [
+        { command: 'getTitle', pageSeq: { doc: DOC, seq: 0 } },
+        { command: 'getText', pageSeq: { doc: DOC, seq: 4 } }
+      ]
+    }
+    const replay = new OrderedReplay(twoClicks, log)
+    const { page, steps } = fakePage()
+    await replay.armPage(page)
+    const sent: string[] = []
+    replay.hold(held(USER, sent))
+    replay.hold(held(SETTINGS, sent))
+
+    await replay.beforeCommand('getTitle')
+    await replay.beforeUnplacedInput()
+    expect(sent).toEqual(['answer /settings'])
+    await replay.beforeUnplacedInput()
+    expect(steps.slice(2)).toEqual([
+      'settle input #0',
+      'expect answer /user',
+      'settle answer /user'
+    ])
+    expect(sent).toEqual(['answer /settings', 'answer /user'])
+
+    // The next placed command releases the second sequence's input only.
+    await replay.beforeCommand('getText')
+    expect(steps.slice(5)).toEqual(['settle input #1'])
+  })
+
   it('answers each call to one URL as the call the recording released, whatever order they were made in', async () => {
     const second: OrderEvent = { ...answer(1, USER), call: 1 }
     const first: OrderEvent = { ...answer(2, USER), seq: 2, call: 0 }

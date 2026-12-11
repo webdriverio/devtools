@@ -57,11 +57,11 @@ export function beginPageScript(): void {
 }
 
 /**
- * Before input the recording places nowhere (a Selenium action sequence): releases what the page saw up to its next
- * recorded input, which that input is. Resolves at once outside an ordered replay.
+ * Before input the recording places nowhere (a Selenium action sequence): releases what the page saw up to the input
+ * it causes (`OrderedReplay.beforeUnplacedInput`). Resolves at once outside an ordered replay.
  */
-export async function releaseWhileWaiting(): Promise<void> {
-  await orderedReplay()?.whileWaiting()
+export async function beforeUnplacedInput(): Promise<void> {
+  await orderedReplay()?.beforeUnplacedInput()
 }
 
 /** After a test command: a test script's page requests wait for their turn again. */
