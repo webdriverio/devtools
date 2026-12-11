@@ -38,7 +38,7 @@ Caps are eslint `warn`, not a CI gate.
 
 - `packages/nightwatch-devtools/src/index.ts` is over the cap. The remainder is the declarative `PluginInternals` accessor bag plus delegators and the factory; accepted as is.
 - `packages/nightwatch-devtools/src/session.ts` is over the cap (568 lines by eslint's max-lines, 68 over 500). `captureNetworkFromPerformanceLogs` and `drainCollector` are coupled to Nightwatch browser state; extracting them means rewriting that coupling.
-- `packages/nightwatch-devtools/src/helpers/browserProxy.ts` is 506 lines by eslint's max-lines, 6 over 500.
+- `packages/nightwatch-devtools/src/helpers/browserProxy.ts` is 507 lines by eslint's max-lines, 7 over 500.
 
 ## Test coverage gaps
 

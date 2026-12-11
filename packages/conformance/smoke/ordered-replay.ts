@@ -14,9 +14,11 @@ import {
   REUSE_ENV,
   RUNNER_ENV,
   TESTS_API,
-  runnerOf,
+  runPayload,
   type Metadata,
-  type RunnerRequestBody
+  type SocketMessage,
+  type SuiteStats,
+  type TestStats
 } from '@wdio/devtools-shared'
 
 const ROOT = path.resolve(
@@ -65,16 +67,18 @@ const PORT = Number(values.port)
 const BASE = `http://localhost:${PORT}`
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
-interface TestEntry {
-  uid: string
-  title: string
-  fullTitle?: string
-  file?: string
-  callSource?: string
-  state?: string
-  end?: string
-  error?: { message?: string }
-}
+/** What the run under test's row says, as the dashboard's socket sends it. */
+type TestEntry = Pick<
+  TestStats,
+  | 'uid'
+  | 'title'
+  | 'fullTitle'
+  | 'file'
+  | 'callSource'
+  | 'state'
+  | 'end'
+  | 'error'
+>
 
 /** What the dashboard's client socket has seen of the run under test. */
 class Dashboard {
@@ -86,40 +90,36 @@ class Dashboard {
 
   listen(socket: WebSocket): void {
     socket.addEventListener('message', (event) => {
-      const message = JSON.parse(String(event.data)) as {
-        scope?: string
-        data?: unknown
-      }
+      const message = JSON.parse(String(event.data)) as SocketMessage
+      // Receivers narrow on scope; each payload is read as its scope's type.
       if (message.scope === 'metadata') {
-        this.metadata = { ...this.metadata, ...(message.data as Metadata) }
+        const { data } = message as SocketMessage<'metadata'>
+        this.metadata = { ...this.metadata, ...data }
       } else if (message.scope === 'clearExecutionData') {
         this.#clearedAt = Date.now()
         this.#rows = ''
       } else if (message.scope === 'commands') {
         this.#rows += JSON.stringify(message.data)
       } else if (message.scope === 'suites') {
-        for (const chunk of [message.data].flat()) {
+        const { data } = message as SocketMessage<'suites'>
+        for (const chunk of [data].flat()) {
           Object.values(chunk ?? {}).forEach((suite) => this.#walk(suite))
         }
       }
     })
   }
 
-  #walk(suite: { file?: string; tests?: unknown[]; suites?: unknown[] }): void {
+  #walk(suite: SuiteStats): void {
     for (const test of suite.tests ?? []) {
-      if (typeof test === 'object' && test && 'title' in test) {
-        const entry = test as TestEntry
-        this.test = { ...entry, file: entry.file ?? suite.file }
-        if (
-          (entry.state === 'passed' || entry.state === 'failed') &&
-          entry.end
-        ) {
+      if (typeof test === 'object') {
+        this.test = { ...test, file: test.file ?? suite.file }
+        if ((test.state === 'passed' || test.state === 'failed') && test.end) {
           this.#finishedAt = Date.now()
         }
       }
     }
     for (const child of suite.suites ?? []) {
-      this.#walk(child as typeof suite)
+      this.#walk(child)
     }
   }
 
@@ -189,37 +189,26 @@ async function post(route: string, body: unknown): Promise<void> {
   }
 }
 
-/** The body the dashboard sends to rerun one test (`runPayload` in the app). */
-function rerunBody(
-  dashboard: Dashboard,
-  replayFrom?: string
-): RunnerRequestBody {
-  const test = dashboard.test!
-  const options = dashboard.metadata?.options as
-    Record<string, string | undefined> | undefined
-  return {
-    uid: test.uid,
-    entryType: 'test',
-    specFile: test.file,
-    fullTitle: test.fullTitle,
-    label: test.title,
-    callSource: test.callSource,
-    runAll: false,
-    framework: runnerOf(dashboard.metadata),
-    configFile: options?.configFilePath || options?.configFile,
-    rerunCommand: options?.rerunCommand,
-    launchCommand: options?.launchCommand,
-    preserveBaseline: true,
-    ...(replayFrom ? { replayFrom } : {})
-  }
-}
-
 async function rerun(dashboard: Dashboard, replay: boolean): Promise<string> {
   const since = Date.now()
-  await post(
-    TESTS_API.run,
-    rerunBody(dashboard, replay ? dashboard.test!.uid : undefined)
-  )
+  const test = dashboard.test!
+  // The body the dashboard's own rerun button sends for this test.
+  await post(TESTS_API.run, {
+    ...runPayload(
+      dashboard.metadata,
+      {
+        uid: test.uid,
+        entryType: 'test',
+        specFile: test.file,
+        fullTitle: test.fullTitle,
+        label: test.title,
+        callSource: test.callSource
+      },
+      false
+    ),
+    preserveBaseline: true,
+    ...(replay ? { replayFrom: test.uid } : {})
+  })
   return dashboard.outcome(since)
 }
 

@@ -17,7 +17,8 @@ import { getCallSourceFromStack } from '../src/helpers/utils.js'
 import type * as UtilsModule from '../src/helpers/utils.js'
 import type { CapturedCommand, DriverPatcherHooks } from '../src/types.js'
 
-vi.mock('@wdio/devtools-core', async (importOriginal) => ({
+// Mocked where core keeps its process's replay, so core's own helpers run against it.
+vi.mock('../../core/src/network-replay.js', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   orderedReplay: vi.fn(() => undefined)
 }))

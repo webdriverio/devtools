@@ -2,7 +2,8 @@ import logger from '@wdio/logger'
 import {
   beginDriverCommand,
   errorMessage,
-  orderedReplay
+  orderedReplay,
+  releaseWhileWaiting
 } from '@wdio/devtools-core'
 import { PATCHED_SYMBOL } from '../constants.js'
 import type {
@@ -31,9 +32,8 @@ function patchActionsPerform(
   actionsProto.perform = async function patchedPerform(this: unknown) {
     // No row places an action sequence in the recorded order, so in an ordered replay it releases what the page saw
     // up to its next recorded input: the input these actions cause, which the next placed command then waits for.
-    const ordered = orderedReplay()
-    if (ordered) {
-      await ordered.whileWaiting()
+    if (orderedReplay()) {
+      await releaseWhileWaiting()
     }
     // perform() goes through execute(), which no wrapped method opens a window for.
     const closeInputWindow = beginDriverCommand('performActions')

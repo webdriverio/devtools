@@ -4,11 +4,12 @@
 import logger from '@wdio/logger'
 import {
   afterOrderedCommand,
-  beforeOrderedCommand,
+  beginPageScript,
   errorMessage,
   marksCommand,
   orderedReplay,
   PAGE_SCRIPT_COMMANDS,
+  placeCommand,
   prepareOrderedReplay,
   readOrderMark,
   recordsOrder,
@@ -58,21 +59,28 @@ export function markBeforeCommand(
   if (
     !(recordsOrder() || orderedReplay()) ||
     session.isNativeAppSession ||
-    typeof perform !== 'function' ||
-    !placesCommand(cmd)
+    typeof perform !== 'function'
   ) {
+    return
+  }
+  if (!placesCommand(cmd)) {
+    // A test script the recording did not place: its page's requests are answered at once until its callback.
+    if (orderedReplay() && PAGE_SCRIPT_COMMANDS.has(cmd.methodName)) {
+      perform.call(browser, beginPageScript)
+    }
     return
   }
   // Nightwatch awaits a promise an argument-less perform callback returns, before the next command runs.
   perform.call(browser, async () => {
     // A wait polls the page, so what the recording's page saw while it ran is released too.
-    await beforeOrderedCommand(cmd.methodName, cmd.wait !== undefined)
-    if (!recordsOrder()) {
-      return
-    }
-    const mark = await readOrderMark(
-      (expression) => webdriverExecute(browser, expression),
-      (error) => log.debug(`order mark not read: ${errorMessage(error)}`)
+    const mark = await placeCommand(
+      cmd.methodName,
+      cmd.wait !== undefined,
+      () =>
+        readOrderMark(
+          (expression) => webdriverExecute(browser, expression),
+          (error) => log.debug(`order mark not read: ${errorMessage(error)}`)
+        )
     )
     if (!mark) {
       return
@@ -99,7 +107,7 @@ export function runPageScript(
   if (!orderedReplay() || typeof perform !== 'function') {
     return run()
   }
-  perform.call(browser, () => orderedReplay()?.passThrough(true))
+  perform.call(browser, beginPageScript)
   const result = run()
   perform.call(browser, () => afterOrderedCommand(methodName))
   return result
@@ -110,3 +118,18 @@ export function runPageScript(
 export const isPageScript = (methodName: string) =>
   PAGE_SCRIPT_COMMANDS.has(methodName) &&
   (INTERNAL_COMMANDS_TO_IGNORE as readonly string[]).includes(methodName)
+
+/** Wraps a test script command the proxy leaves unwrapped, so an ordered replay sees it run; false for any other. */
+export function wrapPageScript(
+  browser: NightwatchBrowser,
+  methods: Record<string, (...args: unknown[]) => unknown>,
+  methodName: string
+): boolean {
+  if (!isPageScript(methodName)) {
+    return false
+  }
+  const script = methods[methodName].bind(browser)
+  methods[methodName] = (...args: unknown[]) =>
+    runPageScript(browser, methodName, () => script(...args))
+  return true
+}

@@ -17,7 +17,7 @@ import { WaitRows } from './waitRows.js'
 import { beginCommandWindow } from './commandWindow.js'
 import { wrapNavigation } from './navigationWrap.js'
 import { observeTyping } from './typed-input.js'
-import { isPageScript, markBeforeCommand, runPageScript } from './order-mark.js'
+import { markBeforeCommand, wrapPageScript } from './order-mark.js'
 import {
   RetryTracker,
   afterOrderedCommand,
@@ -193,24 +193,17 @@ export class BrowserProxy {
     allMethods.forEach((methodName) => {
       if (
         methodName === 'constructor' ||
-        typeof browserAny[methodName] !== 'function'
+        typeof browserAny[methodName] !== 'function' ||
+        methodName.startsWith('__')
       ) {
-        return
-      }
-
-      if (isPageScript(methodName)) {
-        const script = browserAny[methodName].bind(browser)
-        browserAny[methodName] = (...args: unknown[]) =>
-          runPageScript(browser, methodName, () => script(...args))
         return
       }
 
       if (
-        (INTERNAL_COMMANDS_TO_IGNORE as readonly string[]).includes(
-          methodName
-        ) ||
-        methodName.startsWith('__')
+        (INTERNAL_COMMANDS_TO_IGNORE as readonly string[]).includes(methodName)
       ) {
+        // No row; a test script still has to reach an ordered replay.
+        wrapPageScript(browser, browserAny, methodName)
         return
       }
 

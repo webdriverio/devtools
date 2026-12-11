@@ -16,6 +16,6 @@ Selenium adapter (`packages/selenium-devtools/src`): selenium-webdriver patching
 
 Caps are eslint `warn`, not a CI gate.
 
-- **`packages/selenium-devtools/src/index.ts` is over the file cap (708 lines by eslint's max-lines, 208 over 500).** Session and test-artifact seams are extracted (`test-artifacts.ts`). Remaining: the `PluginInternals` accessor bag and onCommand/onDriverCreated wiring, the next extraction if it grows.
-- `packages/selenium-devtools/src/session-lifecycle.ts` is 529 lines by eslint's max-lines, 29 over 500.
+- **`packages/selenium-devtools/src/index.ts` is over the file cap (711 lines by eslint's max-lines, 211 over 500).** Session and test-artifact seams are extracted (`test-artifacts.ts`). Remaining: the `PluginInternals` accessor bag and onCommand/onDriverCreated wiring, the next extraction if it grows.
+- `packages/selenium-devtools/src/session-lifecycle.ts` is 531 lines by eslint's max-lines, 31 over 500.
 - `packages/selenium-devtools/src/driverPatcher.ts` is 529 lines by eslint's max-lines, 29 over 500. The order mark's execute patch lives in `order-mark.ts`; only its slot threading is here.

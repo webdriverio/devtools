@@ -1,5 +1,4 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import type * as Core from '@wdio/devtools-core'
 
 const ordered = {
   beforeCommand: vi.fn(async (_command: string) => {}),
@@ -10,31 +9,12 @@ const ordered = {
 let running: typeof ordered | undefined
 const prepareOrderedReplay = vi.fn(async (..._args: unknown[]) => undefined)
 
-// Core's command helpers read core's own replay, so they are stood in for over `running`, with the same calls.
-vi.mock('@wdio/devtools-core', async (importOriginal) => {
-  const core = await importOriginal<typeof Core>()
-  return {
-    ...core,
-    orderedReplay: () => running,
-    prepareOrderedReplay: (...args: unknown[]) => prepareOrderedReplay(...args),
-    beforeOrderedCommand: async (command: string) => {
-      running?.passThrough(false)
-      await running?.beforeCommand(command)
-      if (core.PAGE_SCRIPT_COMMANDS.has(command)) {
-        running?.passThrough(true)
-      }
-    },
-    afterOrderedCommand: (command: string) => {
-      if (core.PAGE_SCRIPT_COMMANDS.has(command)) {
-        running?.passThrough(false)
-      }
-    },
-    endOrderedTest: () => {
-      running?.passThrough(false)
-      running?.releaseHeld()
-    }
-  }
-})
+// Mocked where core keeps its process's replay, so core's own command helpers run against it.
+vi.mock('../../core/src/network-replay.js', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  orderedReplay: () => running,
+  prepareOrderedReplay: (...args: unknown[]) => prepareOrderedReplay(...args)
+}))
 
 const { OrderedReplayHooks, prepareOrderedSession } =
   await import('../src/ordered-replay.js')

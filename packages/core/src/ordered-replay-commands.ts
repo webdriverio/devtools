@@ -1,6 +1,9 @@
 // Where an ordered replay meets a framework's command hook: the part every adapter shares.
 
+import type { PageSeq } from '@wdio/devtools-shared'
+
 import { orderedReplay } from './network-replay.js'
+import { recordsOrder } from './order-recording.js'
 
 /** Commands that run the test's own script in the page, which may wait on a request no later command can release. */
 export const PAGE_SCRIPT_COMMANDS: ReadonlySet<string> = new Set([
@@ -32,6 +35,33 @@ export async function beforeOrderedCommand(
   if (PAGE_SCRIPT_COMMANDS.has(command)) {
     ordered.passThrough(true)
   }
+}
+
+/**
+ * A test command's place in the page's order, just before it runs: in an ordered replay the recorded events before it
+ * are released first (`beforeOrderedCommand`); then, recording, the page's mark is read, so a replayed run's marks
+ * follow the same order. Undefined when the run records no order.
+ */
+export async function placeCommand(
+  command: string,
+  waits: boolean,
+  readMark: () => Promise<PageSeq | undefined>
+): Promise<PageSeq | undefined> {
+  await beforeOrderedCommand(command, waits)
+  return recordsOrder() ? readMark() : undefined
+}
+
+/** A test script the recording places nowhere starts: its page's requests are answered at once until it ends. */
+export function beginPageScript(): void {
+  orderedReplay()?.passThrough(true)
+}
+
+/**
+ * Before input the recording places nowhere (a Selenium action sequence): releases what the page saw up to its next
+ * recorded input, which that input is. Resolves at once outside an ordered replay.
+ */
+export async function releaseWhileWaiting(): Promise<void> {
+  await orderedReplay()?.whileWaiting()
 }
 
 /** After a test command: a test script's page requests wait for their turn again. */

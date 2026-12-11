@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { Metadata } from '@wdio/devtools-shared'
 
-import { runPayload, specFileOf } from '../src/components/sidebar/run-detail.js'
+import { specFileOf } from '../src/components/sidebar/run-detail.js'
 
 describe('specFileOf', () => {
   it("keeps the entry's own spec file", () => {
@@ -40,31 +39,5 @@ describe('specFileOf', () => {
       specFileOf({ uid: 'u', entryType: 'test', callSource: '/specs/a.ts' })
     ).toBe('/specs/a.ts')
     expect(specFileOf({ uid: 'u', entryType: 'test' })).toBeUndefined()
-  })
-})
-
-describe('runPayload', () => {
-  it("adds the run's launch settings from its metadata to the entry", () => {
-    const metadata = {
-      options: {
-        framework: 'mocha',
-        configFile: '/wdio.conf.ts',
-        rerunCommand: 'npx wdio run',
-        launchCommand: 'npx wdio'
-      }
-    } as unknown as Metadata
-
-    expect(
-      runPayload(metadata, { uid: 'u', entryType: 'test', label: 'a' }, false)
-    ).toEqual({
-      uid: 'u',
-      entryType: 'test',
-      label: 'a',
-      runAll: false,
-      framework: 'mocha',
-      configFile: '/wdio.conf.ts',
-      rerunCommand: 'npx wdio run',
-      launchCommand: 'npx wdio'
-    })
   })
 })

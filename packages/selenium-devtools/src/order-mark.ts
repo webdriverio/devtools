@@ -5,11 +5,11 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import logger from '@wdio/logger'
 import {
   afterOrderedCommand,
-  beforeOrderedCommand,
   errorMessage,
   isThenable,
   marksCommand,
   orderedReplay,
+  placeCommand,
   prepareOrderedReplay,
   readOrderMark,
   recordsOrder,
@@ -73,17 +73,6 @@ function commandName(command: unknown): string {
   return typeof name === 'string' ? name : ''
 }
 
-/** The command's place: in an ordered replay, the recorded events before it are released first; then, recording, the
- *  page's mark is read, so a replayed run's marks follow the same order. */
-async function place(
-  slot: OrderSlot,
-  driver: SeleniumDriverLike,
-  readMark: (driver: SeleniumDriverLike) => Promise<PageSeq | undefined>
-): Promise<PageSeq | undefined> {
-  await beforeOrderedCommand(slot.command)
-  return recordsOrder() ? readMark(driver) : undefined
-}
-
 /** Wraps `WebDriver.execute`, every command's path to the driver; only a user command's first request claims its slot, so the mark's own script passes through. */
 export function patchExecuteForOrder(
   driverProto: Patchable,
@@ -112,11 +101,11 @@ export function patchExecuteForOrder(
     const found = elementsFound(command)
     const placed = found
       ? found.then(
-          () => place(slot, this, readMark),
+          () => placeCommand(slot.command, false, () => readMark(this)),
           // The command fails on its own when its element is not found.
           () => undefined
         )
-      : place(slot, this, readMark)
+      : placeCommand(slot.command, false, () => readMark(this))
     return placed
       .then((pageSeq) => {
         slot.pageSeq = pageSeq
@@ -149,7 +138,7 @@ export function readPageOrder(
 
 /** Before the collector's preload, whose replay mode reads the switch this sets at document start: readies a replayed
  *  rerun of a run that recorded its order to replay in it. A no-op for any other run. */
-export async function prepareOrderedDriver(
+export async function prepareOrderedSession(
   capturer: SessionCapturer | undefined,
   driver: SeleniumDriverLike,
   mode: DevToolsMode | undefined

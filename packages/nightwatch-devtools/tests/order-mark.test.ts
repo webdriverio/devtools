@@ -1,7 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
-  afterOrderedCommand,
-  beforeOrderedCommand,
   configureOrderRecording,
   orderedReplay,
   prepareOrderedReplay,
@@ -22,11 +20,10 @@ const { webdriverExecute } = vi.hoisted(() => ({
   webdriverExecute: vi.fn()
 }))
 vi.mock('../src/helpers/webdriverHttp.js', () => ({ webdriverExecute }))
-vi.mock('@wdio/devtools-core', async (importOriginal) => ({
+// Mocked where core keeps its process's replay, so core's own command helpers run against it.
+vi.mock('../../core/src/network-replay.js', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   orderedReplay: vi.fn(() => undefined),
-  beforeOrderedCommand: vi.fn(async () => {}),
-  afterOrderedCommand: vi.fn(),
   prepareOrderedReplay: vi.fn(async () => undefined)
 }))
 vi.mock('../src/helpers/utils.js', () => ({
@@ -86,9 +83,19 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
-/** An ordered replay running in this process; the scheduler itself is core's, tested there. */
-const replaying = () =>
-  vi.mocked(orderedReplay).mockReturnValue({} as OrderedReplay)
+/** An ordered replay running in this process, with the scheduler calls it gets; the scheduler itself is core's, tested there. */
+function replaying() {
+  const ordered = {
+    beforeCommand: vi.fn(async (_command: string) => {}),
+    whileWaiting: vi.fn(async () => {}),
+    passThrough: vi.fn((_on: boolean) => {}),
+    releaseHeld: vi.fn()
+  }
+  vi.mocked(orderedReplay).mockReturnValue(
+    ordered as unknown as OrderedReplay // only the calls the command helpers make
+  )
+  return ordered
+}
 
 describe('markBeforeCommand', () => {
   it("reads the page's mark in the queue just before the command, not when the test queued it", async () => {
@@ -146,25 +153,28 @@ describe('markBeforeCommand', () => {
 
 describe('markBeforeCommand in an ordered replay', () => {
   it('releases the recorded events in the queue just before the command, and reads no mark when not recording', async () => {
-    replaying()
+    const ordered = replaying()
     const steps: string[] = []
-    vi.mocked(beforeOrderedCommand).mockImplementation(async (command) => {
+    ordered.beforeCommand.mockImplementation(async (command) => {
       steps.push(`release before ${command}`)
     })
     const { browser, run } = queuedBrowser()
     markBeforeCommand(browser, pending(), PAGE)
     await run(() => steps.push('click'))
     expect(steps).toEqual(['release before click', 'click'])
-    expect(beforeOrderedCommand).toHaveBeenCalledWith('click', false)
+    expect(ordered.whileWaiting).not.toHaveBeenCalled()
     expect(webdriverExecute).not.toHaveBeenCalled()
   })
 
   it('releases what the page saw while a wait ran, then reads the mark when also recording', async () => {
-    replaying()
+    const ordered = replaying()
     configureOrderRecording(true)
     const steps: string[] = []
-    vi.mocked(beforeOrderedCommand).mockImplementation(async () => {
+    ordered.beforeCommand.mockImplementation(async () => {
       steps.push('release')
+    })
+    ordered.whileWaiting.mockImplementation(async () => {
+      steps.push('release while waiting')
     })
     webdriverExecute.mockImplementation(async () => {
       steps.push('mark')
@@ -174,17 +184,14 @@ describe('markBeforeCommand in an ordered replay', () => {
     const wait = { row: {} as CommandLog } as OpenWait
     markBeforeCommand(browser, pending({ methodName: 'waitUntil', wait }), PAGE)
     await run(() => undefined)
-    expect(beforeOrderedCommand).toHaveBeenCalledWith('waitUntil', true)
-    expect(steps).toEqual(['release', 'mark'])
+    expect(ordered.beforeCommand).toHaveBeenCalledWith('waitUntil')
+    expect(steps).toEqual(['release', 'release while waiting', 'mark'])
   })
 })
 
 describe('runPageScript', () => {
   it("answers a test script's page requests at once only while the script runs, through performs on either side", async () => {
-    const passThrough = vi.fn()
-    vi.mocked(orderedReplay).mockReturnValue({
-      passThrough
-    } as unknown as OrderedReplay) // only passThrough is called here
+    const { passThrough } = replaying()
     const { browser, run } = queuedBrowser()
     const steps: string[] = []
     const queue = browser.perform as unknown as (cb: () => unknown) => void // the stub's perform, queued like a command
@@ -195,7 +202,7 @@ describe('runPageScript', () => {
     )
     await run(() => undefined)
     expect(steps).toEqual(['script with passThrough true'])
-    expect(afterOrderedCommand).toHaveBeenCalledWith('executeAsync')
+    expect(passThrough).toHaveBeenLastCalledWith(false)
   })
 
   it('only runs the script outside an ordered replay', () => {
@@ -235,6 +242,47 @@ describe('prepareOrderedSession', () => {
   it('does nothing for a browser without a driver', async () => {
     await prepareOrderedSession({} as NightwatchBrowser)
     expect(prepareOrderedReplay).not.toHaveBeenCalled()
+  })
+})
+
+describe('BrowserProxy in an ordered replay', () => {
+  it("answers a wrapped script command's page requests at once until its result arrives, though the recording did not place it", async () => {
+    const { passThrough } = replaying()
+    const queue: (() => unknown)[] = []
+    const browser = {
+      perform: (callback: () => unknown) => queue.push(callback),
+      executeAsyncScript: (...args: unknown[]) => {
+        const done = args[args.length - 1] as (result: unknown) => void
+        queue.push(() => done({ value: null }))
+      }
+    } as unknown as NightwatchBrowser // A browser stub: perform and one wrapped script command only
+    const capturer = {
+      traceMode: 'trace',
+      isNativeAppSession: false,
+      commandsLog: [],
+      captureCommand: vi.fn(async () => true),
+      sendCommand: vi.fn(),
+      takeScreenshotViaHttp: vi.fn(async () => null),
+      captureTrace: vi.fn(async () => {}),
+      anchorAfterNavigation: vi.fn(async () => {}),
+      snapshotCaptures: [],
+      nativeNetwork: { forward: vi.fn(async () => {}) }
+    } as unknown as SessionCapturer // A capturer stub: only what a captured command reaches
+    const testManager = {
+      detectTestBoundary: vi.fn(() => ''),
+      startTestIfPending: vi.fn(),
+      runningTest: vi.fn(() => undefined)
+    } as unknown as TestManager // A test manager stub: only what the proxy calls
+    new BrowserProxy(capturer, testManager, () => ({
+      uid: 't1'
+    })).wrapBrowserCommands(browser)
+    ;(
+      browser as unknown as { executeAsyncScript: (s: string) => void }
+    ).executeAsyncScript('done()') // installed by the proxy
+    for (const step of queue.splice(0)) {
+      await step()
+    }
+    expect(passThrough.mock.calls.map(([on]) => on)).toEqual([true, false])
   })
 })
 
@@ -300,7 +348,5 @@ describe('BrowserProxy with recordOrder', () => {
 
     expect(rows).toHaveLength(1)
     expect(rows[0].pageSeq).toEqual(MARK)
-    // Its end reaches the replay too, which answers a test script's requests at once only while the script runs.
-    expect(afterOrderedCommand).toHaveBeenCalledWith('click')
   })
 })

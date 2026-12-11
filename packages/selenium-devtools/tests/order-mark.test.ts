@@ -1,7 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
-  afterOrderedCommand,
-  beforeOrderedCommand,
   configureOrderRecording,
   orderedReplay,
   prepareOrderedReplay,
@@ -15,7 +13,7 @@ import {
   inOrderSlot,
   newOrderSlot,
   patchExecuteForOrder,
-  prepareOrderedDriver,
+  prepareOrderedSession,
   readPageOrder
 } from '../src/order-mark.js'
 import type { SessionCapturer } from '../src/session.js'
@@ -26,11 +24,10 @@ import type {
   SeleniumDriverLike
 } from '../src/types.js'
 
-vi.mock('@wdio/devtools-core', async (importOriginal) => ({
+// Mocked where core keeps its process's replay, so core's own command helpers run against it.
+vi.mock('../../core/src/network-replay.js', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   orderedReplay: vi.fn(() => undefined),
-  beforeOrderedCommand: vi.fn(async () => {}),
-  afterOrderedCommand: vi.fn(),
   prepareOrderedReplay: vi.fn(async () => undefined)
 }))
 
@@ -67,9 +64,19 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
-/** An ordered replay running in this process; the scheduler itself is core's, tested there. */
-const replaying = () =>
-  vi.mocked(orderedReplay).mockReturnValue({} as OrderedReplay)
+/** An ordered replay running in this process, with the scheduler calls it gets; the scheduler itself is core's, tested there. */
+function replaying() {
+  const ordered = {
+    beforeCommand: vi.fn(async (_command: string) => {}),
+    whileWaiting: vi.fn(async () => {}),
+    passThrough: vi.fn((_on: boolean) => {}),
+    releaseHeld: vi.fn()
+  }
+  vi.mocked(orderedReplay).mockReturnValue(
+    ordered as unknown as OrderedReplay // only the calls the command helpers make
+  )
+  return ordered
+}
 
 describe('order slots', () => {
   it('opens no slot unless the run records or replays order, so a run without either pays nothing', () => {
@@ -84,9 +91,9 @@ describe('order slots', () => {
 
 describe('patchExecuteForOrder in an ordered replay', () => {
   it("releases the recorded events before the command's first request, under the command's own name, and reads no mark when not recording", async () => {
-    replaying()
+    const ordered = replaying()
     const order: string[] = []
-    vi.mocked(beforeOrderedCommand).mockImplementation(async (command) => {
+    ordered.beforeCommand.mockImplementation(async (command) => {
       order.push(`release before ${command}`)
     })
     const { driver, sent, readMark } = orderedDriver()
@@ -96,14 +103,13 @@ describe('patchExecuteForOrder in an ordered replay', () => {
     })
     expect(order).toEqual(['release before click', 'sent clickElement'])
     expect(readMark).not.toHaveBeenCalled()
-    expect(afterOrderedCommand).toHaveBeenCalledWith('click')
   })
 
   it('releases before reading the mark when it also records, so the replayed run is placed as the recorded one was', async () => {
-    replaying()
+    const ordered = replaying()
     configureOrderRecording(true)
     const order: string[] = []
-    vi.mocked(beforeOrderedCommand).mockImplementation(async () => {
+    ordered.beforeCommand.mockImplementation(async () => {
       order.push('release')
     })
     const { driver } = orderedDriver(
@@ -118,8 +124,8 @@ describe('patchExecuteForOrder in an ordered replay', () => {
     expect(order).toEqual(['release', 'mark'])
   })
 
-  it('ends the command for the replay when its request fails too', async () => {
-    replaying()
+  it("answers a test script's page requests at once until the script ends, even when it fails", async () => {
+    const ordered = replaying()
     const proto: Patchable = {
       execute: vi.fn(async () => {
         throw new Error('stale element')
@@ -134,7 +140,11 @@ describe('patchExecuteForOrder in an ordered replay', () => {
         driver.execute(named('executeScript'))
       )
     ).rejects.toThrow('stale element')
-    expect(afterOrderedCommand).toHaveBeenCalledWith('executeScript')
+    expect(ordered.passThrough.mock.calls.map(([on]) => on)).toEqual([
+      false,
+      true,
+      false
+    ])
   })
 })
 
@@ -390,7 +400,7 @@ describe('readPageOrder', () => {
   })
 })
 
-describe('prepareOrderedDriver', () => {
+describe('prepareOrderedSession', () => {
   afterEach(async () => {
     const { getDriverOriginals } = await import('../src/driverPatcher.js')
     delete getDriverOriginals().executeScript
@@ -400,7 +410,7 @@ describe('prepareOrderedDriver', () => {
     ({
       isNativeAppSession: nativeApp,
       captureCalls: { run: (call: () => Promise<unknown>) => call() }
-    }) as unknown as SessionCapturer // A capturer stub: only what prepareOrderedDriver reads
+    }) as unknown as SessionCapturer // A capturer stub: only what prepareOrderedSession reads
 
   it('readies the replay with a page whose steps go through the unpatched executeScript, so they never become rows', async () => {
     const executeScript = vi.fn(async (_script: string, _step: unknown) => ({
@@ -411,7 +421,7 @@ describe('prepareOrderedDriver', () => {
     const { getDriverOriginals } = await import('../src/driverPatcher.js')
     getDriverOriginals().executeScript = (_driver, script, ...args) =>
       executeScript(script, args[0])
-    await prepareOrderedDriver(capturer(), {} as SeleniumDriverLike, 'live')
+    await prepareOrderedSession(capturer(), {} as SeleniumDriverLike, 'live')
     const page = vi.mocked(prepareOrderedReplay).mock.calls[0][0] as OrderPage
     const step = {
       step: 'fire' as const,
@@ -427,12 +437,12 @@ describe('prepareOrderedDriver', () => {
 
   it('readies nothing on a native app, in telemetry, before the capturer exists or without executeScript', async () => {
     const driver = {} as SeleniumDriverLike
-    await prepareOrderedDriver(capturer(), driver, 'live')
+    await prepareOrderedSession(capturer(), driver, 'live')
     const { getDriverOriginals } = await import('../src/driverPatcher.js')
     getDriverOriginals().executeScript = async () => undefined
-    await prepareOrderedDriver(capturer(true), driver, 'live')
-    await prepareOrderedDriver(capturer(), driver, 'telemetry')
-    await prepareOrderedDriver(undefined, driver, 'live')
+    await prepareOrderedSession(capturer(true), driver, 'live')
+    await prepareOrderedSession(capturer(), driver, 'telemetry')
+    await prepareOrderedSession(undefined, driver, 'live')
     expect(prepareOrderedReplay).not.toHaveBeenCalled()
   })
 })
