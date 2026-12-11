@@ -1,5 +1,6 @@
 import {
   compareOrderPlace,
+  isInputDispatchingCommand,
   ORDER_REPLAY_SETTLE_MS,
   orderReplayPreload,
   type OrderEvent,
@@ -172,7 +173,57 @@ export class OrderedReplay {
       doc: place.doc,
       seq: Number.POSITIVE_INFINITY
     }
-    return this.#serially(() => this.#releaseThrough(place, false))
+    const end = this.#windowEnd
+    return this.#serially(async () => {
+      await this.#releaseThrough(place, false)
+      if (isInputDispatchingCommand(command) && this.#inputBefore(end)) {
+        await this.#releaseHeldAnswersBefore(end)
+      }
+    })
+  }
+
+  /**
+   * Before a command that sends input. Its place is read before it runs, so an answer that reached the page between that
+   * read and its input was recorded after the place but before the input; released here, it stays ahead of the input.
+   * Only answers to requests already held qualify: the command cannot have caused those. The first event that is not one
+   * (a timer a `pointerdown` handler sets, say) ends it, and it and what follows wait for the command, as before.
+   */
+  async #releaseHeldAnswersBefore(end: PageSeq): Promise<void> {
+    while (this.#next < this.#events.length) {
+      const event = this.#events[this.#next]
+      if (
+        compareOrderPlace(event, end) > 0 ||
+        !isAnswer(event) ||
+        !this.#isHeld(event)
+      ) {
+        return
+      }
+      this.#next++
+      await this.#release(event)
+    }
+  }
+
+  /** Whether the request an answer goes to is already held, without taking it (`#heldNow`). */
+  #isHeld(event: OrderEvent): boolean {
+    const key = replayRequestKey(event.method ?? 'GET', event.url ?? '')
+    const call = event.call ?? 0
+    const taken = this.#takenCalls.get(`${event.doc} ${key}`) ?? new Set()
+    const index = call - [...taken].filter((done) => done < call).length
+    return this.#held.get(key)?.[index] !== undefined
+  }
+
+  /** Whether the next input the recording's page saw comes no later than `end`. */
+  #inputBefore(end: PageSeq): boolean {
+    for (let i = this.#next; i < this.#events.length; i++) {
+      const event = this.#events[i]
+      if (compareOrderPlace(event, end) > 0) {
+        return false
+      }
+      if (event.kind === 'input') {
+        return true
+      }
+    }
+    return false
   }
 
   /** While a command waits on the page: releases what the recording's page saw while it ran, up to the next input,
