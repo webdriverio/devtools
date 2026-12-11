@@ -116,9 +116,10 @@ export class OrderedReplay {
 
   /** Switches the session's future documents to replay mode, ahead of the collector's own preload. */
   async armPage(page: OrderPage): Promise<boolean> {
-    this.#page = page
     try {
       const id = await page.addPreloadScript(orderReplayPreload())
+      // Only a page that took the preload replays: one that refused it must not take an armed session's place.
+      this.#page = page
       this.#preloads.push({ page, id })
       return true
     } catch (err) {

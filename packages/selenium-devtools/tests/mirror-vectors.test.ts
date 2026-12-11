@@ -36,7 +36,14 @@ import {
   RUNNER_ENV,
   skipsCapture,
   typedText,
-  type CaptureMaskOptions
+  isOrderReplayResult,
+  isPageSeq,
+  orderRecordingPrelude,
+  orderReplayPreload,
+  replaysInOrder,
+  type CaptureMaskOptions,
+  type OrderReplayStep,
+  type ReplayOrder
 } from '@wdio/devtools-shared'
 import {
   applyPerformanceData,
@@ -61,6 +68,9 @@ import {
   resolveRunId,
   SessionCapturerBase,
   summarizeCaptureTiming,
+  OrderedReplay,
+  configureOrderRecording,
+  withOrderRecording,
   type BidiHandlerSinks,
   type CapturedPerformancePayload,
   type CaptureTimingSummary,
@@ -145,7 +155,10 @@ const RUNNERS = [
   'pageLoadNavigation',
   'networkRowId',
   'failedAfterResponse',
-  'drainRounds'
+  'drainRounds',
+  'orderScripts',
+  'orderPlaces',
+  'orderedReplayRelease'
 ]
 
 it('runs every section the vectors file declares', () => {
@@ -945,6 +958,112 @@ describe('captureGate', () => {
         async () => null
       )
       expect(queued !== undefined).toBe(c.expect.capture)
+    })
+  }
+})
+
+describe('orderScripts', () => {
+  const fns: Record<string, () => string> = {
+    orderRecordingPrelude,
+    orderReplayPreload
+  }
+  for (const c of section<
+    Named & { fn: string; recording?: boolean; input?: string; expect: string }
+  >('orderScripts').cases) {
+    it(c.name, () => {
+      if (c.fn === 'withOrderRecording') {
+        configureOrderRecording(c.recording)
+        try {
+          expect(withOrderRecording(c.input ?? '')).toBe(c.expect)
+        } finally {
+          configureOrderRecording(false)
+        }
+        return
+      }
+      expect(fns[c.fn]()).toBe(c.expect)
+    })
+  }
+})
+
+describe('orderPlaces', () => {
+  for (const c of section<
+    Named & { fn: string; input: never; expect: boolean }
+  >('orderPlaces').cases) {
+    it(c.name, () => {
+      const checks: Record<string, (input: never) => boolean> = {
+        isPageSeq,
+        isOrderReplayResult,
+        replaysInOrder
+      }
+      expect(checks[c.fn](c.input)).toBe(c.expect)
+    })
+  }
+})
+
+describe('orderedReplayRelease', () => {
+  type Call = ['command', string] | ['waiting']
+  for (const c of section<
+    Named & {
+      order: ReplayOrder
+      held: [string, string][]
+      refusedPage?: boolean
+      notYetHeld?: number[]
+      placed?: boolean
+      calls: Call[]
+      expect: string[][]
+    }
+  >('orderedReplayRelease').cases) {
+    it(c.name, async () => {
+      const seen: string[] = []
+      const ordered = new OrderedReplay(c.order, () => {})
+      // A timer the page does not hold yet: its first `fire` reports it unseen.
+      const notYetHeld = new Set(c.notYetHeld)
+      await ordered.armPage({
+        async step(step: OrderReplayStep) {
+          if (step.step === 'expect') {
+            return { seen: false, settled: true, doc: step.event.doc }
+          }
+          const unseen =
+            step.step === 'fire' && notYetHeld.delete(step.event.seq)
+          seen.push(
+            `${step.step} ${step.event.seq}${unseen ? ' not held yet' : ''}`
+          )
+          return { seen: !unseen, settled: true, doc: step.event.doc }
+        },
+        addPreloadScript: async () => 'preload',
+        removePreloadScript: async () => undefined
+      })
+      if (c.refusedPage) {
+        await ordered.armPage({
+          async step(step: OrderReplayStep) {
+            seen.push(`refused ${step.step}`)
+            return undefined
+          },
+          addPreloadScript: async () => {
+            throw new Error('no BiDi')
+          },
+          removePreloadScript: async () => undefined
+        })
+      }
+      for (const [method, url] of c.held) {
+        ordered.hold({
+          method,
+          url,
+          answer: async () => void seen.push(`answer ${url}`),
+          fail: async () => void seen.push(`fail ${url}`)
+        })
+      }
+      const released: string[][] = []
+      for (const call of c.calls) {
+        await (call[0] === 'command'
+          ? ordered.beforeCommand(
+              call[1],
+              c.placed ? async () => void seen.push('placed') : undefined
+            )
+          : ordered.whileWaiting())
+        released.push(seen.splice(0))
+      }
+      expect(released).toEqual(c.expect)
     })
   }
 })

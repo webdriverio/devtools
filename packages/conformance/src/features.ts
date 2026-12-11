@@ -378,7 +378,7 @@ export const FEATURES = [
       'devtools-service': covered(`${WDIO}order-mark.test.ts`),
       'selenium-devtools': covered(`${SELENIUM}order-mark.test.ts`),
       'nightwatch-devtools': covered(`${NIGHTWATCH}order-mark.test.ts`),
-      'selenium-devtools-py': unsupported(REASONS.PYTHON_NO_ORDER)
+      'selenium-devtools-py': covered(`${PYTHON}test_order_recording.py`)
     }
   },
   {
@@ -389,7 +389,7 @@ export const FEATURES = [
       'devtools-service': covered(`${WDIO}ordered-replay.test.ts`),
       'selenium-devtools': covered(`${SELENIUM}order-mark.test.ts`),
       'nightwatch-devtools': covered(`${NIGHTWATCH}order-mark.test.ts`),
-      'selenium-devtools-py': unsupported(REASONS.PYTHON_NO_ORDER)
+      'selenium-devtools-py': covered(`${PYTHON}test_ordered_replay.py`)
     }
   },
   {

@@ -29,6 +29,7 @@ from . import (
     interceptor_network,
     network_replay,
     network_twins,
+    order_hooks,
     page_resources,
     performance,
     read_value_locators,
@@ -818,6 +819,7 @@ def _flush_page_collector(capturer: SessionCapturer, entry: dict) -> None:
         else:
             capturer.send_network_requests(payload.network_requests)
     capturer.send_page_resources(payload.page_resources, payload.resource_re_reads)
+    capturer.send_order_events(payload.order_events)
 
 
 def _enable_bidi_capability(params: Any) -> None:
@@ -964,6 +966,78 @@ def _viewport(driver: Any) -> Optional[Viewport]:
     }
 
 
+def _after_command_capture(capturer: SessionCapturer, entry: dict, frame: Optional[str]) -> None:
+    """Keep the session's page capture current after a command: the snapshot, the interceptor's network rows and the
+    screencast. After the command, not before: until it returns, the page is whatever preceded it: on the first
+    command of a fresh driver that is an unpainted about:blank, and a pushed stream sends frames of it throughout the
+    opening navigation."""
+    _refresh_snapshot(capturer, entry)
+    interceptor_network.forward(capturer, entry.get("interceptor"), throttle=True)
+    _begin_screencast_run(entry, frame)
+    _add_screencast_frame(entry, frame)
+
+
+def _has_page(entry: Optional[dict]) -> bool:
+    return entry is not None and entry.get("snapshot") is not None
+
+
+def _order_place(driver: Any, command: str, poll: Any, entry: Optional[dict]) -> order_hooks.Place:
+    """Before a command: an ordered replay releases what the page saw first, and a record-order run places it."""
+    return order_hooks.before_command(
+        driver, command, poll is not None, _guarded_execute_script(driver), _has_page(entry)
+    )
+
+
+def _order_end(driver: Any, command: str, poll: Any, entry: Optional[dict]) -> Optional[dict]:
+    """After a command: where a command that waited on the page returned, in a record-order run."""
+    return order_hooks.after_command(
+        driver, command, poll is not None, _guarded_execute_script(driver), _has_page(entry)
+    )
+
+
+def _prepare_ordered_replay(driver: Any) -> Optional[Any]:
+    """The ordered replay this driver's session replays in, or None. A recorded order the replay cannot follow loses
+    only its order: the responses are still served without it."""
+    try:
+        return network_replay.prepare_ordered(driver, _guarded_execute_script(driver))
+    except Exception as exc:  # noqa: BLE001, capture must never break the test
+        _log.warning("ordered replay: could not prepare it (%s); responses are replayed without their order", exc)
+        return None
+
+
+def _wait_driver(wait: Any) -> Any:
+    """The driver a ``WebDriverWait`` polls: its own, or the one owning the element it was given
+    (``WebDriverWait(element, ...)``), whose session holds the page and the ordered replay."""
+    target = getattr(wait, "_driver", None)
+    if target is None or hasattr(target, "execute_script"):
+        return target
+    return getattr(target, "parent", None)
+
+
+def _place_wait(wait: Any, command: str) -> Optional[dict]:
+    """A top-level ``WebDriverWait`` starts: placed like a command, and released before like one in an ordered replay."""
+    driver = _wait_driver(wait)
+    if driver is None:
+        return None
+    try:
+        entry = _state["sessions"].get(driver)
+    except TypeError:  # unhashable driver: capture is skipped for it
+        return None
+    return _order_place(driver, command, None, entry).page_seq
+
+
+def _end_wait(wait: Any) -> Optional[dict]:
+    """A placed top-level ``WebDriverWait`` returned: where the page then was, so a replay's polls stop there."""
+    driver = _wait_driver(wait)
+    if driver is None:
+        return None
+    try:
+        entry = _state["sessions"].get(driver)
+    except TypeError:  # unhashable driver: capture is skipped for it
+        return None
+    return order_hooks.wait_ended(driver, _guarded_execute_script(driver), _has_page(entry))
+
+
 def _ensure_session_setup(driver: Any, capturer: SessionCapturer) -> Optional[dict]:
     """Bring capture up for this driver, once, and return its state.
 
@@ -1017,8 +1091,10 @@ def _ensure_session_setup(driver: Any, capturer: SessionCapturer) -> Optional[di
         if bidi.attach(driver, capturer, entry["network"]):
             _log.info("BiDi attached — capturing console + network")
         if entry["network"].get("attached"):
+            # Before the intercept and the collector's preload: a run that recorded its order replays in it.
+            ordered = _prepare_ordered_replay(driver)
             # Held requests are answered by the network handler; a plain script counts from here, pytest from its test start.
-            network_replay.arm(driver, entry["network"], test_running=not _external_suites)
+            network_replay.arm(driver, entry["network"], test_running=not _external_suites, ordered=ordered)
     except Exception as exc:  # noqa: BLE001 — capture must never break the test
         _log.warning("BiDi attach threw: %s", exc)
     entry["interceptor"] = interceptor_network.start(
@@ -1112,6 +1188,10 @@ def _on_quit(capturer: SessionCapturer, driver: Any) -> None:
         entry = None
     if entry is None:
         return  # this driver never armed capture; nothing of its own to close
+    # Its session is going: whatever an ordered replay still holds for it is answered first, and the replay stops
+    # following it.
+    network_replay.end_test(driver)
+    network_replay.forget_driver(driver)
     _close_entry(capturer, entry)
     _capture_unwinding_assertion(capturer)
     if not len(sessions) and _state.get("default_suite") is not None:
@@ -1292,15 +1372,18 @@ def install(
         # First real command: the driver is now fully initialized — set up
         # metadata/BiDi/screencast once, before executing so BiDi sees this cmd.
         entry = _ensure_session_setup(self, capturer)
-        start = now_ms()
         src = call_source(_skip_frames())
         _capture_source(capturer, src)  # Source tab: send the test file once
         target = element_locators.selector_for_command(driver_command, params)
         poll = wait_tracking.poll_of(driver_command, params, target)
         _note_typed_input(self, capturer, orig_execute, driver_command, params)
+        order_hooks.note_timeouts(self, driver_command, params)
+        # Starts at its place, after what an ordered replay released before it, as it did in the recorded run.
+        page_seq, start = _order_place(self, driver_command, poll, entry)
         try:
             result = orig_execute(self, driver_command, params)
         except BaseException as exc:  # capture then re-raise unchanged
+            page_seq_end = _order_end(self, driver_command, poll, entry)
             failed = capturer.capture_command(
                 command=driver_command,
                 args=params,
@@ -1310,6 +1393,8 @@ def install(
                 selector=target,
                 replaces=wait_tracking.folds_into(poll),
                 parent_id=wait_tracking.parent_of(poll),
+                page_seq=page_seq,
+                page_seq_end=page_seq_end,
             )
             wait_tracking.note_poll_row(poll, failed)
             _note_final_frame_driver(self)
@@ -1317,7 +1402,7 @@ def install(
                 (_capture_command(driver_command, params), failed["timestamp"])
             )
             raise
-
+        page_seq_end = _order_end(self, driver_command, poll, entry)
         # WebDriver.execute returns the full response dict; the useful payload
         # is response["value"].
         value = result.get("value") if isinstance(result, dict) else result
@@ -1344,6 +1429,8 @@ def install(
             selector=selector,
             replaces=wait_tracking.folds_into(poll),
             parent_id=wait_tracking.parent_of(poll),
+            page_seq=page_seq,
+            page_seq_end=page_seq_end,
         )
         wait_tracking.note_poll_row(poll, row)
         stamp = row.get("timestamp", start)
@@ -1359,20 +1446,11 @@ def install(
         # Keep the snapshot iframe current after every command (a click can
         # navigate too, not just get/back/…), re-injecting if the page changed.
         if entry is not None:
-            _refresh_snapshot(capturer, entry)
-            interceptor_network.forward(
-                capturer, entry.get("interceptor"), throttle=True
-            )
-            # After the command, not before: until it returns, the page is
-            # whatever preceded it — on the first command of a fresh driver
-            # that is an unpainted about:blank, and a pushed stream sends
-            # frames of it throughout the opening navigation.
-            _begin_screencast_run(entry, frame)
-            _add_screencast_frame(entry, frame)
+            _after_command_capture(capturer, entry, frame)
         return result
 
     webdriver_cls.execute = patched_execute  # type: ignore[assignment]
-    wait_tracking.install(capturer, _skip_frames)
+    wait_tracking.install(capturer, _skip_frames, place_wait=_place_wait, end_wait=_end_wait)
     _sources_sent.clear()
     _state.update(
         installed=True, cls=webdriver_cls, orig=orig_execute,
@@ -1402,6 +1480,8 @@ def uninstall() -> None:
     # every line the process runs afterwards, for nothing.
     stop_assertion_tracing()
     wait_tracking.uninstall()
+    # Reports what an ordered replay released and removes its preloads, while a session may still be open.
+    network_replay.stop()
     # The collector is cached per backend for the run's lifetime; a re-enable
     # may point at a different one, so the cache goes with the rest of the
     # per-run state.
