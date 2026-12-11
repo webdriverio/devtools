@@ -7,11 +7,11 @@ import type { RunnerStats } from '@wdio/reporter'
 import type { TestMetadataEntry, TestMetadataMap } from '@wdio/devtools-shared'
 import {
   cucumberScenarioUid,
+  hookTestUid,
   resultToState,
   specFileAttemptOf,
   stampTestState,
-  retriedTestUid,
-  testMetadataUid
+  retriedTestUid
 } from '../src/test-metadata.js'
 
 // Captures the ctx handed to finalizeTraceExport so the test can inspect the
@@ -77,12 +77,12 @@ describe('test-metadata helpers', () => {
     expect(resultToState({ passed: true, skipped: true })).toBe('skipped')
   })
 
-  it('testMetadataUid keys on file+title, falling back to title alone', () => {
+  it('hookTestUid keys on file+title, falling back to title alone', () => {
     const file = '/proj/specs/a.spec.ts'
-    expect(testMetadataUid(file, 'renders')).toBe(
+    expect(hookTestUid({ file, title: 'renders' }, undefined)).toBe(
       deterministicUid(file, 'renders')
     )
-    expect(testMetadataUid(undefined, 'renders')).toBe('renders')
+    expect(hookTestUid({ title: 'renders' }, undefined)).toBe('renders')
   })
 
   it('cucumberScenarioUid separates outline rows sharing a name by astNodeIds', () => {

@@ -32,10 +32,11 @@ import {
 import { AssertionTracker } from './assertion-tracker.js'
 import {
   cucumberScenarioUid,
+  hookTestUid,
   isFailedResult,
   recordRetriedAttempt,
   stampTestState,
-  testMetadataUid,
+  type HookTest,
   type TestOutcomeResult
 } from './test-metadata.js'
 import { resolveCallSourceFromFrame, specFrameBelow } from './call-source.js'
@@ -537,7 +538,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
   }
 
   /** Mocha/Jasmine hook: the beforeScenario equivalent for file-based specs. */
-  beforeTest(test?: { file?: string; title?: string; fullTitle?: string }) {
+  beforeTest(test?: HookTest, context?: unknown) {
     this.resetStack()
     this.#captureSpecExpect()
     this.#currentTestStartWallTime = Date.now()
@@ -545,13 +546,9 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     this.#awaitingInitialCapture = true
     this.#initialCaptureAttempts = 0
 
-    // Track test identity for command tagging. Generate a stable UID
-    // from file + title so commands can be partitioned across reruns.
-    // WDIO's Test type always provides `fullTitle`; `title` is a
-    // fallback for non-WDIO frameworks. Derived before the boundary so
-    // `test` granularity keys the slice on the metadata-map uid.
+    // Derived before the boundary so `test` granularity keys the slice on the metadata-map uid.
     const testTitle = test?.fullTitle || test?.title
-    const uid = testTitle ? testMetadataUid(test?.file, testTitle) : undefined
+    const uid = hookTestUid(test, context)
 
     this.#slices.recordBoundary(test?.file, uid)
 
@@ -653,15 +650,14 @@ export default class DevToolsHookService implements Services.ServiceInstance {
   }
 
   async afterTest(
-    test?: { file?: string; title?: string; fullTitle?: string },
-    _context?: unknown,
+    test?: HookTest,
+    context?: unknown,
     result?: TestOutcomeResult
   ) {
     const endTime = Date.now()
     await this.#closeOpenRows(result?.error, endTime)
     await this.#assertionTracker.handleOutcome(result?.error)
-    const testTitle = test?.fullTitle || test?.title
-    const uid = testTitle ? testMetadataUid(test?.file, testTitle) : undefined
+    const uid = hookTestUid(test, context)
     if (uid) {
       this.#stampOutcome(uid, result, endTime)
     }
