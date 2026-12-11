@@ -476,6 +476,10 @@ export class FakeWebDriver {
     if (script.includes('getTraceData')) {
       return this.#drain(doc, script.includes('captureCurrentDom'))
     }
+    // The fake page records no event order, as a page without `recordOrder` does.
+    if (script.includes('orderMark')) {
+      return null
+    }
     if (script.includes('wdioTraceCollector')) {
       return doc.collector
     }

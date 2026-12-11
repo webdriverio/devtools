@@ -9,6 +9,7 @@ import type {
   LogSource,
   Metadata,
   NetworkRequest,
+  OrderEvent,
   PageResource,
   ResourceReRead,
   SerializedError,
@@ -573,6 +574,12 @@ export abstract class SessionCapturerBase {
     this.pageResourceStore.ingest(payload)
 
     this.#ingestMutations(mutations, opts.anchorTimestamp)
+
+    // A page-side bag: the collector builds each entry as an OrderEvent (script `OrderRecorder`).
+    const orderEvents = payload.orderEvents as OrderEvent[] | undefined
+    if (Array.isArray(orderEvents) && orderEvents.length > 0) {
+      this.sendUpstream('orderEvents', orderEvents)
+    }
 
     if (Array.isArray(traceLogs) && traceLogs.length > 0) {
       const logs = traceLogs as string[]

@@ -1,7 +1,9 @@
 import {
   ACTION_SNAPSHOT_PAGE_SOURCE_KEY,
   isNativePlatform,
+  orderEventTime,
   type ActionSnapshot,
+  type OrderEvent,
   type TestStatus
 } from '@wdio/devtools-shared'
 
@@ -20,7 +22,8 @@ export function freshRun(): ActiveRun {
     screencastFrames: [],
     actionSnapshots: [],
     pageResources: [],
-    resourceReReads: []
+    resourceReReads: [],
+    orderEvents: []
   }
 }
 
@@ -133,4 +136,14 @@ export function deriveState(
     return 'passed'
   }
   return undefined
+}
+
+/** A run's order events in a preserved window, or nothing when the run recorded no order. */
+export function orderEventsWithin(
+  events: readonly OrderEvent[],
+  inWindow: (t: number) => boolean
+): { orderEvents?: OrderEvent[] } {
+  return events.length === 0
+    ? {}
+    : { orderEvents: events.filter((event) => inWindow(orderEventTime(event))) }
 }

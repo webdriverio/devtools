@@ -43,7 +43,11 @@ import {
   type StartedResponse
 } from '@wdio/devtools-core'
 import { startsBackend } from '@wdio/devtools-shared'
-import type { DevToolsMode, TraceMutation } from '@wdio/devtools-shared'
+import type {
+  DevToolsMode,
+  PageSeq,
+  TraceMutation
+} from '@wdio/devtools-shared'
 import type { CommandLog } from './types.js'
 import { serializeCommandError } from './command-error.js'
 import { toCommandError } from './assert-capture.js'
@@ -193,7 +197,8 @@ export class SessionCapturer extends SessionCapturerBase {
     commandStartTime?: number,
     testUid?: string,
     stepUid?: string,
-    nesting: CommandNesting = {}
+    nesting: CommandNesting = {},
+    pageSeq?: PageSeq
   ) {
     this.#restoreWaitSelector(nesting.id)
     const { sourceFileLocation, absolutePath } = this.#resolveUserStackFrame()
@@ -212,7 +217,8 @@ export class SessionCapturer extends SessionCapturerBase {
       callSource: callSource ?? absolutePath,
       testUid,
       stepUid,
-      ...(nesting.parentId === undefined ? {} : { parentId: nesting.parentId })
+      ...(nesting.parentId === undefined ? {} : { parentId: nesting.parentId }),
+      ...(pageSeq ? { pageSeq } : {})
     }
     // A native session takes one in LIVE mode, where it is the only visual it
     // can have: no DOM to replay, and the per-action snapshot is trace-only, so

@@ -146,6 +146,23 @@ export const SLOW_BODY_NOTICE_MS = 10_000
  *  still reaches its body, and giving up loses that document's whole capture.
  *  A body that is late is reported instead, so a page that never gets one is
  *  visible in the collector's logs rather than silently uncaptured. */
+/** The real timer under one `recordOrder` wrapped: the collector's own timers are not page events to order by. */
+export const UNWRAPPED = '__wdioUnwrapped'
+
+function unwrapped<T>(fn: T): T {
+  return (fn as { [UNWRAPPED]?: T })[UNWRAPPED] ?? fn
+}
+
+const ownSetTimeout = (callback: () => void, delay: number): number =>
+  (
+    unwrapped(window.setTimeout) as unknown as (
+      callback: () => void,
+      delay: number
+    ) => number
+  ).call(window, callback, delay)
+const ownFrame = (callback: FrameRequestCallback): number =>
+  unwrapped(window.requestAnimationFrame).call(window, callback)
+
 export async function waitForBody() {
   // Injected into a loaded document, the body is already there, and a frame is
   // not: Safari's automation window paints only when something, such as a
@@ -159,7 +176,7 @@ export async function waitForBody() {
   const waitForPromise = new Promise<void>((res) => {
     resolve = res
   })
-  const slowNotice = setTimeout(
+  const slowNotice = ownSetTimeout(
     () =>
       log(
         `no <body> after ${SLOW_BODY_NOTICE_MS / 1000}s; still waiting, capture starts when it arrives`
@@ -171,7 +188,7 @@ export async function waitForBody() {
   // paints frames before it is, so one frame's check is not enough.
   function run() {
     if (!document.body) {
-      raf = requestAnimationFrame(run)
+      raf = ownFrame(run)
       return
     }
 
@@ -180,7 +197,7 @@ export async function waitForBody() {
 
   // A background tab pauses animation frames; parsing still reaches the body.
   document.addEventListener('DOMContentLoaded', run)
-  raf = requestAnimationFrame(run)
+  raf = ownFrame(run)
   try {
     await waitForPromise
   } finally {

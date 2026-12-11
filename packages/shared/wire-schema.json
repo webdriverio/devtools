@@ -60,6 +60,12 @@
         "$ref": "#/$defs/NetworkRequest"
       }
     },
+    "orderEvents": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/OrderEvent"
+      }
+    },
     "pageResources": {
       "type": "array",
       "items": {
@@ -319,6 +325,9 @@
         },
         "sequence": {
           "type": "number"
+        },
+        "pageSeq": {
+          "$ref": "#/$defs/PageSeq"
         },
         "callSource": {
           "type": "string"
@@ -747,6 +756,61 @@
       "required": [],
       "additionalProperties": false
     },
+    "OrderEvent": {
+      "type": "object",
+      "properties": {
+        "doc": {
+          "type": "number"
+        },
+        "seq": {
+          "type": "number"
+        },
+        "t": {
+          "type": "number"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "answer",
+            "answer-failed",
+            "timer",
+            "frame",
+            "input"
+          ]
+        },
+        "method": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        },
+        "call": {
+          "type": "number"
+        },
+        "timer": {
+          "type": "number"
+        },
+        "delay": {
+          "type": "number"
+        },
+        "repeat": {
+          "type": "boolean"
+        },
+        "input": {
+          "type": "string"
+        },
+        "target": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "doc",
+        "seq",
+        "t",
+        "kind"
+      ],
+      "additionalProperties": false
+    },
     "PageResource": {
       "type": "object",
       "properties": {
@@ -803,6 +867,22 @@
         "collectorInject",
         "collectorDrain",
         "capturePerformance"
+      ],
+      "additionalProperties": false
+    },
+    "PageSeq": {
+      "type": "object",
+      "properties": {
+        "doc": {
+          "type": "number"
+        },
+        "seq": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "doc",
+        "seq"
       ],
       "additionalProperties": false
     },
@@ -991,6 +1071,12 @@
           "type": "object",
           "additionalProperties": {
             "type": "string"
+          }
+        },
+        "orderEvents": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/OrderEvent"
           }
         },
         "browserName": {

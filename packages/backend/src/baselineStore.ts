@@ -26,6 +26,7 @@ import {
   browserNameOf,
   deriveState,
   freshRun,
+  orderEventsWithin,
   toMs,
   pickMin,
   pickMax,
@@ -100,6 +101,9 @@ class BaselineStore {
         return
       case 'mutations':
         appendArray(this.#activeRun.mutations, data)
+        return
+      case 'orderEvents':
+        appendArray(this.#activeRun.orderEvents, data)
         return
       case 'sources':
         Object.assign(this.#activeRun.sources, data as Record<string, string>)
@@ -473,6 +477,7 @@ class BaselineStore {
         networkRequestOverlaps(r, window)
       ),
       mutations: this.#activeRun.mutations.filter((m) => inWindow(m.timestamp)),
+      ...orderEventsWithin(this.#activeRun.orderEvents, inWindow),
       sources: { ...this.#activeRun.sources },
       browserName: node.browserName
     }

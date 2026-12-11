@@ -4,6 +4,7 @@ import type {
   ConsoleLog,
   Metadata,
   NetworkRequest,
+  OrderEvent,
   PageResource,
   ResourceReRead,
   ScreencastFrame,
@@ -74,4 +75,6 @@ export interface ActiveRun {
   pageResources: PageResource[]
   /** Those reads, whose network rows the trace writer drops. */
   resourceReReads: ResourceReRead[]
+  /** With `recordOrder`: the events the run's pages saw, in order. */
+  orderEvents: OrderEvent[]
 }

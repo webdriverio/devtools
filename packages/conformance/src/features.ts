@@ -377,6 +377,17 @@ export const FEATURES = [
     }
   },
   {
+    id: 'record-order',
+    name: 'Record the order of page events and test commands (`recordOrder`)',
+    tables: ['readme-dashboard', 'cross-framework'],
+    cells: {
+      'devtools-service': covered(`${WDIO}order-mark.test.ts`),
+      'selenium-devtools': partial(REASONS.ORDER_EVENTS_ONLY, 'events only'),
+      'nightwatch-devtools': partial(REASONS.ORDER_EVENTS_ONLY, 'events only'),
+      'selenium-devtools-py': unsupported(REASONS.PYTHON_NO_ORDER)
+    }
+  },
+  {
     id: 'dashboard-window',
     name: 'Dashboard window opens by itself in live mode, and can be turned off',
     tables: ['readme-dashboard', 'cross-framework'],
