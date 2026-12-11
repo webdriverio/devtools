@@ -29,9 +29,9 @@ const BODY_READERS = [
 /** How long past its due time a held timer or frame waits for the replay before it runs on its own: a command that
  *  itself waits on a page timer (an `executeAsync` around `setTimeout`) must not hang for want of a release. */
 const HOLD_CEILING_MS = 5000
-/** Records of seen events a step has not asked for yet (a timer that fired on its own, a request nobody ordered): the
- *  newest are kept, since a step asks for an event soon after the page saw it. */
-const MAX_UNASKED_RECORDS = 256
+/** Timer and frame records no step asked for (one that fired on its own past its ceiling): the newest are kept. Answers
+ *  and inputs are kept until their step reads them, however many a script's requests piled up. */
+const MAX_TIMER_RECORDS = 256
 /** Seeds `Math.random`, so each replay draws the same numbers. */
 const RANDOM_SEED = 0x5eed
 
@@ -91,8 +91,10 @@ export class OrderReplay {
   #readsMark = 0
   #answers = new Set<string>()
   #inputs = 0
-  /** The page's own record of each event it saw, by what a step names it by, for the step to report back. */
+  /** The page's own record of each event it saw, by what a step names it by, for the step to report back: answers and
+   *  inputs, and timers and frames, kept apart so only the second are capped. */
   #records = new Map<string, OrderEvent>()
+  #timerRecords = new Map<string, OrderEvent>()
 
   constructor() {
     this.#pinClock()
@@ -185,10 +187,12 @@ export class OrderReplay {
   /** The recorder numbered an event the page saw: an answer or input a step waits for, or a timer or frame it fired. */
   saw(event: OrderEvent): void {
     const key = this.#stepKey(event, this.#inputs)
-    this.#records.delete(key)
-    this.#records.set(key, event)
-    if (this.#records.size > MAX_UNASKED_RECORDS) {
-      this.#records.delete(this.#records.keys().next().value as string)
+    const records = this.#recordsOf(event)
+    records.delete(key)
+    records.set(key, event)
+    if (records === this.#timerRecords && records.size > MAX_TIMER_RECORDS) {
+      // A Map keeps insertion order, so its first key is the oldest record.
+      records.delete(records.keys().next().value as string)
     }
     if (event.kind === 'input') {
       this.#inputs++
@@ -235,16 +239,24 @@ export class OrderReplay {
         : await this.#seen(event, nth ?? 0)
     // Read before settling: a repeating timer's fallback may fire again meanwhile and replace its record.
     const key = this.#stepKey(event, nth ?? 0)
-    const record = seen ? this.#records.get(key) : undefined
-    this.#records.delete(key)
+    const records = this.#recordsOf(event)
+    const record = seen ? records.get(key) : undefined
+    records.delete(key)
     const settled = seen ? await this.#settle(this.#readsMark) : false
     return {
       seen,
       settled,
       doc: own,
+      // Effects only with the page's record, an empty list included: without one there is nothing to compare.
       ...(record?.dom ? { dom: record.dom } : {}),
-      ...(record?.effects ? { effects: record.effects } : {})
+      ...(record ? { effects: record.effects ?? [] } : {})
     }
+  }
+
+  #recordsOf(event: OrderEvent): Map<string, OrderEvent> {
+    return event.kind === 'timer' || event.kind === 'frame'
+      ? this.#timerRecords
+      : this.#records
   }
 
   #moveClock(event: OrderEvent): void {

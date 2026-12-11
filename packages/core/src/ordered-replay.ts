@@ -453,8 +453,12 @@ export class OrderedReplay {
       })
       return
     }
+    if (!result.effects) {
+      // The page kept no record of this event, so there is nothing to compare what it did with.
+      return
+    }
     const recorded = event.effects ?? []
-    const replayed = result.effects ?? []
+    const replayed = result.effects
     const at = Math.max(recorded.length, replayed.length)
     for (let i = 0; i < at; i++) {
       if (recorded[i] !== replayed[i]) {

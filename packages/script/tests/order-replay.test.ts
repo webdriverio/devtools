@@ -316,6 +316,19 @@ describe('a strict replay’s footprint', () => {
     ])
   })
 
+  it('keeps every answer’s record until its step reads it, however many a script’s requests piled up', async () => {
+    const replay = new OrderReplay()
+    const answerOf = (call: number) =>
+      event({ kind: 'answer', method: 'GET', url: 'http://127.0.0.1/a', call })
+    replay.saw({ ...answerOf(0), dom: 'first:1' })
+    for (let call = 1; call <= 300; call++) {
+      replay.saw(answerOf(call))
+    }
+    expect(
+      await replay.run({ step: 'settle', event: answerOf(0) })
+    ).toMatchObject({ seen: true, dom: 'first:1', effects: [] })
+  })
+
   it('reports the page now for a state step, and nothing for another document', async () => {
     document.body.innerHTML = '<p>now</p>'
     const order = new OrderRecorder(new OrderReplay())

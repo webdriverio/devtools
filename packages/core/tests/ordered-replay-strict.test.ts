@@ -156,6 +156,13 @@ describe('OrderedReplay in strict mode', () => {
     expect(replay.divergence).toEqual(reports[0])
   })
 
+  it('compares nothing the page kept no record of, rather than an empty list', async () => {
+    const { divergences } = await replayWith(
+      fakePage({ ...FAITHFUL, [USER]: { dom: 'empty' } })
+    )
+    expect(divergences).toEqual([])
+  })
+
   it('reports a recorded event the replay never saw', async () => {
     const page = fakePage(FAITHFUL)
     page.step.mockImplementation(
