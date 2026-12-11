@@ -1,3 +1,4 @@
+import type { ReplayOrder } from './order-events.js'
 import type { PreservedAttempt } from './types.js'
 
 export const BASELINE_API = {
@@ -109,6 +110,8 @@ export function replaysPageLoads(capabilities: unknown): boolean {
 export interface BaselineResponsesResponse {
   testUid: string
   responses: ReplayResponse[]
+  /** With `recordOrder`: the order the rerun releases answers, timers and inputs in. Absent when the run recorded none. */
+  order?: ReplayOrder
 }
 
 /** 4xx response shape from any baseline endpoint. */

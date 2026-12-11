@@ -60,7 +60,8 @@ function renderCell(
   side: SideRequest | undefined,
   commands: readonly CommandLog[],
   onSelectCommand: (index: number) => void,
-  answerRank?: number
+  answerRank?: number,
+  rankMoved = false
 ) {
   if (!side) {
     return html`<div class="net-cell missing">not requested</div>`
@@ -75,7 +76,9 @@ function renderCell(
       <span class="net-status">${statusText(side)}</span>
       ${
         answerRank
-          ? html`<span class="net-answer-rank" title="${ANSWER_RANK_TITLE}"
+          ? html`<span
+              class="net-answer-rank ${rankMoved ? 'moved' : ''}"
+              title="${ANSWER_RANK_TITLE}"
               >answered ${ordinal(answerRank)}</span
             >`
           : nothing
@@ -147,6 +150,7 @@ function renderComparison(
   const [left, right] = input.columns
   const id = networkComparisonId(comparison)
   const open = input.expanded.has(id)
+  const moved = comparison.differences.includes('answerOrder')
   return html`
     <div
       class="net-row ${comparison.carriesFailureValue ? 'carries' : ''}"
@@ -173,8 +177,8 @@ function renderComparison(
         }
         ${renderMarkers(comparison, input)}
       </button>
-      ${renderCell(comparison[left], input.commands[left], input.onSelectCommand, comparison.answerRank?.[left])}
-      ${renderCell(comparison[right], input.commands[right], input.onSelectCommand, comparison.answerRank?.[right])}
+      ${renderCell(comparison[left], input.commands[left], input.onSelectCommand, comparison.answerRank?.[left], moved)}
+      ${renderCell(comparison[right], input.commands[right], input.onSelectCommand, comparison.answerRank?.[right], moved)}
       ${open ? renderNetworkBodies(comparison, input.columns, input.failureValue) : nothing}
     </div>
   `

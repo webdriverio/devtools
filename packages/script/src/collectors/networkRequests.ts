@@ -1,3 +1,4 @@
+import { ownRandom, pageNow, wallNow } from '../own-clock.js'
 import type { Collector } from './collector.js'
 import type { NetworkRequest } from '../../types.js'
 import { resourceTimingUrl, shouldIgnoreRequest } from './network-helpers.js'
@@ -161,7 +162,7 @@ export class NetworkRequestCollector implements Collector<NetworkRequest> {
   }
 
   #generateId(): string {
-    return `${Date.now()}-${Math.random().toString(36).substr(2, 9)}`
+    return `${wallNow()}-${ownRandom().toString(36).substr(2, 9)}`
   }
 
   #extractFetchUrl(input: RequestInfo | URL): string {
@@ -196,7 +197,7 @@ export class NetworkRequestCollector implements Collector<NetworkRequest> {
     response: Response,
     startTime: number
   ): Promise<NetworkRequest | undefined> {
-    const endTime = performance.now()
+    const endTime = pageNow()
     const responseHeaders = this.#extractHeaders(response.headers)
     const contentType = responseHeaders['content-type']?.trim()
     if (!contentType || contentType === '-') {
@@ -241,7 +242,7 @@ export class NetworkRequestCollector implements Collector<NetworkRequest> {
         return self.#originalFetch!.apply(this, [input, init])
       }
       const id = self.#generateId()
-      const startTime = performance.now()
+      const startTime = pageNow()
       const claim = self.#claim(url, startTime)
       const method = self.#fetchMethod(input, init)
       const ordered = self.#order?.callOf(method, url)
@@ -250,7 +251,7 @@ export class NetworkRequestCollector implements Collector<NetworkRequest> {
         url,
         method,
         type: 'fetch',
-        timestamp: Date.now(),
+        timestamp: wallNow(),
         startTime,
         requestHeaders: self.#fetchHeaders(input, init),
         requestBody: init?.body ? String(init.body) : undefined
@@ -289,7 +290,7 @@ export class NetworkRequestCollector implements Collector<NetworkRequest> {
     requestData: Partial<NetworkRequest>,
     startTime: number
   ): NetworkRequest | undefined {
-    const endTime = performance.now()
+    const endTime = pageNow()
     const responseHeaders = this.#extractXHRHeaders(xhr)
     const contentType = responseHeaders['content-type']?.trim()
     if (!contentType || contentType === '-') {
@@ -370,8 +371,8 @@ export class NetworkRequestCollector implements Collector<NetworkRequest> {
       }
       // Stamped and claimed at send, not open: the browser starts the request
       // at the send, and a page may open an XHR long before it sends it.
-      const startTime = performance.now()
-      requestData.timestamp = Date.now()
+      const startTime = pageNow()
+      requestData.timestamp = wallNow()
       requestData.startTime = startTime
       const claim = self.#claim(requestData.url!, startTime)
       if (self.#order) {

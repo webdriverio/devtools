@@ -32,6 +32,9 @@ export interface OrderEvent {
   timer?: number
   delay?: number
   repeat?: boolean
+  /** A timer's or frame's place in the order its document made them (0 for the first), which a replay finds it by:
+   *  the browser's ids are shared with every other timer the page and its tools set. */
+  made?: number
   /** An input event's type (`click`, `keydown`, `input`, `change`, `submit`) and a short description of its target. */
   input?: string
   target?: string
@@ -68,4 +71,86 @@ export function isPageSeq(value: unknown): value is PageSeq {
  *  as page timestamps are, so it slices alongside mutations rather than with runner-clock commands on a skewed grid. */
 export function orderEventTime(event: Pick<OrderEvent, 'doc' | 't'>): number {
   return event.doc + event.t
+}
+
+/** A recorded test command and where it fell in its page's order. */
+export interface OrderedCommand {
+  command: string
+  pageSeq: PageSeq
+}
+
+/** What an ordered replay follows: the events the preserved test's pages saw and its commands, in recorded order. */
+export interface ReplayOrder {
+  events: OrderEvent[]
+  commands: OrderedCommand[]
+}
+
+/** How long a replayed event's handlers may keep reading bodies before the page reports it unsettled. */
+export const ORDER_REPLAY_SETTLE_MS = 2000
+
+/** Whether a run recorded an order a replay can follow: page events, and at least one command placed among them.
+ *  Without a placed command, a replay would hold every recorded request with no turn to release it on. */
+export function replaysInOrder(run: {
+  orderEvents?: readonly OrderEvent[]
+  commands: readonly { pageSeq?: PageSeq }[]
+}): boolean {
+  return (
+    (run.orderEvents?.length ?? 0) > 0 &&
+    run.commands.some((command) => command.pageSeq !== undefined)
+  )
+}
+
+/** The global a replaying session's own preload script sets, ahead of the collector, to switch its recorder to replay. */
+export const REPLAY_ORDER_GLOBAL = '__wdioReplayOrder'
+
+/** The preload script an ordered replay registers before the collector's, and removes at the end of its run. Only the
+ *  top frame replays in order; a frame inside it keeps its own clock and timers. */
+export function orderReplayPreload(): string {
+  return `() => { if (window === window.top) { window.${REPLAY_ORDER_GLOBAL} = true } }`
+}
+
+/**
+ * One step of an ordered replay, run in the page:
+ * - `expect`: an answer is about to be released; the page's clock moves to the event's time.
+ * - `fire`: run the held timer or frame callback the event names, then wait for the page to settle.
+ * - `settle`: wait until the page has seen the event (an answer, an input) and no handler is still reading a body.
+ */
+export interface OrderReplayStep {
+  step: 'expect' | 'fire' | 'settle'
+  event: OrderEvent
+  /** For an input: which input of its document it is, 0 for the first. */
+  nth?: number
+  /** The replay's own document the step is for (its `doc` as the page reports it); a page in another does nothing. */
+  doc?: number
+}
+
+/** The page's report of a step: whether it saw the event, whether it settled within its bound, and which document it
+ *  is (its `performance.timeOrigin` in whole ms), so the replay can tell when the page it was replaying has gone. */
+export interface OrderReplayResult {
+  seen: boolean
+  settled: boolean
+  doc: number
+}
+
+/** The page call each replay step makes: the collector's answer, or null when no replaying collector is there. */
+export const ORDER_REPLAY_EXPRESSION =
+  'return window.wdioTraceCollector && window.wdioTraceCollector.orderReplay ? window.wdioTraceCollector.orderReplay(arguments[0]) : null'
+
+/** Whether a page call answered with an `OrderReplayResult`; the page is untrusted, so its answer is checked. */
+export function isOrderReplayResult(
+  value: unknown
+): value is OrderReplayResult {
+  const candidate = value as Partial<OrderReplayResult> | null
+  return (
+    typeof candidate === 'object' &&
+    candidate !== null &&
+    typeof candidate.seen === 'boolean' &&
+    typeof candidate.settled === 'boolean' &&
+    Number.isFinite(candidate.doc)
+  )
+}
+
+/** Where an event falls in a run: documents in the order they started, then the event's place in its document. */
+export function compareOrderPlace(a: PageSeq, b: PageSeq): number {
+  return a.doc === b.doc ? a.seq - b.seq : a.doc - b.doc
 }

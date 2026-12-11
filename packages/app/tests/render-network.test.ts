@@ -162,7 +162,43 @@ describe('renderNetworkSection', () => {
     ])
   })
 
-  it('shows no answer rank on a row whose answer order did not change', () => {
+  it('shows the ranks of a row whose answer order did not change, without the moved colour', () => {
+    const shown = cells({
+      key: 'GET /settings',
+      occurrence: 0,
+      baseline: { request: request(), finishedBefore: 0 },
+      latest: { request: request(), finishedBefore: 0 },
+      differences: [],
+      answerRank: { baseline: 1, latest: 1 },
+      thirdParty: false,
+      carriesFailureValue: false
+    }).map((cell) => cell.querySelector('.net-answer-rank'))
+    expect(shown.map((rank) => rank?.textContent?.trim())).toEqual([
+      'answered 1st',
+      'answered 1st'
+    ])
+    expect(shown.some((rank) => rank?.classList.contains('moved'))).toBe(false)
+  })
+
+  it('colours the ranks of a row whose answer order changed', () => {
+    const shown = cells({
+      key: 'GET /settings',
+      occurrence: 0,
+      baseline: { request: request(), finishedBefore: 0 },
+      latest: { request: request(), finishedBefore: 0 },
+      differences: ['answerOrder'],
+      answerOrder: {
+        examples: [{ other: 'GET /user', firstInBaseline: true }],
+        total: 1
+      },
+      answerRank: { baseline: 1, latest: 2 },
+      thirdParty: false,
+      carriesFailureValue: false
+    }).map((cell) => cell.querySelector('.net-answer-rank'))
+    expect(shown.every((rank) => rank?.classList.contains('moved'))).toBe(true)
+  })
+
+  it('shows no answer rank on a row without one', () => {
     expect(
       cells({
         key: 'GET /',

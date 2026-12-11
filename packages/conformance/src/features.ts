@@ -388,6 +388,17 @@ export const FEATURES = [
     }
   },
   {
+    id: 'ordered-replay',
+    name: 'Replay network in the recorded order (`recordOrder`)',
+    tables: ['readme-dashboard', 'cross-framework'],
+    cells: {
+      'devtools-service': covered(`${WDIO}ordered-replay.test.ts`),
+      'selenium-devtools': unsupported(REASONS.ORDER_REPLAY_NEEDS_PLACEMENT),
+      'nightwatch-devtools': unsupported(REASONS.ORDER_REPLAY_NEEDS_PLACEMENT),
+      'selenium-devtools-py': unsupported(REASONS.PYTHON_NO_ORDER)
+    }
+  },
+  {
     id: 'dashboard-window',
     name: 'Dashboard window opens by itself in live mode, and can be turned off',
     tables: ['readme-dashboard', 'cross-framework'],

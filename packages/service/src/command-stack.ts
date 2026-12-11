@@ -193,6 +193,11 @@ export class CommandStack {
     )
   }
 
+  /** The running row a frame opened when it started: a page-changing command's, or a wait's. */
+  openRowOf(frame: CommandFrame): number | undefined {
+    return frame.rowId ?? this.#waits.find((wait) => wait.frame === frame)?.id
+  }
+
   /** Opens a wait whose frame `enter` just pushed onto `frames`. */
   open(
     frame: CommandFrame,

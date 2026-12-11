@@ -1,8 +1,11 @@
 import type {
   RerunOutcome,
   RerunOutcomes,
+  TestError,
   TestStatus
 } from '@wdio/devtools-shared'
+
+import { failureValue } from './failure-value.js'
 
 type Status = RerunOutcome['status']
 
@@ -21,24 +24,62 @@ const READINGS: Record<`${Status}/${Status}`, string> = {
   'failed/failed': 'Failed when replayed and live: the test or app is broken.'
 }
 
+/** The same readings where the replay also followed the recorded order (`recordOrder`), so it holds the order as well as the data. */
+const ORDERED_READINGS: Record<`${Status}/${Status}`, string> = {
+  'failed/passed':
+    'Failed when replayed in order, passed live: the recorded data, or the order its page saw it in, caused it.',
+  'passed/failed':
+    'Passed when replayed in order, failed live: it was not the recorded data or their order.',
+  'passed/passed':
+    'Passed when replayed in order and live: a race the replay does not hold, such as one inside the browser.',
+  'failed/failed': 'Failed when replayed and live: the test or app is broken.'
+}
+
 /** What the reruns against a failed baseline say about its failure: a reading once both kinds have run, the rerun still to try when one has, undefined before either. The readings explain a failure, so a baseline that did not fail gets none. */
 export function rerunVerdict(
   outcomes: RerunOutcomes | undefined,
-  baselineState: TestStatus | undefined
+  baselineState: TestStatus | undefined,
+  /** Whether Replay network follows this baseline's recorded order (`replaysInOrder`). */
+  inOrder = false,
+  /** The baseline's own error, to tell a live failure on other data from the same failure. */
+  baselineError?: TestError
 ): string | undefined {
   if (baselineState !== 'failed') {
     return undefined
   }
   const replayed = outcomes?.replayed?.status
   const live = outcomes?.live?.status
+  const cause = inOrder
+    ? 'the recorded data or its order caused it'
+    : 'the recorded data caused it'
   if (replayed && live) {
-    return READINGS[`${replayed}/${live}`]
+    const otherData =
+      replayed === 'failed' && live === 'failed'
+        ? otherReceived(baselineError, outcomes?.live)
+        : undefined
+    return otherData
+      ? `Failed when replayed and live, but on different values: live received "${otherData.live}" where the baseline received "${otherData.baseline}". If the server sends different data each run, more live reruns tell a data flake from a broken test or app.`
+      : (inOrder ? ORDERED_READINGS : READINGS)[`${replayed}/${live}`]
   }
   if (replayed) {
-    return `${CAPITALISED[replayed]} when replayed. Rerun live to see whether the recorded data caused it.`
+    return `${CAPITALISED[replayed]} when replayed. Rerun live to see whether ${cause}.`
   }
   if (live) {
-    return `${CAPITALISED[live]} live. Replay network to see whether the recorded data caused it.`
+    return `${CAPITALISED[live]} live. Replay network to see whether ${cause}.`
   }
   return undefined
+}
+
+/** The values the baseline and a failed live rerun received, when both are known and differ. */
+function otherReceived(
+  baselineError: TestError | undefined,
+  live: RerunOutcome | undefined
+): { baseline: string; live: string } | undefined {
+  const baseline = failureValue(baselineError)
+  const received = failureValue(
+    live?.message ? { message: live.message } : undefined
+  )
+  return baseline && received && baseline !== received
+    ? { baseline, live: received }
+    : undefined
 }
