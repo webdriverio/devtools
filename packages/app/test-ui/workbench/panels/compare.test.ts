@@ -1597,9 +1597,10 @@ describe('wdio-devtools-compare', () => {
       const [row] = networkRows(panel)
       expect(text(shadow(row, 'code'))).toBe('GET /api/user')
       expect(texts(row, MARKER)).toEqual(['order'])
+      // Both runs answered /app.css first, so the rank is shown but not moved.
       expect(cellsOf(row)).toEqual([
-        '200 before 2. click',
-        '200 before 3. getText'
+        '200 answered 2nd before 2. click',
+        '200 answered 2nd before 3. getText'
       ])
     })
 

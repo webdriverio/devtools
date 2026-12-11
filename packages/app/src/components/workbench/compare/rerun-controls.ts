@@ -2,6 +2,7 @@ import { html, nothing } from 'lit'
 import { replaysInOrder, type PreservedAttempt } from '@wdio/devtools-shared'
 import { requestBaselineRerun } from '../../../controller/baseline-api.js'
 import { ORDERED_REPLAY_TITLE, REPLAY_TITLE } from './constants.js'
+import { describePageOrder } from './page-order.js'
 import { rerunVerdict } from './rerun-verdict.js'
 
 /** Which rerun the latest run was launched as, where it cannot be rerun from (the pop-out). */
@@ -83,6 +84,10 @@ export function renderRerunBar(
     baseline.test.state,
     inOrder
   )
+  const pageOrder = describePageOrder(baseline.orderEvents)
+  const order =
+    pageOrder &&
+    `${baseline.test.state === 'failed' ? "Failed run's" : "Baseline's"} page saw: ${pageOrder}`
   return html`
     <div class="rerun-bar">
       <span class="rerun-label">Latest run</span>
@@ -92,6 +97,13 @@ export function renderRerunBar(
           : renderLatestKind(replayed)
       }
     </div>
-    ${verdict ? html`<div class="rerun-verdict">${verdict}</div>` : nothing}
+    ${
+      verdict || order
+        ? html`<div class="rerun-verdict">
+            ${verdict ? html`<div>${verdict}</div>` : nothing}
+            ${order ? html`<div class="rerun-order">${order}</div>` : nothing}
+          </div>`
+        : nothing
+    }
   `
 }
