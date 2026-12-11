@@ -277,9 +277,12 @@ def _in_poll(method: Any, scope: WaitScope) -> Any:
 
 
 def _waits_on_alert(method: Any) -> bool:
-    """Whether a wait's condition looks for an alert: placing it would run a page script, which an open alert meets
-    first and is dismissed by, as the alert commands themselves are never placed."""
-    return "alert_is_present" in str(getattr(method, "__qualname__", ""))
+    """Whether a wait's condition is selenium's own ``alert_is_present``: placing it would run a page script, which an
+    open alert meets first and is dismissed by, as the alert commands themselves are never placed. Matched on the
+    condition itself, never on a name around it such as the test's."""
+    return getattr(method, "__module__", None) == EXPECTED_CONDITIONS_MODULE and str(
+        getattr(method, "__qualname__", "")
+    ).startswith("alert_is_present.")
 
 
 def _send_running(

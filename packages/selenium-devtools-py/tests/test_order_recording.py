@@ -166,6 +166,15 @@ class WaitPlacementTest(unittest.TestCase):
         WebDriverWait(driver, 1).until(EC.alert_is_present())
         self.place.assert_not_called()
 
+    def test_alert_is_present_in_a_test_name_does_not_skip_placing(self):
+        from selenium.webdriver.support.wait import WebDriverWait
+
+        def test_alert_is_present():
+            WebDriverWait(mock.Mock(), 1).until(lambda d: True)
+
+        test_alert_is_present()
+        self.place.assert_called_once()
+
 
 if __name__ == "__main__":
     unittest.main()
