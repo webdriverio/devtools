@@ -200,6 +200,12 @@ READ_VALUE_MAX_LENGTH = 256
 # the wire as. An element passed as a script argument is what such a read is of.
 EXECUTE_SCRIPT_COMMANDS = frozenset({"w3cExecuteScript", "w3cExecuteScriptAsync"})
 
+# Selenium's commands that make the driver dispatch trusted input into the page: core's isInputDispatchingCommand
+# reads WebdriverIO's names, and these are Selenium's for the same protocol commands (clickElement and
+# sendKeysToElement are Element Click and Element Send Keys, which core also counts; actions is Perform Actions,
+# core's performActions).
+INPUT_COMMANDS = frozenset({"clickElement", "sendKeysToElement", "actions"})
+
 # Selenium's commands on an open alert: a page script run first would meet the alert instead of the page.
 ALERT_COMMANDS = frozenset({"w3cGetAlertText", "w3cAcceptAlert", "w3cDismissAlert", "w3cSetAlertValue"})
 
