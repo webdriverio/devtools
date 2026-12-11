@@ -173,7 +173,35 @@ describe('OrderedReplay', () => {
     expect(steps.slice(5)).toEqual(['settle input #0'])
   })
 
-  it('releases before an input command only answers already held, stopping at an event the command may cause', async () => {
+  it('fires before an input command a timer the page already holds, then the answers held after it', async () => {
+    const replay = new OrderedReplay(
+      {
+        events: [answer(1, SETTINGS), timer(2, 0), answer(3, USER), click(4)],
+        commands: [
+          { command: 'click', pageSeq: { doc: DOC, seq: 1 } },
+          { command: 'getText', pageSeq: { doc: DOC, seq: 4 } }
+        ]
+      },
+      log
+    )
+    const { page, steps } = fakePage()
+    await replay.armPage(page)
+    const sent: string[] = []
+    replay.hold(held(USER, sent))
+    replay.hold(held(SETTINGS, sent))
+
+    await replay.beforeCommand('click')
+    expect(steps).toEqual([
+      'expect answer /settings',
+      'settle answer /settings',
+      'fire timer',
+      'expect answer /user',
+      'settle answer /user'
+    ])
+    expect(sent).toEqual(['answer /settings', 'answer /user'])
+  })
+
+  it('stops before an input command at a timer the page does not hold yet, without skipping it', async () => {
     // A timer after the click's place may be one the click itself sets (a pointerdown handler): it and what follows wait.
     const replay = new OrderedReplay(
       {
@@ -185,7 +213,14 @@ describe('OrderedReplay', () => {
       },
       log
     )
+    let timerSet = false
     const { page } = fakePage()
+    const step = page.step.getMockImplementation()!
+    page.step.mockImplementation(async (s: OrderReplayStep) =>
+      s.step === 'fire' && !timerSet
+        ? { seen: false, settled: false, doc: PAGE_DOC }
+        : step(s)
+    )
     await replay.armPage(page)
     const sent: string[] = []
     replay.hold(held(USER, sent))
@@ -193,6 +228,14 @@ describe('OrderedReplay', () => {
 
     await replay.beforeCommand('click')
     expect(sent).toEqual(['answer /settings'])
+    // The click set the timer: the next release fires it, then answers /user, nothing skipped.
+    timerSet = true
+    await replay.beforeCommand('getText')
+    expect(sent).toEqual(['answer /settings', 'answer /user'])
+    expect(log).not.toHaveBeenCalledWith(
+      'warn',
+      expect.stringContaining('skipped')
+    )
   })
 
   it('does not answer early a request the page has not made yet', async () => {
