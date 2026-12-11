@@ -6,7 +6,11 @@ import {
 } from './capture-call-guard.js'
 import { errorMessage } from './error.js'
 import { networkRowId } from './network-row-id.js'
-import { OrderedReplay, type OrderPage } from './ordered-replay.js'
+import {
+  OrderedReplay,
+  type OrderedReplayOptions,
+  type OrderPage
+} from './ordered-replay.js'
 import { replayRequestKey, withoutFragment } from './replay-request-key.js'
 import {
   fetchReplayRecording,
@@ -436,13 +440,19 @@ export class NetworkReplaySession {
    */
   async prepareOrdered(
     page: OrderPage,
-    log: CaptureCallLog
+    log: CaptureCallLog,
+    /** Where a strict replay reports leaving its recording: the adapter sends it to the dashboard. */
+    report?: OrderedReplayOptions['report']
   ): Promise<OrderedReplay | undefined> {
-    const order = (await this.#recordingOf(log))?.order
+    const recording = await this.#recordingOf(log)
+    const order = recording?.order
     if (!order) {
       return undefined
     }
-    const ordered = (this.#ordered ??= new OrderedReplay(order, log))
+    const ordered = (this.#ordered ??= new OrderedReplay(order, log, {
+      strict: recording.strict,
+      report
+    }))
     if (await ordered.armPage(page)) {
       return ordered
     }
@@ -509,9 +519,10 @@ export function startNetworkReplay(
  *  `NetworkReplaySession.prepareOrdered`). Before the collector's preload, so the replay's runs ahead of it. */
 export function prepareOrderedReplay(
   page: OrderPage,
-  log: CaptureCallLog
+  log: CaptureCallLog,
+  report?: OrderedReplayOptions['report']
 ): Promise<OrderedReplay | undefined> {
-  return processReplay.prepareOrdered(page, log)
+  return processReplay.prepareOrdered(page, log, report)
 }
 
 /** The process's ordered replay, when one is running. */

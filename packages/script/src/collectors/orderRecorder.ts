@@ -1,4 +1,5 @@
 import { keepReal, pageNow } from '../own-clock.js'
+import { PageFootprint } from './order-footprint.js'
 import type { OrderReplay } from './order-replay.js'
 import {
   type OrderEvent,
@@ -80,6 +81,8 @@ export class OrderRecorder {
   #framesMade = 0
   /** In an ordered replay: holds timers and frames until released, and is told what the page saw. */
   readonly #replay: OrderReplay | undefined
+  /** What the page looks like and did between events, for a strict replay to compare. */
+  readonly #footprint = new PageFootprint()
 
   constructor(replay?: OrderReplay) {
     this.#replay = replay
@@ -89,7 +92,8 @@ export class OrderRecorder {
 
   /** Where the page is in its sequence now: a command about to run falls after this. */
   mark(): PageSeq {
-    return { doc: this.#doc, seq: this.#seq }
+    const dom = this.#footprint.dom()
+    return { doc: this.#doc, seq: this.#seq, ...(dom ? { dom } : {}) }
   }
 
   /** A request's absolute URL and call number, taken once when it is made and reused for its answer. */
@@ -98,6 +102,7 @@ export class OrderRecorder {
     const key = `${method} ${absolute}`
     const call = this.#calls.get(key) ?? 0
     this.#calls.set(key, call + 1)
+    this.#footprint.did(`request ${key}`)
     return { url: absolute, call }
   }
 
@@ -107,12 +112,23 @@ export class OrderRecorder {
       url: request.url,
       call: request.call
     })
-    this.#replay?.sawAnswer(method, request.url, request.call)
   }
 
-  /** Runs a replay step in the page; null when this recorder is not replaying. */
+  /** Runs a replay step in the page; null when this recorder is not replaying. A `state` step reads the page now. */
   replay(step: OrderReplayStep): Promise<OrderReplayResult> | null {
-    return this.#replay?.run(step) ?? null
+    if (!this.#replay) {
+      return null
+    }
+    if (step.step === 'state') {
+      const own = step.doc === undefined || step.doc === this.#doc
+      return Promise.resolve({
+        seen: own,
+        settled: own,
+        doc: this.#doc,
+        ...(own ? { dom: this.#footprint.dom() } : {})
+      })
+    }
+    return this.#replay.run(step)
   }
 
   getArtifacts(): OrderEvent[] {
@@ -125,13 +141,20 @@ export class OrderRecorder {
 
   #record(kind: OrderEventKind, detail: Partial<OrderEvent>): void {
     this.#seq++
-    this.#events.push({
+    // Taken before the event's own handlers run: the page as the events before it left it.
+    const dom = kind === 'frame' ? undefined : this.#footprint.dom()
+    const effects = this.#footprint.takeEffects()
+    const event: OrderEvent = {
       doc: this.#doc,
       seq: this.#seq,
       t: pageNow(),
       kind,
-      ...detail
-    })
+      ...detail,
+      ...(dom ? { dom } : {}),
+      ...(effects ? { effects } : {})
+    }
+    this.#events.push(event)
+    this.#replay?.saw(event)
   }
 
   #wrapTimers(): void {
@@ -145,6 +168,9 @@ export class OrderRecorder {
         if (typeof handler !== 'function') {
           return real.call(window, handler, delay, ...args)
         }
+        self.#footprint.did(
+          `${repeat ? 'interval' : 'timer'} ${Number(delay) || 0} ms`
+        )
         const made = self.#timersMade++
         let id = 0
         const fired = function (this: unknown, ...callArgs: unknown[]) {
@@ -169,31 +195,34 @@ export class OrderRecorder {
       wrapTimer(realSetInterval, true),
       realSetInterval
     ) as unknown as typeof window.setInterval
-    if (replay) {
-      this.#releaseHeldOnClear(replay)
-    }
+    this.#wrapClears(replay)
     this.#wrapFrames()
   }
 
-  /** In a replay, clearing a held timer or frame drops it there; any other id goes to the browser. */
-  #releaseHeldOnClear(replay: OrderReplay): void {
+  /** Notes each clear the page makes; in a replay, clearing a held timer or frame drops it there, and any other id goes
+   *  to the browser. */
+  #wrapClears(replay: OrderReplay | undefined): void {
+    const footprint = this.#footprint
     const realClearTimeout = window.clearTimeout
     const realClearInterval = window.clearInterval
     const realCancelFrame = window.cancelAnimationFrame
     // The browser's signature, as for the timers above.
     window.clearTimeout = keepReal(function (id?: number) {
-      if (!replay.clearTimer(id)) {
+      footprint.did('cleared a timer')
+      if (!replay?.clearTimer(id)) {
         realClearTimeout.call(window, id)
       }
     }, realClearTimeout) as unknown as typeof window.clearTimeout
     window.clearInterval = keepReal(function (id?: number) {
-      if (!replay.clearTimer(id)) {
+      footprint.did('cleared an interval')
+      if (!replay?.clearTimer(id)) {
         realClearInterval.call(window, id)
       }
     }, realClearInterval) as unknown as typeof window.clearInterval
     if (typeof realCancelFrame === 'function') {
       window.cancelAnimationFrame = keepReal(function (id: number) {
-        if (!replay.cancelFrame(id)) {
+        footprint.did('cancelled a frame')
+        if (!replay?.cancelFrame(id)) {
           realCancelFrame.call(window, id)
         }
       }, realCancelFrame)
@@ -213,6 +242,7 @@ export class OrderRecorder {
       if (typeof callback !== 'function') {
         return realFrame.call(window, callback)
       }
+      self.#footprint.did('frame')
       const made = self.#framesMade++
       let id = 0
       const fired = (time: number) => {
@@ -236,7 +266,6 @@ export class OrderRecorder {
               input: type,
               target: describeTarget(event.target)
             })
-            this.#replay?.sawInput()
           }
         },
         { capture: true }

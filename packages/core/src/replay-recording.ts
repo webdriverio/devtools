@@ -15,6 +15,8 @@ import { errorMessage } from './error.js'
 export interface ReplayRecording {
   responses: ReplayResponse[]
   order?: ReplayOrder
+  /** The rerun asked for a strict replay (`REUSE_ENV.REPLAY_STRICT`). */
+  strict?: boolean
 }
 
 /** The preserved run's recording when this process is a replayed rerun; undefined otherwise or when unreachable. */
@@ -45,6 +47,7 @@ export async function fetchReplayRecording(
     }
     return {
       responses: body.responses,
+      ...(env[REUSE_ENV.REPLAY_STRICT] === '1' ? { strict: true } : {}),
       ...(body.order &&
       replaysInOrder({
         orderEvents: body.order.events,

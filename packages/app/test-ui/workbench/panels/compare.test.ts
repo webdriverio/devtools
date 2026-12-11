@@ -451,6 +451,27 @@ describe('wdio-devtools-compare', () => {
       ])
     })
 
+    it('offers no strict replay, even for a baseline whose recording could replay strictly', async () => {
+      const panel = await mountLogin({
+        baselines: baselineMap(
+          preservedAttempt({
+            orderEvents: [
+              { doc: 1, seq: 1, t: 4, kind: 'timer', made: 0, dom: 'abc' }
+            ],
+            commands: loginCompare.baselineCommands.map((command) => ({
+              ...command,
+              pageSeq: { doc: 1, seq: 1 }
+            }))
+          })
+        )
+      })
+      const labels = [
+        ...(shadow(panel, RERUN_BAR)?.querySelectorAll('button') ?? [])
+      ].map((button) => button.textContent?.trim())
+
+      expect(labels).toEqual(['Replay network', 'Rerun live'])
+    })
+
     it('reads the replayed and live reruns together under the latest run, once either has finished', async () => {
       expect(shadow(await mountLogin(), RERUN_VERDICT)).toBeNull()
 

@@ -59,6 +59,8 @@ import {
   skipsCapture,
   startsBackend,
   type ActionSnapshot,
+  type StrictReplayReport,
+  WS_SCOPE,
   type TestMetadataMap,
   observesPage
 } from '@wdio/devtools-shared'
@@ -208,6 +210,10 @@ export default class DevToolsHookService implements Services.ServiceInstance {
   }
 
   #orderedReplay = new OrderedReplayHooks()
+  /** A strict replay's reports (its checks ran; where it left the recording), sent to the dashboard for Compare. Reads
+   *  the capturer when called: a reloaded session replaces it. */
+  #reportStrict = (report: StrictReplayReport) =>
+    this.#sessionCapturer.sendUpstream(WS_SCOPE.replayStrict, report)
   /** Which commands are rows: top-level user commands, and the commands an open wait issued. */
   #commandStack = new CommandStack()
   #hooksInFlight = new HooksInFlight()
@@ -1349,7 +1355,9 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     this.#forgetFinalFrame()
     if (this.#browser && observesPage(this.#options.mode)) {
       const browser = this.#browser
-      await runAsServiceWork(() => prepareOrderedSession(browser))
+      await runAsServiceWork(() =>
+        prepareOrderedSession(browser, this.#reportStrict)
+      )
     }
     await this.#ensureInjected('reloadSession')
     if (this.#browser?.isBidi && observesPage(this.#options.mode)) {
@@ -1397,7 +1405,9 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     }
 
     // Ahead of the collector's preload, whose recorder reads the replay's switch at document start.
-    await runAsServiceWork(() => prepareOrderedSession(browser))
+    await runAsServiceWork(() =>
+      prepareOrderedSession(browser, this.#reportStrict)
+    )
     await this.#sessionCapturer.injectScript(getBrowserObject(browser))
     log.info('✓ Devtools preload script active')
   }

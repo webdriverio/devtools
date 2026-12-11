@@ -46,7 +46,9 @@ export const REUSE_ENV = {
   RERUN_ENTRY_TYPE: 'DEVTOOLS_RERUN_ENTRY_TYPE',
   LAUNCH_COMMAND: 'DEVTOOLS_RERUN_LAUNCH_COMMAND',
   /** The preserved test whose recorded responses the rerun serves (`BASELINE_API.responses`). */
-  REPLAY_FROM: 'DEVTOOLS_REPLAY_FROM'
+  REPLAY_FROM: 'DEVTOOLS_REPLAY_FROM',
+  /** Set ('1') when the replay checks each step against the recording and reports where it first left it. */
+  REPLAY_STRICT: 'DEVTOOLS_REPLAY_STRICT'
 } as const
 
 /**
@@ -149,6 +151,15 @@ export interface RunnerRequestBody {
   preserveBaseline?: boolean
   /** Rerun serving this preserved test's recorded responses; implies `preserveBaseline`. */
   replayFrom?: string
+  /** With `replayFrom`, of a run that recorded its order: check each step against the recording (strict mode). */
+  replayStrict?: boolean
+}
+
+/** Whether a run request asks for a strict replay: strict means nothing without a replay. */
+export function replaysStrict(
+  body: Pick<RunnerRequestBody, 'replayFrom' | 'replayStrict'>
+): boolean {
+  return Boolean(body.replayFrom) && body.replayStrict === true
 }
 
 /** 200 response from /api/tests/run and /api/tests/stop. */
