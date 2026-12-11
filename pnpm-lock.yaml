@@ -423,6 +423,9 @@ importers:
       '@wdio/devtools-trace':
         specifier: workspace:^
         version: link:../trace
+      expect:
+        specifier: ^30.5.2
+        version: 30.5.2
       stacktrace-parser:
         specifier: ^0.1.11
         version: 0.1.11
@@ -625,6 +628,12 @@ importers:
       allure-mocha:
         specifier: ^3.13.0
         version: 3.14.0(mocha@12.0.3)
+      chai:
+        specifier: ^6.3.0
+        version: 6.3.0
+      expect:
+        specifier: ^30.5.2
+        version: 30.5.2
       jest:
         specifier: ^30.5.2
         version: 30.5.2(@types/node@26.6.4)(ts-node@10.9.2(@swc/core@1.16.13)(@swc/wasm@1.16.13)(@types/node@26.6.4)(typescript@6.0.3))
@@ -735,6 +744,9 @@ importers:
       '@wdio/types':
         specifier: 10.2.0
         version: 10.2.0
+      expect:
+        specifier: ^30.5.2
+        version: 30.5.2
       tsup:
         specifier: ^8.5.1
         version: 8.5.1(@microsoft/api-extractor@7.60.1(@types/node@26.6.4))(@swc/core@1.16.13)(jiti@2.7.0)(postcss@8.5.32)(tsx@4.23.15)(typescript@6.0.3)(yaml@2.9.1)

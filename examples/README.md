@@ -5,27 +5,32 @@ code correctness; these verify that a feature actually works, which is what a UI
 or runtime change has to be judged on.
 
 One directory per adapter, and inside it one per test runner, named for the
-runner. A runner directory holds its own config and its specs — `features/`
-inside a Cucumber directory is Cucumber's convention, not ours.
+runner; `race-site/` is the local site the race example drives. A runner
+directory holds its own config and its specs — `features/` inside a Cucumber
+directory is Cucumber's convention, not ours.
 
 ```
 examples/
 ├── wdio/          mocha/  cucumber/  mobile/  pageobjects/
 ├── nightwatch/    bdd/    cucumber/  mobile/
 ├── selenium-js/   mocha/  jest/  cucumber/  mobile/
-└── selenium-py/   scripts/  pytest/
+├── selenium-py/   scripts/  pytest/
+└── race-site/     server.mjs  public/
 ```
 
 ## Running them
 
-Every example drives the same login flow against the same site, so a trace from
-one is comparable with a trace from another.
+Every per-adapter example drives the same login flow against the same site, so a
+trace from one is comparable with a trace from another; the replay and race demos
+each drive a site of their own.
 
 | Command                      | What it runs                                                     |
 | ---------------------------- | ---------------------------------------------------------------- |
 | `pnpm demo:wdio`             | WebdriverIO + Cucumber                                           |
 | `pnpm demo:wdio:mocha`       | WebdriverIO + Mocha                                              |
 | `pnpm demo:wdio:retry`       | WebdriverIO + Mocha, with a flaky test for retry-aware retention |
+| `pnpm demo:wdio:replay`      | WebdriverIO + Mocha, live, with a test that flakes on its server's data, for network replay |
+| `pnpm demo:wdio:race`        | WebdriverIO + Mocha, live, with a test that flakes on the order of its page's events, against a local racy site |
 | `pnpm demo:nightwatch`       | Nightwatch, BDD interface                                        |
 | `pnpm demo:nightwatch:retry` | The same, with `--retries 1`                                     |
 | `pnpm demo:selenium`         | Selenium + Cucumber                                              |
@@ -38,11 +43,9 @@ one is comparable with a trace from another.
 | `pnpm demo:selenium:mobile`  | Selenium against Appium                                          |
 | `pnpm demo:python:mobile`    | Python against Appium                                            |
 
-`pnpm --filter @wdio/selenium-devtools example:<runner>` runs one Selenium
-runner directly — `example:mocha`, `example:jest`, `example:cucumber`, or
-`example:mocha:allure` for the Allure variant.
+`pnpm --filter @wdio/selenium-devtools example:mocha`, `example:mocha:allure` (the Allure variant), `example:jest` or `example:cucumber` runs one Selenium runner directly.
 
-`DEVTOOLS_MODE=trace` flips a demo to trace mode; the default is live.
+`demo:wdio`, `demo:wdio:mocha`, `demo:selenium`, `demo:python`, `demo:python:login` and `demo:python:pytest` default to live. `demo:nightwatch`, `demo:nightwatch:retry`, the `:mobile` demos, `demo:wdio:native` and the Selenium `example:mocha` and `example:mocha:allure` default to trace; `demo:wdio:retry`, `demo:wdio:retention` and `example:jest` always trace. `demo:wdio:replay` and `demo:wdio:race` always run live. The JavaScript demos read `DEVTOOLS_MODE=live`, `trace` or `telemetry`; pytest reads only `trace` (the Python adapter has no telemetry mode), `demo:python:mobile` only `live`, and `demo:python` and `demo:python:login` not at all.
 The Python adapter does not read it, so the pytest example's `conftest.py`
 translates it into the plugin's own options.
 `DEVTOOLS_TRACE_GRANULARITY` and `DEVTOOLS_TRACE_POLICY` walk the rest of the
@@ -112,10 +115,50 @@ and against a remote Appium a name is passed straight through.
 
 [MOBILE.md](./MOBILE.md) has the prerequisites and the switches.
 
+## Replaying a flaky test's network
+
+`pnpm demo:wdio:replay` opens the dashboard on one test against
+[randomuser.me](https://randomuser.me/), whose profile card loads a random
+user with an XHR. The test expects that user's password to have at least six
+characters, which about a quarter of the users fail, so the test fails about
+one run in four on the data the server sends.
+
+1. Rerun the test from the dashboard until it fails.
+2. Preserve & Rerun it. The rerun is answered from the failed attempt's
+   recorded responses, so it gets the same user and fails again.
+3. In the Compare tab, Replay network reruns it against those responses as
+   often as needed (it fails every time), and Rerun live reruns it against the
+   server (it mostly passes). Compare's network section shows the `api/`
+   response that differed between the failed attempt and a passing live rerun.
+
+Failing only when replayed means the recorded data caused it. The other
+readings: failing only live, it was not the data; passing both ways, a timing
+race; failing both ways, the test or app is broken.
+
+## A test that flakes on the order of events
+
+`pnpm demo:wdio:race` starts a local racy site (`race-site/`, port 4570, or
+`RACE_PORT`) and opens the dashboard on one test against it. The page fetches
+`/user` and `/settings`, which the site answers after a random 0 to 300 ms each,
+and it has two bugs that only show in some orders:
+
+- the greeting is drawn when `/settings` answers and assumes `/user` already
+  has, so it reads "Hello undefined" when `/user` answers second;
+- the Continue button is enabled by a timer, not by the data it needs, so
+  clicked before `/user` answers it shows "Welcome, undefined".
+
+The responses never change, only their order, so this is a timing flake: on
+one machine, without devtools, 24 of 40 runs failed (12 on the greeting alone,
+11 on both, 1 on the welcome alone). Replay network answers each request as
+soon as the page asks for it, with its recorded body but not its recorded order
+or timing, so it does not repeat the order a failed run saw. The site is
+modelled on the racy page of AutomatedTester's order-based replay prototype.
+
 ## Per-adapter notes
 
-**`wdio/`** — `mocha/` carries the spec variants (`specs/`, and `retry/` for the
-flaky test), each with its own `wdio.*.conf.ts`. `cucumber/` carries the feature
+**`wdio/`** — `mocha/` carries the spec variants (`specs/`, `retry/` for the
+flaky test, `replay/` for the network-replay test and `race/` for the order
+test), each with its own `wdio.*.conf.ts`. `cucumber/` carries the feature
 files. `pageobjects/` is shared by both, which is why it sits beside them rather
 than inside either.
 

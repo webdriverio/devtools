@@ -9,7 +9,8 @@ import * as backend from '@wdio/devtools-backend'
 import { remote } from 'webdriverio'
 
 vi.mock('@wdio/devtools-backend', () => ({
-  start: vi.fn()
+  start: vi.fn(),
+  setWarmRerunHandler: vi.fn()
 }))
 
 vi.mock('webdriverio', () => ({
@@ -42,6 +43,8 @@ describe('DevToolsAppLauncher', () => {
     delete process.env.DEVTOOLS_APP_REUSE
     delete process.env.DEVTOOLS_APP_PORT
     delete process.env.DEVTOOLS_APP_HOST
+    delete process.env.DEVTOOLS_DASHBOARD_HOST
+    delete process.env.DEVTOOLS_DASHBOARD_PORT
     mockBrowser.url.mockResolvedValue(undefined)
     mockBrowser.getTitle.mockResolvedValue('Test')
     mockBrowser.deleteSession.mockResolvedValue(undefined)
@@ -70,6 +73,9 @@ describe('DevToolsAppLauncher', () => {
       })
       expect(remote).toHaveBeenCalled()
       expect(mockBrowser.url).toHaveBeenCalledWith('http://localhost:3000')
+      // Inherited by every worker, a watch-mode rerun's included.
+      expect(process.env.DEVTOOLS_DASHBOARD_HOST).toBe('localhost')
+      expect(process.env.DEVTOOLS_DASHBOARD_PORT).toBe('3000')
     })
 
     it('skips the backend and the window in telemetry mode', async () => {
@@ -122,6 +128,7 @@ describe('DevToolsAppLauncher', () => {
         port: 5000,
         hostname: 'localhost'
       })
+      expect(process.env.DEVTOOLS_DASHBOARD_PORT).toBe('5000')
     })
 
     it('should handle server start failure', async () => {
@@ -249,6 +256,82 @@ describe('DevToolsAppLauncher', () => {
           })
         })
       )
+    })
+  })
+
+  describe('the dashboard window', () => {
+    it('lets the tests start before the window has opened, and waits for it at the end', async () => {
+      vi.mocked(backend.start).mockResolvedValue({
+        server: mockServer,
+        port: 3000
+      } as any)
+      let openWindow: (browser: unknown) => void = () => {}
+      vi.mocked(remote).mockReturnValue(
+        new Promise((resolve) => {
+          openWindow = resolve
+        }) as any
+      )
+      mockBrowser.getTitle.mockRejectedValue(new Error('Browser closed'))
+      const launcher = new DevToolsAppLauncher({ port: 3000 })
+      const caps = [{ browserName: 'chrome' }] as any
+
+      await launcher.onPrepare(undefined as never, caps)
+      expect(caps[0]['wdio:devtoolsOptions']).toEqual({
+        port: 3000,
+        hostname: 'localhost'
+      })
+      expect(mockBrowser.url).not.toHaveBeenCalled()
+
+      const completing = launcher.onComplete()
+      openWindow(mockBrowser)
+      await completing
+      expect(mockBrowser.url).toHaveBeenCalledWith('http://localhost:3000')
+      expect(mockBrowser.deleteSession).toHaveBeenCalled()
+    })
+  })
+
+  describe('warm reruns', () => {
+    const configFile = '/project/wdio.conf.ts'
+    const prepare = async (
+      options: Record<string, unknown>,
+      config: Record<string, unknown>,
+      caps: unknown[]
+    ) => {
+      process.env.DEVTOOLS_WDIO_CONFIG = configFile
+      vi.mocked(backend.start).mockResolvedValue({
+        server: mockServer,
+        port: 3000
+      } as any)
+      vi.mocked(remote).mockResolvedValue(mockBrowser as any)
+      await new DevToolsAppLauncher(options as never).onPrepare(
+        config as never,
+        caps as never
+      )
+    }
+    afterEach(() => {
+      delete process.env.DEVTOOLS_WDIO_CONFIG
+    })
+
+    it('hands the backend a warm rerun handler for a run of one capability on the local runner', async () => {
+      await prepare({}, { runner: 'local' }, [{ browserName: 'chrome' }])
+
+      expect(backend.setWarmRerunHandler).toHaveBeenCalledWith(
+        expect.objectContaining({ run: expect.any(Function) })
+      )
+    })
+
+    it.each([
+      ['warmReruns: false', { warmReruns: false }, { runner: 'local' }, 1],
+      ['several capabilities', {}, { runner: 'local' }, 2],
+      ['another runner', {}, { runner: ['browser', {}] }, 1]
+    ])('leaves every rerun cold with %s', async (_, options, config, count) => {
+      await prepare(
+        options,
+        config,
+        Array.from({ length: count }, () => ({ browserName: 'chrome' }))
+      )
+
+      expect(backend.setWarmRerunHandler).not.toHaveBeenCalled()
     })
   })
 

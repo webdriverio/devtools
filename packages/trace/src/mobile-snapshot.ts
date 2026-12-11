@@ -348,12 +348,12 @@ function collectMobileNodes(
     }
   }
 
-  // Generate a selector for every interactive element.
-  // Use the full locator pipeline when source XML is available;
-  // otherwise fall back to the simplified attribute-based heuristics.
+  // The stamped selector comes from the same pipeline as the element list.
   let locator = ''
   if (interactive) {
-    if (walkOpts.sourceXML && walkOpts.automationName) {
+    if (attrs._selector) {
+      locator = attrs._selector
+    } else if (walkOpts.sourceXML && walkOpts.automationName) {
       // Full pipeline: accessible-id, id, text, uiautomator, xpath, class-name
       const suggested = getSuggestedLocators(
         element,
@@ -377,16 +377,14 @@ function collectMobileNodes(
           : getBestIOSLocator(attrs)) ?? ''
     }
 
-    // When the only locator is class-based and the element has no name,
-    // pull a label from a child — common in Android native apps where a
-    // clickable container row's label lives on a child TextView.  We
-    // enrich the name rather than replacing the selector so the locator
-    // still targets the correct (parent) element.
+    // A nameless, unidentified Android container often keeps its label on a
+    // child TextView. The name is enriched; the locator still targets the parent.
     if (
       !name &&
       platform === 'android' &&
-      (locator.startsWith('class:') ||
-        locator.startsWith('android=new UiSelector().className("'))
+      !attrs['resource-id'] &&
+      !attrs['content-desc'] &&
+      !attrs.text
     ) {
       const childText = getFirstChildText(element)
       if (childText && childText.length < 100) {
