@@ -2057,6 +2057,20 @@
           "name": "the replay preload",
           "fn": "orderReplayPreload",
           "expect": "() => { if (window === window.top) { window.__wdioReplayOrder = true } }"
+        },
+        {
+          "name": "the collector source with the order recorder switched on",
+          "fn": "withOrderRecording",
+          "recording": true,
+          "input": "collector();",
+          "expect": "var __wdioRecordOrder = true;\ncollector();"
+        },
+        {
+          "name": "the collector source untouched when the run records no order",
+          "fn": "withOrderRecording",
+          "recording": false,
+          "input": "collector();",
+          "expect": "collector();"
         }
       ]
     },
@@ -2260,6 +2274,91 @@
             ]
           },
           "expect": false
+        },
+        {
+          "name": "a null place is no place",
+          "fn": "replaysInOrder",
+          "input": {
+            "orderEvents": [
+              {
+                "doc": 1000,
+                "seq": 1,
+                "t": 10,
+                "kind": "answer",
+                "method": "GET",
+                "url": "http://127.0.0.1:4570/settings",
+                "call": 0
+              },
+              {
+                "doc": 1000,
+                "seq": 2,
+                "t": 20,
+                "kind": "timer",
+                "timer": 3,
+                "delay": 150,
+                "made": 0
+              },
+              {
+                "doc": 1000,
+                "seq": 3,
+                "t": 30,
+                "kind": "answer",
+                "method": "GET",
+                "url": "http://127.0.0.1:4570/user",
+                "call": 0
+              },
+              {
+                "doc": 1000,
+                "seq": 4,
+                "t": 40,
+                "kind": "input",
+                "input": "click",
+                "target": "button#continue"
+              }
+            ],
+            "commands": [
+              {
+                "command": "findElement",
+                "pageSeq": null
+              }
+            ]
+          },
+          "expect": false
+        },
+        {
+          "name": "a step's answer",
+          "fn": "isOrderReplayResult",
+          "input": {
+            "seen": true,
+            "settled": false,
+            "doc": 1796907283229
+          },
+          "expect": true
+        },
+        {
+          "name": "a step's answer without settled",
+          "fn": "isOrderReplayResult",
+          "input": {
+            "seen": true,
+            "doc": 1000
+          },
+          "expect": false
+        },
+        {
+          "name": "a step's answer with a string doc",
+          "fn": "isOrderReplayResult",
+          "input": {
+            "seen": true,
+            "settled": true,
+            "doc": "1000"
+          },
+          "expect": false
+        },
+        {
+          "name": "null, no replaying collector",
+          "fn": "isOrderReplayResult",
+          "input": null,
+          "expect": false
         }
       ]
     },
@@ -2268,7 +2367,7 @@
         "ts": "core/ordered-replay.ts OrderedReplay",
         "py": "ordered_replay.py OrderedReplay"
       },
-      "notes": "What an ordered replay releases at each hook, with every recorded request held up front and a page that sees each event at once. `command` is a test's own command (beforeCommand, before_command), `waiting` a poll inside a wait (whileWaiting, while_waiting). Each step is logged as the held request or the page saw it: `answer <url>`, `fail <url>`, `settle <seq>` after an answer or an input, `fire <seq>` for a timer or frame. A replayed command is matched by name up to 5 recorded commands ahead; a poll releases up to the next recorded command's place and stops at an input.",
+      "notes": "What an ordered replay releases at each hook, with every recorded request held up front and a page that sees each event at once. `command` is a test's own command (beforeCommand, before_command), `waiting` a poll inside a wait (whileWaiting, while_waiting). Each step is logged as the held request or the page saw it: `answer <url>`, `fail <url>`, `settle <seq>` after an answer or an input, `fire <seq>` for a timer or frame. A replayed command is matched by name up to 5 recorded commands ahead; a poll releases up to the next recorded command's place and stops at an input. With `refusedPage`, a second session that refuses the replay's preload is armed after the first; every step still goes to the first.",
       "cases": [
         {
           "name": "the racy page's failing order",
@@ -2687,6 +2786,138 @@
               "settle 2"
             ]
           ]
+        },
+        {
+          "name": "a session that refuses the preload does not take an armed session's place",
+          "order": {
+            "events": [
+              {
+                "doc": 1000,
+                "seq": 1,
+                "t": 10,
+                "kind": "answer",
+                "method": "GET",
+                "url": "http://127.0.0.1:4570/settings",
+                "call": 0
+              },
+              {
+                "doc": 1000,
+                "seq": 2,
+                "t": 20,
+                "kind": "timer",
+                "timer": 3,
+                "delay": 150,
+                "made": 0
+              },
+              {
+                "doc": 1000,
+                "seq": 3,
+                "t": 30,
+                "kind": "answer",
+                "method": "GET",
+                "url": "http://127.0.0.1:4570/user",
+                "call": 0
+              },
+              {
+                "doc": 1000,
+                "seq": 4,
+                "t": 40,
+                "kind": "input",
+                "input": "click",
+                "target": "button#continue"
+              }
+            ],
+            "commands": [
+              {
+                "command": "findElement",
+                "pageSeq": {
+                  "doc": 1000,
+                  "seq": 0
+                }
+              },
+              {
+                "command": "clickElement",
+                "pageSeq": {
+                  "doc": 1000,
+                  "seq": 3
+                }
+              },
+              {
+                "command": "findElement",
+                "pageSeq": {
+                  "doc": 1000,
+                  "seq": 4
+                }
+              },
+              {
+                "command": "getElementText",
+                "pageSeq": {
+                  "doc": 1000,
+                  "seq": 4
+                }
+              }
+            ]
+          },
+          "held": [
+            [
+              "GET",
+              "http://127.0.0.1:4570/user"
+            ],
+            [
+              "GET",
+              "http://127.0.0.1:4570/settings"
+            ]
+          ],
+          "calls": [
+            [
+              "command",
+              "get"
+            ],
+            [
+              "command",
+              "findElement"
+            ],
+            [
+              "waiting"
+            ],
+            [
+              "waiting"
+            ],
+            [
+              "command",
+              "clickElement"
+            ],
+            [
+              "command",
+              "findElement"
+            ],
+            [
+              "command",
+              "getElementText"
+            ],
+            [
+              "waiting"
+            ]
+          ],
+          "expect": [
+            [],
+            [],
+            [
+              "answer http://127.0.0.1:4570/settings",
+              "settle 1",
+              "fire 2",
+              "answer http://127.0.0.1:4570/user",
+              "settle 3"
+            ],
+            [],
+            [],
+            [
+              "settle 4"
+            ],
+            [],
+            []
+          ],
+          "refusedPage": true
         }
       ]
     }

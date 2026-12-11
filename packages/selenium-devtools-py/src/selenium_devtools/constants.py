@@ -200,6 +200,9 @@ READ_VALUE_MAX_LENGTH = 256
 # the wire as. An element passed as a script argument is what such a read is of.
 EXECUTE_SCRIPT_COMMANDS = frozenset({"w3cExecuteScript", "w3cExecuteScriptAsync"})
 
+# Selenium's commands on an open alert: a page script run first would meet the alert instead of the page.
+ALERT_COMMANDS = frozenset({"w3cGetAlertText", "w3cAcceptAlert", "w3cDismissAlert", "w3cSetAlertValue"})
+
 # Stack-frame path fragment to skip when resolving a command's call source —
 # the adapter's own package. The selenium library dir is added at runtime by
 # instrumentation (resolved from selenium.__file__), NOT matched by the

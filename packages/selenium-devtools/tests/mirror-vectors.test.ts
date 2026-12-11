@@ -36,6 +36,7 @@ import {
   RUNNER_ENV,
   skipsCapture,
   typedText,
+  isOrderReplayResult,
   isPageSeq,
   orderRecordingPrelude,
   orderReplayPreload,
@@ -68,6 +69,8 @@ import {
   SessionCapturerBase,
   summarizeCaptureTiming,
   OrderedReplay,
+  configureOrderRecording,
+  withOrderRecording,
   type BidiHandlerSinks,
   type CapturedPerformancePayload,
   type CaptureTimingSummary,
@@ -964,10 +967,19 @@ describe('orderScripts', () => {
     orderRecordingPrelude,
     orderReplayPreload
   }
-  for (const c of section<Named & { fn: string; expect: string }>(
-    'orderScripts'
-  ).cases) {
+  for (const c of section<
+    Named & { fn: string; recording?: boolean; input?: string; expect: string }
+  >('orderScripts').cases) {
     it(c.name, () => {
+      if (c.fn === 'withOrderRecording') {
+        configureOrderRecording(c.recording)
+        try {
+          expect(withOrderRecording(c.input ?? '')).toBe(c.expect)
+        } finally {
+          configureOrderRecording(false)
+        }
+        return
+      }
       expect(fns[c.fn]()).toBe(c.expect)
     })
   }
@@ -978,9 +990,12 @@ describe('orderPlaces', () => {
     Named & { fn: string; input: never; expect: boolean }
   >('orderPlaces').cases) {
     it(c.name, () => {
-      const got =
-        c.fn === 'isPageSeq' ? isPageSeq(c.input) : replaysInOrder(c.input)
-      expect(got).toBe(c.expect)
+      const checks: Record<string, (input: never) => boolean> = {
+        isPageSeq,
+        isOrderReplayResult,
+        replaysInOrder
+      }
+      expect(checks[c.fn](c.input)).toBe(c.expect)
     })
   }
 })
@@ -991,6 +1006,7 @@ describe('orderedReplayRelease', () => {
     Named & {
       order: ReplayOrder
       held: [string, string][]
+      refusedPage?: boolean
       calls: Call[]
       expect: string[][]
     }
@@ -1012,6 +1028,18 @@ describe('orderedReplayRelease', () => {
         addPreloadScript: async () => 'preload',
         removePreloadScript: async () => undefined
       })
+      if (c.refusedPage) {
+        await ordered.armPage({
+          async step(step: OrderReplayStep) {
+            seen.push(`refused ${step.step}`)
+            return undefined
+          },
+          addPreloadScript: async () => {
+            throw new Error('no BiDi')
+          },
+          removePreloadScript: async () => undefined
+        })
+      }
       for (const [method, url] of c.held) {
         ordered.hold({
           method,

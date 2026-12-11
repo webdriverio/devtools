@@ -6,8 +6,9 @@ awaited), each once the page has settled after the last. What the replay cannot 
 a timer it never sets) is skipped and noted.
 
 Synchronous: the test's thread runs the scheduler inside the patched ``WebDriver.execute``, while Selenium delivers each
-held request on a thread of its own. The held queues are the only state both touch, so they alone take the lock, and no
-lock is held across a page or BiDi call.
+held request on a thread of its own. The held queues are the only state those threads touch, under a lock of their own
+that is never held across a page or BiDi call. The scheduler's own state takes a separate lock, held through the page
+steps and answers it releases; no BiDi thread ever takes that one, so holding it there cannot block their callbacks.
 """
 
 from __future__ import annotations
@@ -48,12 +49,8 @@ def replay_request_key(method: str, url: str) -> str:
     return f"{method.upper()} {without_fragment(url)}"
 
 
-def compare_order_place(a: Dict[str, Any], b: Dict[str, Any]) -> float:
-    """Where an event falls in a run: documents in the order they started, then its place in its document."""
-    return a["seq"] - b["seq"] if a["doc"] == b["doc"] else a["doc"] - b["doc"]
-
-
 def _place(event: Dict[str, Any]) -> Tuple[float, float]:
+    """Where an event falls in a run: documents in the order they started, then its place in its document."""
     return (event["doc"], event["seq"])
 
 

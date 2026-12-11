@@ -88,15 +88,18 @@ export interface ReplayOrder {
 /** How long a replayed event's handlers may keep reading bodies before the page reports it unsettled. */
 export const ORDER_REPLAY_SETTLE_MS = 2000
 
-/** Whether a run recorded an order a replay can follow: page events, and at least one command placed among them.
+/** Whether a run recorded an order a replay can follow: page events, and at least one command placed among them (a
+ *  null place is none, as the backend's `replayOrder` reads it).
  *  Without a placed command, a replay would hold every recorded request with no turn to release it on. */
 export function replaysInOrder(run: {
   orderEvents?: readonly OrderEvent[]
-  commands: readonly { pageSeq?: PageSeq }[]
+  commands: readonly { pageSeq?: PageSeq | null }[]
 }): boolean {
   return (
     (run.orderEvents?.length ?? 0) > 0 &&
-    run.commands.some((command) => command.pageSeq !== undefined)
+    run.commands.some(
+      (command) => command.pageSeq !== undefined && command.pageSeq !== null
+    )
   )
 }
 

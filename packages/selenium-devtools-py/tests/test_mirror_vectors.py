@@ -711,9 +711,6 @@ class TestCaptureGate(unittest.TestCase):
                 )
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class TestOrderScripts(unittest.TestCase):
     def test_cases(self):
@@ -723,6 +720,13 @@ class TestOrderScripts(unittest.TestCase):
         }
         for case in _cases("orderScripts"):
             with self.subTest(case["name"]):
+                if case["fn"] == "withOrderRecording":
+                    order_recording.configure(case["recording"])
+                    try:
+                        self.assertEqual(order_recording.with_order_recording(case["input"]), case["expect"])
+                    finally:
+                        order_recording.configure(False)
+                    continue
                 self.assertEqual(fns[case["fn"]](), case["expect"])
 
 
@@ -732,6 +736,8 @@ class TestOrderPlaces(unittest.TestCase):
             with self.subTest(case["name"]):
                 if case["fn"] == "isPageSeq":
                     got = order_recording.is_page_seq(case["input"])
+                elif case["fn"] == "isOrderReplayResult":
+                    got = ordered_replay.is_order_replay_result(case["input"])
                 else:
                     got = ordered_replay.replays_in_order(case["input"]["orderEvents"], case["input"]["commands"])
                 self.assertEqual(got, case["expect"])
@@ -757,6 +763,11 @@ class TestOrderedReplayRelease(unittest.TestCase):
 
                 ordered = ordered_replay.OrderedReplay(case["order"])
                 ordered.arm_page(Page())
+                if case.get("refusedPage"):
+                    refusing = mock.Mock()
+                    refusing.add_preload_script.side_effect = RuntimeError("no BiDi")
+                    refusing.step.side_effect = lambda step: seen.append(f"refused {step['step']}")
+                    ordered.arm_page(refusing)
                 for method, url in case["held"]:
                     ordered.hold(
                         ordered_replay.HeldRequest(
@@ -775,3 +786,7 @@ class TestOrderedReplayRelease(unittest.TestCase):
                     released.append(seen[:])
                     seen.clear()
                 self.assertEqual(released, case["expect"])
+
+
+if __name__ == "__main__":
+    unittest.main()

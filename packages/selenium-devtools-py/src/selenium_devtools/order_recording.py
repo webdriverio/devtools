@@ -14,15 +14,11 @@ from typing import Any, Callable, Dict, List, Optional
 
 from ._contract import ORDER_MARK_EXPRESSION, RECORD_ORDER_GLOBAL
 from .capture_calls import call_with_timeout
-from .constants import ENV_RECORD_ORDER, LOGGER_NAME
+from .constants import ALERT_COMMANDS, ENV_RECORD_ORDER, LOGGER_NAME
 
 _log = logging.getLogger(LOGGER_NAME)
 
 _state = {"recording": False}
-
-#: Selenium's commands on an open alert: a page script run first would meet the alert instead of the page.
-ALERT_COMMANDS = frozenset({"w3cGetAlertText", "w3cAcceptAlert", "w3cDismissAlert", "w3cSetAlertValue"})
-
 
 _TRUTHY = ("1", "true", "yes", "on")
 #: The order mark's ceiling, where capture calls get one: core's driver-probe ceiling (``SNAPSHOT_DRIVER_PROBE_TIMEOUT_MS``).

@@ -273,20 +273,24 @@ class _ProcessReplay:
         self.ordered: Optional[OrderedReplay] = None
         # A test can start before any driver exists (a fixture builds it), so the start is kept for the responder.
         self.test_started = False
+        # Two threads may each start a driver: the recording is fetched, and the responder and replay made, once.
+        self.lock = threading.RLock()
 
     def recording(self) -> Optional[Dict[str, Any]]:
-        if not self._fetched:
-            self._fetched = True
-            self._recording = fetch_replay_recording()
-        return self._recording
+        with self.lock:
+            if not self._fetched:
+                self._fetched = True
+                self._recording = fetch_replay_recording()
+            return self._recording
 
     def responder(self) -> Optional[ReplayResponder]:
-        recording = self.recording()
-        if self._responder is None and recording is not None:
-            self._responder = ReplayResponder(recording["responses"])
-            if self.test_started:
-                self._responder.start_test()
-        return self._responder
+        with self.lock:
+            recording = self.recording()
+            if self._responder is None and recording is not None:
+                self._responder = ReplayResponder(recording["responses"])
+                if self.test_started:
+                    self._responder.start_test()
+            return self._responder
 
     def start_test(self) -> None:
         self.test_started = True
@@ -305,20 +309,21 @@ def prepare_ordered(driver: Any, run_script: Callable[..., Any]) -> Optional[Ord
     order = recording.get("order") if recording else None
     if not order:
         return None
-    ordered = _process.ordered
-    if ordered is None:
-        ordered = _process.ordered = OrderedReplay(order)
-        _log.info(
-            "ordered replay: following %d recorded event(s) and %d placed command(s)",
-            len(order.get("events") or []),
-            len(order.get("commands") or []),
-        )
-    if ordered.arm_page(_DriverOrderPage(driver, run_script)):
-        return ordered
-    # Never armed, so nothing is held yet: its requests are answered at once.
-    if not ordered.armed:
-        _process.ordered = None
-    return None
+    with _process.lock:
+        ordered = _process.ordered
+        if ordered is None:
+            ordered = _process.ordered = OrderedReplay(order)
+            _log.info(
+                "ordered replay: following %d recorded event(s) and %d placed command(s)",
+                len(order.get("events") or []),
+                len(order.get("commands") or []),
+            )
+        if ordered.arm_page(_DriverOrderPage(driver, run_script)):
+            return ordered
+        # Never armed, so nothing is held yet: its requests are answered at once.
+        if not ordered.armed:
+            _process.ordered = None
+        return None
 
 
 def ordered_replay() -> Optional[OrderedReplay]:
@@ -334,7 +339,8 @@ def end_test() -> None:
 
 def stop() -> None:
     """At the run's end: the ordered replay reports what it released and removes its preloads."""
-    ordered, _process.ordered = _process.ordered, None
+    with _process.lock:
+        ordered, _process.ordered = _process.ordered, None
     if ordered is not None:
         ordered.stop()
 

@@ -97,7 +97,6 @@ def command_log(
         entry["parentId"] = parent_id
     if running:
         entry["running"] = True
-    # Where the command fell in its page's recorded order (`record_order`).
     if page_seq is not None:
         entry["pageSeq"] = page_seq
     if error is not None:

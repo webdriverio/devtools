@@ -966,6 +966,25 @@ def _viewport(driver: Any) -> Optional[Viewport]:
     }
 
 
+def _after_command_capture(capturer: SessionCapturer, entry: dict, frame: Optional[str]) -> None:
+    """Keep the session's page capture current after a command: the snapshot, the interceptor's network rows and the
+    screencast. After the command, not before: until it returns, the page is whatever preceded it: on the first
+    command of a fresh driver that is an unpainted about:blank, and a pushed stream sends frames of it throughout the
+    opening navigation."""
+    _refresh_snapshot(capturer, entry)
+    interceptor_network.forward(capturer, entry.get("interceptor"), throttle=True)
+    _begin_screencast_run(entry, frame)
+    _add_screencast_frame(entry, frame)
+
+
+def _order_place(driver: Any, command: str, poll: Any, entry: Optional[dict]) -> Optional[dict]:
+    """Before a command: an ordered replay releases what the page saw first, and a record-order run places it."""
+    return order_hooks.before_command(
+        driver, command, poll is not None, _guarded_execute_script(driver),
+        has_page=entry is not None and entry.get("snapshot") is not None,
+    )
+
+
 def _prepare_ordered_replay(driver: Any) -> Optional[Any]:
     """The ordered replay this driver's session replays in, or None. A recorded order the replay cannot follow loses
     only its order: the responses are still served without it."""
@@ -985,10 +1004,7 @@ def _place_wait(wait: Any, command: str) -> Optional[dict]:
         entry = _state["sessions"].get(driver)
     except TypeError:  # unhashable driver: capture is skipped for it
         return None
-    return order_hooks.before_command(
-        driver, command, False, _guarded_execute_script(driver),
-        has_page=entry is not None and entry.get("snapshot") is not None,
-    )
+    return _order_place(driver, command, None, entry)
 
 
 def _ensure_session_setup(driver: Any, capturer: SessionCapturer) -> Optional[dict]:
@@ -1329,15 +1345,10 @@ def install(
         target = element_locators.selector_for_command(driver_command, params)
         poll = wait_tracking.poll_of(driver_command, params, target)
         _note_typed_input(self, capturer, orig_execute, driver_command, params)
-        polled = poll is not None
-        page_seq = order_hooks.before_command(
-            self, driver_command, polled, _guarded_execute_script(self),
-            has_page=entry is not None and entry.get("snapshot") is not None,
-        )
+        page_seq = _order_place(self, driver_command, poll, entry)
         try:
             result = orig_execute(self, driver_command, params)
         except BaseException as exc:  # capture then re-raise unchanged
-            order_hooks.after_command(driver_command, polled)
             failed = capturer.capture_command(
                 command=driver_command,
                 args=params,
@@ -1355,8 +1366,9 @@ def install(
                 (_capture_command(driver_command, params), failed["timestamp"])
             )
             raise
+        finally:
+            order_hooks.after_command(driver_command, poll is not None)
 
-        order_hooks.after_command(driver_command, polled)
         # WebDriver.execute returns the full response dict; the useful payload
         # is response["value"].
         value = result.get("value") if isinstance(result, dict) else result
@@ -1399,16 +1411,7 @@ def install(
         # Keep the snapshot iframe current after every command (a click can
         # navigate too, not just get/back/…), re-injecting if the page changed.
         if entry is not None:
-            _refresh_snapshot(capturer, entry)
-            interceptor_network.forward(
-                capturer, entry.get("interceptor"), throttle=True
-            )
-            # After the command, not before: until it returns, the page is
-            # whatever preceded it — on the first command of a fresh driver
-            # that is an unpainted about:blank, and a pushed stream sends
-            # frames of it throughout the opening navigation.
-            _begin_screencast_run(entry, frame)
-            _add_screencast_frame(entry, frame)
+            _after_command_capture(capturer, entry, frame)
         return result
 
     webdriver_cls.execute = patched_execute  # type: ignore[assignment]
