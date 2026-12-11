@@ -27,6 +27,8 @@ from . import (
     element_locators,
     frames,
     interceptor_network,
+    network_replay,
+    network_twins,
     page_resources,
     performance,
     read_value_locators,
@@ -700,8 +702,9 @@ def settle_page_resources(capturer: SessionCapturer) -> None:
 
 
 def reset_test_capture() -> None:
-    """Re-arm the initial frame and start the row ledger for the test about to start."""
+    """Re-arm the initial frame, start the row ledger and start replay counting for the test about to start."""
     _state["test"].reset(now_ms())
+    network_replay.start_test()
 
 
 def _begin_screencast_run(entry: Optional[dict], shot: Optional[str] = None) -> None:
@@ -807,8 +810,13 @@ def _flush_page_collector(capturer: SessionCapturer, entry: dict) -> None:
         # otherwise looks the same whether the collector never loaded or the
         # page simply did not change.
         _log.debug("captured %d DOM mutation(s)", len(payload.mutations))
-    if payload.network_requests and not bidi.network_serving(entry.get("network")):
-        capturer.send_network_requests(payload.network_requests)
+    if payload.network_requests:
+        if bidi.network_serving(entry.get("network")):
+            network_twins.fold_page_bodies(
+                entry.get("network"), capturer, payload.network_requests
+            )
+        else:
+            capturer.send_network_requests(payload.network_requests)
     capturer.send_page_resources(payload.page_resources, payload.resource_re_reads)
 
 
@@ -1008,6 +1016,9 @@ def _ensure_session_setup(driver: Any, capturer: SessionCapturer) -> Optional[di
         entry["network"] = {}
         if bidi.attach(driver, capturer, entry["network"]):
             _log.info("BiDi attached — capturing console + network")
+        if entry["network"].get("attached"):
+            # Held requests are answered by the network handler; a plain script counts from here, pytest from its test start.
+            network_replay.arm(driver, entry["network"], test_running=not _external_suites)
     except Exception as exc:  # noqa: BLE001 — capture must never break the test
         _log.warning("BiDi attach threw: %s", exc)
     entry["interceptor"] = interceptor_network.start(

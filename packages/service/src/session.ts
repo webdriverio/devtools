@@ -25,15 +25,22 @@ import {
   collectorDrainExpression,
   drainCollectorWithRecovery,
   errorMessage,
+  failedRowFields,
+  foldedStartTime,
+  forgetStartedResponse,
   getRequestType,
+  handleBidiResponseStarted,
   isSessionGoneError,
   loadCollectorSource,
   loadInjectableScript,
   LOG_SOURCES,
+  networkRowId,
   rememberReadValue,
   RetryTracker,
+  runningMatcherCall,
   SessionCapturerBase,
-  type SessionCapturerOptions
+  type SessionCapturerOptions,
+  type StartedResponse
 } from '@wdio/devtools-core'
 import { startsBackend } from '@wdio/devtools-shared'
 import type { DevToolsMode, TraceMutation } from '@wdio/devtools-shared'
@@ -83,6 +90,8 @@ export class SessionCapturer extends SessionCapturerBase {
   #lastResolvedSelector: string | undefined
   /** Collapses internal command retries onto a single entry (see #captureOrReplace). */
   #retryTracker = new RetryTracker()
+  /** The matcher call each row was issued from, for the rows a matcher issued. */
+  #matcherReads = new WeakMap<CommandLog, object>()
   #waitRows = new WaitRows({
     log: () => this.commandsLog,
     nextId: () => this.commandCounter++,
@@ -92,16 +101,9 @@ export class SessionCapturer extends SessionCapturerBase {
   })
   /** The selector each open wait was issued with, restored when it ends: what its condition located is not the test's. */
   #waitSelectors = new Map<number, string | undefined>()
-  #pendingNetworkRequests = new Map<
-    string,
-    {
-      url: string
-      method: string
-      timestamp: number
-      startTime: number
-      requestHeaders?: Record<string, string>
-    }
-  >()
+  /** The row of each request hop still waiting for its answer, by `networkRowId`. */
+  #pendingNetworkRequests = new Map<string, NetworkRequest>()
+  #startedResponses = new Map<string, StartedResponse>()
 
   constructor(devtoolsOptions: SessionCapturerOptions = {}) {
     super(devtoolsOptions)
@@ -285,6 +287,7 @@ export class SessionCapturer extends SessionCapturerBase {
    * previous entry in place — mirroring the nightwatch and selenium adapters.
    */
   #captureOrReplace(entry: CommandLog & { _id?: number }) {
+    const call = runningMatcherCall()
     const sig = RetryTracker.signature(
       entry.command,
       entry.args,
@@ -298,21 +301,33 @@ export class SessionCapturer extends SessionCapturerBase {
       const oldTimestamp = prev?.timestamp ?? entry.timestamp
       if (prev) {
         entry._id = prev._id
+        entry.startTime = foldedStartTime(prev.startTime, entry.startTime)
         Object.assign(prev, entry)
       } else {
         this.commandsLog.push(entry)
       }
+      this.#noteMatcherRead(prev ?? entry, call)
       this.sendReplaceCommand(oldTimestamp, entry)
       this.#retryTracker.recordCapture(sig, entry._id ?? null)
       return
     }
     this.commandsLog.push(entry)
+    this.#noteMatcherRead(entry, call)
     const id = this.sendCommand(entry)
     this.#retryTracker.recordCapture(sig, id)
   }
 
-  /** Closes a wait left open when its test or step ended, with that test's failure or as passed; an assertion failure stays on its own row. */
-  closeOpenWait(id: number, testError: unknown, endedAt: number): void {
+  /** Remembers which matcher call issued a row, so a hookless matcher folds only into its own read. */
+  #noteMatcherRead(row: CommandLog, call: object | undefined): void {
+    if (call) {
+      this.#matcherReads.set(row, call)
+    } else {
+      this.#matcherReads.delete(row)
+    }
+  }
+
+  /** Closes a wait or page load left running when its test or step ended, with that test's failure or as passed; an assertion failure stays on its own row. */
+  closeOpenRow(id: number, testError: unknown, endedAt: number): void {
     this.#restoreWaitSelector(id)
     this.#waitRows.closeOpen(id, toCommandError(testError), endedAt)
     this.#retryTracker.reset()
@@ -348,6 +363,7 @@ export class SessionCapturer extends SessionCapturerBase {
 
   /** Sends a wait as a running row (no result, no error) carrying a fresh `id`, so what it issues can name it while it runs. */
   openWait(entry: CommandLog): number {
+    entry.running = true
     entry.callSource ??= this.#resolveUserStackFrame().absolutePath
     decorateSelector(
       entry,
@@ -360,12 +376,45 @@ export class SessionCapturer extends SessionCapturerBase {
     return id
   }
 
+  /** Sends a page-changing command as a running row while the page loads, so a slow navigation shows at once; its finished row replaces it by id. */
+  openCommand(entry: CommandLog): number {
+    entry.running = true
+    entry.callSource ??= this.#resolveUserStackFrame().absolutePath
+    decorateSelector(
+      entry,
+      String(entry.command),
+      entry.args,
+      selectorForCommand(entry.args, this.#lastSelector)
+    )
+    return this.#waitRows.send(entry)
+  }
+
   /** Ingest a node:assert row through the same retry-collapsing path driver
    *  commands use. Its target is whatever the value registry named from the
    *  assert's args: the last resolved element is not evidence, since a title or
    *  url read resolves none. */
   captureAssertCommand(entry: CommandLog): void {
     this.#captureOrReplace(entry)
+  }
+
+  /** Ingest the row of a jest matcher on a plain value. Never folded as a retry: its args leave out the value it checked, so the same `expect` in a loop would show as one row. Its target is what the value registry named, as for node:assert. */
+  captureExpectCommand(entry: CommandLog): void {
+    this.commandsLog.push(entry)
+    this.sendCommand(entry)
+    // The next command is not a retry of the one before this row.
+    this.#retryTracker.reset()
+  }
+
+  /** Replaces a plain-value row with the same `expect`'s later run, keeping the first run's start. */
+  replaceExpectCommand(previous: CommandLog, entry: CommandLog): void {
+    const index = this.commandsLog.indexOf(previous)
+    if (index === -1) {
+      this.captureExpectCommand(entry)
+      return
+    }
+    entry.startTime = foldedStartTime(previous.startTime, entry.startTime)
+    this.commandsLog[index] = entry
+    this.sendReplaceCommand(previous.timestamp, entry)
   }
 
   /** Ingest a synthesized expect row that had no read to fold into. The matcher
@@ -397,7 +446,9 @@ export class SessionCapturer extends SessionCapturerBase {
   coalesceAssertionIntoLastRead(
     entry: CommandLog,
     isRead: (command: string) => boolean,
-    foldErrored = false
+    foldErrored = false,
+    /** A hookless matcher's call: only a read that call issued is its own. */
+    ownCall?: object
   ): boolean {
     const log = this.commandsLog as (CommandLog & { _id?: number })[]
     const last = log[log.length - 1]
@@ -406,7 +457,8 @@ export class SessionCapturer extends SessionCapturerBase {
       !last ||
       !isRead(last.command) ||
       last.parentId !== undefined ||
-      (last.error && !foldErrored)
+      (last.error && !foldErrored) ||
+      (ownCall !== undefined && this.#matcherReads.get(last) !== ownCall)
     ) {
       return false
     }
@@ -415,17 +467,25 @@ export class SessionCapturer extends SessionCapturerBase {
       ...entry,
       _id: last._id,
       timestamp: last.timestamp,
-      startTime: last.startTime,
+      startTime: foldedStartTime(last.startTime, entry.startTime),
       callSource: entry.callSource ?? last.callSource,
       screenshot: entry.screenshot ?? last.screenshot,
       error: entry.error ?? last.error,
       // The matcher's `args` become the expected value on fold, so record which
       // element the assertion targeted — the selector expect() resolved during
       // this matcher — so the player's overlay can box e.g. `#flash`.
-      selector: entry.selector ?? this.#lastResolvedSelector
+      // A hookless matcher (`ownCall`) named its target from its own args: a browser matcher has none to borrow.
+      selector:
+        ownCall === undefined
+          ? (entry.selector ?? this.#lastResolvedSelector)
+          : entry.selector
     }
     log[log.length - 1] = merged
     this.sendReplaceCommand(last.timestamp, merged)
+    if (ownCall !== undefined) {
+      // The next call's read is its own, not a retry to fold into this assertion row.
+      this.#retryTracker.reset()
+    }
     return true
   }
 
@@ -588,7 +648,7 @@ export class SessionCapturer extends SessionCapturerBase {
         this.#replacedDocumentInLastDrain = true
       }
       this.processTracePayload(payload as Record<string, unknown>, {
-        skipResourceTimingRequests: this.#bidiNetworkObserved
+        driverServesNetwork: this.#bidiNetworkObserved
       })
     } catch (err) {
       log.error(`Failed to capture trace: ${errorMessage(err)}`)
@@ -694,21 +754,29 @@ export class SessionCapturer extends SessionCapturerBase {
         value: { type?: string; value?: string } | string
       }[]
     }
+    /** Which redirect hop this sends; 0 or absent for the request itself. */
+    redirectCount?: number
     timestamp: number
   }) {
     try {
       this.#bidiNetworkObserved = true
       const { request, timestamp } = event
-      const requestId = request.request
-      const requestHeaders = this.#flattenBidiHeaders(request.headers)
-
-      this.#pendingNetworkRequests.set(requestId, {
+      const rowId = networkRowId(request.request, event.redirectCount)
+      // Listed when sent, so a request the test outlives stays in the trace with no response.
+      const row: NetworkRequest = {
+        // Each hop of a redirect chain is a row of its own, even when it is sent in the same millisecond.
+        id: `${timestamp}-${rowId}`,
         url: request.url,
         method: request.method,
+        type: getRequestType(request.url),
         timestamp,
         startTime: performance.now(),
-        requestHeaders
-      })
+        wallTime: timestamp,
+        requestHeaders: this.#flattenBidiHeaders(request.headers)
+      }
+      // Kept unmarked: the browser can still refuse a replayed answer.
+      this.#pendingNetworkRequests.set(rowId, row)
+      this.recordNetworkRequests([this.replayedRequests.mark(rowId, row)])
     } catch (err) {
       log.error(`handleNetworkRequestStarted error: ${err}`)
     }
@@ -743,6 +811,8 @@ export class SessionCapturer extends SessionCapturerBase {
 
   handleNetworkResponseCompleted(event: {
     request: { request: string }
+    /** Which redirect hop this answers; 0 or absent for the request itself. */
+    redirectCount?: number
     response: {
       status?: number
       statusText?: string
@@ -754,67 +824,66 @@ export class SessionCapturer extends SessionCapturerBase {
     }
     timestamp: number
   }) {
+    // A finished hop can no longer fail, so its started answer is not needed.
+    forgetStartedResponse(event, this.#startedResponses)
     try {
-      const { request, response, timestamp } = event
-      const requestId = request.request
-      const pending = this.#pendingNetworkRequests.get(requestId)
-      if (!pending) {
+      const { request, response } = event
+      const rowId = networkRowId(request.request, event.redirectCount)
+      const sent = this.#pendingNetworkRequests.get(rowId)
+      if (!sent) {
         return
       }
-      this.#pendingNetworkRequests.delete(requestId)
+      this.#pendingNetworkRequests.delete(rowId)
       const responseHeaders = this.#flattenBidiHeaders(response.headers)
-      const contentType = responseHeaders['content-type']?.trim()
-      if (!contentType || contentType === '-') {
-        return
-      }
+      // A response with no body type (a redirect, a 204, a CORS preflight) is
+      // still a request the page made, so it is typed by its URL instead.
+      const declared = responseHeaders['content-type']?.trim()
+      const contentType = declared && declared !== '-' ? declared : undefined
       const endTime = performance.now()
-      const networkRequest: NetworkRequest = {
-        id: `${timestamp}-${requestId}`,
-        url: pending.url,
-        method: pending.method,
+      const networkRequest = this.replayedRequests.mark(rowId, {
+        ...sent,
         status: response.status,
         statusText: response.statusText,
-        type: getRequestType(pending.url, contentType),
-        timestamp: pending.timestamp,
-        startTime: pending.startTime,
-        wallTime: pending.timestamp,
+        type: getRequestType(sent.url, contentType),
         endTime,
-        time: endTime - pending.startTime,
-        requestHeaders: pending.requestHeaders,
+        time: endTime - sent.startTime,
         responseHeaders,
         size: response.bytesReceived
-      }
+      })
       this.recordNetworkRequests([networkRequest])
+      return networkRequest
     } catch (err) {
       log.error(`handleNetworkResponseCompleted error: ${err}`)
+      return undefined
     }
+  }
+
+  handleNetworkResponseStarted(event: unknown) {
+    handleBidiResponseStarted(event, this.#startedResponses, (level, message) =>
+      log[level](message)
+    )
   }
 
   handleNetworkFetchError(event: {
     request: { request: string }
+    redirectCount?: number
     errorText?: string
   }) {
-    const requestId = event.request.request
-    const pending = this.#pendingNetworkRequests.get(requestId)
-    if (pending) {
-      // Emit a HAR resource-snapshot with status 0 and failure text so the
-      // trace viewer shows the failed request rather than silently dropping it.
-      this.#pendingNetworkRequests.delete(requestId)
+    const rowId = networkRowId(event.request.request, event.redirectCount)
+    const answered = this.#startedResponses.get(rowId)
+    this.#startedResponses.delete(rowId)
+    const sent = this.#pendingNetworkRequests.get(rowId)
+    if (sent) {
+      // Closed rather than left open, so the trace viewer shows the failed request.
+      this.#pendingNetworkRequests.delete(rowId)
       const endTime = performance.now()
-      const networkRequest: NetworkRequest = {
-        id: `${Date.now()}-${requestId}`,
-        url: pending.url,
-        method: pending.method,
-        status: 0,
-        statusText: event.errorText ?? 'Failed',
+      const networkRequest = this.replayedRequests.mark(rowId, {
+        ...sent,
         type: 'other',
-        timestamp: pending.timestamp,
-        startTime: pending.startTime,
-        wallTime: pending.timestamp,
+        ...failedRowFields(sent.url, event.errorText ?? 'Failed', answered),
         endTime,
-        time: endTime - pending.startTime,
-        requestHeaders: pending.requestHeaders
-      }
+        time: endTime - sent.startTime
+      })
       this.recordNetworkRequests([networkRequest])
     }
   }

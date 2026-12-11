@@ -89,6 +89,7 @@ export class CommandItem extends ActionItem {
 
   willUpdate(): void {
     this.failed = Boolean(this.entry?.error) && !this.retried
+    this.running = this.entry?.running === true
   }
 
   #retriedTitle(): string | typeof nothing {

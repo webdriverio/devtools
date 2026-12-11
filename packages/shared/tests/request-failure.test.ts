@@ -24,4 +24,13 @@ describe('isFailedRequest', () => {
   it('reads a request with no status as unknown rather than failed', () => {
     expect(isFailedRequest(request())).toBe(false)
   })
+
+  it('reads a request the browser reported an error for as failed, whatever its status', () => {
+    expect(
+      isFailedRequest({ ...request(200), error: 'net::ERR_ABORTED' })
+    ).toBe(true)
+    expect(isFailedRequest({ ...request(), error: 'net::ERR_FAILED' })).toBe(
+      true
+    )
+  })
 })

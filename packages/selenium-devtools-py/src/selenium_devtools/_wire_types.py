@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Literal, Optional, TypedDict, Union
 
-__all__ = ['AccessibilityNode', 'ActionSnapshot', 'BaselineClearedWsPayload', 'BaselineSavedWsPayload', 'ClearExecutionDataWsPayload', 'CommandLog', 'CommandLogPoint', 'ConsoleLog', 'DeviceInfo', 'DocumentInfo', 'DocumentInfoDocumentInfo', 'DocumentInfoHeaders', 'ElementScriptsResponse', 'Metadata', 'NetworkRequest', 'NetworkRequestResponse', 'NetworkTimings', 'PageResource', 'PageScriptsResponse', 'PerformanceData', 'PerformanceDataNavigation', 'PerformanceDataNavigationTiming', 'PerformanceDataResources', 'PreservedAttempt', 'PreservedAttemptTest', 'PreservedAttemptWindow', 'PreservedStep', 'ReplaceCommandWsPayload', 'ResourceReRead', 'ScreencastFrame', 'ScreencastInfo', 'SerializedError', 'SuiteStats', 'TestError', 'TestErrorMatcherResult', 'TestStats', 'TestStoppedWsPayload', 'TraceExportRequest', 'TraceExportResult', 'TraceMutation', 'Viewport']
+__all__ = ['AccessibilityNode', 'ActionSnapshot', 'BaselineClearedWsPayload', 'BaselineResponsesResponse', 'BaselineSavedWsPayload', 'ClearExecutionDataWsPayload', 'CommandLog', 'CommandLogPoint', 'ConsoleLog', 'DeviceInfo', 'DocumentInfo', 'DocumentInfoDocumentInfo', 'DocumentInfoHeaders', 'ElementScriptsResponse', 'Metadata', 'NetworkRequest', 'NetworkRequestResponse', 'NetworkTimings', 'PageResource', 'PageScriptsResponse', 'PerformanceData', 'PerformanceDataNavigation', 'PerformanceDataNavigationTiming', 'PerformanceDataResources', 'PreservedAttempt', 'PreservedAttemptTest', 'PreservedAttemptWindow', 'PreservedStep', 'ReplaceCommandWsPayload', 'ReplayResponse', 'RerunOutcome', 'RerunOutcomes', 'ResourceReRead', 'ScreencastFrame', 'ScreencastInfo', 'SerializedError', 'SuiteStats', 'TestError', 'TestErrorMatcherResult', 'TestStats', 'TestStoppedWsPayload', 'TraceExportRequest', 'TraceExportResult', 'TraceMutation', 'Viewport']
 
 
 class _AccessibilityNodeRequired(TypedDict):
@@ -46,6 +46,11 @@ class BaselineClearedWsPayload(TypedDict):
     testUid: str
 
 
+class BaselineResponsesResponse(TypedDict):
+    testUid: str
+    responses: List[ReplayResponse]
+
+
 class BaselineSavedWsPayload(TypedDict):
     testUid: str
     attempt: PreservedAttempt
@@ -84,6 +89,7 @@ class CommandLog(_CommandLogRequired, total=False):
     point: CommandLogPoint
     selector: str
     callId: str
+    running: bool
 
 
 class CommandLogPoint(TypedDict):
@@ -182,6 +188,7 @@ class NetworkRequest(_NetworkRequestRequired, total=False):
     timings: NetworkTimings
     source: Literal['resource-timing']
     wallTime: float
+    replayed: Literal[True]
 
 
 class NetworkRequestResponse(TypedDict):
@@ -263,6 +270,9 @@ class _PreservedAttemptRequired(TypedDict):
 
 class PreservedAttempt(_PreservedAttemptRequired, total=False):
     steps: List[PreservedStep]
+    browserName: str
+    networkReplayed: bool
+    rerunOutcomes: RerunOutcomes
 
 
 class PreservedAttemptTest(TypedDict, total=False):
@@ -298,6 +308,30 @@ class PreservedStep(_PreservedStepRequired, total=False):
 class ReplaceCommandWsPayload(TypedDict):
     oldTimestamp: float
     command: CommandLog
+
+
+class _ReplayResponseRequired(TypedDict):
+    method: str
+    url: str
+    occurrence: float
+    status: float
+    headers: Dict[str, str]
+    body: str
+
+
+class ReplayResponse(_ReplayResponseRequired, total=False):
+    statusText: str
+    pageLoad: bool
+
+
+class RerunOutcome(TypedDict):
+    status: Literal['passed', 'failed']
+    finishedAt: float
+
+
+class RerunOutcomes(TypedDict, total=False):
+    replayed: RerunOutcome
+    live: RerunOutcome
 
 
 class ResourceReRead(TypedDict):
