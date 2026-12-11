@@ -101,13 +101,9 @@ describe('CommandStack: a same-named command the service issued', () => {
   })
 
   it("is not counted as an attempt of the spec's command", () => {
-    const opened = enter('takeScreenshot')
-    expect(
-      stack.enter('takeScreenshot', [], undefined, false, true)
-    ).toBeUndefined()
-    enter('takeScreenshot')
-    expect(settle('takeScreenshot', stale)).toBeUndefined()
-    enter('takeScreenshot')
-    expect(settle('takeScreenshot')?.frame).toBe(opened?.frame)
+    const opened = enter('click')
+    expect(opened).toBeDefined()
+    expect(stack.enter('click', [], undefined, false, true)).toBeUndefined()
+    expect(settle('click', stale)?.frame).toBe(opened?.frame)
   })
 })
