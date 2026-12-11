@@ -1,6 +1,6 @@
 import { Element } from '@core/element'
 import scrollbarStyles from '@core/scrollbars.css?inline'
-import { html, nothing } from 'lit'
+import { html, nothing, type PropertyValues } from 'lit'
 import { consume } from '@lit/context'
 import { snapshotStyles } from './snapshot-styles.js'
 import { compactSelectStyles } from '../shared-styles.js'
@@ -16,6 +16,7 @@ import {
   resolveTestSelector
 } from './element-overlay.js'
 import { commandPageUrl } from './url-at-timestamp.js'
+import { LiveFollow, type FollowStep } from './live-follow.js'
 import { mutationForCommand } from './mutation-at-command.js'
 import { booleanAttributeOn, isBooleanAttribute } from './boolean-attribute.js'
 
@@ -95,6 +96,10 @@ export class DevtoolsBrowser extends Element {
    *  replay rebuilds the document, so entries die with the elements they key. */
   #fieldStateApplied = new WeakSet<HTMLElement>()
   #activeUrl?: string
+  /** Live: keeps the preview on the newest page until a row is selected. */
+  #liveFollow = new LiveFollow()
+  /** Follow steps and selections, one at a time: each rebuilds the shared `#vdom`. */
+  #following: Promise<void> = Promise.resolve()
   /** Base64 PNG of the screenshot for the currently selected command, or null. */
   #screenshotData: string | null = null
   /** A player trace's frame for the selected command, read from its zip. */
@@ -432,13 +437,67 @@ export class DevtoolsBrowser extends Element {
 
   #handleResize = () => this.#setIframeSize()
 
-  #handleMutationSelect = (event: Event) =>
-    this.#renderBrowserState((event as CustomEvent<TraceMutation>).detail)
+  #handleMutationSelect = (event: Event) => {
+    this.#liveFollow.stop()
+    const entry = (event as CustomEvent<TraceMutation>).detail
+    this.#queue(() => this.#renderBrowserState(entry))
+  }
 
-  #handleShowCommand = (event: Event) =>
-    this.#renderCommandScreenshot(
-      (event as CustomEvent<{ command?: CommandLog }>).detail?.command
-    )
+  #handleShowCommand = (event: Event) => {
+    this.#liveFollow.stop()
+    const command = (event as CustomEvent<{ command?: CommandLog }>).detail
+      ?.command
+    this.#queue(() => this.#renderCommandScreenshot(command))
+  }
+
+  /** Runs `task` after the steps already queued; one that fails is logged, so the steps after it still run. */
+  #queue(task: () => Promise<void>) {
+    this.#following = this.#following
+      .then(task)
+      .catch((err: Error) =>
+        console.warn(`Failed to render the preview: ${err.message}`)
+      )
+  }
+
+  // Before render, so a followed run's list skips the first-capture render that `render()` gives every other list.
+  willUpdate(changed: PropertyValues) {
+    super.willUpdate(changed)
+    // A trace in the player starts at its first capture and never follows.
+    const player = Boolean(this.archive) || Boolean(this.frames?.length)
+    this.#liveFollow.observe(this.mutations ?? [], !player)
+  }
+
+  /** Live: brings the preview up to the newest mutation as mutations arrive, until a row is selected. */
+  #followLatest() {
+    const mutations = this.mutations ?? []
+    const step = this.#liveFollow.next(mutations, this.iframe)
+    if (step) {
+      this.#queue(() => this.#applyFollow(mutations, step))
+    }
+  }
+
+  async #applyFollow(mutations: TraceMutation[], step: FollowStep) {
+    if (!this.#liveFollow.following) {
+      return
+    }
+    if (step.rebuild) {
+      return this.#renderBrowserState(mutations[step.to])
+    }
+    for (let i = step.from; i <= step.to; i++) {
+      const mutation = mutations[i]
+      if (
+        mutation.addedNodes.length === 1 &&
+        !mutation.target &&
+        mutation.url
+      ) {
+        this.#activeUrl = mutation.url
+      }
+      await this.#handleMutation(mutation).catch((err) =>
+        console.warn(`Failed to render mutation: ${err.message}`)
+      )
+    }
+    this.requestUpdate()
+  }
 
   #handleScreencastReady = (event: Event) => {
     const { sessionId, startTime, duration } = (
@@ -539,6 +598,7 @@ export class DevtoolsBrowser extends Element {
     // another rule in that sheet can win.
     this.toggleAttribute('device-frame', Boolean(this.metadata?.device))
     this.#setIframeSize()
+    this.#followLatest()
   }
 
   async #renderNewDocument(doc: SimplifiedVNode, baseUrl: string) {
@@ -1092,8 +1152,13 @@ export class DevtoolsBrowser extends Element {
   }
 
   render() {
-    // Render the initial browser state lazily on first mutation arrival.
-    if (this.mutations && this.mutations.length && !this.#activeUrl) {
+    // A list seen whole starts at its first capture; a live run's follows its newest one (`#followLatest`).
+    if (
+      !this.#liveFollow.following &&
+      this.mutations &&
+      this.mutations.length &&
+      !this.#activeUrl
+    ) {
       this.#setIframeSize()
       this.#renderBrowserState()
     }
