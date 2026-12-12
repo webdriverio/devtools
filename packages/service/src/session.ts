@@ -462,18 +462,23 @@ export class SessionCapturer extends SessionCapturerBase {
     entry: CommandLog,
     isRead: (command: string) => boolean,
     foldErrored = false,
-    /** A hookless matcher's call: only a read that call issued is its own. */
-    ownCall?: object
+    /** The matcher call whose read this folds into: its most recent read, which need not be the last row. */
+    call?: object,
+    /** A hookless matcher named its target from its own args; a hooked one keeps the last resolved element. */
+    hookless = false
   ): boolean {
     const log = this.commandsLog as (CommandLog & { _id?: number })[]
-    const last = log[log.length - 1]
+    const index =
+      call === undefined
+        ? log.length - 1
+        : log.findLastIndex((row) => this.#matcherReads.get(row) === call)
+    const last = log[index]
     // A read a wait issued is the wait's poll, not a matcher's read.
     if (
       !last ||
       !isRead(last.command) ||
       last.parentId !== undefined ||
-      (last.error && !foldErrored) ||
-      (ownCall !== undefined && this.#matcherReads.get(last) !== ownCall)
+      (last.error && !foldErrored)
     ) {
       return false
     }
@@ -491,15 +496,14 @@ export class SessionCapturer extends SessionCapturerBase {
       // The matcher's `args` become the expected value on fold, so record which
       // element the assertion targeted — the selector expect() resolved during
       // this matcher — so the player's overlay can box e.g. `#flash`.
-      // A hookless matcher (`ownCall`) named its target from its own args: a browser matcher has none to borrow.
-      selector:
-        ownCall === undefined
-          ? (entry.selector ?? this.#lastResolvedSelector)
-          : entry.selector
+      // A hookless matcher named its target from its own args: a browser matcher has none to borrow.
+      selector: hookless
+        ? entry.selector
+        : (entry.selector ?? this.#lastResolvedSelector)
     }
-    log[log.length - 1] = merged
+    log[index] = merged
     this.sendReplaceCommand(last.timestamp, merged)
-    if (ownCall !== undefined) {
+    if (hookless) {
       // The next call's read is its own, not a retry to fold into this assertion row.
       this.#retryTracker.reset()
     }

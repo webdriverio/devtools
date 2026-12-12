@@ -86,11 +86,14 @@ export class SessionBuckets {
 
   /** Sources are environment-level and survive a run reset. */
   clearExecution() {
-    for (const data of this.#buckets.values()) {
+    for (const [key, data] of this.#buckets) {
       data.commands = []
       data.mutations = []
       data.consoleLogs = []
       data.networkRequests = []
+      if (!hasData(data)) {
+        this.#buckets.delete(key)
+      }
     }
   }
 
@@ -102,9 +105,15 @@ export class SessionBuckets {
     return [...this.#buckets.values()].some(hasData)
   }
 
-  /** The bucket to show: the selected session, else the default bucket once it has data, else the session the metadata dropdown falls back to, else the latest created. */
+  /** The bucket to show: the selected session, even if empty once tagged sessions exist, else the default bucket once it has data, else the session the metadata dropdown falls back to, else the latest created. */
   resolve(selected?: string, metadataKey?: string): string {
-    if (selected !== undefined && this.#buckets.has(selected)) {
+    const sessions = [...this.#buckets.keys()].filter(
+      (key) => key !== DEFAULT_SESSION_KEY
+    )
+    if (
+      selected !== undefined &&
+      (this.#buckets.has(selected) || sessions.length > 0)
+    ) {
       return selected
     }
     const fallback = this.#buckets.get(DEFAULT_SESSION_KEY)
@@ -114,9 +123,6 @@ export class SessionBuckets {
     if (metadataKey !== undefined && this.#buckets.has(metadataKey)) {
       return metadataKey
     }
-    const sessions = [...this.#buckets.keys()].filter(
-      (key) => key !== DEFAULT_SESSION_KEY
-    )
     return sessions.length ? sessions[sessions.length - 1] : DEFAULT_SESSION_KEY
   }
 }

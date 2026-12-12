@@ -128,6 +128,10 @@ export function buildTestSliceSessionId(
 
 // ─── Test slice output folder ────────────────────────────────────────────────
 
+function shortHash(text: string): string {
+  return deterministicUid(text).split('-').pop()!.slice(0, 8)
+}
+
 /** Max slug length so a title doesn't blow past filesystem path limits. */
 const MAX_SLUG_LENGTH = 60
 
@@ -143,9 +147,10 @@ function slugify(text: string): string {
 }
 
 /**
- * Build the per-test output folder name: `<spec>-<title>-<browser>[-<instance>]-<hash>[-retryN]`.
- * The spec basename is sanitized via {@link sanitizeSpecName}; title and browser
- * are slugified. An empty title falls back to a short hash of `key`, and a
+ * Build the per-test output folder name: `<spec>-<title>-<browser>[-<instance>-<instanceHash>]-<hash>[-retryN]`.
+ * The spec basename is sanitized via {@link sanitizeSpecName}; title, browser
+ * and instance are slugified. The instance hash is of the raw name, so names
+ * that slugify alike stay apart. An empty title falls back to a short hash of `key`, and a
  * `${uid}-retry${n}` key appends a `-retry<N>` suffix so retries don't collide.
  */
 export function buildTestSliceFolder(
@@ -160,10 +165,12 @@ export function buildTestSliceFolder(
   // (Scenario Outline examples with a placeholder-free name, or duplicate `it`
   // titles) — without it their folders collide and one trace overwrites the
   // other. Mirrors buildTestSliceSessionId, which hashes the key for the id.
-  const keyHash = deterministicUid(key).split('-').pop()!.slice(0, 8)
+  const keyHash = shortHash(key)
   const titleSlug = slugify(testTitle ?? '') || keyHash
   const browserSlug = slugify(browser ?? '') || 'browser'
-  const instanceSlug = instanceName ? `-${slugify(instanceName)}` : ''
+  const instanceSlug = instanceName
+    ? `-${[slugify(instanceName), shortHash(instanceName)].filter(Boolean).join('-')}`
+    : ''
   const retryMatch = key.match(/-retry(\d+)$/)
   const retrySuffix = retryMatch ? `-retry${retryMatch[1]}` : ''
   return `${specBase}-${titleSlug}-${browserSlug}${instanceSlug}-${keyHash}${retrySuffix}`
@@ -500,7 +507,7 @@ export async function writeSpecTrace(
 
 /**
  * Write a standalone trace artifact for a single test slice into its own
- * folder: `<outputDir>/<specBasename>-<titleSlug>-<browserSlug>[-retryN]/trace.zip`.
+ * folder: `<outputDir>/<specBasename>-<titleSlug>-<browserSlug>[-<instance>-<instanceHash>]-<keyHash>[-retryN]/trace.zip`.
  * Reuses {@link WriteSpecTraceInput}; the folder is the slice's external
  * identity (title/browser/retry), while {@link buildTestSliceSessionId} names
  * the sessionId embedded inside the archive.

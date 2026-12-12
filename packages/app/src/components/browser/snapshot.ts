@@ -40,6 +40,7 @@ import {
   commandContext,
   framesContext,
   playerArchiveContext,
+  shownSessionContext,
   type PlayerArchive
 } from '../../controller/context.js'
 import { OPEN_DOCK_TAB_EVENT } from '../../controller/constants.js'
@@ -75,6 +76,7 @@ export class DevtoolsBrowser extends Element {
   })
   #activeUrl?: string
   #liveFollow = new LiveFollow()
+  #shownSession?: string
   /** Follow steps and selections run one at a time: each rebuilds the replay's shared fragment. */
   #following: Promise<void> = Promise.resolve()
   /** Base64 PNG of the screenshot for the currently selected command, or null. */
@@ -122,6 +124,9 @@ export class DevtoolsBrowser extends Element {
 
   @consume({ context: playerArchiveContext, subscribe: true })
   archive: PlayerArchive | undefined = undefined
+
+  @consume({ context: shownSessionContext, subscribe: true })
+  shownSession: string | undefined = undefined
 
   static styles = [...Element.styles, compactSelectStyles, snapshotStyles]
 
@@ -439,6 +444,14 @@ export class DevtoolsBrowser extends Element {
   // Before render, so a followed run's list skips the first-capture render that `render()` gives every other list.
   willUpdate(changed: PropertyValues) {
     super.willUpdate(changed)
+    // Context updates request no named change, so the shown session is compared with the last one seen.
+    if (this.hasUpdated && this.shownSession !== this.#shownSession) {
+      this.#activeUrl = undefined
+      this.#screenshotData = null
+      this.#replay.reset()
+      this.#liveFollow.reset()
+    }
+    this.#shownSession = this.shownSession
     // A trace in the player starts at its first capture and never follows.
     const player = Boolean(this.archive) || Boolean(this.frames?.length)
     this.#liveFollow.observe(this.mutations ?? [], !player)

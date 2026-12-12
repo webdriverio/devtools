@@ -1249,12 +1249,78 @@ describe('SessionCapturer', () => {
           callSource: '/spec.ts:13:5'
         } as any
         expect(
-          capturer.coalesceAssertionIntoLastRead(assertion, isRead, false, call)
+          capturer.coalesceAssertionIntoLastRead(
+            assertion,
+            isRead,
+            false,
+            call,
+            true
+          )
         ).toBe(true)
       }
       expect(capturer.commandsLog.map((row) => row.command)).toEqual([
         'expect.toHaveText',
         'expect.toHaveText'
+      ])
+    })
+  })
+
+  describe('overlapping matchers on one browser', () => {
+    it('folds each assertion into its own read, with no extra row', async () => {
+      const capturer = new SessionCapturer()
+      const isRead = (c: string) => c === 'getText'
+      const readA = await insideMatcherCall(async () => {
+        await capturer.afterCommand(
+          mockBrowser,
+          'getText' as any,
+          [],
+          'A',
+          undefined,
+          '/spec.ts:13:5',
+          1_000
+        )
+      })
+      const readB = await insideMatcherCall(async () => {
+        await capturer.afterCommand(
+          mockBrowser,
+          'getText' as any,
+          [],
+          'B',
+          undefined,
+          '/spec.ts:14:5',
+          2_000
+        )
+      })
+      const assertion = (start: number, callSource: string) =>
+        ({
+          command: 'expect.toHaveText',
+          args: ['/./'],
+          timestamp: start + 10,
+          startTime: start,
+          result: 'passed',
+          callSource
+        }) as any
+      expect(
+        capturer.coalesceAssertionIntoLastRead(
+          assertion(1_000, '/spec.ts:13:5'),
+          isRead,
+          false,
+          readA
+        )
+      ).toBe(true)
+      expect(
+        capturer.coalesceAssertionIntoLastRead(
+          assertion(2_000, '/spec.ts:14:5'),
+          isRead,
+          false,
+          readB
+        )
+      ).toBe(true)
+      expect(
+        capturer.commandsLog.map((row) => [row.command, row.startTime])
+      ).toEqual([
+        ['expect.toHaveText', 1_000],
+        ['expect.toHaveText', 2_000]
       ])
     })
   })
@@ -1287,7 +1353,8 @@ describe('SessionCapturer', () => {
           assertion,
           (c) => c === 'getTitle',
           false,
-          call
+          call,
+          true
         )
       ).toBe(true)
       expect(capturer.commandsLog[0].selector).toBeUndefined()

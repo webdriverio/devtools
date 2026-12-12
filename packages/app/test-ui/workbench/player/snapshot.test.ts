@@ -1,3 +1,4 @@
+import { ContextProvider, type Context } from '@lit/context'
 import type {
   CommandLog,
   Metadata,
@@ -12,6 +13,7 @@ import {
   metadataContext,
   mutationContext,
   playerArchiveContext,
+  shownSessionContext,
   type PlayerArchive
 } from '@/controller/context.js'
 // The collector itself, by path: `packages/app` deliberately does not depend on
@@ -337,6 +339,45 @@ describe('wdio-devtools-browser', () => {
       // the newest capture it has.
       expect(doc.querySelector('#flash')).toBeNull()
       expect(input(doc, '#username').value).toBe(STALE_USERNAME)
+    })
+  })
+
+  describe('shown session', () => {
+    it('replays the session shown after a switch, not the one it held', async () => {
+      const host = document.createElement('div')
+      document.body.append(host)
+      try {
+        const provide = (context: unknown, initialValue: unknown) => {
+          const provider = new ContextProvider(host, {
+            context: context as Context<unknown, unknown>,
+            initialValue
+          })
+          provider.hostConnected()
+          return provider
+        }
+        const shown = provide(shownSessionContext, 'a')
+        const mutations = provide(mutationContext, [loginTrace.loginDocument])
+        provide(metadataContext, viewportMetadata)
+        provide(metadataBySessionContext, {})
+        provide(commandContext, [])
+        provide(framesContext, [])
+        provide(playerArchiveContext, undefined)
+        const el = document.createElement(TAG) as Browser
+        host.append(el)
+
+        const before = await replayedPage(el)
+        expect(before.querySelector('#flash')).toBeNull()
+
+        shown.setValue('b')
+        mutations.setValue(loginTrace.mutations)
+        const after = await waitFor(
+          () => replayDoc(el)?.querySelector('#flash') && replayDoc(el),
+          'the page of the session now shown'
+        )
+        expect(after.querySelector('#flash')).toBeTruthy()
+      } finally {
+        host.remove()
+      }
     })
   })
 

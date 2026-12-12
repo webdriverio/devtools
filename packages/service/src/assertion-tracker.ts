@@ -143,7 +143,8 @@ export class AssertionTracker {
         entry,
         isMatcherReadCommand,
         false,
-        call
+        call,
+        true
       )
     ) {
       return
@@ -243,7 +244,15 @@ export class AssertionTracker {
     // The row spans the matcher from its start, its retries included.
     entry.startTime = startedAt ?? entry.startTime
     this.#noteFailure(entry)
-    if (capturer.coalesceAssertionIntoLastRead(entry, isMatcherReadCommand)) {
+    const call = runningMatcherCall()
+    if (
+      capturer.coalesceAssertionIntoLastRead(
+        entry,
+        isMatcherReadCommand,
+        false,
+        call
+      )
+    ) {
       return
     }
     // No matcher read to fold into (a value matcher like toBe(x), or the read

@@ -70,6 +70,8 @@ export class DataManagerController implements ReactiveController {
   readonly #sessions = new SessionBuckets()
   /** Bucket currently published into the data contexts. */
   #publishedKey = DEFAULT_SESSION_KEY
+  /** A cold rerun gets new session ids; the instance name carries the selection over to the new one. */
+  #pendingInstanceName?: string
 
   mutationsContextProvider: ContextProvider<typeof mutationContext>
   logsContextProvider: ContextProvider<typeof logContext>
@@ -158,6 +160,7 @@ export class DataManagerController implements ReactiveController {
     if (this.#sessions.hasData()) {
       this.#publish()
     }
+    this.#publishMetadata()
   }
 
   /** The session the metadata dropdown shows with no selection, so the panes and the dropdown agree. */
@@ -184,6 +187,23 @@ export class DataManagerController implements ReactiveController {
           bySession[key]?.instanceName === instanceName &&
           this.#sessions.has(key)
       ) ?? metadataKey
+    )
+  }
+
+  /** With two or more sessions the panels show the selected one's metadata, not the last reporter's. */
+  #publishMetadata(active = this.metadataContextProvider.value) {
+    const bySession = this.metadataBySessionContextProvider.value ?? {}
+    const sessionCount = Object.keys(bySession).filter(
+      (key) => key !== PENDING_SESSION_KEY
+    ).length
+    if (sessionCount < 2) {
+      this.metadataContextProvider.setValue(active)
+      return
+    }
+    const key =
+      this.selectedSessionContextProvider.value ?? this.#metadataFallbackKey()
+    this.metadataContextProvider.setValue(
+      (key !== undefined && bySession[key]) || active
     )
   }
 
@@ -513,8 +533,16 @@ export class DataManagerController implements ReactiveController {
   }
 
   #resetExecutionData() {
+    const selected = this.selectedSessionContextProvider.value
+    this.#pendingInstanceName =
+      selected === undefined
+        ? undefined
+        : this.metadataBySessionContextProvider.value?.[selected]?.instanceName
     // Clear ONLY execution visualization data
     this.#sessions.clearExecution()
+    this.selectedSessionContextProvider.setValue(undefined)
+    this.#publish()
+    this.#publishMetadata()
     this.mutationsContextProvider.setValue([])
     this.commandsContextProvider.setValue([])
     this.logsContextProvider.setValue([])
@@ -549,7 +577,15 @@ export class DataManagerController implements ReactiveController {
     )
     this.#currentSessionId = currentSessionId
     this.metadataBySessionContextProvider.setValue(bySession)
-    this.metadataContextProvider.setValue(active)
+    if (
+      currentSessionId !== undefined &&
+      this.#pendingInstanceName !== undefined &&
+      bySession[currentSessionId]?.instanceName === this.#pendingInstanceName
+    ) {
+      this.#pendingInstanceName = undefined
+      this.setSelectedSession(currentSessionId)
+    }
+    this.#publishMetadata(active)
   }
 
   #handleSuitesUpdate(data: unknown) {

@@ -946,6 +946,69 @@ describe('DataManagerController', () => {
       expect(manager.commandsContextProvider.value?.[0].command).toBe('b')
     })
 
+    it('follows a selected instance across a cold rerun', async () => {
+      const { manager, socket, deliver } = await boot()
+      tagged(socket!, 'metadata', { sessionId: 'A', instanceName: 'a' }, 'A')
+      tagged(socket!, 'metadata', { sessionId: 'B', instanceName: 'b' }, 'B')
+      tagged(socket!, 'commands', [command({ command: 'a' })], 'A')
+      tagged(socket!, 'commands', [command({ command: 'b' })], 'B')
+      manager.setSelectedSession('A')
+      deliver(WS_SCOPE.clearExecutionData, { runStart: true })
+      tagged(socket!, 'metadata', { sessionId: 'A2', instanceName: 'a' }, 'A2')
+      tagged(socket!, 'commands', [command({ command: 'a2' })], 'A2')
+
+      expect(manager.shownSessionContextProvider.value).toBe('A2')
+      expect(
+        manager.commandsContextProvider.value?.map((c) => c.command)
+      ).toEqual(['a2'])
+    })
+
+    it('shows an empty stream for a selected instance with no frames yet', async () => {
+      const { manager, socket } = await boot()
+      tagged(socket!, 'metadata', { sessionId: 'A', instanceName: 'a' }, 'A')
+      tagged(socket!, 'metadata', { sessionId: 'B', instanceName: 'b' }, 'B')
+      tagged(socket!, 'commands', [command({ command: 'a' })], 'A')
+      manager.setSelectedSession('B')
+
+      expect(manager.commandsContextProvider.value).toEqual([])
+    })
+
+    it('keeps the untagged stream when the selected session has no frames', async () => {
+      const { manager, socket, deliver } = await boot()
+      tagged(socket!, 'metadata', { sessionId: 'A' }, 'A')
+      deliver('commands', [command({ command: 'untagged' })])
+      manager.setSelectedSession('A')
+
+      expect(
+        manager.commandsContextProvider.value?.map((c) => c.command)
+      ).toEqual(['untagged'])
+    })
+
+    it('publishes the metadata of the selected session', async () => {
+      const { manager, socket } = await boot()
+      tagged(socket!, 'metadata', { sessionId: 'A', testEnv: 'chrome' }, 'A')
+      tagged(socket!, 'metadata', { sessionId: 'B', testEnv: 'firefox' }, 'B')
+      expect(manager.metadataContextProvider.value?.testEnv).toBe('firefox')
+
+      manager.setSelectedSession('A')
+      expect(manager.metadataContextProvider.value?.testEnv).toBe('chrome')
+
+      tagged(socket!, 'metadata', { sessionId: 'B', url: LOGIN_URL }, 'B')
+      expect(manager.metadataContextProvider.value?.testEnv).toBe('chrome')
+    })
+
+    it('leaves a single session metadata as the last message', async () => {
+      const { manager, socket } = await boot()
+      tagged(socket!, 'metadata', { sessionId: 'A', testEnv: 'chrome' }, 'A')
+      tagged(socket!, 'metadata', { sessionId: 'A', url: LOGIN_URL }, 'A')
+      manager.setSelectedSession('A')
+
+      expect(manager.metadataContextProvider.value).toMatchObject({
+        testEnv: 'chrome',
+        url: LOGIN_URL
+      })
+    })
+
     it('clears every session on a run reset', async () => {
       const { manager, socket, deliver } = await boot()
       tagged(
