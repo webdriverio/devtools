@@ -48,6 +48,24 @@ export interface AssertionTrackerContext {
   actionSnapshots: ActionSnapshot[]
 }
 
+/** An expect that bypasses core's wrapper (imported from expect-webdriverio directly) runs in no matcher call; all of those share one window. */
+const UNSCOPED_CALL = {}
+
+/** The user matcher call the current code runs in, or the window every unwrapped expect shares. */
+export function matcherCallKey(): object {
+  return runningMatcherCall() ?? UNSCOPED_CALL
+}
+
+/** One user matcher call's open matcher: aliases (toBeChecked→toBeSelected) nest within it. */
+interface MatcherWindow {
+  depth: number
+  /** Armed at the outermost beforeAssertion, cleared at its afterAssertion. It survives
+   *  to test end only when the matcher hard-threw (element never resolved, so
+   *  waitUntil rethrew and afterAssertion never fired) — then it's synthesized as
+   *  a failing expect.<matcher> row instead of leaving a raw read. */
+  pending?: PendingAssertion
+}
+
 interface PendingAssertion {
   matcherName: string
   expectedValue?: unknown
@@ -60,15 +78,8 @@ interface PendingAssertion {
 export class AssertionTracker {
   #ctx: AssertionTrackerContext
 
-  /** expect-webdriverio matcher nesting depth. Aliases fire before/afterAssertion
-   *  twice (toBeChecked→toBeSelected), so only the outermost pair owns the row. */
-  #assertionDepth = 0
-
-  /** Matcher armed at beforeAssertion, cleared at its afterAssertion. It survives
-   *  to test end only when the matcher hard-threw (element never resolved, so
-   *  waitUntil rethrew and afterAssertion never fired) — then it's synthesized as
-   *  a failing expect.<matcher> row instead of leaving a raw read. */
-  #pendingAssertion?: PendingAssertion
+  /** Open matchers by user matcher call, so matchers that overlap in time each own their row. */
+  #windows = new Map<object, MatcherWindow>()
 
   /** Messages of the failing matcher rows recorded for the current test: the error that ends it gets no second row when it is one of them. */
   #recordedFailures = new Set<string>()
@@ -90,15 +101,14 @@ export class AssertionTracker {
     )
   }
 
-  /** True while an expect-webdriverio matcher is polling, so a capture taken now is one of its polls. */
+  /** True while the running call's expect-webdriverio matcher is polling, so a capture taken now is one of its polls. */
   get matcherPolling(): boolean {
-    return this.#assertionDepth > 0
+    return (this.#windows.get(matcherCallKey())?.depth ?? 0) > 0
   }
 
   /** Clear per-test matcher state; called from the service's resetStack. */
   reset(): void {
-    this.#assertionDepth = 0
-    this.#pendingAssertion = undefined
+    this.#windows.clear()
     this.#recordedFailures.clear()
     this.#awaitingPage.clear()
     this.#waitPolls.clear()
@@ -133,7 +143,8 @@ export class AssertionTracker {
         entry,
         isMatcherReadCommand,
         false,
-        call
+        call,
+        true
       )
     ) {
       return
@@ -186,8 +197,11 @@ export class AssertionTracker {
     if (!this.#capturing()) {
       return
     }
-    if (this.#assertionDepth === 0) {
-      this.#pendingAssertion = {
+    const key = matcherCallKey()
+    const window = this.#windows.get(key) ?? { depth: 0 }
+    this.#windows.set(key, window)
+    if (window.depth === 0) {
+      window.pending = {
         matcherName: params.matcherName,
         expectedValue: params.expectedValue,
         testUid: this.#ctx.getTestUid(),
@@ -199,7 +213,7 @@ export class AssertionTracker {
       // assertion is attributed to it; a value matcher stays blank.
       this.#ctx.getCapturer().beginAssertionSelector()
     }
-    this.#assertionDepth++
+    window.depth++
   }
 
   /**
@@ -208,35 +222,61 @@ export class AssertionTracker {
    * isExisting / …) was captured as a normal command; fold this assertion into
    * that read so one `expect.<matcher>` row remains — inheriting the read's real
    * callSource, screenshot, and timeline position. Deterministic and anchored to
-   * this reliable hook: no `#assertionDepth`, no stack-frame detection.
+   * this reliable hook, no stack-frame detection.
    */
   async afterAssertion(params: ExpectAssertion): Promise<void> {
     claimMatcherCall()
     if (!this.#capturing()) {
       return
     }
-    this.#assertionDepth = Math.max(0, this.#assertionDepth - 1)
     // Inner matcher of a nested pair (toBeChecked→toBeSelected): the outer
     // afterAssertion owns the row.
-    if (this.#assertionDepth > 0) {
+    const closed = this.#closeWindow()
+    if (!closed) {
       return
     }
     // Reached afterAssertion → the matcher resolved (pass or value-fail), so no
     // hard-throw synthesis is needed at test end.
-    const startedAt = this.#pendingAssertion?.startedAt
-    this.#pendingAssertion = undefined
+    const startedAt = closed.pending?.startedAt
     const capturer = this.#ctx.getCapturer()
     const entry = expectAssertionToCommandLog(params, this.#ctx.getTestUid())
     entry.stepUid = this.#ctx.getStepUid()
     // The row spans the matcher from its start, its retries included.
     entry.startTime = startedAt ?? entry.startTime
     this.#noteFailure(entry)
-    if (capturer.coalesceAssertionIntoLastRead(entry, isMatcherReadCommand)) {
+    const call = runningMatcherCall()
+    if (
+      capturer.coalesceAssertionIntoLastRead(
+        entry,
+        isMatcherReadCommand,
+        false,
+        call
+      )
+    ) {
       return
     }
     // No matcher read to fold into (a value matcher like toBe(x), or the read
     // hard-threw): emit a fresh row with its own screenshot + trace snapshot.
     await this.#recordFreshRow(entry)
+  }
+
+  /** Closes a matcher another session's recorder owns, so this one writes no row for it. */
+  discardAssertion(): void {
+    if (this.#capturing()) {
+      this.#closeWindow()
+    }
+  }
+
+  /** Leaves one matcher of the running call; returns its window once the outermost matcher is left. */
+  #closeWindow(): MatcherWindow | undefined {
+    const key = matcherCallKey()
+    const window = this.#windows.get(key) ?? { depth: 1 }
+    window.depth--
+    if (window.depth > 0) {
+      return undefined
+    }
+    this.#windows.delete(key)
+    return window
   }
 
   #noteFailure(entry: CommandLog): void {
@@ -289,7 +329,7 @@ export class AssertionTracker {
   }
 
   /** Route a test/step failure to assertion capture. A matcher that hard-threw
-   *  (element never resolved) left an armed pendingAssertion because
+   *  (element never resolved) left its call's pending matcher armed because
    *  afterAssertion never fired — synthesize its failing expect row. A failed
    *  `expect` on a plain value fires no hook: the row the expect wrapper wrote
    *  gets its page, and one it did not see is made from the error. Any other
@@ -298,8 +338,14 @@ export class AssertionTracker {
     if (!this.#capturing()) {
       return
     }
-    if (this.#pendingAssertion) {
-      this.#finalizePendingAssertion(error)
+    const pending = [...this.#windows.values()].flatMap(
+      (window) => window.pending ?? []
+    )
+    this.#windows.clear()
+    if (pending.length > 0) {
+      for (const assertion of pending) {
+        this.#finalizePendingAssertion(assertion, error)
+      }
       return
     }
     const message = failureMessageOf(error)
@@ -343,13 +389,7 @@ export class AssertionTracker {
    *  it into the throwing read (relabel `getText`→`expect.toHaveText`, keeping
    *  the error) so the assertion renders consistently whether or not the element
    *  resolved; fall back to a fresh row when there is no read to fold. */
-  #finalizePendingAssertion(error: unknown): void {
-    const pending = this.#pendingAssertion
-    this.#pendingAssertion = undefined
-    this.#assertionDepth = 0
-    if (!pending) {
-      return
-    }
+  #finalizePendingAssertion(pending: PendingAssertion, error: unknown): void {
     const message = errorMessage(error) || `${pending.matcherName} failed`
     const entry = expectAssertionToCommandLog(
       {

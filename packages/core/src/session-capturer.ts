@@ -19,7 +19,8 @@ import {
   NETWORK_CAPTURE_SOURCE,
   WORKER_WS_QUERY,
   WS_PATHS,
-  WS_SCOPE
+  WS_SCOPE,
+  isSessionScope
 } from '@wdio/devtools-shared'
 import {
   isDriverNetworkRow,
@@ -75,6 +76,16 @@ export interface SessionCapturerOptions {
   reconnect?: boolean
   /** False leaves console and stdout/stderr unpatched: a mode that reads no console rows must not buffer them unbounded. */
   captureOutput?: boolean
+  /** The browser session this capturer's frames belong to; stamped on session-scoped frames. */
+  sessionId?: string
+  /** A capturer that already owns the worker socket. This one opens none and sends through it, so one worker keeps one connection. */
+  upstream?: SessionCapturerBase
+}
+
+interface PendingFrame {
+  event: string
+  data: unknown
+  sessionId: string | undefined
 }
 
 type ConsoleMethod = (typeof CONSOLE_METHODS)[number]
@@ -187,11 +198,16 @@ export abstract class SessionCapturerBase {
 
   // ── Construction ────────────────────────────────────────────────────────
   readonly #captureOutput: boolean
+  readonly #upstream: SessionCapturerBase | undefined
+  sessionId: string | undefined
 
   constructor(opts: SessionCapturerOptions = {}) {
     const { hostname, port, reconnect } = opts
-    this.#captureOutput = opts.captureOutput !== false
-    if (hostname && port) {
+    this.#upstream = opts.upstream
+    this.sessionId = opts.sessionId
+    // Console and stream patching is process-global; only the socket owner may do it.
+    this.#captureOutput = !opts.upstream && opts.captureOutput !== false
+    if (!opts.upstream && hostname && port) {
       const query = new URLSearchParams({
         [WORKER_WS_QUERY.runId]: resolveRunId(),
         ...(reconnect ? { [WORKER_WS_QUERY.reconnect]: '1' } : {})
@@ -238,6 +254,15 @@ export abstract class SessionCapturerBase {
    * {@link onUpstreamDrop}.
    */
   sendUpstream(event: string, data: unknown): void {
+    this.#send(event, data, this.sessionId)
+  }
+
+  // An explicit undefined means "untagged": a default parameter would stamp the receiver's id on it.
+  #send(event: string, data: unknown, sessionId: string | undefined): void {
+    if (this.#upstream) {
+      this.#upstream.#send(event, data, sessionId)
+      return
+    }
     if (!this.ws) {
       this.notifyDrop(event, 'closed')
       return
@@ -249,7 +274,7 @@ export abstract class SessionCapturerBase {
     // `metadata.type` gates the test-suite pane and `metadata.device` the
     // mobile layout, so both were simply absent with nothing logged.
     if (this.ws.readyState === WebSocket.CONNECTING) {
-      this.#buffer(event, data)
+      this.#buffer(event, data, sessionId)
       return
     }
     if (this.ws.readyState !== WebSocket.OPEN) {
@@ -258,11 +283,17 @@ export abstract class SessionCapturerBase {
     }
     // A frame sent while a typing read is in flight could carry the password it is about to learn.
     if (typingReadsPending() || this.#held.length > 0) {
-      this.#hold(event, data)
+      this.#hold(event, data, sessionId)
       return
     }
     try {
-      this.ws.send(JSON.stringify({ scope: event, data: redactSecrets(data) }))
+      this.ws.send(
+        JSON.stringify({
+          scope: event,
+          data: redactSecrets(data),
+          ...(sessionId && isSessionScope(event) ? { sessionId } : {})
+        })
+      )
     } catch (err) {
       this.notifyDrop(event, 'send-error', err)
     }
@@ -271,17 +302,17 @@ export abstract class SessionCapturerBase {
   /** Messages published before the socket opened, in the order they were
    *  published. Capped: a dashboard that never connects must not grow this
    *  without bound for the length of a run. */
-  #pending: { event: string; data: unknown }[] = []
+  #pending: PendingFrame[] = []
 
   /** Frames held while a typing read was in flight, sent in order once it settles, redacted with what it learned. */
-  #held: { event: string; data: unknown }[] = []
+  #held: PendingFrame[] = []
 
-  #hold(event: string, data: unknown): void {
+  #hold(event: string, data: unknown, sessionId: string | undefined): void {
     if (this.#held.length >= SessionCapturerBase.MAX_PENDING_UPSTREAM) {
       this.notifyDrop(event, 'closed')
       return
     }
-    this.#held.push({ event, data })
+    this.#held.push({ event, data, sessionId })
     if (this.#held.length === 1) {
       void whenTypingReadsSettle().then(() => this.#releaseHeld())
     }
@@ -290,17 +321,17 @@ export abstract class SessionCapturerBase {
   #releaseHeld(): void {
     const held = this.#held
     this.#held = []
-    for (const { event, data } of held) {
-      this.sendUpstream(event, data)
+    for (const { event, data, sessionId } of held) {
+      this.#send(event, data, sessionId)
     }
   }
 
-  #buffer(event: string, data: unknown): void {
+  #buffer(event: string, data: unknown, sessionId: string | undefined): void {
     if (this.#pending.length >= SessionCapturerBase.MAX_PENDING_UPSTREAM) {
       this.notifyDrop(event, 'closed')
       return
     }
-    this.#pending.push({ event, data })
+    this.#pending.push({ event, data, sessionId })
   }
 
   #inDropHandler = false
@@ -348,8 +379,8 @@ export abstract class SessionCapturerBase {
   #flushPending(): void {
     const pending = this.#pending
     this.#pending = []
-    for (const { event, data } of pending) {
-      this.sendUpstream(event, data)
+    for (const { event, data, sessionId } of pending) {
+      this.#send(event, data, sessionId)
     }
   }
 
@@ -385,6 +416,9 @@ export abstract class SessionCapturerBase {
 
   /** True once the WS has opened at least once and is currently OPEN. */
   isConnected(): boolean {
+    if (this.#upstream) {
+      return this.#upstream.isConnected()
+    }
     return Boolean(this.ws) && this.ws?.readyState === WebSocket.OPEN
   }
 
@@ -675,6 +709,9 @@ export abstract class SessionCapturerBase {
    * synchronization barrier before injecting page-side scripts.
    */
   async waitForConnection(timeoutMs = 5000): Promise<boolean> {
+    if (this.#upstream) {
+      return this.#upstream.waitForConnection(timeoutMs)
+    }
     if (!this.ws) {
       return false
     }
@@ -700,7 +737,7 @@ export abstract class SessionCapturerBase {
    * backend sees a clean close instead of an abrupt TCP reset.
    */
   async closeWebSocket(): Promise<void> {
-    if (!this.ws || this.ws.readyState === WebSocket.CLOSED) {
+    if (this.#upstream || !this.ws || this.ws.readyState === WebSocket.CLOSED) {
       return
     }
     return new Promise<void>((resolve) => {

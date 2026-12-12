@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
+  assertTargetFromArgs,
   clearReadValues,
   rememberReadValue,
   resolveAssertTargetFromArgs,
@@ -143,6 +144,51 @@ describe('resolveAssertTargetFromArgs', () => {
         arg === handle ? '#handle' : undefined
       )
     ).toBe('#handle')
+  })
+})
+
+describe('assertTargetFromArgs', () => {
+  it('names the session that read the deciding value', () => {
+    clearReadValues()
+    rememberReadValue('Admin panel', '#title', 'session-admin')
+    rememberReadValue('Admin', undefined, 'session-shopper')
+    expect(assertTargetFromArgs(['Admin panel', 'Admin'])).toEqual({
+      selector: '#title',
+      owner: 'session-admin'
+    })
+    expect(assertTargetFromArgs(['Admin'])).toEqual({
+      selector: undefined,
+      owner: 'session-shopper'
+    })
+  })
+
+  it('names no session once two sessions read the same value, whichever read last', () => {
+    clearReadValues()
+    rememberReadValue('Welcome', '#a', 'session-a')
+    rememberReadValue('Welcome', '#b', 'session-b')
+    rememberReadValue('Welcome', '#a', 'session-a')
+    expect(assertTargetFromArgs(['Welcome'])).toEqual({
+      selector: '#a',
+      owner: undefined
+    })
+  })
+
+  it('keeps the session across re-reads by the same session', () => {
+    clearReadValues()
+    rememberReadValue(7, '#count', 'session-a')
+    rememberReadValue(7, '#count', 'session-a')
+    expect(assertTargetFromArgs([7]).owner).toBe('session-a')
+  })
+
+  it('names no session for a value nothing read, or a handle', () => {
+    clearReadValues()
+    const handle = {}
+    expect(assertTargetFromArgs(['never read'])).toEqual({})
+    expect(
+      assertTargetFromArgs([handle], (arg) =>
+        arg === handle ? '#handle' : undefined
+      )
+    ).toEqual({ selector: '#handle' })
   })
 })
 

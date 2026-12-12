@@ -313,6 +313,23 @@ describe('buildTestSliceFolder', () => {
     expect(a).not.toBe(b)
   })
 
+  it('keeps instances whose names slugify alike in separate folders', () => {
+    const args = ['/login.feature', 'As a user', 'chrome', 'A'] as const
+    const folder = (instanceName: string) =>
+      buildTestSliceFolder(...args, instanceName)
+    expect(folder('chromeA')).not.toBe(folder('chromea'))
+    expect(folder('chrome-a')).not.toBe(folder('chrome_a'))
+  })
+
+  it('leaves a folder without an instance name unchanged', () => {
+    expect(buildTestSliceFolder('/a.js', 'My Test', 'chrome', 'u1')).toBe(
+      'a-my-test-chrome-2u4'
+    )
+    expect(buildTestSliceFolder('/a.js', 'My Test', 'chrome', 'u1', '')).toBe(
+      'a-my-test-chrome-2u4'
+    )
+  })
+
   it('appends a -retry<N> suffix after the key hash on a retry key', () => {
     expect(
       buildTestSliceFolder('/a.js', 'My Test', 'chrome', 'u1-retry2')
@@ -395,6 +412,15 @@ describe('writeTestSliceTrace / writeSpecTrace output layout', () => {
     expect(folder).toMatch(/^login-my-test-firefox-[a-z0-9]{1,8}$/)
     expect(written).toBe(path.join(outputDir, folder, 'trace.zip'))
     await expect(fs.access(written)).resolves.toBeUndefined()
+  })
+
+  it('gives each multiremote instance of one browser its own test slice folder', async () => {
+    const a = await writeTestSliceTrace(input({ instanceName: 'a' }))
+    const b = await writeTestSliceTrace(input({ instanceName: 'b' }))
+    expect(path.basename(path.dirname(a))).toMatch(
+      /^login-my-test-firefox-a-[a-z0-9]+-[a-z0-9]{1,8}$/
+    )
+    expect(path.dirname(b)).not.toBe(path.dirname(a))
   })
 
   it('windows a test slice to its own commands and rebases to its start', async () => {

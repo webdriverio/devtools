@@ -9,7 +9,7 @@
         "ts": "core/read-value-locators.ts rememberReadValue, selectorForReadValue, resolveAssertTargetFromArgs",
         "py": "read_value_locators.py remember, selector_for, assertion_target"
       },
-      "notes": "Each case starts from an empty registry. A value of {\"$repeat\": [text, count]} is text repeated count times. String length is measured in each language's own units (UTF-16 code units in TypeScript, code points in Python), so the length cases stay in the Basic Multilingual Plane, where the two agree.",
+      "notes": "Each case starts from an empty registry. A value of {\"$repeat\": [text, count]} is text repeated count times. String length is measured in each language's own units (UTF-16 code units in TypeScript, code points in Python), so the length cases stay in the Basic Multilingual Plane, where the two agree. core's rememberReadValue also takes an optional owner session (multiremote) and assertTargetFromArgs returns it; Python has no multiremote, so the vectors cover the selector only.",
       "cases": [
         {
           "name": "an element read names the assertion on its value",

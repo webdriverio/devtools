@@ -7,6 +7,8 @@ import type { LitElement } from 'lit'
 export interface ContextValue {
   context: unknown
   value: unknown
+  /** Event whose `detail` becomes this provider's value, as the app's own listener does. */
+  setOn?: string
 }
 
 /** Mocha's root hook — declared locally because `@types/mocha` sits under
@@ -42,7 +44,7 @@ export async function mountWithContext<T extends LitElement = LitElement>(
   document.body.append(host)
   mountedRoots.push(host)
 
-  for (const { context, value } of contexts) {
+  for (const { context, value, setOn } of contexts) {
     const provider = new ContextProvider(host, {
       context: context as Context<unknown, unknown>,
       initialValue: value
@@ -50,6 +52,11 @@ export async function mountWithContext<T extends LitElement = LitElement>(
     // A plain div is no ReactiveElement, so @lit/context can't auto-wire the
     // controller — its connect signal has to be fired by hand.
     provider.hostConnected()
+    if (setOn) {
+      host.addEventListener(setOn, (event) =>
+        provider.setValue((event as CustomEvent).detail)
+      )
+    }
   }
 
   // Appended after the providers exist so the consumer's `context-request`

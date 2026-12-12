@@ -41,6 +41,7 @@ interface GlobalEventHandlersEventMap {
     readonly import('./utils/trace-sources').TraceSource[]
   >
   'app-trace-run-select': CustomEvent<number>
+  'app-session-select': CustomEvent<string>
   'show-command': CustomEvent<CommandEventProps>
   'trace-player:seek-action': CustomEvent<string>
   'app-dock-tabs-ready': CustomEvent

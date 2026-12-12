@@ -45,14 +45,16 @@ export async function refusalReason(response: Response): Promise<string> {
   }
 }
 
-/** Snapshots this entry's current run as the baseline Compare holds; false, with the reason shown, when it could not. */
+/** Snapshots this entry's current run as the baseline Compare holds, of `sessionId` in a run that tags its sessions; false, with the reason shown, when it could not. */
 export async function preserveRun(
-  entry: Pick<RunnerRequestBody, 'uid' | 'entryType'>
+  entry: Pick<RunnerRequestBody, 'uid' | 'entryType'>,
+  sessionId?: string
 ): Promise<boolean> {
   try {
     const body: BaselinePreserveRequest = {
       testUid: entry.uid,
-      scope: entry.entryType
+      scope: entry.entryType,
+      ...(sessionId ? { sessionId } : {})
     }
     const response = await postJson(BASELINE_API.preserve, body)
     if (!response.ok) {

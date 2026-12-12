@@ -53,6 +53,10 @@ export const RUNNING_WAITS_ONLY =
   'A wait shows as running from the moment it starts; a page load or click shows once it has finished.'
 export const WARM_RERUNS_SCOPE =
   'In live mode with one capability, a rerun of a Mocha or Jasmine test or suite runs in a browser session kept open for its spec file; Run all, Cucumber and multiremote reruns start a new browser. Turn it off with `warmReruns: false`.'
+export const MULTIREMOTE_BASELINE_LIMITS =
+  "A replayed rerun serves one instance's recorded responses to every instance, a test keeps one preserved run so preserving the other instance replaces it, and Compare's latest side is empty once a new run connects."
+export const NO_MULTIREMOTE =
+  'The adapter drives one browser session per test run, with no multiremote equivalent.'
 export const COLD_RERUNS =
   'Every rerun starts the test command, its driver and a new browser.'
 export const ORDER_EVENTS_ONLY =

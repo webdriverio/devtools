@@ -398,6 +398,18 @@ describe('assertionEmitters', () => {
     expect(onCommand.mock.calls[0][0].selector).toBe('h1')
   })
 
+  it('carries the session a resolver names along with the selector', () => {
+    const onCommand = vi.fn()
+    assertionEmitters({ ...call, targetArgs: ['Welcome'] }, onCommand, () => ({
+      selector: 'h1',
+      owner: 'session-b'
+    })).passed()
+    expect(onCommand.mock.calls[0][0]).toMatchObject({
+      selector: 'h1',
+      owner: 'session-b'
+    })
+  })
+
   it("reads a jest matcher's values and leaves the thrown error untouched when told to", () => {
     const onCommand = vi.fn()
     const thrown = Object.assign(

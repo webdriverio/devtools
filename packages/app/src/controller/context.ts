@@ -47,6 +47,14 @@ export const activeRerunContext = createContext<string | undefined>(
 export const baselineContext = createContext<Map<string, PreservedAttempt>>(
   Symbol('baselineContext')
 )
+/** The browser session the workbench shows when a worker drives several; undefined follows the latest. */
+export const selectedSessionContext = createContext<string | undefined>(
+  Symbol('selectedSessionContext')
+)
+/** The tagged session whose rows the panes show; undefined for a run whose frames carry no session id. A preserve names it so the backend keeps that instance's run. */
+export const shownSessionContext = createContext<string | undefined>(
+  Symbol('shownSessionContext')
+)
 export const selectedTestUidContext = createContext<string | undefined>(
   Symbol('selectedTestUidContext')
 )

@@ -7,6 +7,8 @@ import {
   SCREENCAST_HANDSHAKE_TIMEOUT_MS
 } from '@wdio/devtools-core'
 
+import { runAsServiceWork } from './command-stack.js'
+
 const log = logger('@wdio/devtools-service:ScreencastRecorder')
 
 const CDP_TIMEOUT = Symbol('cdp-timeout')
@@ -39,7 +41,9 @@ export class ScreencastRecorder extends ScreencastRecorderBase<WebdriverIO.Brows
     if (!this.driver) {
       return null
     }
-    return this.driver.takeScreenshot()
+    const driver = this.driver
+    // A poll is not the spec's command: a matcher on another multiremote instance would otherwise claim it.
+    return runAsServiceWork(() => driver.takeScreenshot())
   }
 
   /**

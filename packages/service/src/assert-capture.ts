@@ -10,7 +10,7 @@ import {
   getCallSourceFromStack,
   matcherAssertionToCommandLog,
   patchNodeAssert,
-  resolveAssertTargetFromArgs,
+  assertTargetFromArgs,
   stripAnsi,
   type AssertionSink,
   type CapturedAssert
@@ -69,16 +69,16 @@ export function isMatcherReadCommand(command: string): boolean {
  * replaced in `before()` and the test UID changes per test.
  */
 export function wireAssertCapture(
-  getCapturer: () => SessionCapturer,
+  getCapturer: (cmd: CapturedAssert) => SessionCapturer,
   getTestUid: () => string | undefined
 ): void {
   patchNodeAssert(
     (cmd) =>
-      getCapturer().captureAssertCommand(
+      getCapturer(cmd).captureAssertCommand(
         capturedAssertToCommandLog(cmd, getTestUid())
       ),
     (level, message) => log[level](message),
-    (args) => resolveAssertTargetFromArgs(args)
+    (args) => assertTargetFromArgs(args)
   )
 }
 
@@ -113,7 +113,7 @@ export function captureSpecExpect(sink: AssertionSink): void {
   // The runner's globals are not on globalThis's type.
   const host = globalThis as unknown as WdioGlobalsHost
   const resolveTarget = (args: unknown[]) =>
-    resolveAssertTargetFromArgs(args, specElementSelector)
+    assertTargetFromArgs(args, specElementSelector)
   const registered = host._wdioGlobals?.get('expect')
   if (registered !== undefined) {
     const captured = captureExpect(registered, sink, resolveTarget)

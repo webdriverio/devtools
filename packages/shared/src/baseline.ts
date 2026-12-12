@@ -31,6 +31,8 @@ export type BaselineWsScope =
 export interface BaselinePreserveRequest {
   testUid: string
   scope: 'test' | 'suite'
+  /** The session to capture, in a run whose frames carry one (`SocketMessage.sessionId`); omitted, the untagged frames. */
+  sessionId?: string
 }
 
 /** Why a preserved run cannot be replayed in this browser. */

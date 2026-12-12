@@ -3,36 +3,28 @@
  * into an accumulator, then time-window-filters per test/suite on demand.
  */
 import logger from '@wdio/logger'
-import {
-  isPageResource,
-  isResourceReRead,
-  networkRequestOverlaps,
-  WS_SCOPE,
-  replaceCommandIndex,
-  type ActionSnapshot,
-  type Metadata
-} from '@wdio/devtools-shared'
+import { networkRequestOverlaps, WS_SCOPE } from '@wdio/devtools-shared'
 
 import type {
   ActiveRun,
   CommandLogLike,
-  NetworkRequestLike,
   NodeError,
   NodeState,
   PreservedAttempt,
   PreservedStep,
+  SessionStreams,
   TimeWindowNode
 } from './baseline/types.js'
 import {
   browserNameOf,
   deriveState,
-  freshRun,
+  freshStreams,
   orderEventsWithin,
   toMs,
   pickMin,
-  pickMax,
-  withValidNativeSource
+  pickMax
 } from './baseline/utils.js'
+import { recordStream } from './baseline/session-streams.js'
 import {
   commandsForNode,
   previousAttemptCommands
@@ -43,26 +35,27 @@ export type { PreservedAttempt, PreservedStep } from './baseline/types.js'
 
 const log = logger('@wdio/devtools-baseline')
 
-/** Append a wire payload that should be a list. A scope arriving as anything
- *  else is a malformed frame, not a reason to throw inside the message loop. */
-function appendArray<T>(target: T[], data: unknown): void {
-  if (Array.isArray(data)) {
-    target.push(...(data as T[]))
-  }
-}
-
 class BaselineStore {
-  #activeRun: ActiveRun = freshRun()
+  #nodes = new Map<string, TimeWindowNode>()
+  #startedAt = Date.now()
+  /** By the frames' session id; `undefined` holds a run's untagged frames. */
+  #sessions = new Map<string | undefined, SessionStreams>()
   #baselines = new Map<string, PreservedAttempt>()
   #reruns = new RerunTracker()
 
   resetActiveRun() {
     log.debug('resetting activeRun')
-    this.#activeRun = freshRun()
+    this.#nodes = new Map()
+    this.#startedAt = Date.now()
+    this.#sessions = new Map()
   }
 
   /** Returns the baseline whose rerun outcome this event recorded, for the dashboards to be told. */
-  recordEvent(scope: string, data: unknown): PreservedAttempt | undefined {
+  recordEvent(
+    scope: string,
+    data: unknown,
+    sessionId?: string
+  ): PreservedAttempt | undefined {
     if (!data) {
       return undefined
     }
@@ -71,153 +64,33 @@ class BaselineStore {
       return this.#recordRerunOutcome()
     }
     if (scope === WS_SCOPE.replayStrict) {
-      this.#reruns.reported(data, this.#activeRun.nodes)
+      this.#reruns.reported(data, this.#nodes)
       return undefined
     }
-    this.#recordStream(scope, data)
+    recordStream(this.#streamsFor(sessionId), scope, data)
     return undefined
   }
 
-  #recordStream(scope: string, data: unknown) {
-    switch (scope) {
-      case 'commands':
-        appendArray(this.#activeRun.commands, data)
-        return
-      case 'replaceCommand': {
-        // A command is sent first, then re-sent with late-attached fields
-        // (e.g. a per-command screenshot). Apply the replacement so preserved
-        // baselines carry those fields instead of the initial bare command.
-        const payload = data as {
-          oldTimestamp?: number
-          command?: CommandLogLike
-        }
-        if (payload?.command) {
-          this.#replaceCommand(payload.oldTimestamp, payload.command)
-        }
-        return
-      }
-      case 'consoleLogs':
-        appendArray(this.#activeRun.consoleLogs, data)
-        return
-      case 'networkRequests':
-        if (Array.isArray(data)) {
-          this.#mergeNetwork(data as NetworkRequestLike[])
-        }
-        return
-      case 'mutations':
-        appendArray(this.#activeRun.mutations, data)
-        return
-      case 'orderEvents':
-        appendArray(this.#activeRun.orderEvents, data)
-        return
-      case 'sources':
-        Object.assign(this.#activeRun.sources, data as Record<string, string>)
-        return
-      case 'metadata':
-        // Last one wins, mirroring the exporter: a run that replaces its
-        // session carries the latest session's identity.
-        this.#activeRun.metadata = data as Metadata
-        return
-      case 'logs':
-        appendArray(this.#activeRun.traceLogs, data)
-        return
-      case 'actionSnapshots':
-      case 'screencastFrames':
-      case 'pageResources':
-      case 'resourceReReads':
-        this.#recordTraceStream(scope, data)
-        return
+  #streamsFor(sessionId: string | undefined): SessionStreams {
+    let streams = this.#sessions.get(sessionId)
+    if (!streams) {
+      streams = freshStreams()
+      this.#sessions.set(sessionId, streams)
     }
+    return streams
   }
 
-  /** The run accumulated so far. Read-only by contract — the trace exporter
+  #streams(sessionId: string | undefined): SessionStreams {
+    return this.#sessions.get(sessionId) ?? freshStreams()
+  }
+
+  /** One session's run so far, the untagged frames when none is named. Read-only by contract — the trace exporter
    *  reads it; nothing outside this class writes to it. */
-  activeRun(): Readonly<ActiveRun> {
-    return this.#activeRun
-  }
-
-  #replaceCommand(oldTimestamp: number | undefined, command: CommandLogLike) {
-    const cmds = this.#activeRun.commands
-    const idx = replaceCommandIndex(cmds, oldTimestamp, command)
-    if (idx === -1) {
-      cmds.push(command)
-    } else {
-      cmds[idx] = command
-    }
-  }
-
-  /** Streams only a trace archive reads: an adapter exporting through here sends what the JS adapters hand their exporter in-process. */
-  #recordTraceStream(
-    scope:
-      | 'actionSnapshots'
-      | 'screencastFrames'
-      | 'pageResources'
-      | 'resourceReReads',
-    data: unknown
-  ) {
-    if (scope === 'pageResources') {
-      this.#mergePageResources(data)
-      return
-    }
-    if (scope === 'resourceReReads') {
-      // Untrusted wire data: a malformed read is dropped rather than reach the trace writer.
-      appendArray(
-        this.#activeRun.resourceReReads,
-        Array.isArray(data) ? data.filter(isResourceReRead) : undefined
-      )
-      return
-    }
-    if (scope === 'actionSnapshots') {
-      appendArray(
-        this.#activeRun.actionSnapshots,
-        Array.isArray(data)
-          ? data
-              .filter(
-                (s): s is ActionSnapshot => typeof s === 'object' && s !== null
-              )
-              .map(withValidNativeSource)
-          : undefined
-      )
-      return
-    }
-    // Frames arrive in batches: a run's buffer can reach the recorder's cap, and one message carrying all of it would sit near the socket's payload limit.
-    appendArray<unknown>(this.#activeRun[scope], data)
-  }
-
-  /** One per URL: every document re-reads what it used, and the bytes are the same. */
-  #mergePageResources(data: unknown) {
-    if (!Array.isArray(data)) {
-      return
-    }
-    const stored = this.#activeRun.pageResources
-    const urls = new Set(stored.map((r) => r.url))
-    for (const resource of data.filter(isPageResource)) {
-      if (!urls.has(resource.url)) {
-        urls.add(resource.url)
-        stored.push(resource)
-      }
-    }
-  }
-
-  #mergeNetwork(incoming: NetworkRequestLike[]) {
-    const byId = new Map<string, number>()
-    this.#activeRun.networkRequests.forEach((r, i) => {
-      if (r?.id) {
-        byId.set(String(r.id), i)
-      }
-    })
-    for (const req of incoming) {
-      if (!req?.id) {
-        this.#activeRun.networkRequests.push(req)
-        continue
-      }
-      const idx = byId.get(String(req.id))
-      if (idx === undefined) {
-        byId.set(String(req.id), this.#activeRun.networkRequests.length)
-        this.#activeRun.networkRequests.push(req)
-      } else {
-        this.#activeRun.networkRequests[idx] = req
-      }
+  activeRun(sessionId?: string): Readonly<ActiveRun> {
+    return {
+      ...this.#streams(sessionId),
+      nodes: this.#nodes,
+      startedAt: this.#startedAt
     }
   }
 
@@ -271,16 +144,21 @@ class BaselineStore {
     this.#updateNode(uid, 'test', n, [])
   }
 
-  #previousAttemptCommands(previous: TimeWindowNode): Set<CommandLogLike> {
-    if (previous.start === undefined || previous.end === undefined) {
-      return new Set()
+  /** By tag and by the previous attempt's window, since an adapter's tag is not always the row's uid. */
+  #dropPreviousAttempt(uid: string, previous: TimeWindowNode): void {
+    const { start, end } = previous
+    for (const streams of this.#sessions.values()) {
+      const stale =
+        start === undefined || end === undefined
+          ? new Set<CommandLogLike>()
+          : previousAttemptCommands(previous, this.#nodes, streams.commands, {
+              start,
+              end
+            })
+      streams.commands = streams.commands.filter(
+        (c) => c.testUid !== uid && !stale.has(c)
+      )
     }
-    return previousAttemptCommands(
-      previous,
-      this.#activeRun.nodes,
-      this.#activeRun.commands,
-      { start: previous.start, end: previous.end }
-    )
   }
 
   #updateNode(
@@ -289,7 +167,7 @@ class BaselineStore {
     n: Record<string, unknown>,
     childUids: string[]
   ) {
-    const existing = this.#activeRun.nodes.get(uid)
+    const existing = this.#nodes.get(uid)
     const incomingStart = toMs(n.start)
     const incomingEnd = toMs(n.end)
 
@@ -303,13 +181,9 @@ class BaselineStore {
     // A test re-executing (rerun, or a framework retry of a failed test) starts
     // a new attempt. Drop its previous attempt's commands so a preserve keeps
     // only the latest run — other tests' commands (accumulated across session
-    // changes within one run) are left intact. By tag and by the previous
-    // attempt's window, since an adapter's tag is not always the row's uid.
+    // changes within one run) are left intact.
     if (isNewRun && kind === 'test') {
-      const stale = this.#previousAttemptCommands(existing)
-      this.#activeRun.commands = this.#activeRun.commands.filter(
-        (c) => c.testUid !== uid && !stale.has(c)
-      )
+      this.#dropPreviousAttempt(uid, existing)
     }
 
     const nextStart = isNewRun
@@ -323,7 +197,7 @@ class BaselineStore {
       ? (n.error as NodeError | undefined)
       : ((n.error as NodeError | undefined) ?? existing?.error)
 
-    this.#activeRun.nodes.set(uid, {
+    this.#nodes.set(uid, {
       uid,
       kind,
       title: typeof n.title === 'string' ? n.title : existing?.title,
@@ -340,13 +214,14 @@ class BaselineStore {
       browserName:
         existing?.end !== undefined && !isNewRun
           ? existing.browserName
-          : (browserNameOf(this.#activeRun.metadata) ?? existing?.browserName),
+          : (browserNameOf(this.#sessions.get(undefined)?.metadata) ??
+            existing?.browserName),
       childUids: childUids.length > 0 ? childUids : (existing?.childUids ?? [])
     })
   }
 
   #windowFor(uid: string): { start: number; end: number } | undefined {
-    const node = this.#activeRun.nodes.get(uid)
+    const node = this.#nodes.get(uid)
     if (!node) {
       return undefined
     }
@@ -361,7 +236,7 @@ class BaselineStore {
         end = candidateEnd
       }
       for (const childUid of n.childUids) {
-        const child = this.#activeRun.nodes.get(childUid)
+        const child = this.#nodes.get(childUid)
         if (child) {
           visit(child)
         }
@@ -381,7 +256,7 @@ class BaselineStore {
       return node.error
     }
     for (const childUid of node.childUids) {
-      const child = this.#activeRun.nodes.get(childUid)
+      const child = this.#nodes.get(childUid)
       if (!child) {
         continue
       }
@@ -406,7 +281,7 @@ class BaselineStore {
       })
     }
     for (const childUid of node.childUids) {
-      const child = this.#activeRun.nodes.get(childUid)
+      const child = this.#nodes.get(childUid)
       if (child) {
         this.#collectStepsRecursive(child, steps)
       }
@@ -425,7 +300,7 @@ class BaselineStore {
         node.start !== undefined && node.end !== undefined
           ? node.end - node.start
           : undefined,
-      state: deriveState(node, this.#activeRun.nodes),
+      state: deriveState(node, this.#nodes),
       error: this.#deriveError(node)
     }
   }
@@ -443,16 +318,22 @@ class BaselineStore {
     return { start: Math.min(...ts), end: Math.max(...ts) }
   }
 
-  snapshot(uid: string, scope: 'test' | 'suite'): PreservedAttempt | undefined {
-    const node = this.#activeRun.nodes.get(uid)
+  /** One session's frames for the node; the untagged frames when `sessionId` is omitted. */
+  snapshot(
+    uid: string,
+    scope: 'test' | 'suite',
+    sessionId?: string
+  ): PreservedAttempt | undefined {
+    const node = this.#nodes.get(uid)
     if (!node) {
       return undefined
     }
+    const streams = this.#streams(sessionId)
     const nodeWindow = this.#windowFor(uid)
     const commands = commandsForNode(
       node,
-      this.#activeRun.nodes,
-      this.#activeRun.commands,
+      this.#nodes,
+      streams.commands,
       nodeWindow
     )
 
@@ -475,16 +356,16 @@ class BaselineStore {
       test: this.#buildTestSnapshot(node),
       steps: steps.length > 0 ? steps : undefined,
       commands,
-      consoleLogs: this.#activeRun.consoleLogs.filter((c) =>
-        inWindow(c.timestamp)
-      ),
-      networkRequests: this.#activeRun.networkRequests.filter((r) =>
+      consoleLogs: streams.consoleLogs.filter((c) => inWindow(c.timestamp)),
+      networkRequests: streams.networkRequests.filter((r) =>
         networkRequestOverlaps(r, window)
       ),
-      mutations: this.#activeRun.mutations.filter((m) => inWindow(m.timestamp)),
-      ...orderEventsWithin(this.#activeRun.orderEvents, inWindow),
-      sources: { ...this.#activeRun.sources },
-      browserName: node.browserName
+      mutations: streams.mutations.filter((m) => inWindow(m.timestamp)),
+      ...orderEventsWithin(streams.orderEvents, inWindow),
+      sources: { ...streams.sources },
+      ...(sessionId === undefined
+        ? { browserName: node.browserName }
+        : { browserName: browserNameOf(streams.metadata), sessionId })
     }
   }
 
@@ -512,8 +393,12 @@ class BaselineStore {
     }
   }
 
-  preserve(uid: string, scope: 'test' | 'suite'): PreservedAttempt | undefined {
-    const attempt = this.snapshot(uid, scope)
+  preserve(
+    uid: string,
+    scope: 'test' | 'suite',
+    sessionId?: string
+  ): PreservedAttempt | undefined {
+    const attempt = this.snapshot(uid, scope, sessionId)
     if (!attempt) {
       log.warn(`preserve: no data captured for uid=${uid}`)
       return undefined
@@ -561,7 +446,7 @@ class BaselineStore {
 
   /** Tracks the run being launched, so its end is recorded as an outcome of its kind (`RerunTracker.track`). */
   trackRerun(uid: string, replayed: boolean | undefined, strict = false) {
-    const node = this.#activeRun.nodes.get(uid)
+    const node = this.#nodes.get(uid)
     this.#reruns.track(uid, replayed, node, this.#baselines.has(uid), strict)
   }
 
@@ -571,7 +456,7 @@ class BaselineStore {
   }
 
   #recordRerunOutcome(): PreservedAttempt | undefined {
-    const updated = this.#reruns.record(this.#baselines, this.#activeRun.nodes)
+    const updated = this.#reruns.record(this.#baselines, this.#nodes)
     if (updated) {
       this.#baselines.set(updated.testUid, updated)
     }
@@ -581,9 +466,28 @@ class BaselineStore {
   getPair(uid: string, scope: 'test' | 'suite' = 'test') {
     const baseline = this.#baselines.get(uid)
     const latest = baseline
-      ? this.snapshot(uid, baseline.scope)
+      ? this.snapshot(
+          uid,
+          baseline.scope,
+          this.#currentSessionOf(baseline.sessionId)
+        )
       : this.snapshot(uid, scope)
     return { baseline, latest }
+  }
+
+  /** A rerun's instance reports under a new session id, so follow the instance to the session of it that reported last. */
+  #currentSessionOf(sessionId: string | undefined): string | undefined {
+    const instance = this.#sessions.get(sessionId)?.metadata?.instanceName
+    if (!instance) {
+      return sessionId
+    }
+    let current = sessionId
+    for (const [key, streams] of this.#sessions) {
+      if (streams.metadata?.instanceName === instance) {
+        current = key
+      }
+    }
+    return current
   }
 }
 

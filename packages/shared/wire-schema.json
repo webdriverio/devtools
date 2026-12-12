@@ -544,6 +544,9 @@
             "testrunner"
           ]
         },
+        "instanceName": {
+          "type": "string"
+        },
         "url": {
           "type": "string"
         },
@@ -1117,6 +1120,9 @@
           }
         },
         "browserName": {
+          "type": "string"
+        },
+        "sessionId": {
           "type": "string"
         },
         "networkReplayed": {

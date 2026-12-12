@@ -548,6 +548,8 @@ export interface RunnerOptions {
 
 export interface Metadata {
   type: TraceType
+  /** WDIO multiremote instance name this session belongs to. */
+  instanceName?: string
   url?: string
   options?: unknown
   capabilities?: unknown
@@ -795,6 +797,8 @@ export interface PreservedAttempt {
   orderEvents?: OrderEvent[]
   /** The browser the preserved test ran on, which decides whether a replayed rerun may hold its page loads. */
   browserName?: string
+  /** The session whose frames the preserve captured, when the run tags its frames by session (multiremote). Absent for an untagged run. */
+  sessionId?: string
   /** Whether the rerun compared with this baseline was launched to replay the baseline's recorded responses (true) or against the live server (false). A replay the browser cannot intercept (no WebDriver BiDi) reaches the server; the adapter logs that, the backend cannot see it. */
   networkReplayed?: boolean
   /** With `networkReplayed`: the replay was launched in strict mode. */
