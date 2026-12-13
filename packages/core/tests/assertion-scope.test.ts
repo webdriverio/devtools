@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { AssertEmitters } from '@wdio/devtools-core'
+import type { AssertEmitters } from '../src/assert-patcher.js'
 import {
   markAssertionChecked,
   runAssertion,

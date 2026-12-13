@@ -31,7 +31,9 @@
     "urls": [
       "http://127.0.0.1:4567/",
       "http://127.0.0.1:4567/login"
-    ]
+    ],
+    "inFlight": [],
+    "failedInTransport": []
   },
   "mutations": {
     "count": 6,

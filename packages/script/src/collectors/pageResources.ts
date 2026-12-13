@@ -1,3 +1,4 @@
+import { pageNow, wallNow } from '../own-clock.js'
 import {
   getRequestType,
   isSkippedResourceHost,
@@ -49,7 +50,7 @@ function timeOrigin(): number {
   const origin = performance?.timeOrigin
   return typeof origin === 'number' && origin > 0
     ? origin
-    : Date.now() - performance.now()
+    : wallNow() - pageNow()
 }
 
 function toBase64(bytes: Uint8Array): string {
@@ -193,7 +194,7 @@ export class PageResourceCollector {
   }
 
   async #read(url: string, loadedAt: number): Promise<void> {
-    const start = performance.now()
+    const start = pageNow()
     this.#reads.push({ url, start })
     this.#reReads.push({
       url,

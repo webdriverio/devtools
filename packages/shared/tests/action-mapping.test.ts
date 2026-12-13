@@ -1,6 +1,10 @@
 import { describe, it, expect } from 'vitest'
 import { ACTION_MAP } from '@wdio/devtools-shared'
-import { formatActionTitle, mapCommandToAction } from '../src/action-mapping.js'
+import {
+  assertTitleValue,
+  formatActionTitle,
+  mapCommandToAction
+} from '../src/action-mapping.js'
 
 describe('mapCommandToAction for read/query commands', () => {
   const elementReads: [string, string][] = [
@@ -267,5 +271,19 @@ describe('mapCommandToAction for addValue (#352)', () => {
   // unrecorded, and WDIO fires it inside setValue.
   it('leaves clearValue unmapped', () => {
     expect(mapCommandToAction('clearValue')).toBeNull()
+  })
+})
+
+describe('assertTitleValue', () => {
+  it('writes a value as JSON', () => {
+    expect(assertTitleValue('5')).toBe('"5"')
+    expect(assertTitleValue(5)).toBe('5')
+    expect(assertTitleValue({ a: 1 })).toBe('{"a":1}')
+  })
+
+  it('cuts a value past 40 characters to 39 and an ellipsis', () => {
+    const cut = assertTitleValue('x'.repeat(50))
+    expect(cut).toBe(`"${'x'.repeat(38)}…`)
+    expect(cut).toHaveLength(40)
   })
 })

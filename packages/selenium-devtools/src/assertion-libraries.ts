@@ -1,5 +1,5 @@
 import path from 'node:path'
-import type { AssertionSink } from './assertion-scope.js'
+import type { AssertionSink } from '@wdio/devtools-core'
 import { captureChaiFrom } from './chai-capture.js'
 import { captureGlobalExpect } from './expect-capture.js'
 

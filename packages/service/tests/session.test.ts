@@ -9,13 +9,39 @@ import {
 } from 'vitest'
 import {
   CAPTURE_PERFORMANCE_SCRIPT,
-  configureInputMasking
+  captureExpect,
+  configureInputMasking,
+  runningMatcherCall
 } from '@wdio/devtools-core'
+import { expect as jestExpect } from 'expect'
 import { resourceUrlKey, type CommandLog } from '@wdio/devtools-shared'
 import { SessionCapturer } from '../src/session.js'
 import { WebSocket } from 'ws'
 import fs from 'node:fs/promises'
 import { LOG_SOURCES } from '../src/constants.js'
+
+/** Runs `work` inside one wrapped matcher call, as a hookless matcher's own reads run, and returns that call. */
+async function insideMatcherCall(work: () => Promise<void>): Promise<object> {
+  let call: object | undefined
+  jestExpect.extend({
+    async toIssueReads() {
+      await work()
+      call = runningMatcherCall()
+      return { pass: true, message: () => '' }
+    }
+  })
+  const wrapped = captureExpect(jestExpect, {
+    record: () => {},
+    isActive: () => true
+  })
+  await (
+    wrapped(undefined) as unknown as { toIssueReads(): Promise<void> }
+  ).toIssueReads()
+  if (!call) {
+    throw new Error('the matcher ran outside a wrapped call')
+  }
+  return call
+}
 
 // Mirrors the shape `SessionCapturer` itself reads the log as — `_id` is
 // internal dedup bookkeeping that never reaches the public CommandLog.
@@ -310,6 +336,23 @@ describe('SessionCapturer', () => {
       expect(capturer.commandsLog.at(-1)!.selector).toBe('#flash')
     })
 
+    it("keeps the read's place in the page order on the assertion it folds into", () => {
+      const capturer = new SessionCapturer()
+      capturer.commandsLog.push({
+        ...assertEntry('getText'),
+        pageSeq: { doc: 1, seq: 4 }
+      })
+      capturer.coalesceAssertionIntoLastRead(
+        {
+          command: 'expect.toHaveText',
+          args: ['hi'],
+          timestamp: Date.now()
+        } as any,
+        (c) => c === 'getText'
+      )
+      expect(capturer.commandsLog.at(-1)!.pageSeq).toEqual({ doc: 1, seq: 4 })
+    })
+
     it('leaves a value assertion blank (no element resolved during it)', () => {
       const capturer = new SessionCapturer()
       capturer.noteResolvedSelector('#flash') // stale, from a prior assertion
@@ -587,6 +630,42 @@ describe('SessionCapturer', () => {
       }
     })
 
+    it('removes the preload it registered, so a kept session starts the next run with its own collector', async () => {
+      const capturer = new SessionCapturer()
+      const browser = {
+        isBidi: true,
+        scriptAddPreloadScript: vi
+          .fn()
+          .mockResolvedValueOnce({ script: 'collector-1' })
+          .mockResolvedValueOnce({ script: 'collector-2' }),
+        scriptRemovePreloadScript: vi.fn().mockResolvedValue(undefined)
+      } as unknown as WebdriverIO.Browser
+      await capturer.injectScript(browser)
+      await capturer.removePreload(browser)
+      expect(browser.scriptRemovePreloadScript).toHaveBeenCalledWith({
+        script: 'collector-1'
+      })
+      // The next run in the same session registers its own again.
+      await capturer.injectScript(browser)
+      expect(browser.scriptAddPreloadScript).toHaveBeenCalledTimes(2)
+      await capturer.removePreload(browser)
+      await capturer.removePreload(browser)
+      expect(browser.scriptRemovePreloadScript).toHaveBeenCalledTimes(2)
+      expect(browser.scriptRemovePreloadScript).toHaveBeenLastCalledWith({
+        script: 'collector-2'
+      })
+    })
+
+    it('removes nothing when no preload was registered', async () => {
+      const capturer = new SessionCapturer()
+      const browser = {
+        isBidi: true,
+        scriptRemovePreloadScript: vi.fn()
+      } as unknown as WebdriverIO.Browser
+      await capturer.removePreload(browser)
+      expect(browser.scriptRemovePreloadScript).not.toHaveBeenCalled()
+    })
+
     it('re-adds the preload script for the new session after a reload reset', async () => {
       const capturer = new SessionCapturer()
       const browser = bidiBrowser()
@@ -773,9 +852,10 @@ describe('SessionCapturer', () => {
           statusText: 'See Other'
         }) as any
       )
-      capturer.handleNetworkRequestStarted(
-        createRequestEvent('7', 'https://site.test/secure') as any
-      )
+      capturer.handleNetworkRequestStarted({
+        ...createRequestEvent('7', 'https://site.test/secure'),
+        redirectCount: 1
+      } as any)
       capturer.handleNetworkResponseCompleted({
         ...createResponseEvent('7', 'https://site.test/secure', {
           contentType: 'text/html'
@@ -792,18 +872,20 @@ describe('SessionCapturer', () => {
       expect(new Set(capturer.networkRequests.map((r) => r.id)).size).toBe(2)
     })
 
-    it('names a failed redirect hop apart from the hop before it', () => {
-      vi.spyOn(Date, 'now').mockReturnValue(5_000)
-      capturer.handleNetworkRequestStarted(
-        createRequestEvent('8', 'https://site.test/start') as any
-      )
+    it('names a failed redirect hop apart from the hop before it, sent in the same millisecond', () => {
+      capturer.handleNetworkRequestStarted({
+        ...createRequestEvent('8', 'https://site.test/start'),
+        timestamp: 5_000
+      } as any)
       capturer.handleNetworkFetchError({
         request: { request: '8' },
         errorText: 'net::ERR_ABORTED'
       })
-      capturer.handleNetworkRequestStarted(
-        createRequestEvent('8', 'https://site.test/next') as any
-      )
+      capturer.handleNetworkRequestStarted({
+        ...createRequestEvent('8', 'https://site.test/next'),
+        redirectCount: 1,
+        timestamp: 5_000
+      } as any)
       capturer.handleNetworkFetchError({
         request: { request: '8' },
         redirectCount: 1,
@@ -813,7 +895,50 @@ describe('SessionCapturer', () => {
         '5000-8',
         '5000-8#1'
       ])
-      vi.restoreAllMocks()
+    })
+
+    // A slow API the test timed out on: the session ends before it answers.
+    it('lists a request the test outlives, with no response', () => {
+      capturer.handleNetworkRequestStarted({
+        ...createRequestEvent('9', 'https://site.test/api/orders'),
+        timestamp: 7_000
+      } as any)
+
+      expect(capturer.networkRequests).toHaveLength(1)
+      expect(capturer.networkRequests[0]).toMatchObject({
+        id: '7000-9',
+        url: 'https://site.test/api/orders',
+        method: 'GET',
+        timestamp: 7_000
+      })
+      expect(capturer.networkRequests[0].status).toBeUndefined()
+      expect(capturer.networkRequests[0].endTime).toBeUndefined()
+    })
+
+    it('completes a late answer in place, under the row it was sent as', () => {
+      capturer.handleNetworkRequestStarted({
+        ...createRequestEvent('10', 'https://site.test/api/slow'),
+        timestamp: 1_000
+      } as any)
+      capturer.handleNetworkRequestStarted({
+        ...createRequestEvent('11', 'https://site.test/api/fast'),
+        timestamp: 1_001
+      } as any)
+      capturer.handleNetworkResponseCompleted(
+        createResponseEvent('11', 'https://site.test/api/fast') as any
+      )
+      capturer.handleNetworkResponseCompleted(
+        createResponseEvent('10', 'https://site.test/api/slow', {
+          contentType: 'application/json'
+        }) as any
+      )
+
+      expect(
+        capturer.networkRequests.map((r) => [r.id, r.url, r.status])
+      ).toEqual([
+        ['1000-10', 'https://site.test/api/slow', 200],
+        ['1001-11', 'https://site.test/api/fast', 200]
+      ])
     })
 
     it('should handle multiple concurrent requests', () => {
@@ -1099,6 +1224,152 @@ describe('SessionCapturer', () => {
     })
   })
 
+  describe('a hookless matcher repeated from one line', () => {
+    it('keeps each call its own row, folded into its own read', async () => {
+      const capturer = new SessionCapturer()
+      const isRead = (c: string) => c === 'getText'
+      for (const start of [1_000, 2_000]) {
+        const call = await insideMatcherCall(async () => {
+          await capturer.afterCommand(
+            mockBrowser,
+            'getText' as any,
+            [],
+            'Item',
+            undefined,
+            '/spec.ts:13:5',
+            start
+          )
+        })
+        const assertion = {
+          command: 'expect.toHaveText',
+          args: ['/./'],
+          timestamp: start + 10,
+          startTime: start,
+          result: 'passed',
+          callSource: '/spec.ts:13:5'
+        } as any
+        expect(
+          capturer.coalesceAssertionIntoLastRead(assertion, isRead, false, call)
+        ).toBe(true)
+      }
+      expect(capturer.commandsLog.map((row) => row.command)).toEqual([
+        'expect.toHaveText',
+        'expect.toHaveText'
+      ])
+    })
+  })
+
+  describe('a hookless browser matcher folded into its read', () => {
+    it('borrows no element an earlier command resolved', async () => {
+      const capturer = new SessionCapturer()
+      capturer.noteResolvedSelector('#a')
+      const call = await insideMatcherCall(async () => {
+        await capturer.afterCommand(
+          mockBrowser,
+          'getTitle' as any,
+          [],
+          'Home',
+          undefined,
+          '/spec.ts:13:5',
+          1_000
+        )
+      })
+      const assertion = {
+        command: 'expect.toHaveTitle',
+        args: ['Home'],
+        timestamp: 1_010,
+        startTime: 1_000,
+        result: 'passed',
+        callSource: '/spec.ts:13:5'
+      } as any
+      expect(
+        capturer.coalesceAssertionIntoLastRead(
+          assertion,
+          (c) => c === 'getTitle',
+          false,
+          call
+        )
+      ).toBe(true)
+      expect(capturer.commandsLog[0].selector).toBeUndefined()
+    })
+  })
+
+  describe('replaceExpectCommand', () => {
+    it("puts the later run in the earlier row's place, from the earlier start", () => {
+      const capturer = new SessionCapturer()
+      const first = {
+        command: 'expect.toBe',
+        args: ['Done'],
+        timestamp: 1_000,
+        startTime: 1_000,
+        result: 'failed'
+      } as any
+      capturer.captureExpectCommand(first)
+      const later = {
+        ...first,
+        timestamp: 2_000,
+        startTime: 2_000,
+        result: 'passed'
+      }
+
+      capturer.replaceExpectCommand(first, later)
+
+      expect(capturer.commandsLog).toEqual([
+        expect.objectContaining({
+          timestamp: 2_000,
+          startTime: 1_000,
+          result: 'passed'
+        })
+      ])
+    })
+  })
+
+  describe('captureExpectCommand', () => {
+    const plainRow = () =>
+      ({
+        command: 'expect.toMatch',
+        args: ['/^.{6,}$/'],
+        result: 'passed',
+        callSource: '/spec.ts:9',
+        timestamp: 1_000
+      }) as any
+
+    it('keeps each run of the same expect in a loop as its own row', () => {
+      const capturer = new SessionCapturer()
+      capturer.captureExpectCommand(plainRow())
+      capturer.captureExpectCommand(plainRow())
+      expect(capturer.commandsLog).toHaveLength(2)
+    })
+
+    it('does not let the command after the row fold into the one before it', async () => {
+      const capturer = new SessionCapturer()
+      const read = () =>
+        capturer.afterCommand(
+          mockBrowser,
+          'getText' as any,
+          [],
+          'secret',
+          undefined,
+          '/spec.ts:8:5'
+        )
+      await read()
+      capturer.captureExpectCommand(plainRow())
+      await read()
+      expect(capturer.commandsLog.map((c) => c.command)).toEqual([
+        'getText',
+        'expect.toMatch',
+        'getText'
+      ])
+    })
+
+    it('names no element the last command resolved', () => {
+      const capturer = new SessionCapturer()
+      capturer.noteResolvedSelector('#flash')
+      capturer.captureExpectCommand(plainRow())
+      expect(capturer.commandsLog[0].selector).toBeUndefined()
+    })
+  })
+
   describe('coalesceAssertionIntoLastRead', () => {
     const isRead = (c: string) => c === 'getText'
 
@@ -1125,6 +1396,79 @@ describe('SessionCapturer', () => {
 
       expect(capturer.commandsLog[0].startTime).toBe(1_000)
       expect(capturer.commandsLog[0].timestamp).toBe(10_000)
+    })
+
+    it('leaves a read its call did not make, also one made while the matcher waited', async () => {
+      const capturer = new SessionCapturer()
+      const read = (start: number) =>
+        capturer.afterCommand(
+          mockBrowser,
+          'getText' as any,
+          [],
+          'x',
+          undefined,
+          '/spec.ts:5:1',
+          start
+        )
+      const ownCall = await insideMatcherCall(() => read(1_000))
+      const otherCall = await insideMatcherCall(async () => {})
+      const assertion = {
+        command: 'expect.toHaveText',
+        args: [],
+        timestamp: 2_000,
+        startTime: 2_000,
+        result: 'passed'
+      } as never
+
+      expect(
+        capturer.coalesceAssertionIntoLastRead(
+          assertion,
+          isRead,
+          false,
+          otherCall
+        )
+      ).toBe(false)
+      await read(3_000)
+      expect(
+        capturer.coalesceAssertionIntoLastRead(
+          assertion,
+          isRead,
+          false,
+          ownCall
+        )
+      ).toBe(false)
+    })
+
+    it('folds a hookless matcher into the read its own call made', async () => {
+      const capturer = new SessionCapturer()
+      const ownCall = await insideMatcherCall(async () => {
+        await capturer.afterCommand(
+          mockBrowser,
+          'getText' as any,
+          [],
+          'x',
+          undefined,
+          '/spec.ts:5:1',
+          1_000
+        )
+      })
+      const assertion = {
+        command: 'expect.toHaveText',
+        args: [],
+        timestamp: 2_000,
+        startTime: 1_000,
+        result: 'passed'
+      } as never
+
+      expect(
+        capturer.coalesceAssertionIntoLastRead(
+          assertion,
+          isRead,
+          false,
+          ownCall
+        )
+      ).toBe(true)
+      expect(capturer.commandsLog[0].command).toBe('expect.toHaveText')
     })
 
     it('folds the assertion into the trailing matcher read, in place', () => {
@@ -1353,8 +1697,10 @@ describe('captureTrace and BiDi evidence', () => {
       timestamp: 3
     })
     await capturer.captureTrace(advertisingBrowser())
-    // The service lists its BiDi row on the response, so the patched row waits for it.
-    expect(capturer.networkRequests).toEqual([])
+    // The BiDi row is listed when the request is sent, so the patched fetch folds into it at once.
+    expect(capturer.networkRequests.map((r) => [r.id, r.responseBody])).toEqual(
+      [['3-req-1', '{"ok":true}']]
+    )
     capturer.handleNetworkResponseCompleted({
       request: { request: 'req-1' },
       response: {
@@ -1368,9 +1714,10 @@ describe('captureTrace and BiDi evidence', () => {
       },
       timestamp: 9
     } as never)
-    expect(capturer.networkRequests.map((r) => [r.id, r.responseBody])).toEqual(
-      [['9-req-1', '{"ok":true}']]
-    )
+    // The response completes that row under its id, and the page's body stays on it.
+    expect(
+      capturer.networkRequests.map((r) => [r.id, r.status, r.responseBody])
+    ).toEqual([['3-req-1', 200, '{"ok":true}']])
   })
 })
 

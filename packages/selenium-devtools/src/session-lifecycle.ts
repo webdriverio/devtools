@@ -249,7 +249,8 @@ async function initPerDriverCapture(
     () => seleniumInterceptTransport(driver),
     (level, message) => log[level](message),
     Boolean(ctx.testManager?.getCurrentTest()),
-    replaysPageLoads(ctx.sessionCapturer!.metadata?.capabilities)
+    replaysPageLoads(ctx.sessionCapturer!.metadata?.capabilities),
+    ctx.sessionCapturer!.replayedRequests
   )
 }
 

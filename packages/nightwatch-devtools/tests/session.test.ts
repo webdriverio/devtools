@@ -359,6 +359,66 @@ describe('SessionCapturer.captureNetworkFromPerformanceLogs', () => {
     }
   })
 
+  // A slow API the test timed out on: the read at test end sees it start and
+  // not finish, and the log returns each event once.
+  it('lists a request still waiting at the end of a read, and completes it in place on a later one', async () => {
+    const event = (method: string, params: object, timestamp: number) => ({
+      level: 'INFO',
+      message: JSON.stringify({ message: { method, params } }),
+      timestamp
+    })
+    const reads = [
+      [
+        event(
+          'Network.requestWillBeSent',
+          {
+            requestId: 'slow',
+            request: { url: 'https://x/api/orders', method: 'GET' },
+            timestamp: 1
+          },
+          1700000000000
+        )
+      ],
+      [
+        event(
+          'Network.responseReceived',
+          {
+            requestId: 'slow',
+            response: { status: 200, statusText: 'OK', headers: {} },
+            timestamp: 26
+          },
+          1700000025000
+        ),
+        event(
+          'Network.loadingFinished',
+          { requestId: 'slow', encodedDataLength: 42, timestamp: 26 },
+          1700000025000
+        )
+      ]
+    ]
+    const { browser, close } = await perfLogDriver(() => reads.shift() ?? [])
+    const cap = makeCapturer(browser)
+    cap.perfLogsRequested = true
+    try {
+      await cap.captureNetworkFromPerformanceLogs(browser)
+      expect(cap.networkRequests).toHaveLength(1)
+      const open = cap.networkRequests[0]
+      expect(open).toMatchObject({ url: 'https://x/api/orders', method: 'GET' })
+      expect(open.status).toBeUndefined()
+
+      await cap.captureNetworkFromPerformanceLogs(browser)
+      expect(cap.networkRequests).toHaveLength(1)
+      expect(cap.networkRequests[0]).toMatchObject({
+        id: open.id,
+        url: 'https://x/api/orders',
+        status: 200,
+        time: 25_000
+      })
+    } finally {
+      await close()
+    }
+  })
+
   it('records nothing when the driver refuses the log type', async () => {
     const { browser, close } = await perfLogDriver(() => ({
       error: 'invalid argument',

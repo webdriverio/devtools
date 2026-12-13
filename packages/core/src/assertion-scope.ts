@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
-import type { AssertEmitters, CapturedAssert } from '@wdio/devtools-core'
+import type { AssertEmitters, CapturedAssert } from './assert-patcher.js'
 
 /** Where the wrappers around jest's `expect` and chai send a finished assertion. */
 export interface AssertionSink {

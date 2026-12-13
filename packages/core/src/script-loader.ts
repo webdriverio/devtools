@@ -14,6 +14,7 @@ import {
 import { CAPTURE_CALL_TIMED_OUT } from './capture-call-guard.js'
 import { errorMessage } from './error.js'
 import { captureMask } from './capture-mask.js'
+import { withOrderRecording } from './order-recording.js'
 
 const require = createRequire(import.meta.url)
 
@@ -53,7 +54,7 @@ export async function loadCollectorSource(): Promise<string> {
   for (const candidate of candidates) {
     try {
       return withCaptureMask(
-        await fs.readFile(candidate, 'utf-8'),
+        withOrderRecording(await fs.readFile(candidate, 'utf-8')),
         captureMask()
       )
     } catch (err) {
