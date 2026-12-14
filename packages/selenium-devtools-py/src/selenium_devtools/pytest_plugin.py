@@ -760,8 +760,7 @@ def pytest_runtest_logreport(report) -> None:  # noqa: ANN001
     from . import instrumentation
 
     if report.when == "call":
-        # The test is over: an ordered replay answers whatever it still holds, as nothing will take its turn, and the
-        # replay tells the dashboard how far the test followed its recording, ahead of its outcome below.
+        # The test is over: the replay answers what it still holds and reports how far it followed, before the outcome.
         network_replay.end_test()
         replay_report = network_replay.take_report()
         if replay_report is not None:

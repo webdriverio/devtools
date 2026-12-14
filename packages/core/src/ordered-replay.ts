@@ -142,9 +142,15 @@ export class OrderedReplay {
 
   /** What the replay did since the last report: the running test's part of it, for the dashboard. */
   takeReport(): OrderedReplayReport {
+    // The test ended before these recorded commands, so what the recording's page saw around them never happened.
+    const unreached = this.#commands
+      .slice(this.#commandAt)
+      .map(({ command }) => command)
+    this.#commandAt = this.#commands.length
     const report: OrderedReplayReport = {
       released: this.#testReleased,
       skipped: this.#testSkipped,
+      unreached,
       checked: this.#testChecked,
       ...(this.#testDivergence ? { divergence: this.#testDivergence } : {})
     }

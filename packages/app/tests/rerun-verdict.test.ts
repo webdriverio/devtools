@@ -121,7 +121,7 @@ describe('rerunVerdict after a replay in the recorded order', () => {
 })
 
 describe("rerunVerdict after a replay's report", () => {
-  const ordered = { released: 4, skipped: [], checked: true }
+  const ordered = { released: 4, skipped: [], unreached: [], checked: true }
   const followed = { served: 2, unserved: [], ordered }
 
   it('leads with the replay following the recording, then reads the reruns', () => {
@@ -142,7 +142,12 @@ describe("rerunVerdict after a replay's report", () => {
             report: {
               served: 1,
               unserved: [],
-              ordered: { released: 1, skipped: [], checked: false }
+              ordered: {
+                released: 1,
+                skipped: [],
+                unreached: [],
+                checked: false
+              }
             }
           }
         },
@@ -181,12 +186,20 @@ describe("rerunVerdict after a replay's report", () => {
         'Replay left the recording: it could not release 2 recorded events (first: timer 0). Its pass or fail is not a reading of this baseline.'
       ],
       [
-        { served: 1, unserved: ['GET /user'] },
-        'Replay left the recording: 1 call the recording has no response for reached the server (first: GET /user). Its pass or fail is not a reading of this baseline.'
+        { ...followed, ordered: { ...ordered, unreached: ['getText'] } },
+        'Replay left the recording: the test ended before 1 recorded command (first: getText). Its pass or fail is not a reading of this baseline.'
       ],
       [
-        { served: 1, unserved: [], blocked: ['GET /ads', 'GET /track'] },
-        'Replay left the recording: 2 requests the recording does not have were kept from the server (first: GET /ads). Its pass or fail is not a reading of this baseline.'
+        { served: 1, unserved: ['GET /user'] },
+        'Replay left the recording: 1 call to recorded URLs reached the server (first: GET /user). Its pass or fail is not a reading of this baseline.'
+      ],
+      [
+        {
+          served: 0,
+          unserved: [],
+          notIntercepted: 'the browser session offers no WebDriver BiDi'
+        },
+        'Replay left the recording: its requests were not intercepted, so they reached the server (the browser session offers no WebDriver BiDi). Its pass or fail is not a reading of this baseline.'
       ]
     ]
     for (const [report, expected] of cases) {

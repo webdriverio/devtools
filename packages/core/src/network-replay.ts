@@ -1,8 +1,4 @@
-import {
-  type ReplayReport,
-  type ReplayResponse,
-  WS_SCOPE
-} from '@wdio/devtools-shared'
+import { type ReplayReport, type ReplayResponse } from '@wdio/devtools-shared'
 
 import {
   BIDI_SETUP_TIMEOUT_MS,
@@ -63,9 +59,11 @@ export class ReplayResponder {
   #calls = new Map<string, number>()
   #counting = false
   #pageLoadUrls = new Set<string>()
-  /** Since the last report (`takeCounts`): calls answered from the recording, and calls it had no response for. */
+  /** Since the last report (`takeCounts`): calls answered from the recording, and calls that reached the server. */
   #served = 0
   #unserved: string[] = []
+  /** Why a session of this replay intercepts nothing, so its requests reach the server; kept, as that session stays so. */
+  #notIntercepted: string | undefined
 
   constructor(responses: readonly ReplayResponse[]) {
     for (const response of responses) {
@@ -120,9 +118,26 @@ export class ReplayResponder {
     return response
   }
 
+  /** The browser refused a recorded response it was given, so the call reached the server after all. */
+  refused(method: string, url: string): void {
+    this.#served--
+    this.#unserved.push(
+      `${method} ${url} (the browser refused its recorded response)`
+    )
+  }
+
+  /** A session of this replay could not intercept its requests: why, for every report from now on. */
+  notIntercepting(why: string): void {
+    this.#notIntercepted ??= why
+  }
+
   /** What was served since the last call, for the test's report. */
-  takeCounts(): Pick<ReplayReport, 'served' | 'unserved'> {
-    const counts = { served: this.#served, unserved: this.#unserved }
+  takeCounts(): Pick<ReplayReport, 'served' | 'unserved' | 'notIntercepted'> {
+    const counts = {
+      served: this.#served,
+      unserved: this.#unserved,
+      ...(this.#notIntercepted ? { notIntercepted: this.#notIntercepted } : {})
+    }
     this.#served = 0
     this.#unserved = []
     return counts
@@ -188,7 +203,9 @@ function answerWith(
   response: ReplayResponse | undefined,
   blocked: BlockedRequest,
   log: CaptureCallLog,
-  replayed?: ReplayedRequests
+  replayed?: ReplayedRequests,
+  /** The browser refused the recorded response, so the request goes to the server instead. */
+  onRefused?: () => void
 ): Promise<void> {
   const unanswered = (err: unknown) =>
     log(
@@ -206,6 +223,7 @@ function answerWith(
     .catch((err) => {
       unanswered(err)
       replayed?.refused(blocked.rowId)
+      onRefused?.()
       return transport.continueRequest(blocked.request)
     })
     .then(() => {}, unanswered)
@@ -261,7 +279,10 @@ function answerOrHold(
   return (blocked) => {
     // Picked as the request starts, in start order as the recording numbered its calls, whenever it is released.
     const response = responder.answer(blocked.method, blocked.url)
-    const answer = () => answerWith(transport, response, blocked, log, replayed)
+    const answer = () =>
+      answerWith(transport, response, blocked, log, replayed, () =>
+        responder.refused(blocked.method, blocked.url)
+      )
     if (blocked.navigation || !ordered?.claims(blocked.method, blocked.url)) {
       void answer()
       return
@@ -371,6 +392,7 @@ export async function armNetworkReplay(
     }
   )
   if (id === undefined) {
+    responder.notIntercepting('the browser did not set up the intercept')
     state = { kind: 'abandoned' }
     abandonLateIntercept(adding, early, transport, log, (late) => {
       state = { kind: 'abandoned', id: late }
@@ -438,6 +460,7 @@ export class NetworkReplaySession {
         this.#ordered
       )
     } else {
+      responder.notIntercepting('the browser session offers no WebDriver BiDi')
       log(
         'warn',
         'replay: this session offers no WebDriver BiDi, so its requests go to the server'
@@ -548,17 +571,10 @@ export function prepareOrderedReplay(
   return processReplay.prepareOrdered(page, log)
 }
 
-/**
- * At a replayed test's end, before the test's end is sent: tells the dashboard how far the test followed its recording
- * (`WS_SCOPE.replayReport`), so Compare can say whether its pass or fail reads the baseline. Nothing outside a replay.
- */
-export async function reportReplayedTest(
-  capturer: { sendUpstream(event: string, data: unknown): void } | undefined
-): Promise<void> {
-  const report = await processReplay.takeReport()
-  if (report && capturer) {
-    capturer.sendUpstream(WS_SCOPE.replayReport, report)
-  }
+/** How far the running test followed its recording since the last report (`endReplayedTest`); undefined outside a
+ *  replay. */
+export function takeReplayReport(): Promise<ReplayReport | undefined> {
+  return processReplay.takeReport()
 }
 
 /** The process's ordered replay, when one is running. */

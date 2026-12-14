@@ -40,24 +40,26 @@ const ORDERED_READINGS: Record<`${Status}/${Status}`, string> = {
 const plural = (count: number, one: string) =>
   `${count} ${one}${count === 1 ? '' : 's'}`
 
-/** Where a replay first left its recording, in a clause: the page check, then events, calls and requests. */
+/** Where a replay first left its recording, in a clause: no intercept at all, the page check, events, commands, calls. */
 function whereLeft(report: ReplayReport): string {
   const ordered = report.ordered
+  if (report.notIntercepted) {
+    return `its requests were not intercepted, so they reached the server (${report.notIntercepted})`
+  }
   if (ordered?.divergence) {
     return ordered.divergence.message
   }
   if (ordered && ordered.skipped.length > 0) {
     return `it could not release ${plural(ordered.skipped.length, 'recorded event')} (first: ${ordered.skipped[0]})`
   }
-  if (report.unserved.length > 0) {
-    return `${plural(report.unserved.length, 'call')} the recording has no response for reached the server (first: ${report.unserved[0]})`
+  if (ordered && ordered.unreached.length > 0) {
+    return `the test ended before ${plural(ordered.unreached.length, 'recorded command')} (first: ${ordered.unreached[0]})`
   }
-  const blocked = report.blocked ?? []
-  return `${plural(blocked.length, 'request')} the recording does not have were kept from the server (first: ${blocked[0]})`
+  return `${plural(report.unserved.length, 'call')} to recorded URLs reached the server (first: ${report.unserved[0]})`
 }
 
 /** Whether a replay followed its recording, from its own report: the first thing Compare says after one. */
-export function replayFidelity(report: ReplayReport): string {
+function replayFidelity(report: ReplayReport): string {
   if (!replayFollowed(report)) {
     return `Replay left the recording: ${whereLeft(report)}. Its pass or fail is not a reading of this baseline.`
   }

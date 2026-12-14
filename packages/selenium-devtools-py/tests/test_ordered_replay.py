@@ -62,8 +62,11 @@ class SchedulerTest(unittest.TestCase):
         ordered.arm_page(Page())
         ordered.hold(self.held([]))
         ordered.before_command("clickElement")
-        self.assertEqual(ordered.take_report(), {"released": 1, "skipped": [], "checked": False})
-        self.assertEqual(ordered.take_report(), {"released": 0, "skipped": [], "checked": False})
+        self.assertEqual(ordered.take_report(), {"released": 1, "skipped": [], "unreached": [], "checked": False})
+        self.assertEqual(ordered.take_report(), {"released": 0, "skipped": [], "unreached": [], "checked": False})
+        unfinished = ordered_replay.OrderedReplay(ORDER)
+        unfinished.arm_page(Page())
+        self.assertEqual(unfinished.take_report()["unreached"], ["clickElement"])
         skipping = ordered_replay.OrderedReplay(ORDER)
         skipping.arm_page(Page())
         with mock.patch.object(ordered_replay, "REQUEST_WITHIN_S", 0.01):

@@ -23,6 +23,7 @@ const REPORT: ReplayReport = {
   ordered: {
     released: 4,
     skipped: [],
+    unreached: [],
     checked: true,
     divergence: {
       check: 'dom',

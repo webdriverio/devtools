@@ -1015,6 +1015,7 @@ describe('orderedReplayRelease', () => {
       placed?: boolean
       calls: Call[]
       expect: string[][]
+      report?: ReturnType<OrderedReplay['takeReport']>
     }
   >('orderedReplayRelease').cases) {
     it(c.name, async () => {
@@ -1067,6 +1068,9 @@ describe('orderedReplayRelease', () => {
         released.push(seen.splice(0))
       }
       expect(released).toEqual(c.expect)
+      if (c.report) {
+        expect(ordered.takeReport()).toEqual(c.report)
+      }
     })
   }
 })

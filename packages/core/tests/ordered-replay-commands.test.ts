@@ -3,14 +3,17 @@ import { afterEach, describe, it, expect, vi } from 'vitest'
 import {
   afterOrderedCommand,
   beforeOrderedCommand,
-  endOrderedTest,
+  endReplayedTest,
   placeCommand
 } from '../src/ordered-replay-commands.js'
 import { configureOrderRecording } from '../src/order-recording.js'
-import { orderedReplay } from '../src/network-replay.js'
+import { orderedReplay, takeReplayReport } from '../src/network-replay.js'
 import type { OrderedReplay } from '../src/ordered-replay.js'
 
-vi.mock('../src/network-replay.js', () => ({ orderedReplay: vi.fn() }))
+vi.mock('../src/network-replay.js', () => ({
+  orderedReplay: vi.fn(),
+  takeReplayReport: vi.fn(async () => undefined)
+}))
 
 function replay() {
   const calls: string[] = []
@@ -41,7 +44,7 @@ describe('beforeOrderedCommand', () => {
   it('resolves at once outside an ordered replay', async () => {
     await expect(beforeOrderedCommand('click')).resolves.toBeUndefined()
     expect(() => afterOrderedCommand('execute')).not.toThrow()
-    expect(() => endOrderedTest()).not.toThrow()
+    await expect(endReplayedTest(undefined)).resolves.toBeUndefined()
   })
 
   it("releases the command's recorded window, and for a wait what the page saw while it ran", async () => {
@@ -70,10 +73,22 @@ describe('beforeOrderedCommand', () => {
     ])
   })
 
-  it('answers what is still held at the end of a test', () => {
+  it('answers what is still held at the end of a test, then sends its report', async () => {
     const { calls } = replay()
-    endOrderedTest()
-    expect(calls).toEqual(['passThrough false', 'release held'])
+    const report = { served: 1, unserved: [] }
+    vi.mocked(takeReplayReport).mockResolvedValueOnce(report)
+    const capturer = {
+      sendUpstream: vi.fn(() => calls.push('report sent'))
+    }
+    await endReplayedTest(capturer)
+    expect(calls).toEqual(['passThrough false', 'release held', 'report sent'])
+    expect(capturer.sendUpstream).toHaveBeenCalledWith('replayReport', report)
+  })
+
+  it('sends nothing outside a replayed rerun', async () => {
+    const capturer = { sendUpstream: vi.fn() }
+    await endReplayedTest(capturer)
+    expect(capturer.sendUpstream).not.toHaveBeenCalled()
   })
 })
 

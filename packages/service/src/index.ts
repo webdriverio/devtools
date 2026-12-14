@@ -17,7 +17,6 @@ import {
   mapCommandToAction,
   resolveAdapterOutputDir,
   orderedReplay,
-  reportReplayedTest,
   startNetworkReplay,
   stopNetworkReplay,
   stepMetadataUid,
@@ -641,8 +640,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
   ) {
     // Read before the hook settle below, which is the service's teardown, not the scenario's.
     const endTime = Date.now()
-    this.#orderedReplay.endTest()
-    await reportReplayedTest(this.#sessionCapturer)
+    await this.#orderedReplay.endTest(this.#sessionCapturer)
     await this.#closeOpenRows(result?.error, endTime)
     const { uri, name, astNodeIds } = world?.pickle ?? {}
     const uid =
@@ -666,8 +664,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     result?: TestOutcomeResult
   ) {
     const endTime = Date.now()
-    this.#orderedReplay.endTest()
-    await reportReplayedTest(this.#sessionCapturer)
+    await this.#orderedReplay.endTest(this.#sessionCapturer)
     await this.#closeOpenRows(result?.error, endTime)
     await this.#assertionTracker.handleOutcome(result?.error)
     const uid = hookTestUid(test, context)

@@ -98,7 +98,12 @@ const FAITHFUL = {
 describe('OrderedReplay checking the page against the recording', () => {
   it('reports that its checks ran, and no divergence, when every step matches the recording', async () => {
     const { replay, report, log } = await replayWith(fakePage(FAITHFUL))
-    expect(report).toEqual({ released: 2, skipped: [], checked: true })
+    expect(report).toEqual({
+      released: 2,
+      skipped: [],
+      unreached: [],
+      checked: true
+    })
     expect(replay.divergence).toBeUndefined()
     await replay.stop()
     expect(log).toHaveBeenCalledWith(
@@ -199,6 +204,7 @@ describe('OrderedReplay checking the page against the recording', () => {
     expect(replay.takeReport()).toEqual({
       released: 0,
       skipped: [],
+      unreached: [],
       checked: false
     })
   })
@@ -234,7 +240,12 @@ describe('OrderedReplay checking the page against the recording', () => {
     }
     const page = fakePage({ [USER]: { dom: 'x' } }, 'x')
     const { report, log } = await replayWith(page, bare)
-    expect(report).toEqual({ released: 2, skipped: [], checked: false })
+    expect(report).toEqual({
+      released: 2,
+      skipped: [],
+      unreached: [],
+      checked: false
+    })
     expect(page.step).not.toHaveBeenCalledWith(
       expect.objectContaining({ step: 'state' })
     )

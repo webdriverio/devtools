@@ -28,7 +28,7 @@ from ._contract import (
     SCOPE_SOURCES,
     SCOPE_SUITES,
 )
-from .types import CommandLog, PageSeq, SuiteStats, Viewport
+from .types import CommandLog, PageSeq, ReplayReport, SuiteStats, Viewport
 from .utils import now_ms, to_jsonable
 
 
@@ -203,7 +203,7 @@ class SessionCapturer:
         if mutations:
             self._tx.send_json(SCOPE_MUTATIONS, mutations)
 
-    def send_replay_report(self, report: Any) -> None:
+    def send_replay_report(self, report: ReplayReport) -> None:
         """Tell the dashboard how far a replayed test followed its recording (``ReplayReport``), before its outcome."""
         self._tx.send_json(SCOPE_REPLAY_REPORT, report)
 

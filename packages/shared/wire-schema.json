@@ -796,6 +796,12 @@
             "type": "string"
           }
         },
+        "unreached": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "checked": {
           "type": "boolean"
         },
@@ -806,6 +812,7 @@
       "required": [
         "released",
         "skipped",
+        "unreached",
         "checked"
       ],
       "additionalProperties": false
@@ -1280,14 +1287,11 @@
             "type": "string"
           }
         },
+        "notIntercepted": {
+          "type": "string"
+        },
         "ordered": {
           "$ref": "#/$defs/OrderedReplayReport"
-        },
-        "blocked": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
         }
       },
       "required": [

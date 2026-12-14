@@ -247,6 +247,7 @@ class OrderedCommand(_OrderedCommandRequired, total=False):
 class _OrderedReplayReportRequired(TypedDict):
     released: float
     skipped: List[str]
+    unreached: List[str]
     checked: bool
 
 
@@ -382,8 +383,8 @@ class _ReplayReportRequired(TypedDict):
 
 
 class ReplayReport(_ReplayReportRequired, total=False):
+    notIntercepted: str
     ordered: OrderedReplayReport
-    blocked: List[str]
 
 
 class _ReplayResponseRequired(TypedDict):

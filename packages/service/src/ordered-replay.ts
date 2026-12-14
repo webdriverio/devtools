@@ -1,7 +1,7 @@
 import {
   afterOrderedCommand,
   beforeOrderedCommand,
-  endOrderedTest,
+  endReplayedTest,
   orderedReplay,
   PAGE_SCRIPT_COMMANDS,
   prepareOrderedReplay
@@ -77,10 +77,12 @@ export class OrderedReplayHooks {
     this.#inAssertion = false
   }
 
-  /** At a test's end: whatever the replay still holds is answered, so nothing waits on a turn that will not come. */
-  endTest(): void {
+  /** At a test's end: what the replay still holds is answered, and the dashboard told how far it followed (`endReplayedTest`). */
+  async endTest(
+    capturer: Parameters<typeof endReplayedTest>[0]
+  ): Promise<void> {
     this.#inAssertion = false
     this.#script = undefined
-    endOrderedTest()
+    await endReplayedTest(capturer)
   }
 }

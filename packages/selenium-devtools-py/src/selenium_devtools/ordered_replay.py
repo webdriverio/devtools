@@ -20,6 +20,7 @@ import time
 from typing import Any, Callable, Dict, List, NamedTuple, Optional, Protocol, Set, Tuple, Union
 
 from ._contract import ORDER_REPLAY_SETTLE_S, REPLAY_ORDER_GLOBAL
+from ._wire_types import OrderedReplayReport
 from .constants import INPUT_COMMANDS, LOGGER_NAME
 
 _log = logging.getLogger(LOGGER_NAME)
@@ -314,11 +315,19 @@ class OrderedReplay:
             if self._window_end is not None:
                 self._release_through(self._window_end, stop_at_input=True)
 
-    def take_report(self) -> Dict[str, Any]:
+    def take_report(self) -> OrderedReplayReport:
         """What the replay did since the last report: the running test's part of it. Mirrors core
         ``OrderedReplay.takeReport``; this scheduler compares no pages, so ``checked`` is False."""
         with self._lock:
-            report = {"released": self._test_released, "skipped": self._test_skipped, "checked": False}
+            # The test ended before these recorded commands, so what the recording's page saw around them never happened.
+            unreached = [command["command"] for command in self._commands[self._command_at :]]
+            self._command_at = len(self._commands)
+            report: OrderedReplayReport = {
+                "released": self._test_released,
+                "skipped": self._test_skipped,
+                "unreached": unreached,
+                "checked": False,
+            }
             self._test_released = 0
             self._test_skipped = []
             return report

@@ -17,7 +17,7 @@ import {
   TESTS_API,
   runPayload,
   type Metadata,
-  type PreservedAttempt,
+  type BaselineGetResponse,
   replayFollowed,
   type SocketMessage,
   type SuiteStats,
@@ -222,9 +222,9 @@ async function followed(testUid: string, since: number): Promise<string> {
   const deadline = Date.now() + REPORT_WITHIN_MS
   while (Date.now() < deadline) {
     const res = await fetch(
-      `${BASE}/api/baseline/${encodeURIComponent(testUid)}?scope=test`
+      `${BASE}${BASELINE_API.get.replace(':testUid', encodeURIComponent(testUid))}?scope=test`
     )
-    const { baseline } = (await res.json()) as { baseline?: PreservedAttempt }
+    const { baseline } = (await res.json()) as BaselineGetResponse
     const replayed = baseline?.rerunOutcomes?.replayed
     if (replayed?.report && replayed.finishedAt >= since) {
       return replayFollowed(replayed.report)

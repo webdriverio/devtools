@@ -68,13 +68,13 @@ describe('OrderedReplayHooks', () => {
     running = undefined
     const hooks = new OrderedReplayHooks()
     await hooks.beforeCommand('click', true)
-    hooks.endTest()
+    await hooks.endTest(undefined)
     expect(ordered.beforeCommand).not.toHaveBeenCalled()
     expect(ordered.releaseHeld).not.toHaveBeenCalled()
   })
 
-  it('answers what is still held when a test ends', () => {
-    new OrderedReplayHooks().endTest()
+  it('answers what is still held when a test ends', async () => {
+    await new OrderedReplayHooks().endTest(undefined)
     expect(ordered.releaseHeld).toHaveBeenCalled()
   })
 })

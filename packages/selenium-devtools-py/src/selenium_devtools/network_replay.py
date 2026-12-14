@@ -20,6 +20,7 @@ from ._contract import (
     ENV_REUSE_PORT,
     ORDER_REPLAY_EXPRESSION,
 )
+from ._wire_types import ReplayReport
 from .capture_calls import BIDI_SETUP_TIMEOUT_S, call_with_timeout
 from .constants import LOGGER_NAME
 from .frames import network_row_id
@@ -52,9 +53,11 @@ class ReplayResponder:
         self._by_key: Dict[str, Dict[int, Dict[str, Any]]] = {}
         self._calls: Dict[str, int] = {}
         self._counting = False
-        # Since the last report (``take_counts``): calls answered from the recording, and calls it had no response for.
+        # Since the last report (``take_counts``): calls answered from the recording, and calls that reached the server.
         self._served = 0
         self._unserved: List[str] = []
+        # Why a session of this replay intercepts nothing, so its requests reach the server; kept, as it stays so.
+        self._not_intercepted: Optional[str] = None
         # Selenium runs each event callback on a thread of its own.
         self._lock = threading.Lock()
         self._page_load_urls = {without_fragment(r["url"]) for r in responses if r.get("pageLoad")}
@@ -91,10 +94,24 @@ class ReplayResponder:
                 self._unserved.append(f"{method} {url}")
             return response
 
-    def take_counts(self) -> Dict[str, Any]:
+    def refused(self, method: str, url: str) -> None:
+        """The browser refused a recorded response it was given, so the call reached the server after all."""
+        with self._lock:
+            self._served -= 1
+            self._unserved.append(f"{method} {url} (the browser refused its recorded response)")
+
+    def not_intercepting(self, why: str) -> None:
+        """A session of this replay could not intercept its requests: why, for every report from now on."""
+        with self._lock:
+            if self._not_intercepted is None:
+                self._not_intercepted = why
+
+    def take_counts(self) -> ReplayReport:
         """What was served since the last call, for the test's report; mirrors core ``ReplayResponder.takeCounts``."""
         with self._lock:
-            counts = {"served": self._served, "unserved": self._unserved}
+            counts: ReplayReport = {"served": self._served, "unserved": self._unserved}
+            if self._not_intercepted is not None:
+                counts["notIntercepted"] = self._not_intercepted
             self._served = 0
             self._unserved = []
             return counts
@@ -198,6 +215,7 @@ def _send(replay: Dict[str, Any], blocked: Dict[str, Any], response: Optional[Di
                 return
             except Exception as exc:  # noqa: BLE001 — a held request must be released, so it goes to the server
                 replay["answered"].discard(blocked["rowId"])
+                replay["responder"].refused(blocked["method"], blocked["url"])
                 _log.warning("replay: %s %s was not answered (%s)", blocked["method"], blocked["url"], exc)
         _execute(network, "network.continueRequest", {"request": blocked["request"]})
     except Exception as exc:  # noqa: BLE001 — a request the browser no longer holds needs nothing more
@@ -365,14 +383,22 @@ def end_test(driver: Any = None) -> None:
         ordered.release_held()
 
 
-def take_report() -> Optional[Dict[str, Any]]:
+def not_intercepting(why: str) -> None:
+    """In a replayed rerun, a session that cannot intercept (no WebDriver BiDi): its requests reach the server, and
+    every report says why. Nothing outside a replay."""
+    responder = _process.responder()
+    if responder is not None:
+        responder.not_intercepting(why)
+
+
+def take_report() -> Optional[ReplayReport]:
     """At a replayed test's end: how far it followed its recording (``ReplayReport``), for the dashboard; None outside a
     replay. Mirrors core ``NetworkReplaySession.takeReport``. The Python scheduler compares no pages: ``checked`` is
     False."""
     responder = _process.existing_responder()
     if responder is None:
         return None
-    report: Dict[str, Any] = responder.take_counts()
+    report = responder.take_counts()
     if _process.ordered is not None:
         report["ordered"] = _process.ordered.take_report()
     return report
@@ -459,6 +485,7 @@ def arm(driver: Any, stats: Dict[str, Any], test_running: bool, ordered: Optiona
         result = None
     intercept = (result or {}).get("intercept")
     if not intercept:
+        responder.not_intercepting("the browser did not set up the intercept")
         _log.warning("replay: network.addIntercept gave no intercept id; requests go to the server")
         return False
     # Numbered under the lock, so a request arriving now cannot take a buffered earlier one's response.

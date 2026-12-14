@@ -7,7 +7,7 @@ import {
   blockedRequestOf,
   provideResponseParams,
   NetworkReplaySession,
-  reportReplayedTest,
+  takeReplayReport,
   ReplayResponder,
   type BlockedRequest,
   type InterceptTransport
@@ -624,11 +624,59 @@ describe('NetworkReplaySession', () => {
       expect(await session.takeReport()).toEqual({
         served: 2,
         unserved: [`GET ${URL_USER}`],
-        ordered: { released: 0, skipped: [], checked: false }
+        // This session was given no transport to intercept on.
+        notIntercepted: 'the browser session offers no WebDriver BiDi',
+        // The test never reached the recorded click.
+        ordered: {
+          released: 0,
+          skipped: [],
+          unreached: ['click'],
+          checked: false
+        }
       })
-      expect(await session.takeReport()).toMatchObject({
+      expect(await session.takeReport()).toEqual({
         served: 0,
-        unserved: []
+        unserved: [],
+        notIntercepted: 'the browser session offers no WebDriver BiDi',
+        ordered: { released: 0, skipped: [], unreached: [], checked: false }
+      })
+    } finally {
+      fetchSpy.mockRestore()
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('reports a session that could not intercept, and a recorded response the browser refused, as reaching the server', async () => {
+    for (const [name, value] of Object.entries(env)) {
+      vi.stubEnv(name, value)
+    }
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async () => Response.json(recording))
+    try {
+      const noBidi = new NetworkReplaySession()
+      await noBidi.start(async () => undefined, log, true)
+      expect(await noBidi.takeReport()).toEqual({
+        served: 0,
+        unserved: [],
+        notIntercepted: 'the browser session offers no WebDriver BiDi'
+      })
+
+      const refusing = new NetworkReplaySession()
+      const browser = fakeTransport('i1')
+      vi.mocked(browser.transport.provideResponse).mockRejectedValue(
+        new Error('invalid argument')
+      )
+      await refusing.start(async () => browser.transport, log, true)
+      browser.block('r1')
+      await vi.waitFor(() =>
+        expect(browser.transport.continueRequest).toHaveBeenCalled()
+      )
+      expect(await refusing.takeReport()).toEqual({
+        served: 0,
+        unserved: [
+          `GET ${URL_USER} (the browser refused its recorded response)`
+        ]
       })
     } finally {
       fetchSpy.mockRestore()
@@ -686,12 +734,9 @@ describe('NetworkReplaySession', () => {
   })
 })
 
-describe('reportReplayedTest', () => {
-  it('sends the dashboard nothing outside a replayed rerun', async () => {
-    const capturer = { sendUpstream: vi.fn() }
-    await reportReplayedTest(capturer)
-    await reportReplayedTest(undefined)
-    expect(capturer.sendUpstream).not.toHaveBeenCalled()
+describe('takeReplayReport', () => {
+  it('reports nothing outside a replayed rerun', async () => {
+    expect(await takeReplayReport()).toBeUndefined()
   })
 })
 

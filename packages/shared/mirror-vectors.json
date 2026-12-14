@@ -2368,7 +2368,7 @@
         "ts": "core/ordered-replay.ts OrderedReplay",
         "py": "ordered_replay.py OrderedReplay"
       },
-      "notes": "What an ordered replay releases at each hook, with every recorded request held up front and a page that sees each event at once. `command` is a test's own command (beforeCommand, before_command), `waiting` a poll inside a wait (whileWaiting, while_waiting). Each step is logged as the held request or the page saw it: `answer <url>`, `fail <url>`, `settle <seq>` after an answer or an input, `fire <seq>` for a timer or frame. A replayed command is matched by name up to 5 recorded commands ahead; a poll releases up to the next recorded command's place and stops at an input. With `refusedPage`, a second session that refuses the replay's preload is armed after the first; every step still goes to the first. Before a command that dispatches input (core isInputDispatchingCommand; Selenium's clickElement, sendKeysToElement and actions in Python), when the recorded input lies in its window, what already exists is released ahead of it in recorded order: an answer whose request is held, a timer or frame the page holds; the first event that does not exist yet ends it, with nothing skipped. `notYetHeld` names timers the page reports unseen on their first `fire`, logged `fire <seq> not held yet`. A recorded command's `until` (where a command that waited on the page returned) ends its window when it comes before the next command's place. With `placed`, the callback a command is placed by logs `placed`: once its own place is reached, before what precedes its input.",
+      "notes": "What an ordered replay releases at each hook, with every recorded request held up front and a page that sees each event at once. `command` is a test's own command (beforeCommand, before_command), `waiting` a poll inside a wait (whileWaiting, while_waiting). Each step is logged as the held request or the page saw it: `answer <url>`, `fail <url>`, `settle <seq>` after an answer or an input, `fire <seq>` for a timer or frame. A replayed command is matched by name up to 5 recorded commands ahead; a poll releases up to the next recorded command's place and stops at an input. With `refusedPage`, a second session that refuses the replay's preload is armed after the first; every step still goes to the first. Before a command that dispatches input (core isInputDispatchingCommand; Selenium's clickElement, sendKeysToElement and actions in Python), when the recorded input lies in its window, what already exists is released ahead of it in recorded order: an answer whose request is held, a timer or frame the page holds; the first event that does not exist yet ends it, with nothing skipped. `notYetHeld` names timers the page reports unseen on their first `fire`, logged `fire <seq> not held yet`. A recorded command's `until` (where a command that waited on the page returned) ends its window when it comes before the next command's place. With `placed`, the callback a command is placed by logs `placed`: once its own place is reached, before what precedes its input. `report`, when present, is what takeReport / take_report returns after the calls: events released in order, those skipped, the recorded commands the test never reached, and whether the page was compared. Python compares no pages, so `checked` is always false there and Python never reports a divergence; these cases record no page footprints, so both sides report false.",
       "cases": [
         {
           "name": "the racy page's failing order",
@@ -2499,7 +2499,13 @@
             ],
             [],
             []
-          ]
+          ],
+          "report": {
+            "released": 4,
+            "skipped": [],
+            "unreached": [],
+            "checked": false
+          }
         },
         {
           "name": "a click before /user answers",

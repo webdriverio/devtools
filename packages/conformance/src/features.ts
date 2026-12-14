@@ -406,7 +406,10 @@ export const FEATURES = [
       'devtools-service': covered(`${WDIO}index.test.ts`),
       'selenium-devtools': byHand(REASONS.REPLAY_REPORT_SMOKE),
       'nightwatch-devtools': byHand(REASONS.REPLAY_REPORT_SMOKE),
-      'selenium-devtools-py': covered(`${PYTHON}test_network_replay.py`)
+      'selenium-devtools-py': partial(
+        REASONS.PYTHON_REPLAY_REPORT_NO_PAGES,
+        'no page checks'
+      )
     }
   },
   {

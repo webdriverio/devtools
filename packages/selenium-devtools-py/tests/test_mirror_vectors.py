@@ -795,6 +795,8 @@ class TestOrderedReplayRelease(unittest.TestCase):
                     released.append(seen[:])
                     seen.clear()
                 self.assertEqual(released, case["expect"])
+                if "report" in case:
+                    self.assertEqual(ordered.take_report(), case["report"])
 
 
 if __name__ == "__main__":

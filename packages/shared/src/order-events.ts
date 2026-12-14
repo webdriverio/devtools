@@ -62,7 +62,7 @@ export const MAX_ORDER_EFFECTS = 32
 export interface PageSeq {
   doc: number
   seq: number
-  /** What the page looked like when the command was placed (`orderDomHash`); a strict replay compares it. */
+  /** What the page looked like when the command was placed (`orderDomHash`); a replay compares it. */
   dom?: string
 }
 
@@ -197,7 +197,7 @@ export function orderReplayPreload(): string {
  * - `expect`: an answer is about to be released; the page's clock moves to the event's time.
  * - `fire`: run the held timer or frame callback the event names, then wait for the page to settle.
  * - `settle`: wait until the page has seen the event (an answer, an input) and no handler is still reading a body.
- * - `state`: report what the page looks like now (`dom`), for a strict replay to compare before a command.
+ * - `state`: report what the page looks like now (`dom`), for a replay to compare before a command.
  */
 export interface OrderReplayStep {
   step: 'expect' | 'fire' | 'settle' | 'state'
@@ -251,7 +251,7 @@ export function compareOrderPlace(a: PageSeq, b: PageSeq): number {
 }
 
 /**
- * A hash of what a page shows, for a strict replay to compare with its recording: FNV-1a over the document's markup,
+ * A hash of what a page shows, for a replay to compare with its recording: FNV-1a over the document's markup,
  * without the ref attribute (`refAttr`) the collector stamps, whose numbers depend on when it ran. Over UTF-16 code
  * units rather than UTF-8 bytes: only equality between two runs matters, and a large page skips an encoding pass.
  */

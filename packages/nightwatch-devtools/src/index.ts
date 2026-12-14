@@ -14,8 +14,7 @@ import {
   TestAttemptTracker,
   configureInputMasking,
   configureOrderRecording,
-  endOrderedTest,
-  reportReplayedTest,
+  endReplayedTest,
   stopNetworkReplay,
   configureSecretRedaction,
   type SpecRange,
@@ -581,8 +580,7 @@ class NightwatchDevToolsPlugin {
   }
 
   async afterEach(browser: NightwatchBrowser) {
-    endOrderedTest()
-    await reportReplayedTest(this.sessionCapturer)
+    await endReplayedTest(this.sessionCapturer)
     // Cucumber runner manages its own lifecycle via cucumberHooks.cjs
     if (this.#isCucumberRunner) {
       return
