@@ -1766,7 +1766,8 @@
         {"name":"a URL whose query changes each run takes the next recorded call to its path","responses":[{"method":"GET","url":"https://site.test/socket.io/?t=1","occurrence":0,"status":200,"headers":{},"body":"first"},{"method":"GET","url":"https://site.test/socket.io/?t=2","occurrence":0,"status":200,"headers":{},"body":"second"}],"steps":[["start"],["request","GET","https://site.test/socket.io/?t=2"],["request","GET","https://site.test/socket.io/?t=99"],["request","GET","https://site.test/socket.io/?t=100"]],"expect":["second","first","blocked"]},
         {"name":"a recorded call without a kept body is let through, a hook's call is not counted, and one more is blocked","responses":[{"method":"GET","url":"https://site.test/user","occurrence":1,"status":200,"headers":{},"body":"user"}],"requests":[{"method":"GET","url":"https://site.test/user","beforeTest":true},{"method":"GET","url":"https://site.test/user"},{"method":"GET","url":"https://site.test/user"}],"steps":[["start"],["request","GET","https://site.test/user"],["request","GET","https://site.test/user"],["request","GET","https://site.test/user"]],"expect":[null,"user","blocked"]},
         {"name":"another method on a recorded path is not the same request","responses":[{"method":"GET","url":"https://site.test/user","occurrence":0,"status":200,"headers":{},"body":"user"}],"steps":[["start"],["request","POST","https://site.test/user"]],"expect":["blocked"]},
-        {"name": "counts the calls it served and the recorded calls it had no body for; a blocked call counts for neither", "responses": [{"method": "GET", "url": "https://site.test/api/user", "occurrence": 0, "status": 200, "headers": {}, "body": "a"}], "requests": [{"method": "GET", "url": "https://site.test/api/user", "call": true}, {"method": "GET", "url": "https://site.test/api/user", "call": true}], "steps": [["request", "GET", "https://site.test/api/user"], ["start"], ["request", "GET", "https://site.test/api/user"], ["request", "get", "https://site.test/api/user"], ["request", "GET", "https://site.test/api/user"]], "expect": [null, "a", null, "blocked"], "counts": {"served": 1, "unserved": ["get https://site.test/api/user"]}}
+        {"name": "counts the calls it served and the recorded calls it had no body for; a blocked call counts for neither", "responses": [{"method": "GET", "url": "https://site.test/api/user", "occurrence": 0, "status": 200, "headers": {}, "body": "a"}], "requests": [{"method": "GET", "url": "https://site.test/api/user", "call": true}, {"method": "GET", "url": "https://site.test/api/user", "call": true}], "steps": [["request", "GET", "https://site.test/api/user"], ["start"], ["request", "GET", "https://site.test/api/user"], ["request", "get", "https://site.test/api/user"], ["request", "GET", "https://site.test/api/user"]], "expect": [null, "a", null, "blocked"], "counts": {"served": 1, "unserved": ["get https://site.test/api/user"]}},
+        {"name": "a call the recorded run never got an answer to stays open, served by neither the recording nor the server", "responses": [], "requests": [{"method": "GET", "url": "https://site.test/socket.io/?t=a", "call": true, "unanswered": true}], "steps": [["start"], ["request", "GET", "https://site.test/socket.io/?t=b"]], "expect": ["open"], "counts": {"served": 0, "unserved": []}}
       ]
     },
     "baselineResponsesPath": {
@@ -3751,6 +3752,61 @@
             {}
           ],
           "all": []
+        }
+      ]
+    },
+    "requestDestination": {
+      "mirrors": {
+        "ts": "shared/request-type.ts requestDestination",
+        "py": "bidi.py request_destination"
+      },
+      "notes": "A request's BiDi destination at its start. Chrome reports '' for a font a stylesheet loads (initiatorType 'css'), as it does for a fetch or XHR, so that font is named 'font'; any other destination is kept as reported, and none (not a string) is null.",
+      "cases": [
+        {
+          "name": "a fetch or XHR",
+          "request": {
+            "destination": "",
+            "initiatorType": null
+          },
+          "expect": ""
+        },
+        {
+          "name": "a font a stylesheet loads, as Chrome reports it",
+          "request": {
+            "destination": "",
+            "initiatorType": "css"
+          },
+          "expect": "font"
+        },
+        {
+          "name": "a stylesheet",
+          "request": {
+            "destination": "style",
+            "initiatorType": "link"
+          },
+          "expect": "style"
+        },
+        {
+          "name": "an image a stylesheet loads keeps its destination",
+          "request": {
+            "destination": "image",
+            "initiatorType": "css"
+          },
+          "expect": "image"
+        },
+        {
+          "name": "a page load",
+          "request": {
+            "destination": "document"
+          },
+          "expect": "document"
+        },
+        {
+          "name": "no destination reported",
+          "request": {
+            "url": "https://a.test/"
+          },
+          "expect": null
         }
       ]
     }

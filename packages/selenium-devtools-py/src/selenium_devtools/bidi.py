@@ -214,6 +214,7 @@ def request_sent_kwargs(params: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         return None
     event_time = params.get("timestamp")
     start_time = int(event_time or now_ms())
+    destination = request_destination(request)
     return {
         **({"wall_time": int(event_time)} if event_time else {}),
         "request_id": event_row_id(params),
@@ -224,7 +225,7 @@ def request_sent_kwargs(params: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         "start_time": start_time,
         "request_type": request_type_for(request.get("url") or ""),
         "request_headers": headers_to_object(request.get("headers")),
-        **({"destination": request["destination"]} if isinstance(request.get("destination"), str) else {}),
+        **({"destination": destination} if destination is not None else {}),
     }
 
 
@@ -366,6 +367,16 @@ def fetch_error_kwargs(
             prev.get("url") or "", answered["mime_type"]
         )
     return merged
+
+
+def request_destination(request: Dict[str, Any]) -> Optional[str]:
+    """A request's BiDi destination at its start, or None when it reports none. Chrome reports ``''`` for a font a
+    stylesheet loads (``initiatorType: 'css'``), as for a fetch or XHR, so that font is named here. Mirrors shared
+    ``requestDestination``."""
+    destination = request.get("destination")
+    if not isinstance(destination, str):
+        return None
+    return "font" if destination == "" and request.get("initiatorType") == "css" else destination
 
 
 def request_type_for(url: str, mime_type: Optional[str] = None) -> str:

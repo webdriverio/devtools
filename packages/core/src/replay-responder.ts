@@ -13,16 +13,24 @@ interface RecordedCall {
   key: string
   occurrence: number
   taken: boolean
+  /** The recorded run never got an answer to it. */
+  unanswered?: true
 }
 
 /** How a replay meets one request it holds:
  *  - `uncounted`: made before the test started, which the recording does not count; the server answers it.
  *  - `recorded`: stands for the recorded call at `url` (its own, or, when its URL changes each run, the next call to
- *    its method and path), answered with `response` when the recording kept one.
+ *    its method and path), answered with `response` when the recording kept one; `unanswered` when the recorded run
+ *    never got an answer to it, so the replay leaves it open too.
  *  - `unrecorded`: a call the recording does not have. */
 export type ReplayMatch =
   | { kind: 'uncounted' }
-  | { kind: 'recorded'; url: string; response?: ReplayResponse }
+  | {
+      kind: 'recorded'
+      url: string
+      response?: ReplayResponse
+      unanswered?: true
+    }
   | { kind: 'unrecorded' }
 
 /** The calls the responses stand for, without the request list: a gap in a URL's occurrences is a call the recording
@@ -102,7 +110,10 @@ export class ReplayResponder {
         url: call.url,
         key: replayRequestKey(call.method, call.url),
         occurrence: call.occurrence,
-        taken: false
+        taken: false,
+        ...('unanswered' in call && call.unanswered
+          ? { unanswered: true as const }
+          : {})
       }
       this.#push(this.#byKey, recorded.key, recorded)
       this.#push(this.#byPath, replayPathKey(call.method, call.url), recorded)
@@ -160,6 +171,9 @@ export class ReplayResponder {
       return { kind: 'unrecorded' }
     }
     recorded.taken = true
+    if (recorded.unanswered) {
+      return { kind: 'recorded', url: recorded.url, unanswered: true }
+    }
     const response = this.#responses.get(recorded.key)?.get(recorded.occurrence)
     if (response) {
       this.#served++

@@ -445,6 +445,21 @@ describe('armNetworkReplay', () => {
     expect(blocked).toEqual([`GET ${URL_USER}`])
   })
 
+  it('leaves a call the recorded run never got an answer to open, neither answered, failed nor let through', async () => {
+    const { transport, block } = fakeTransport()
+    const responder = new ReplayResponder(
+      [],
+      [{ method: 'GET', url: URL_USER, call: true, unanswered: true }]
+    )
+    responder.startTest()
+    await armNetworkReplay(transport, responder, log)
+    block('r1')
+    expect(transport.provideResponse).not.toHaveBeenCalled()
+    expect(transport.continueRequest).not.toHaveBeenCalled()
+    expect(transport.failRequest).not.toHaveBeenCalled()
+    expect(responder.takeCounts()).toEqual({ served: 0, unserved: [] })
+  })
+
   it('answers a request whose query changes each run with the recorded call to its path', async () => {
     const { transport, block } = fakeTransport()
     const responder = new ReplayResponder([

@@ -54,6 +54,22 @@ function loadsPage(row: DriverRow): boolean {
   )
 }
 
+/** Statuses that carry no body, so a row recorded without one still has its whole response. */
+const NO_CONTENT_STATUSES = new Set([204, 205, 304])
+
+/** The body a replay serves: the kept one, or empty for a response that has no content. */
+function servedBody(row: DriverRow): string | undefined {
+  if (row.responseBody !== undefined) {
+    return row.responseBody
+  }
+  const length = Object.entries(row.responseHeaders ?? {}).find(
+    ([name]) => name.toLowerCase() === 'content-length'
+  )?.[1]
+  return NO_CONTENT_STATUSES.has(row.status ?? 0) || length?.trim() === '0'
+    ? ''
+    : undefined
+}
+
 // The driver lists every request the browser made, so its rows number calls as an intercepting rerun does.
 function isDriverRow(row: NetworkRequest): row is DriverRow {
   return row.wallTime !== undefined
@@ -84,7 +100,8 @@ export function replayResponses(
     const key = `${row.method} ${row.url}`
     const occurrence = seen.get(key) ?? 0
     seen.set(key, occurrence + 1)
-    if (row.responseBody === undefined || !row.status) {
+    const body = servedBody(row)
+    if (body === undefined || !row.status) {
       return []
     }
     return [
@@ -95,7 +112,7 @@ export function replayResponses(
         status: row.status,
         ...(row.statusText === undefined ? {} : { statusText: row.statusText }),
         headers: servableHeaders(row.responseHeaders),
-        body: row.responseBody,
+        body,
         ...(loadsPage(row) ? { pageLoad: true } : {})
       }
     ]
@@ -118,6 +135,9 @@ export function replayRequests(
       url: row.url,
       ...(row.wallTime < from ? { beforeTest: true as const } : {}),
       ...(loadsPage(row) ? { pageLoad: true as const } : {}),
-      ...(row.destination === '' ? { call: true as const } : {})
+      ...(row.destination === '' ? { call: true as const } : {}),
+      ...(row.destination === '' && !row.status && !row.error
+        ? { unanswered: true as const }
+        : {})
     }))
 }

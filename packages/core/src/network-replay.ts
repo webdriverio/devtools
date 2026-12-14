@@ -170,6 +170,10 @@ function answerOrHold(
     if (match.kind === 'unrecorded') {
       responder.reachedServer(blocked.method, blocked.url)
     }
+    if (match.kind === 'recorded' && match.unanswered) {
+      // The recorded run never got an answer to it, so it stays open, as it did then.
+      return
+    }
     const recorded = match.kind === 'recorded' ? match : undefined
     const answer = () =>
       answerWith(transport, recorded?.response, blocked, log, replayed, () =>

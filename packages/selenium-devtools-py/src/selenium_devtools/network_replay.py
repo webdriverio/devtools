@@ -141,6 +141,9 @@ def _held_or_now(
         return lambda: _fail(replay, blocked)
     if match["kind"] == "unrecorded":
         replay["responder"].reached_server(blocked["method"], blocked["url"])
+    if match.get("unanswered"):
+        # The recorded run never got an answer to it, so it stays open, as it did then.
+        return None
     response = match.get("response")
     # The scheduler knows each call by the recorded URL it stands for, as the recording numbered it.
     url = match.get("url") or blocked["url"]
