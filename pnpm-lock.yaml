@@ -680,9 +680,6 @@ importers:
       '@wdio/elements':
         specifier: workspace:^
         version: link:../elements
-      '@wdio/opentelemetry':
-        specifier: workspace:^
-        version: link:../otel
       '@xmldom/xmldom':
         specifier: ^0.9.12
         version: 0.9.12
@@ -738,6 +735,9 @@ importers:
       '@wdio/logger':
         specifier: 10.2.0
         version: 10.2.0
+      '@wdio/opentelemetry':
+        specifier: workspace:^
+        version: link:../otel
       '@wdio/protocols':
         specifier: 10.2.0
         version: 10.2.0
