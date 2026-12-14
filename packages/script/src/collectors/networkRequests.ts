@@ -3,6 +3,7 @@ import type { Collector } from './collector.js'
 import type { NetworkRequest } from '../../types.js'
 import { resourceTimingUrl, shouldIgnoreRequest } from './network-helpers.js'
 import type { OrderedCall, OrderRecorder } from './orderRecorder.js'
+import { failXhr, PageReplayGuard, reopenXhr } from './replay-guard.js'
 
 /** A Resource Timing entry under a claimed URL that started within this many
  *  ms of the claim is the same request, seen from the other side. */
@@ -39,10 +40,16 @@ export class NetworkRequestCollector implements Collector<NetworkRequest> {
 
   /** With `recordOrder`, told of each answer the moment page code gets it. */
   readonly #order: OrderRecorder | undefined
+  readonly #guard = new PageReplayGuard()
   /** With `recordOrder`: each sent XHR's identity, until it is done. */
   readonly #xhrOrder = new WeakMap<
     XMLHttpRequest,
     OrderedCall & { method: string }
+  >()
+  /** Each XHR's method, URL and mode as last opened, which the replay guard checks at send, whether captured or not. */
+  readonly #xhrTargets = new WeakMap<
+    XMLHttpRequest,
+    { method: string; url: string; async: boolean }
   >()
   /** XHRs already watched for DONE, so reusing one adds no second listener. */
   readonly #xhrWatched = new WeakSet<XMLHttpRequest>()
@@ -227,6 +234,31 @@ export class NetworkRequestCollector implements Collector<NetworkRequest> {
     return row
   }
 
+  /** In a replay, the requests the page's guard refused since the last drain (`METHOD url`). */
+  takeReplayBlocked(): string[] {
+    return this.#guard.takeBlocked()
+  }
+
+  #fetchRow(
+    id: string,
+    url: string,
+    method: string,
+    startTime: number,
+    input: RequestInfo | URL,
+    init?: RequestInit
+  ): Partial<NetworkRequest> {
+    return {
+      id,
+      url,
+      method,
+      type: 'fetch',
+      timestamp: wallNow(),
+      startTime,
+      requestHeaders: this.#fetchHeaders(input, init),
+      requestBody: init?.body ? String(init.body) : undefined
+    }
+  }
+
   #patchFetch() {
     if (typeof window.fetch !== 'function') {
       return
@@ -238,24 +270,18 @@ export class NetworkRequestCollector implements Collector<NetworkRequest> {
       init?: RequestInit
     ): Promise<Response> {
       const url = self.#extractFetchUrl(input)
+      const method = self.#fetchMethod(input, init)
+      if (self.#guard.refuses(method, url)) {
+        throw new TypeError('Failed to fetch')
+      }
       if (shouldIgnoreRequest(url)) {
         return self.#originalFetch!.apply(this, [input, init])
       }
       const id = self.#generateId()
       const startTime = pageNow()
       const claim = self.#claim(url, startTime)
-      const method = self.#fetchMethod(input, init)
       const ordered = self.#order?.callOf(method, url)
-      const request: Partial<NetworkRequest> = {
-        id,
-        url,
-        method,
-        type: 'fetch',
-        timestamp: wallNow(),
-        startTime,
-        requestHeaders: self.#fetchHeaders(input, init),
-        requestBody: init?.body ? String(init.body) : undefined
-      }
+      const request = self.#fetchRow(id, url, method, startTime, input, init)
       self.#pendingRequests.set(id, request)
       try {
         const response = await self.#originalFetch!.apply(this, [input, init])
@@ -337,6 +363,12 @@ export class NetworkRequestCollector implements Collector<NetworkRequest> {
       password?: string | null
     ) {
       const urlString = typeof url === 'string' ? url : url.href
+      reopenXhr(this)
+      self.#xhrTargets.set(this, {
+        method,
+        url: urlString,
+        async: async ?? true
+      })
       self.#watchXhrDone(this)
       if (!shouldIgnoreRequest(urlString)) {
         self.#pendingXHRRequests.set(this, {
@@ -358,10 +390,50 @@ export class NetworkRequestCollector implements Collector<NetworkRequest> {
     }
   }
 
+  /** Records one send's response when it loads, and releases its claim either way. */
+  #watchXhrSend(
+    xhr: XMLHttpRequest,
+    requestData: Partial<NetworkRequest>,
+    startTime: number,
+    claim: Claim
+  ): void {
+    const listeners: Record<string, () => void> = {}
+    // One send's listeners must not outlive it: a page that reuses the
+    // object would otherwise record every earlier send on the next load.
+    const detach = () => {
+      for (const [type, fn] of Object.entries(listeners)) {
+        xhr.removeEventListener(type, fn)
+      }
+    }
+    listeners.load = () => {
+      detach()
+      const row = this.#recordXHRResponse(xhr, requestData, startTime)
+      if (row) {
+        this.#settleClaim(claim, row)
+      } else {
+        this.#releaseClaim(claim)
+      }
+    }
+    for (const reason of ['error', 'abort', 'timeout']) {
+      listeners[reason] = () => {
+        detach()
+        this.#releaseClaim(claim)
+      }
+    }
+    for (const [type, fn] of Object.entries(listeners)) {
+      xhr.addEventListener(type, fn)
+    }
+  }
+
   #patchXHRSend(self: this): void {
     XMLHttpRequest.prototype.send = function (
       body?: Document | XMLHttpRequestBodyInit | null
     ) {
+      const target = self.#xhrTargets.get(this)
+      if (target && self.#guard.refuses(target.method, target.url)) {
+        failXhr(this, target.async, target.url)
+        return
+      }
       const requestData = self.#pendingXHRRequests.get(this)
       if (!requestData) {
         return self.#originalXhrSend!.call(this, body)
@@ -381,33 +453,7 @@ export class NetworkRequestCollector implements Collector<NetworkRequest> {
           ...self.#order.callOf(requestData.method!, requestData.url!)
         })
       }
-      const xhr = this
-      const listeners: Record<string, () => void> = {}
-      // One send's listeners must not outlive it: a page that reuses the
-      // object would otherwise record every earlier send on the next load.
-      const detach = () => {
-        for (const [type, fn] of Object.entries(listeners)) {
-          xhr.removeEventListener(type, fn)
-        }
-      }
-      listeners.load = () => {
-        detach()
-        const row = self.#recordXHRResponse(xhr, requestData, startTime)
-        if (row) {
-          self.#settleClaim(claim, row)
-        } else {
-          self.#releaseClaim(claim)
-        }
-      }
-      for (const reason of ['error', 'abort', 'timeout']) {
-        listeners[reason] = () => {
-          detach()
-          self.#releaseClaim(claim)
-        }
-      }
-      for (const [type, fn] of Object.entries(listeners)) {
-        xhr.addEventListener(type, fn)
-      }
+      self.#watchXhrSend(this, requestData, startTime, claim)
       return self.#originalXhrSend!.call(this, body)
     }
   }

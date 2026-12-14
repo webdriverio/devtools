@@ -7,6 +7,7 @@ import {
   clearReadValues,
   configureInputMasking,
   configureOrderRecording,
+  marksCommand,
   recordsOrder,
   configureSecretRedaction,
   errorMessage,
@@ -35,10 +36,11 @@ import {
 import { AssertionTracker } from './assertion-tracker.js'
 import {
   cucumberScenarioUid,
+  hookTestUid,
   isFailedResult,
   recordRetriedAttempt,
   stampTestState,
-  testMetadataUid,
+  type HookTest,
   type TestOutcomeResult
 } from './test-metadata.js'
 import { resolveCallSourceFromFrame, specFrameBelow } from './call-source.js'
@@ -59,8 +61,6 @@ import {
   skipsCapture,
   startsBackend,
   type ActionSnapshot,
-  type StrictReplayReport,
-  WS_SCOPE,
   type TestMetadataMap,
   observesPage
 } from '@wdio/devtools-shared'
@@ -79,7 +79,7 @@ import {
 import { ScreencastLifecycle } from './screencast-lifecycle.js'
 import {
   attachBidiListeners,
-  restartPageBodies,
+  restartBidiCapture,
   subscribeResponseStarted
 } from './bidi-listeners.js'
 import { wdioInterceptTransport } from './network-replay.js'
@@ -112,8 +112,8 @@ import {
   withinWaitCondition,
   type CommandFrame
 } from './command-stack.js'
-import { marksCommand, readOrderMark } from './order-mark.js'
-import { OrderedReplayHooks, prepareOrderedSession } from './ordered-replay.js'
+import { readOrderMark } from './order-mark.js'
+import { OrderedReplayHooks, prepareReplaySession } from './ordered-replay.js'
 
 export * from './types.js'
 export const launcher = DevToolsAppLauncher
@@ -210,10 +210,6 @@ export default class DevToolsHookService implements Services.ServiceInstance {
   }
 
   #orderedReplay = new OrderedReplayHooks()
-  /** A strict replay's reports (its checks ran; where it left the recording), sent to the dashboard for Compare. Reads
-   *  the capturer when called: a reloaded session replaces it. */
-  #reportStrict = (report: StrictReplayReport) =>
-    this.#sessionCapturer.sendUpstream(WS_SCOPE.replayStrict, report)
   /** Which commands are rows: top-level user commands, and the commands an open wait issued. */
   #commandStack = new CommandStack()
   #hooksInFlight = new HooksInFlight()
@@ -550,7 +546,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
   }
 
   /** Mocha/Jasmine hook: the beforeScenario equivalent for file-based specs. */
-  beforeTest(test?: { file?: string; title?: string; fullTitle?: string }) {
+  beforeTest(test?: HookTest, context?: unknown) {
     this.resetStack()
     this.#captureSpecExpect()
     this.#currentTestStartWallTime = Date.now()
@@ -558,13 +554,9 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     this.#awaitingInitialCapture = true
     this.#initialCaptureAttempts = 0
 
-    // Track test identity for command tagging. Generate a stable UID
-    // from file + title so commands can be partitioned across reruns.
-    // WDIO's Test type always provides `fullTitle`; `title` is a
-    // fallback for non-WDIO frameworks. Derived before the boundary so
-    // `test` granularity keys the slice on the metadata-map uid.
+    // Derived before the boundary so `test` granularity keys the slice on the metadata-map uid.
     const testTitle = test?.fullTitle || test?.title
-    const uid = testTitle ? testMetadataUid(test?.file, testTitle) : undefined
+    const uid = hookTestUid(test, context)
 
     this.#slices.recordBoundary(test?.file, uid)
 
@@ -648,7 +640,9 @@ export default class DevToolsHookService implements Services.ServiceInstance {
   ) {
     // Read before the hook settle below, which is the service's teardown, not the scenario's.
     const endTime = Date.now()
-    this.#orderedReplay.endTest()
+    await this.#orderedReplay.endTest(this.#sessionCapturer, () =>
+      this.#drainPage()
+    )
     await this.#closeOpenRows(result?.error, endTime)
     const { uri, name, astNodeIds } = world?.pickle ?? {}
     const uid =
@@ -667,16 +661,17 @@ export default class DevToolsHookService implements Services.ServiceInstance {
   }
 
   async afterTest(
-    test?: { file?: string; title?: string; fullTitle?: string },
-    _context?: unknown,
+    test?: HookTest,
+    context?: unknown,
     result?: TestOutcomeResult
   ) {
     const endTime = Date.now()
-    this.#orderedReplay.endTest()
+    await this.#orderedReplay.endTest(this.#sessionCapturer, () =>
+      this.#drainPage()
+    )
     await this.#closeOpenRows(result?.error, endTime)
     await this.#assertionTracker.handleOutcome(result?.error)
-    const testTitle = test?.fullTitle || test?.title
-    const uid = testTitle ? testMetadataUid(test?.file, testTitle) : undefined
+    const uid = hookTestUid(test, context)
     if (uid) {
       this.#stampOutcome(uid, result, endTime)
     }
@@ -751,6 +746,13 @@ export default class DevToolsHookService implements Services.ServiceInstance {
   afterAssertion(params: ExpectAssertion): Promise<void> {
     this.#orderedReplay.endAssertion()
     return this.#assertionTracker.afterAssertion(params)
+  }
+
+  /** One drain of the current page, when there is one. */
+  #drainPage(): Promise<void> {
+    return this.#browser
+      ? this.#sessionCapturer.captureTrace(this.#browser)
+      : Promise.resolve()
   }
 
   /** Drains until the page's resource reads finish; true when any drain since the last action anchored a new document. */
@@ -1023,9 +1025,9 @@ export default class DevToolsHookService implements Services.ServiceInstance {
       if (marking && topFrame) {
         topFrame.pageSeq = await readOrderMark(browser)
       }
-      // What an ordered replay released is its own wait, not the command's: the command starts after it, as in the
-      // recorded run, so its row's time and the answers it follows match that run's.
-      if (releasing && topFrame) {
+      // The command starts once its place is taken: after what an ordered replay released, and after the mark read when
+      // recording, so an answer that came in before the mark ends before the row in both runs.
+      if (topFrame) {
         topFrame.startTimestamp = Date.now()
         const rowId = this.#commandStack.openRowOf(topFrame)
         if (rowId !== undefined) {
@@ -1355,16 +1357,14 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     this.#forgetFinalFrame()
     if (this.#browser && observesPage(this.#options.mode)) {
       const browser = this.#browser
-      await runAsServiceWork(() =>
-        prepareOrderedSession(browser, this.#reportStrict)
-      )
+      await runAsServiceWork(() => prepareReplaySession(browser))
     }
     await this.#ensureInjected('reloadSession')
     if (this.#browser?.isBidi && observesPage(this.#options.mode)) {
       await subscribeResponseStarted(this.#browser)
     }
     await this.#nativeNetwork?.start(this.#browser)
-    await restartPageBodies(this.#browser)
+    await restartBidiCapture(this.#browser)
     if (this.#browser) {
       await this.#armReplay(this.#browser, this.#sessionCapturer)
     }
@@ -1404,10 +1404,8 @@ export default class DevToolsHookService implements Services.ServiceInstance {
       )
     }
 
-    // Ahead of the collector's preload, whose recorder reads the replay's switch at document start.
-    await runAsServiceWork(() =>
-      prepareOrderedSession(browser, this.#reportStrict)
-    )
+    // Ahead of the collector's preload, which reads the replay's guard and switch at document start.
+    await runAsServiceWork(() => prepareReplaySession(browser))
     await this.#sessionCapturer.injectScript(getBrowserObject(browser))
     log.info('✓ Devtools preload script active')
   }

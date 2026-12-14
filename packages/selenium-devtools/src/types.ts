@@ -52,6 +52,7 @@ export interface DevToolsOptions extends BaseDevToolsOptions {
 // here for backwards compatibility with existing selenium-internal imports.
 import type {
   BaseDevToolsOptions,
+  PageSeq,
   TestStatus,
   TraceScreenshotPolicy,
   TraceVideoPolicy
@@ -142,6 +143,23 @@ export interface CapturedCommand {
    *  carries no locator of its own — the earlier `findElement` consumed it — so
    *  it is recovered from the handle and threaded onto the row here. */
   selector?: string
+  /** With recordOrder: the page's mark just before the command's first request, which places it among the page's events. */
+  pageSeq?: PageSeq
+  /** With recordOrder, on a command that waited on the page: the page's mark when it returned. */
+  pageSeqEnd?: PageSeq
+}
+
+/** One user command's place in the page order: filled, or waited for in an ordered replay, before its first request. */
+export interface OrderSlot {
+  /** The command's name as its row carries it, which an ordered replay looks up in the recording. */
+  command: string
+  claimed: boolean
+  pageSeq?: PageSeq
+  /** On a command that waited on the page: the mark read when it returned (`CommandLog.pageSeqEnd`). */
+  pageSeqEnd?: PageSeq
+  /** When the place was taken (the mark read, or an ordered replay's release done): the command's row starts there,
+   *  so the events placed before it end before its row, in the recorded run and the replay alike. */
+  placedAt?: number
 }
 
 export interface DriverPatcherHooks {
@@ -163,6 +181,8 @@ export interface DriverPatcherHooks {
   beforeTyping?: (element: unknown, args: unknown[]) => Promise<void>
   // Fired after perform() settles, failed too: a partly performed sequence may already have moved the page.
   afterActions?: (driver: SeleniumDriverLike) => void
+  // With recordOrder: where the page is in its event order, read before a user command's first request.
+  orderMark?: (driver: SeleniumDriverLike) => Promise<PageSeq | undefined>
   // False in telemetry: onCommand still runs for its test lifecycle, but each command's args, result and stack are not read.
   observesPage?: () => boolean
 }

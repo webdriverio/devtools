@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 
 import {
   RECORD_ORDER_GLOBAL,
+  isOrderEvent,
   isPageSeq,
   orderEventTime,
   orderRecordingPrelude,
@@ -11,11 +12,10 @@ import {
   replaysInOrder,
   REPLAY_ORDER_GLOBAL,
   isReplayDivergence,
-  isStrictReplayReport,
   orderDomHash,
-  replaysStrictly
+  checksPages,
+  sameOrderEffect
 } from '../src/order-events.js'
-import { replaysStrict } from '../src/runner.js'
 
 describe('orderRecordingPrelude', () => {
   it('declares the global the page recorder reads', () => {
@@ -33,6 +33,48 @@ describe('isPageSeq', () => {
     expect(isPageSeq({ doc: 1, seq: -1 })).toBe(false)
     expect(isPageSeq({ doc: 1, seq: 1.5 })).toBe(false)
     expect(isPageSeq({ doc: Number.NaN, seq: 1 })).toBe(false)
+  })
+})
+
+describe('isOrderEvent', () => {
+  it('accepts an event with a document, sequence number, time and known kind', () => {
+    expect(isOrderEvent({ doc: 1, seq: 1, t: 2.5, kind: 'timer' })).toBe(true)
+    expect(
+      isOrderEvent({ doc: 1, seq: 2, t: 3, kind: 'answer', url: '/u', call: 0 })
+    ).toBe(true)
+  })
+
+  it('refuses anything else', () => {
+    expect(isOrderEvent(null)).toBe(false)
+    expect(isOrderEvent('timer')).toBe(false)
+    expect(isOrderEvent({ doc: 1, seq: 1, t: 2, kind: 'message' })).toBe(false)
+    expect(isOrderEvent({ doc: 1, seq: 1.5, t: 2, kind: 'timer' })).toBe(false)
+    expect(isOrderEvent({ doc: 1, seq: 1, kind: 'timer' })).toBe(false)
+    expect(isOrderEvent({ seq: 1, t: 2, kind: 'timer' })).toBe(false)
+    expect(isOrderEvent({ doc: 1, seq: 0, t: 2, kind: 'timer' })).toBe(false)
+    expect(
+      isOrderEvent({ doc: 1, seq: 1, t: 2, kind: 'answer', url: { x: 1 } })
+    ).toBe(false)
+    expect(
+      isOrderEvent({ doc: 1, seq: 1, t: 2, kind: 'timer', repeat: 'yes' })
+    ).toBe(false)
+    expect(
+      isOrderEvent({ doc: 1, seq: 1, t: 2, kind: 'timer', effects: ['x', 2] })
+    ).toBe(false)
+  })
+
+  it("reads back a replay's place and a strict replay's footprint", () => {
+    expect(
+      isOrderEvent({
+        doc: 1,
+        seq: 1,
+        t: 2,
+        kind: 'timer',
+        made: 0,
+        dom: 'h1',
+        effects: ['request GET /user']
+      })
+    ).toBe(true)
   })
 })
 
@@ -138,42 +180,67 @@ describe('isReplayDivergence', () => {
   })
 })
 
-describe('isStrictReplayReport', () => {
-  it('accepts a bare report or one with a divergence, and nothing else', () => {
-    expect(isStrictReplayReport({})).toBe(true)
-    expect(
-      isStrictReplayReport({ divergence: { check: 'dom', message: 'x' } })
-    ).toBe(true)
-    expect(isStrictReplayReport({ divergence: { check: 'dom' } })).toBe(false)
-    expect(isStrictReplayReport('checked')).toBe(false)
-  })
-})
-
-describe('replaysStrictly', () => {
+describe('checksPages', () => {
   const placed = [{ pageSeq: { doc: 1, seq: 1 } }]
   it('needs an order with what its pages looked like', () => {
     const event = { doc: 1, seq: 1, t: 0, kind: 'timer' as const }
     expect(
-      replaysStrictly({
+      checksPages({
         orderEvents: [{ ...event, dom: 'a:1' }],
         commands: placed
       })
     ).toBe(true)
-    expect(replaysStrictly({ orderEvents: [event], commands: placed })).toBe(
-      false
-    )
+    expect(checksPages({ orderEvents: [event], commands: placed })).toBe(false)
     expect(
-      replaysStrictly({ orderEvents: [{ ...event, dom: 'a:1' }], commands: [] })
+      checksPages({ orderEvents: [{ ...event, dom: 'a:1' }], commands: [] })
     ).toBe(false)
   })
 })
 
-describe('replaysStrict', () => {
-  it('is a strict replay only with a replay to be strict about', () => {
-    expect(replaysStrict({ replayFrom: 'spec::t', replayStrict: true })).toBe(
+describe('sameOrderEffect', () => {
+  const stood = new Set([
+    'GET https://a.test/poll?t=2 GET https://a.test/poll?t=1'
+  ])
+  const standsFor = (now: string, was: string) => stood.has(`${now} ${was}`)
+
+  it('takes a request for the recorded one only where the replay matched it to that recorded call', () => {
+    expect(sameOrderEffect('timer 100 ms', 'timer 100 ms', standsFor)).toBe(
       true
     )
-    expect(replaysStrict({ replayStrict: true })).toBe(false)
-    expect(replaysStrict({ replayFrom: 'spec::t' })).toBe(false)
+    expect(
+      sameOrderEffect(
+        'request GET https://a.test/poll?t=1',
+        'request GET https://a.test/poll?t=2#x',
+        standsFor
+      )
+    ).toBe(true)
+    expect(
+      sameOrderEffect(
+        'request GET https://a.test/poll?t=1',
+        'request GET https://a.test/poll?t=3',
+        standsFor
+      )
+    ).toBe(false)
+    // Only the fragment differs: the same request, which the browser sends without it, so no pairing is needed.
+    expect(
+      sameOrderEffect(
+        'request GET https://a.test/user#old',
+        'request GET https://a.test/user#new',
+        standsFor
+      )
+    ).toBe(true)
+    expect(
+      sameOrderEffect(
+        'request GET https://a.test/poll?t=2',
+        'request GET https://a.test/poll?t=1',
+        standsFor
+      )
+    ).toBe(false)
+    expect(sameOrderEffect('timer 100 ms', 'timer 200 ms', standsFor)).toBe(
+      false
+    )
+    expect(
+      sameOrderEffect('request GET https://a.test/poll', undefined, standsFor)
+    ).toBe(false)
   })
 })

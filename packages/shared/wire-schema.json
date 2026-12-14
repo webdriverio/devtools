@@ -75,8 +75,8 @@
     "replaceCommand": {
       "$ref": "#/$defs/ReplaceCommandWsPayload"
     },
-    "replayStrict": {
-      "$ref": "#/$defs/StrictReplayReport"
+    "replayReport": {
+      "$ref": "#/$defs/ReplayReport"
     },
     "resourceReReads": {
       "type": "array",
@@ -259,6 +259,12 @@
         },
         "order": {
           "$ref": "#/$defs/ReplayOrder"
+        },
+        "requests": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RecordedRequest"
+          }
         }
       },
       "required": [
@@ -333,6 +339,9 @@
           "type": "number"
         },
         "pageSeq": {
+          "$ref": "#/$defs/PageSeq"
+        },
+        "pageSeqEnd": {
           "$ref": "#/$defs/PageSeq"
         },
         "callSource": {
@@ -720,6 +729,9 @@
         "wallTime": {
           "type": "number"
         },
+        "destination": {
+          "type": "string"
+        },
         "replayed": {
           "const": true
         }
@@ -770,11 +782,50 @@
         },
         "pageSeq": {
           "$ref": "#/$defs/PageSeq"
+        },
+        "until": {
+          "$ref": "#/$defs/PageSeq"
+        },
+        "test": {
+          "type": "string"
         }
       },
       "required": [
         "command",
         "pageSeq"
+      ],
+      "additionalProperties": false
+    },
+    "OrderedReplayReport": {
+      "type": "object",
+      "properties": {
+        "released": {
+          "type": "number"
+        },
+        "skipped": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "unreached": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "checked": {
+          "type": "boolean"
+        },
+        "divergence": {
+          "$ref": "#/$defs/ReplayDivergence"
+        }
+      },
+      "required": [
+        "released",
+        "skipped",
+        "unreached",
+        "checked"
       ],
       "additionalProperties": false
     },
@@ -1122,9 +1173,6 @@
         "networkReplayed": {
           "type": "boolean"
         },
-        "networkReplayStrict": {
-          "type": "boolean"
-        },
         "rerunOutcomes": {
           "$ref": "#/$defs/RerunOutcomes"
         }
@@ -1177,6 +1225,31 @@
       },
       "required": [
         "uid"
+      ],
+      "additionalProperties": false
+    },
+    "RecordedRequest": {
+      "type": "object",
+      "properties": {
+        "method": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        },
+        "beforeTest": {
+          "const": true
+        },
+        "pageLoad": {
+          "const": true
+        },
+        "call": {
+          "const": true
+        }
+      },
+      "required": [
+        "method",
+        "url"
       ],
       "additionalProperties": false
     },
@@ -1239,6 +1312,37 @@
       ],
       "additionalProperties": false
     },
+    "ReplayReport": {
+      "type": "object",
+      "properties": {
+        "served": {
+          "type": "number"
+        },
+        "unserved": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "notIntercepted": {
+          "type": "string"
+        },
+        "ordered": {
+          "$ref": "#/$defs/OrderedReplayReport"
+        },
+        "blocked": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "served",
+        "unserved"
+      ],
+      "additionalProperties": false
+    },
     "ReplayResponse": {
       "type": "object",
       "properties": {
@@ -1293,11 +1397,8 @@
         "finishedAt": {
           "type": "number"
         },
-        "strict": {
-          "type": "boolean"
-        },
-        "divergence": {
-          "$ref": "#/$defs/ReplayDivergence"
+        "report": {
+          "$ref": "#/$defs/ReplayReport"
         },
         "message": {
           "type": "string"
@@ -1400,16 +1501,6 @@
         "name",
         "message"
       ],
-      "additionalProperties": false
-    },
-    "StrictReplayReport": {
-      "type": "object",
-      "properties": {
-        "divergence": {
-          "$ref": "#/$defs/ReplayDivergence"
-        }
-      },
-      "required": [],
       "additionalProperties": false
     },
     "SuiteStats": {

@@ -1,6 +1,6 @@
 # @wdio/devtools-trace-query
 
-Reads a devtools `trace.zip` one piece at a time, within a size budget, so a coding agent can debug a failed run from its trace without loading the whole archive. It is the library under the trace tools of [`@wdio/mcp`](https://github.com/webdriverio/mcp), and it reads traces written by every devtools adapter (WebdriverIO, Selenium, Nightwatch and Python) through the same reader the trace player uses.
+Reads a devtools `trace.zip` one piece at a time, within a size budget, so a coding agent can debug a failed run from its trace without loading the whole archive. It is the library under the trace tools of [`@wdio/mcp`](https://github.com/webdriverio/mcp), and it reads traces written by every devtools adapter (WebdriverIO, Selenium, Nightwatch and Python) through the same reader the trace player uses. A trace zip in the same format written by another test tool reads too, in each layout that tool has used; it carries no page text, so `traceSnapshot` returns `undefined` for it and `traceScreenshot` shows the filmstrip.
 
 ## Opening a trace
 

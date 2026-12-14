@@ -184,6 +184,31 @@ describe('OrderReplay', () => {
     await reading
   })
 
+  it('takes an answer whose query changed this run for the recorded one to its path, each once', async () => {
+    const answer = (url: string, effects: string[]) =>
+      event({ kind: 'answer', method: 'GET', url, call: 0, effects })
+    replay.saw(answer('http://127.0.0.1/poll?t=new1', ['a']))
+    replay.saw(answer('http://127.0.0.1/poll?t=new2', ['b']))
+    const first = await replay.run({
+      step: 'settle',
+      event: answer('http://127.0.0.1/poll?t=old1', []),
+      within: 50
+    })
+    const second = await replay.run({
+      step: 'settle',
+      event: answer('http://127.0.0.1/poll?t=old2', []),
+      within: 50
+    })
+    const third = await replay.run({
+      step: 'settle',
+      event: answer('http://127.0.0.1/poll?t=old3', []),
+      within: 50
+    })
+    expect([first.seen, first.effects]).toEqual([true, ['a']])
+    expect([second.seen, second.effects]).toEqual([true, ['b']])
+    expect(third.seen).toBe(false)
+  })
+
   it('does nothing for a step meant for another document', async () => {
     const fired: string[] = []
     window.setTimeout(() => fired.push('ran'), 0)
@@ -279,7 +304,7 @@ describe('the replay’s clock', () => {
   })
 })
 
-describe('a strict replay’s footprint', () => {
+describe('what a replay compares at each step', () => {
   const ownDoc = () => Math.round(performance.timeOrigin)
 
   it('stamps each event with the page as the events before it left it, and what the page did since', () => {
@@ -354,5 +379,19 @@ describe('a strict replay’s footprint', () => {
       doc: ownDoc()
     })
     expect(new OrderRecorder().replay({ step: 'state' })).toBeNull()
+  })
+
+  it('gives up on an input it was not shown within the bound the step names', async () => {
+    const replay = new OrderReplay()
+    const started = Date.now()
+    const result = await replay.run({
+      step: 'settle',
+      event: event({ kind: 'input' }),
+      nth: 0,
+      within: 30
+    })
+    expect(result.seen).toBe(false)
+    // Far short of the page's own 1.5 s bound.
+    expect(Date.now() - started).toBeLessThan(1000)
   })
 })

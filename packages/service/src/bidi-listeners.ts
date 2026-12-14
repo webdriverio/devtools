@@ -1,21 +1,31 @@
 import logger from '@wdio/logger'
-import { errorMessage } from '@wdio/devtools-core'
-import { PageBodies } from '@wdio/devtools-core'
+import {
+  BidiNetworkEvents,
+  buildBidiSinks,
+  errorMessage,
+  PageBodies
+} from '@wdio/devtools-core'
 import { startPageBodies } from './page-bodies.js'
 import type { SessionCapturer } from './session.js'
 
 const log = logger('@wdio/devtools-service:bidi-listeners')
 
-// reloadSession keeps the browser object, so its listeners and their page-body reader outlive the session they began in.
-const pageBodiesOf = new WeakMap<WebdriverIO.Browser, PageBodies>()
+interface BidiCapture {
+  network: BidiNetworkEvents
+  pageBodies: PageBodies
+}
 
-/** A reloaded session registers a collector of its own for the listeners already attached. */
-export async function restartPageBodies(
+// reloadSession keeps the browser object, so its listeners, their rows and their page-body reader outlive the session they began in.
+const captureOf = new WeakMap<WebdriverIO.Browser, BidiCapture>()
+
+/** A reloaded session starts from no tracked rows, and registers a collector of its own, for the listeners already attached. */
+export async function restartBidiCapture(
   browser: WebdriverIO.Browser | undefined
 ): Promise<void> {
-  const pageBodies = browser && pageBodiesOf.get(browser)
-  if (browser && pageBodies) {
-    await startPageBodies(browser, pageBodies)
+  const capture = browser && captureOf.get(browser)
+  if (browser && capture) {
+    capture.network.reset()
+    await startPageBodies(browser, capture.pageBodies)
   }
 }
 
@@ -36,42 +46,26 @@ export async function attachBidiListeners(
   capturer: SessionCapturer
 ): Promise<void> {
   const pageBodies = new PageBodies()
-  pageBodiesOf.set(browser, pageBodies)
+  // Core makes the rows, as it does for every adapter; its handlers narrow each event themselves.
+  const network = new BidiNetworkEvents(
+    buildBidiSinks(capturer),
+    (level, message) => log[level](message),
+    pageBodies
+  )
+  captureOf.set(browser, { network, pageBodies })
   log.info('Setting up BiDi network event listeners...')
 
-  // WDIO's BiDi event types are a broader union than our handlers'
-  // narrower expected shape. The handlers do their own runtime narrowing;
-  // the cast at this seam is intentional and isolated.
-  type BidiRequestSent = Parameters<
-    typeof capturer.handleNetworkRequestStarted
-  >[0]
-  type BidiResponseCompleted = Parameters<
-    typeof capturer.handleNetworkResponseCompleted
-  >[0]
-  type BidiFetchError = Parameters<typeof capturer.handleNetworkFetchError>[0]
+  browser.on('network.beforeRequestSent', (event) => network.requestSent(event))
+  browser.on('network.responseStarted', (event) =>
+    network.responseStarted(event)
+  )
+  browser.on('network.responseCompleted', (event) =>
+    network.responseCompleted(event)
+  )
+  browser.on('network.fetchError', (event) => network.fetchError(event))
+  // WDIO's log event type is a broader union than the handler's narrower
+  // shape; the handler narrows at runtime, so the cast stays at this seam.
   type BidiLogEntry = Parameters<typeof capturer.handleLogEntryAdded>[0]
-
-  browser.on('network.beforeRequestSent', (event) => {
-    capturer.handleNetworkRequestStarted(event as unknown as BidiRequestSent)
-  })
-  browser.on('network.responseStarted', (event) => {
-    capturer.handleNetworkResponseStarted(event)
-  })
-  browser.on('network.responseCompleted', (event) => {
-    const response = event as unknown as BidiResponseCompleted
-    const row = capturer.handleNetworkResponseCompleted(response)
-    if (row) {
-      pageBodies.attach(
-        event,
-        response.request.request,
-        () => capturer.networkRequests.find(({ id }) => id === row.id) ?? row,
-        (withBody) => capturer.recordNetworkRequests([withBody])
-      )
-    }
-  })
-  browser.on('network.fetchError', (event) => {
-    capturer.handleNetworkFetchError(event as unknown as BidiFetchError)
-  })
   browser.on('log.entryAdded', (event) => {
     capturer.handleLogEntryAdded(event as unknown as BidiLogEntry)
   })

@@ -64,7 +64,8 @@ function range(specFile: string, startIdx: number): SpecRange {
     consoleStartIdx: 0,
     networkStartIdx: 0,
     mutationStartIdx: 0,
-    traceLogStartIdx: 0
+    traceLogStartIdx: 0,
+    orderStartIdx: 0
   }
 }
 

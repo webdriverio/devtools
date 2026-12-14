@@ -98,7 +98,8 @@ describe('GET BASELINE_API.responses', () => {
           headers: { 'content-type': 'application/json' },
           body: '{"name":"Ada"}'
         }
-      ]
+      ],
+      requests: [{ method: 'GET', url: 'https://site.test/api/user' }]
     })
   })
 
@@ -139,7 +140,10 @@ describe('GET BASELINE_API.responses', () => {
           call: 0
         }
       ],
-      commands: [{ command: 'getText', pageSeq: { doc: T0, seq: 1 } }]
+      // Each command names its test, so a preserved suite's report covers each test's own.
+      commands: [
+        { command: 'getText', pageSeq: { doc: T0, seq: 1 }, test: UID }
+      ]
     })
   })
 

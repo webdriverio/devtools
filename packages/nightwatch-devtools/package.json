@@ -38,6 +38,7 @@
     "lint": "eslint .",
     "example": "nightwatch -c ../../examples/nightwatch/nightwatch.conf.cjs",
     "example:retry": "nightwatch -c ../../examples/nightwatch/nightwatch.conf.cjs --retries 1",
+    "example:race": "nightwatch -c ../../examples/nightwatch/nightwatch.race.conf.cjs",
     "example:mobile": "nightwatch -c ../../examples/nightwatch/nightwatch.mobile.conf.cjs",
     "example:cucumber": "nightwatch -c ../../examples/nightwatch/cucumber/nightwatch.cucumber.conf.cjs",
     "prepublishOnly": "pnpm build"

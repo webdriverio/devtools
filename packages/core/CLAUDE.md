@@ -39,3 +39,10 @@ Owns the framework-agnostic capture, reporting and transport logic that the thre
 - **Nightwatch inline Allure attach is unsupported.** Where: `packages/nightwatch-devtools`. Why unfixed: `nightwatch-allure` is post-hoc and `allure-js-commons` no-ops in a Nightwatch run; revisit if a runtime adapter appears.
 - **`restoreBrowserFocus` (`core/browser-focus.ts`, `open -a Safari`) can focus the user's own Safari window.** WDIO and Nightwatch still call it once after bring-up in live mode; Selenium switches the window handle per input.
   Why unfixed: the per-input switch is not ported. Python's `restore_browser_focus` (`packages/selenium-devtools-py/src/selenium_devtools/device.py`) is not checked for this.
+
+## File size
+
+Caps are eslint `warn`, not a CI gate.
+
+- `packages/core/src/session-capturer.ts` is over the cap (564 lines by eslint's max-lines, 64 over 500). The drain ingestion (`processTracePayload` with `#tagBrowserConsoleLogs`, `#acceptedNetworkRequests`, `#listNetworkRows` and `#ingestMutations`) is the next extraction.
+- `packages/core/src/ordered-replay.ts` is over the cap (598 lines by eslint's max-lines, 98 over 500). The page checks (`#checkEvent`, `#checkBeforeCommand`, `#diverge` and the per-test report fields) are the next extraction, into a checker the scheduler calls.

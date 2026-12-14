@@ -29,6 +29,7 @@ from . import (
     secret_redaction,
     instrumentation,
     lifecycle,
+    order_recording,
     page_resources,
     page_scripts,
     rerun,
@@ -362,6 +363,7 @@ def enable(
     mask_inputs: Optional[bool] = None,
     mask_selectors: Optional[Sequence[str]] = None,
     secrets: Optional[Sequence[SecretEntry]] = None,
+    record_order: Optional[bool] = None,
 ) -> Optional[SessionCapturer]:
     """Connect to the backend and instrument Selenium. Idempotent.
 
@@ -379,6 +381,11 @@ def enable(
     ``secrets`` lists more values replaced by ``••••`` in everything sent to the
     dashboard and the trace: a string is the value, ``{"env": "NAME"}`` reads it
     from that variable now. None reads the names in ``DEVTOOLS_SECRET_ENVS``.
+
+    ``record_order`` (default off, ``DEVTOOLS_RECORD_ORDER``) records the order in
+    which each page saw its answers, timers and input, and places every command
+    in it, so a replayed rerun of a preserved test releases them in that order.
+    It costs one page call per command, only when on.
     """
     if _active["capturer"] is not None:
         return _active["capturer"]
@@ -430,6 +437,7 @@ def enable(
 
     capturer = SessionCapturer(transport)
     masking = input_masking.configure(mask_inputs, mask_selectors)
+    order_recording.configure(record_order)
     secret_redaction.configure(secrets, automatic=masking["inputs"])
     instrumentation.install(
         capturer,
