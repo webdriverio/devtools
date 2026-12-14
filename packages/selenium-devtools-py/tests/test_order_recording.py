@@ -130,6 +130,16 @@ class HooksTest(unittest.TestCase):
         # A plain script reads the page at its recorded place: only the waiting forms get the early release.
         self.assertEqual(ordered.release_ready_in_window.call_count, 2)
 
+    def test_an_implicit_wait_set_in_the_capabilities_counts_until_set_timeouts_overrides_it(self):
+        driver = mock.Mock(capabilities={"browserName": "chrome", "timeouts": {"implicit": 3000, "script": 30000}})
+        ordered = mock.Mock()
+        with mock.patch.object(order_hooks.network_replay, "ordered_replay", return_value=ordered):
+            order_hooks.before_command(driver, "findElement", False, self.run_script, has_page=True)
+            self.assertEqual(ordered.release_ready_in_window.call_count, 1)
+            order_hooks.note_timeouts(driver, "setTimeouts", {"implicit": 0})
+            order_hooks.before_command(driver, "findElement", False, self.run_script, has_page=True)
+        self.assertEqual(ordered.release_ready_in_window.call_count, 1)
+
     def test_a_command_that_waited_on_the_page_records_where_it_returned(self):
         with mock.patch.object(order_hooks.network_replay, "ordered_replay", return_value=None):
             self.assertEqual(
