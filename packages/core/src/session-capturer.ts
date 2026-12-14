@@ -134,6 +134,8 @@ export abstract class SessionCapturerBase {
   readonly replayedRequests = new ReplayedRequests()
   mutations: TraceMutation[] = []
   traceLogs: string[] = []
+  /** With `recordOrder`: the events each page saw, in the order it saw them, for the trace's `trace.order`. */
+  orderEvents: OrderEvent[] = []
   metadata?: Metadata
   /** Stylesheets and fonts read back by the page in trace mode, for the trace writer. */
   readonly pageResourceStore = new PageResourceStore()
@@ -578,6 +580,7 @@ export abstract class SessionCapturerBase {
     // A page-side bag: the collector builds each entry as an OrderEvent (script `OrderRecorder`).
     const orderEvents = payload.orderEvents as OrderEvent[] | undefined
     if (Array.isArray(orderEvents) && orderEvents.length > 0) {
+      this.orderEvents.push(...orderEvents)
       this.sendUpstream('orderEvents', orderEvents)
     }
 

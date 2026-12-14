@@ -17,6 +17,8 @@ export interface BeforeEvent {
   stepId?: string
   /** Group/container step this event nests under. */
   parentId?: string
+  /** Our extension, with `recordOrder`: unchecked here, the reader checks it before restoring CommandLog.pageSeq. */
+  pageSeq?: unknown
 }
 
 export interface AfterEvent {
