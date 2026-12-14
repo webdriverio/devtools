@@ -41,6 +41,7 @@ import {
   orderRecordingPrelude,
   orderReplayPreload,
   replaysInOrder,
+  replayGuardOf,
   replayGuardPreload,
   replayPathKey,
   type CaptureMaskOptions,
@@ -60,6 +61,7 @@ import {
   forgetStartedResponse,
   handleBidiResponseStarted,
   addInterceptParams,
+  interceptParams,
   blockedRequestOf,
   provideResponseParams,
   ReplayResponder,
@@ -751,7 +753,9 @@ describe('replayGuard', () => {
       const got =
         c.fn === 'replayPathKey'
           ? replayPathKey(...(c.input as [string, string]))
-          : replayGuardPreload(c.input as { paths: string[] })
+          : c.fn === 'replayGuardOf'
+            ? replayGuardOf(c.input as Parameters<typeof replayGuardOf>[0])
+            : replayGuardPreload(c.input as { paths: string[] })
       expect(got).toEqual(c.expect)
     })
   }
@@ -810,6 +814,14 @@ describe('replayBidiParams', () => {
     switch (c.fn) {
       case 'addInterceptParams':
         return addInterceptParams(c.input as string[])
+      case 'interceptParams': {
+        const { responses, urls, pageLoads } = c.input as {
+          responses: ConstructorParameters<typeof ReplayResponder>[0]
+          urls: string[]
+          pageLoads: boolean
+        }
+        return interceptParams(new ReplayResponder(responses), urls, pageLoads)
+      }
       case 'addInterceptParamsByPath': {
         const { urls, whole } = c.input as { urls: string[]; whole: string[] }
         return addInterceptParams(urls, (url) => whole.includes(url))

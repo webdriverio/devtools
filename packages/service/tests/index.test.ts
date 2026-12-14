@@ -7,7 +7,7 @@ import {
   DRIVER_ACTIVITY_MAX_HOLD_MS,
   isDriverBusy,
   isInputDispatchInFlight,
-  prepareOrderedReplay,
+  prepareReplayPages,
   rememberReadValue,
   secretRedactor,
   selectorForReadValue
@@ -123,7 +123,7 @@ vi.mock('@wdio/devtools-core', async (importOriginal) => {
     startNetworkReplay: vi.fn().mockResolvedValue(undefined),
     orderedReplay: orderedReplayMock,
     stopNetworkReplay: vi.fn().mockResolvedValue(undefined),
-    prepareOrderedReplay: vi.fn().mockResolvedValue(undefined),
+    prepareReplayPages: vi.fn().mockResolvedValue(undefined),
     encodeToVideo: vi.fn().mockResolvedValue(undefined),
     finalizeScreencast: vi.fn(async (opts: any) => {
       await opts.recorder.stop()
@@ -222,7 +222,7 @@ describe('DevtoolsService - Internal Command Filtering', () => {
 
   it('sends a strict replay’s reports to the dashboard', async () => {
     await service.before({} as any, [], mockBrowser)
-    const report = vi.mocked(prepareOrderedReplay).mock.calls.at(-1)?.[2]
+    const report = vi.mocked(prepareReplayPages).mock.calls.at(-1)?.[2]
     const sent = { divergence: { check: 'dom' as const, message: 'differs' } }
     report?.(sent)
     expect(mockSessionCapturerInstance.sendUpstream).toHaveBeenCalledWith(

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   configureOrderRecording,
   orderedReplay,
-  prepareOrderedReplay,
+  prepareReplayPages,
   type OrderedReplay,
   type OrderPage
 } from '@wdio/devtools-core'
@@ -24,7 +24,7 @@ vi.mock('../src/helpers/webdriverHttp.js', () => ({ webdriverExecute }))
 vi.mock('../../core/src/network-replay.js', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   orderedReplay: vi.fn(() => undefined),
-  prepareOrderedReplay: vi.fn(async () => undefined)
+  prepareReplayPages: vi.fn(async () => undefined)
 }))
 vi.mock('../src/helpers/utils.js', () => ({
   getCallSourceFromStack: () => ({
@@ -37,7 +37,7 @@ import { BrowserProxy } from '../src/helpers/browserProxy.js'
 import {
   isPageScript,
   markBeforeCommand,
-  prepareOrderedSession,
+  prepareReplaySession,
   runPageScript
 } from '../src/helpers/order-mark.js'
 import type { SessionCapturer } from '../src/session.js'
@@ -293,13 +293,13 @@ describe('runPageScript', () => {
   })
 })
 
-describe('prepareOrderedSession', () => {
+describe('prepareReplaySession', () => {
   it("readies the replay with a page over the session's driver, its steps sent over the raw transport", async () => {
     webdriverExecute.mockResolvedValue({ doc: 2, seen: true, settled: true })
     const driver = {}
     const browser = { driver } as unknown as NightwatchBrowser // A browser stub: its driver only
-    await prepareOrderedSession(browser)
-    const page = vi.mocked(prepareOrderedReplay).mock.calls[0][0] as OrderPage
+    await prepareReplaySession(browser)
+    const page = vi.mocked(prepareReplayPages).mock.calls[0][0] as OrderPage
     const step = {
       step: 'fire' as const,
       event: { doc: 1, seq: 1, t: 0, kind: 'timer' as const },
@@ -314,8 +314,8 @@ describe('prepareOrderedSession', () => {
   })
 
   it('does nothing for a browser without a driver', async () => {
-    await prepareOrderedSession({} as NightwatchBrowser)
-    expect(prepareOrderedReplay).not.toHaveBeenCalled()
+    await prepareReplaySession({} as NightwatchBrowser)
+    expect(prepareReplayPages).not.toHaveBeenCalled()
   })
 })
 

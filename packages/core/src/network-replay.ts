@@ -1,6 +1,7 @@
 import {
-  replayGuardOf,
-  replayGuardPreload,
+  REPLAY_MAX_BLOCKED,
+  replayBlockedNote,
+  replayRequestLabel,
   type ReplayResponse
 } from '@wdio/devtools-shared'
 
@@ -25,6 +26,7 @@ import {
   fetchReplayRecording,
   type ReplayRecording
 } from './replay-recording.js'
+import { ReplayPageGuards } from './replay-page-guards.js'
 import { ReplayResponder } from './replay-responder.js'
 import type { ReplayedRequests } from './replayed-requests.js'
 import { withTimeout } from './with-timeout.js'
@@ -114,7 +116,7 @@ function interceptUrls(
 
 /** Holds each URL by its path; a page load is held whole, and in a session that holds none a path it shares is too,
  *  so no page load is held there. */
-function interceptParams(
+export function interceptParams(
   responder: ReplayResponder,
   urls: readonly string[],
   pageLoads: boolean
@@ -160,7 +162,7 @@ function answerOrHold(
     // Picked as the request starts, in start order as the recording numbered its calls, whenever it is released.
     const match = responder.match(blocked.method, blocked.url)
     if (match.kind === 'unrecorded' && !blocked.navigation) {
-      onBlocked?.(`${blocked.method} ${blocked.url}`)
+      onBlocked?.(replayRequestLabel(blocked.method, blocked.url))
       void failHeld(transport, blocked, log)
       return
     }
@@ -296,9 +298,6 @@ export async function armNetworkReplay(
   return true
 }
 
-/** Blocked requests a run keeps for its end-of-run note; a page stuck retrying one is listed by its first tries. */
-const MAX_BLOCKED = 200
-
 /** One responder per process, since the backend numbers a suite's calls across tests whichever driver made them. */
 export class NetworkReplaySession {
   #recording: Promise<ReplayRecording | undefined> | undefined
@@ -306,8 +305,8 @@ export class NetworkReplaySession {
   #ordered: OrderedReplay | undefined
   /** Every intercept this process added. An intercept belongs to the browser session, not the connection that added it, so one left behind holds the requests of whatever runs next in that session. */
   #intercepts: { transport: InterceptTransport; id: string }[] = []
-  /** The pages' guard preloads (`replayGuardPreload`), removed at the end of the run. */
-  #guards: { page: OrderPage; id: string }[] = []
+  /** The pages' guard preloads, removed at the end of the run. */
+  #guards = new ReplayPageGuards()
   /** The requests the replay kept from the server: refused in the page, or failed at the intercept (`METHOD url`). */
   #blocked: string[] = []
 
@@ -369,20 +368,31 @@ export class NetworkReplaySession {
   }
 
   /**
-   * Before the collector is injected: when the preserved run recorded its order, readies this session's pages to
-   * replay in it, so `start` holds the requests it answered until their turn. Called again for a reloaded session.
+   * Before the collector is injected, in a replayed rerun: guards this session's pages against requests the recording
+   * does not have, and, when the preserved run recorded its order, readies them to replay in it, so `start` holds the
+   * requests it answered until their turn. A no-op outside a replay. Called again for a reloaded session.
    */
-  async prepareOrdered(
+  async preparePages(
     page: OrderPage,
     log: CaptureCallLog,
     /** Where a strict replay reports leaving its recording: the adapter sends it to the dashboard. */
     report?: OrderedReplayOptions['report']
   ): Promise<OrderedReplay | undefined> {
     const recording = await this.#recordingOf(log)
-    if (recording) {
-      await this.#guard(page, recording, log)
+    if (!recording) {
+      return undefined
     }
-    const order = recording?.order
+    await this.#guards.add(page, recording, log)
+    return this.#prepareOrdered(page, recording, log, report)
+  }
+
+  async #prepareOrdered(
+    page: OrderPage,
+    recording: ReplayRecording,
+    log: CaptureCallLog,
+    report?: OrderedReplayOptions['report']
+  ): Promise<OrderedReplay | undefined> {
+    const order = recording.order
     if (!order) {
       return undefined
     }
@@ -401,38 +411,16 @@ export class NetworkReplaySession {
     return undefined
   }
 
-  /** Tells this session's pages which requests the recording made, so the page refuses any other fetch or XHR before it
-   *  leaves (a ChromeDriver session cannot hold every request at the intercept to decide). */
-  async #guard(
-    page: OrderPage,
-    recording: ReplayRecording,
-    log: CaptureCallLog
-  ): Promise<void> {
-    const guard = replayGuardOf(recording.requests ?? recording.responses)
-    try {
-      const id = await withTimeout(
-        page.addPreloadScript(replayGuardPreload(guard)),
-        BIDI_SETUP_TIMEOUT_MS,
-        undefined
-      )
-      if (id !== undefined) {
-        this.#guards.push({ page, id })
-      }
-    } catch (err) {
-      log(
-        'warn',
-        `replay: the page cannot refuse requests the recording does not have (${errorMessage(err)}); they reach the server`
-      )
-    }
-  }
-
   /** Notes requests the replay kept from the server, as a drain or the intercept reports them. */
   noteBlocked(requests: unknown): void {
     if (!Array.isArray(requests)) {
       return
     }
     for (const request of requests) {
-      if (typeof request === 'string' && this.#blocked.length < MAX_BLOCKED) {
+      if (
+        typeof request === 'string' &&
+        this.#blocked.length < REPLAY_MAX_BLOCKED
+      ) {
         this.#blocked.push(request)
       }
     }
@@ -443,7 +431,7 @@ export class NetworkReplaySession {
     return this.#blocked
   }
 
-  /** The ordered replay this process runs, once `prepareOrdered` found an order. */
+  /** The ordered replay this process runs, once `preparePages` found an order. */
   get ordered(): OrderedReplay | undefined {
     return this.#ordered
   }
@@ -462,32 +450,9 @@ export class NetworkReplaySession {
   /** Removes every intercept this process added, so a browser session that outlives it (a kept session) serves the next run from the server. */
   async stop(log: CaptureCallLog): Promise<void> {
     await this.#ordered?.stop()
-    await Promise.all(
-      this.#guards
-        .splice(0)
-        .map(({ page, id }) =>
-          withTimeout(
-            page.removePreloadScript(id),
-            BIDI_SETUP_TIMEOUT_MS,
-            undefined
-          ).catch((err) =>
-            log(
-              'info',
-              `replay: guard preload ${id} not removed (${errorMessage(err)})`
-            )
-          )
-        )
-    )
+    await this.#guards.removeAll(log)
     if (this.#blocked.length > 0) {
-      const shown = this.#blocked.slice(0, 10).join(', ')
-      const more =
-        this.#blocked.length > 10
-          ? ` and ${this.#blocked.length - 10} more`
-          : ''
-      log(
-        'info',
-        `replay: blocked ${this.#blocked.length} request(s) the recording does not have: ${shown}${more}`
-      )
+      log('info', replayBlockedNote(this.#blocked))
     }
     const intercepts = this.#intercepts.splice(0)
     await Promise.all(
@@ -521,14 +486,15 @@ export function startNetworkReplay(
   return processReplay.start(transportOf, log, testRunning, pageLoads, replayed)
 }
 
-/** In a replayed rerun of a run that recorded its order: readies the session's pages to replay in it (see
- *  `NetworkReplaySession.prepareOrdered`). Before the collector's preload, so the replay's runs ahead of it. */
-export function prepareOrderedReplay(
+/** In a replayed rerun: guards the session's pages against requests the recording does not have and, when it
+ *  recorded its order, readies them to replay in it (see `NetworkReplaySession.preparePages`). Before the collector's
+ *  preload, so the replay's run ahead of it. A no-op outside a replay. */
+export function prepareReplayPages(
   page: OrderPage,
   log: CaptureCallLog,
   report?: OrderedReplayOptions['report']
 ): Promise<OrderedReplay | undefined> {
-  return processReplay.prepareOrdered(page, log, report)
+  return processReplay.preparePages(page, log, report)
 }
 
 /** The process's ordered replay, when one is running. */

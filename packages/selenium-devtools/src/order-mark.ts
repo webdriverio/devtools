@@ -10,7 +10,7 @@ import {
   marksCommand,
   orderedReplay,
   placeCommand,
-  prepareOrderedReplay,
+  prepareReplayPages,
   readOrderMark,
   recordsOrder,
   seleniumOrderPage
@@ -198,9 +198,10 @@ export function readPageOrder(
   )
 }
 
-/** Before the collector's preload, whose replay mode reads the switch this sets at document start: readies a replayed
- *  rerun of a run that recorded its order to replay in it. A no-op for any other run. */
-export async function prepareOrderedSession(
+/** Before the collector's preload, which reads what this sets at document start, in a replayed rerun: guards the
+ *  session's pages against requests the recording does not have and, when the run recorded its order, readies them to
+ *  replay in it. A no-op outside a replay. */
+export async function prepareReplaySession(
   capturer: SessionCapturer | undefined,
   driver: SeleniumDriverLike,
   mode: DevToolsMode | undefined
@@ -212,7 +213,7 @@ export async function prepareOrderedSession(
   if (!exec) {
     return
   }
-  await prepareOrderedReplay(
+  await prepareReplayPages(
     seleniumOrderPage(driver, (script, args) => exec(script, ...args)),
     (level, message) => log[level](message)
   )

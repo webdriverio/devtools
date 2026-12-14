@@ -10,7 +10,7 @@ import {
   orderedReplay,
   PAGE_SCRIPT_COMMANDS,
   placeCommand,
-  prepareOrderedReplay,
+  prepareReplayPages,
   readOrderMark,
   recordsOrder,
   seleniumOrderPage
@@ -44,16 +44,17 @@ function releasesWhileWaiting(cmd: PendingCommand): boolean {
   )
 }
 
-/** Before the collector's preload, whose replay mode reads the switch this sets at document start: readies a replayed
- *  rerun of a run that recorded its order to replay in it. A no-op for any other run. */
-export async function prepareOrderedSession(
+/** Before the collector's preload, which reads what this sets at document start, in a replayed rerun: guards the
+ *  session's pages against requests the recording does not have and, when the run recorded its order, readies them to
+ *  replay in it. A no-op outside a replay. */
+export async function prepareReplaySession(
   browser: NightwatchBrowser
 ): Promise<void> {
   const driver = (browser as { driver?: unknown }).driver
   if (!driver) {
     return
   }
-  await prepareOrderedReplay(
+  await prepareReplayPages(
     seleniumOrderPage(driver, (script, args) =>
       webdriverExecute(browser, script, args)
     ),

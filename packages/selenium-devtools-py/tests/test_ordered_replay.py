@@ -246,7 +246,7 @@ class HoldAtTheInterceptTest(unittest.TestCase):
         self.run_script = mock.Mock(side_effect=lambda script, step: {"seen": step["step"] != "expect", "settled": True, "doc": 1000})
         self.stats = {}
         with mock.patch.object(network_replay, "fetch_replay_recording", return_value={"responses": [RESPONSE], "order": ORDER}):
-            self.ordered = network_replay.prepare_ordered(self.driver, self.run_script)
+            self.ordered = network_replay.prepare_pages(self.driver, self.run_script)
             network_replay.arm(self.driver, self.stats, test_running=True, ordered=self.ordered)
 
     @staticmethod
@@ -322,9 +322,9 @@ class PrepareIsolatedTest(unittest.TestCase):
     def test_an_order_the_replay_cannot_read_leaves_the_responses_served(self):
         from selenium_devtools import instrumentation
 
-        with mock.patch.object(network_replay, "prepare_ordered", side_effect=KeyError("seq")), \
+        with mock.patch.object(network_replay, "prepare_pages", side_effect=KeyError("seq")), \
                 self.assertLogs("selenium_devtools", level="WARNING") as logs:
-            instrumentation._prepare_ordered_replay(mock.Mock())
+            instrumentation._prepare_replay_pages(mock.Mock())
         self.assertIn("responses are replayed without their order", logs.output[0])
 
 

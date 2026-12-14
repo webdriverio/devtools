@@ -273,9 +273,9 @@ class BlockUnrecordedTest(unittest.TestCase):
         driver = mock.Mock()
         driver.script.pin.return_value = "guard-1"
         with mock.patch.object(network_replay, "fetch_replay_recording", return_value=recording):
-            self.assertIsNone(network_replay.prepare_ordered(driver, mock.Mock()))
+            self.assertIsNone(network_replay.prepare_pages(driver, mock.Mock()))
         driver.script.pin.assert_called_once_with(
-            network_replay.replay_guard_preload(["POST https://site.test/login", f"GET {URL}"])
+            network_replay.replay_guard_preload({"paths": ["POST https://site.test/login", f"GET {URL}"]})
         )
         network_replay.note_blocked(["GET https://site.test/extra", 42])
         self.assertEqual(network_replay.blocked_requests(), ["GET https://site.test/extra"])

@@ -1,4 +1,4 @@
-import { type ReplayResponse } from '@wdio/devtools-shared'
+import { replayUrlParts, type ReplayResponse } from '@wdio/devtools-shared'
 
 import { networkRowId } from './network-row-id.js'
 
@@ -45,28 +45,19 @@ const PATTERN_SPECIALS = /[\\*(){}]/g
 
 const escapePattern = (text: string) => text.replace(PATTERN_SPECIALS, '\\$&')
 
-/** The pattern that holds `url`: by its path, so a request whose query changes each run is held too, unless `exact`. */
+/** The pattern that holds `url`: by its scheme, host, port and path (`replayUrlParts`, as `replayPathKey` reads
+ *  them), so a request whose query changes each run is held too, unless `exact`. */
 function patternOf(url: string, exact: boolean): InterceptUrlPattern {
-  let parsed: URL | undefined
-  try {
-    parsed = new URL(url)
-  } catch {
-    parsed = undefined
-  }
-  if (
-    exact ||
-    !parsed ||
-    !['http:', 'https:'].includes(parsed.protocol) ||
-    parsed.hostname.startsWith('[')
-  ) {
+  const parts = exact ? undefined : replayUrlParts(url)
+  if (!parts) {
     return { type: 'string', pattern: escapePattern(url) }
   }
   return {
     type: 'pattern',
-    protocol: parsed.protocol.slice(0, -1),
-    hostname: escapePattern(parsed.hostname),
-    ...(parsed.port ? { port: parsed.port } : {}),
-    pathname: escapePattern(parsed.pathname)
+    protocol: parts.scheme,
+    hostname: escapePattern(parts.host),
+    ...(parts.port ? { port: parts.port } : {}),
+    pathname: escapePattern(parts.pathname)
   }
 }
 

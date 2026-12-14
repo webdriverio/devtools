@@ -1,13 +1,12 @@
 import {
   REPLAY_GUARD_GLOBAL,
+  REPLAY_MAX_BLOCKED,
   replayPathKey,
+  replayRequestLabel,
   type ReplayGuard
 } from '@wdio/devtools-shared'
 
 import { ownSetTimeout } from '../own-clock.js'
-
-/** Refused requests one drain carries at most; a page stuck retrying one is listed by its first tries. */
-const MAX_BLOCKED = 200
 
 function absoluteUrl(url: string): string {
   try {
@@ -24,6 +23,7 @@ export class PageReplayGuard {
   #blocked: string[] = []
 
   refuses(method: string, url: string): boolean {
+    // The guard is a global the replay's preload sets, which the window's own type does not declare.
     const guard = (window as unknown as Record<string, unknown>)[
       REPLAY_GUARD_GLOBAL
     ] as ReplayGuard | undefined
@@ -37,8 +37,8 @@ export class PageReplayGuard {
     if (this.#known.paths.has(replayPathKey(method, absolute))) {
       return false
     }
-    if (this.#blocked.length < MAX_BLOCKED) {
-      this.#blocked.push(`${method.toUpperCase()} ${absolute}`)
+    if (this.#blocked.length < REPLAY_MAX_BLOCKED) {
+      this.#blocked.push(replayRequestLabel(method, absolute))
     }
     return true
   }

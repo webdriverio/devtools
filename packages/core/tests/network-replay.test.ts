@@ -620,7 +620,7 @@ describe('NetworkReplaySession', () => {
     }
     try {
       const session = new NetworkReplaySession()
-      const ordered = await session.prepareOrdered(page, log)
+      const ordered = await session.preparePages(page, log)
       expect(ordered).toBeDefined()
       expect(session.ordered).toBe(ordered)
       await session.stop(log)
@@ -628,7 +628,7 @@ describe('NetworkReplaySession', () => {
 
       fetchSpy.mockResolvedValue(Response.json(recording))
       const unordered = new NetworkReplaySession()
-      expect(await unordered.prepareOrdered(page, log)).toBeUndefined()
+      expect(await unordered.preparePages(page, log)).toBeUndefined()
       expect(unordered.ordered).toBeUndefined()
 
       fetchSpy.mockResolvedValue(Response.json({ ...recording, order }))
@@ -636,7 +636,7 @@ describe('NetworkReplaySession', () => {
       page.addPreloadScript
         .mockRejectedValueOnce(new Error('no BiDi'))
         .mockRejectedValueOnce(new Error('no BiDi'))
-      expect(await refused.prepareOrdered(page, log)).toBeUndefined()
+      expect(await refused.preparePages(page, log)).toBeUndefined()
       expect(refused.ordered).toBeUndefined()
     } finally {
       fetchSpy.mockRestore()
@@ -664,7 +664,7 @@ describe('NetworkReplaySession', () => {
     }
     try {
       const session = new NetworkReplaySession()
-      expect(await session.prepareOrdered(page, log)).toBeUndefined()
+      expect(await session.preparePages(page, log)).toBeUndefined()
       expect(page.addPreloadScript).toHaveBeenCalledWith(
         replayGuardPreload({
           paths: ['POST https://site.test/login', `GET ${URL_USER}`]

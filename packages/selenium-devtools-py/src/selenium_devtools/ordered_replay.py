@@ -18,10 +18,10 @@ import math
 import threading
 import time
 from typing import Any, Callable, Dict, List, NamedTuple, Optional, Protocol, Set, Tuple, Union
-from urllib.parse import urlsplit
 
 from ._contract import ORDER_REPLAY_SETTLE_S, REPLAY_ORDER_GLOBAL
 from .constants import INPUT_COMMANDS, LOGGER_NAME
+from .replay_guard import replay_request_key, without_fragment  # noqa: F401, also read from here by older imports
 
 _log = logging.getLogger(LOGGER_NAME)
 
@@ -38,34 +38,6 @@ COMMAND_LOOKAHEAD = 5
 def order_replay_preload() -> str:
     """The preload an ordered replay registers before the collector's; byte for byte shared ``orderReplayPreload``."""
     return f"() => {{ if (window === window.top) {{ window.{REPLAY_ORDER_GLOBAL} = true }} }}"
-
-
-def without_fragment(url: str) -> str:
-    """A URL as a browser sends it: without its fragment."""
-    return url.split("#")[0]
-
-
-def replay_request_key(method: str, url: str) -> str:
-    """A request's identity in a replay; mirrors core ``replayRequestKey``."""
-    return f"{method.upper()} {without_fragment(url)}"
-
-
-_DEFAULT_PORTS = {"http": 80, "https": 443}
-
-
-def replay_path_key(method: str, url: str) -> str:
-    """A request's method, origin and path, without its query or fragment, which a replay matches a request whose query
-    changes each run by; any other scheme keeps its whole URL. Mirrors shared ``replayPathKey``."""
-    upper = method.upper()
-    try:
-        parts = urlsplit(url)
-        port = parts.port
-    except ValueError:
-        return f"{upper} {without_fragment(url)}"
-    if parts.scheme in _DEFAULT_PORTS and parts.hostname and ":" not in parts.hostname:
-        host = parts.hostname if port in (None, _DEFAULT_PORTS[parts.scheme]) else f"{parts.hostname}:{port}"
-        return f"{upper} {parts.scheme}://{host}{parts.path or '/'}"
-    return f"{upper} {without_fragment(url)}"
 
 
 def _place(event: Dict[str, Any]) -> Tuple[float, float]:

@@ -45,7 +45,7 @@ import { TestReporter } from './reporter.js'
 import { TestManager } from './helpers/testManager.js'
 import { SuiteManager } from './helpers/suiteManager.js'
 import { BrowserProxy } from './helpers/browserProxy.js'
-import { prepareOrderedSession } from './helpers/order-mark.js'
+import { prepareReplaySession } from './helpers/order-mark.js'
 import type { ScreencastRecorder } from './screencast.js'
 import {
   rotateScreencastForSession,
@@ -287,8 +287,8 @@ async function tryRegisterPreload(
   if (!driver) {
     return
   }
-  // Ahead of the collector's preload, which reads the replay's switch at document start.
-  await prepareOrderedSession(browser)
+  // Ahead of the collector's preload, which reads the replay's guard and switch at document start.
+  await prepareReplaySession(browser)
   ctx.sessionCapturer.preloadRegistered = await registerCollectorPreload(
     driver,
     (level, message) => log[level](message),

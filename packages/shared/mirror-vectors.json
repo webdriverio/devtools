@@ -1782,8 +1782,8 @@
     },
     "replayBidiParams": {
       "mirrors": {
-        "ts": "core/network-replay-bidi.ts addInterceptParams, provideResponseParams, blockedRequestOf",
-        "py": "replay_bidi.py add_intercept_params, provide_response_params, blocked_request_of"
+        "ts": "core/network-replay-bidi.ts addInterceptParams, provideResponseParams, blockedRequestOf; core/network-replay.ts interceptParams",
+        "py": "replay_bidi.py add_intercept_params, provide_response_params, blocked_request_of; network_replay.py intercept_params"
       },
       "notes": "The BiDi parameters a replayed rerun sends and reads. fn names the function; for provideResponseParams, input is {request, response}. A pattern backslash-escapes \\, *, (, ), { and } because BiDi's string pattern unescapes \\ and refuses the others unescaped. A held request's rowId is the network row it lands on (networkRowId of its request and redirectCount): an answer from the recording notes it, so that row is marked replayed.",
       "cases": [
@@ -1796,7 +1796,10 @@
         {"name": "a held request with no method reads as GET", "fn": "blockedRequestOf", "input": {"isBlocked": true, "request": {"request": "r1", "method": "", "url": "https://site.test/api/user"}}, "expect": {"request": "r1", "method": "GET", "url": "https://site.test/api/user", "intercepts": [], "rowId": "r1"}},
         {"name": "a request no intercept holds", "fn": "blockedRequestOf", "input": {"isBlocked": false, "request": {"request": "r1", "method": "GET", "url": "https://site.test/api/user"}}, "expect": null},
         {"name": "an event without a request id", "fn": "blockedRequestOf", "input": {"isBlocked": true, "request": {}}, "expect": null},
-        {"name":"intercept params hold a URL by its path, and a listed one whole","fn":"addInterceptParamsByPath","input":{"urls":["https://api.test/poll?t=1","https://api.test/poll?t=2","http://127.0.0.1:4570/user","https://api.test/x(1)","https://api.test/"],"whole":["https://api.test/"]},"expect":{"phases":["beforeRequestSent"],"urlPatterns":[{"type":"pattern","protocol":"https","hostname":"api.test","pathname":"/poll"},{"type":"pattern","protocol":"http","hostname":"127.0.0.1","port":"4570","pathname":"/user"},{"type":"pattern","protocol":"https","hostname":"api.test","pathname":"/x\\(1\\)"},{"type":"string","pattern":"https://api.test/"}]}}
+        {"name":"intercept params hold a URL by its path, and a listed one whole","fn":"addInterceptParamsByPath","input":{"urls":["https://api.test/poll?t=1","https://api.test/poll?t=2","http://127.0.0.1:4570/user","https://api.test/x(1)","https://api.test/"],"whole":["https://api.test/"]},"expect":{"phases":["beforeRequestSent"],"urlPatterns":[{"type":"pattern","protocol":"https","hostname":"api.test","pathname":"/poll"},{"type":"pattern","protocol":"http","hostname":"127.0.0.1","port":"4570","pathname":"/user"},{"type":"pattern","protocol":"https","hostname":"api.test","pathname":"/x\\(1\\)"},{"type":"string","pattern":"https://api.test/"}]}},
+        {"name":"a session that holds no page load holds a page load and a path it shares whole","fn":"interceptParams","input":{"responses":[{"method":"GET","url":"https://site.test/?a=1","occurrence":0,"status":200,"headers":{},"body":"<p/>","pageLoad":true},{"method":"GET","url":"https://site.test/api?x=1","occurrence":0,"status":200,"headers":{},"body":"{}"},{"method":"GET","url":"https://site.test/?b=2","occurrence":0,"status":200,"headers":{},"body":"{}"}],"urls":["https://site.test/?a=1","https://site.test/api?x=1","https://site.test/?b=2"],"pageLoads":false},"expect":{"phases":["beforeRequestSent"],"urlPatterns":[{"type":"string","pattern":"https://site.test/?a=1"},{"type":"pattern","protocol":"https","hostname":"site.test","pathname":"/api"},{"type":"string","pattern":"https://site.test/?b=2"}]}},
+        {"name":"a session that holds page loads holds only the page load whole","fn":"interceptParams","input":{"responses":[{"method":"GET","url":"https://site.test/?a=1","occurrence":0,"status":200,"headers":{},"body":"<p/>","pageLoad":true},{"method":"GET","url":"https://site.test/api?x=1","occurrence":0,"status":200,"headers":{},"body":"{}"},{"method":"GET","url":"https://site.test/?b=2","occurrence":0,"status":200,"headers":{},"body":"{}"}],"urls":["https://site.test/?a=1","https://site.test/api?x=1","https://site.test/?b=2"],"pageLoads":true},"expect":{"phases":["beforeRequestSent"],"urlPatterns":[{"type":"string","pattern":"https://site.test/?a=1"},{"type":"pattern","protocol":"https","hostname":"site.test","pathname":"/api"},{"type":"pattern","protocol":"https","hostname":"site.test","pathname":"/"}]}},
+        {"name":"an IPv6 host is held by its bracketed host","fn":"addInterceptParamsByPath","input":{"urls":["http://[::1]:8080/a?b=1"],"whole":[]},"expect":{"phases":["beforeRequestSent"],"urlPatterns":[{"type":"pattern","protocol":"http","hostname":"[::1]","port":"8080","pathname":"/a"}]}}
       ]
     },
     "networkRowId": {
@@ -3568,11 +3571,8 @@
       ]
     },
     "replayGuard": {
-      "mirrors": {
-        "ts": "shared/replay-guard.ts replayPathKey, replayGuardPreload",
-        "py": "ordered_replay.py replay_path_key; replay_bidi.py replay_guard_preload"
-      },
-      "notes": "A replay's page guard. replayPathKey is a request's method (upper-cased), origin and path, without query or fragment; any other scheme keeps its whole URL less the fragment. replayGuardPreload is the preload that hands the top frame its guard: the recorded paths, as JSON.",
+      "mirrors": {"ts":"shared/replay-guard.ts replayPathKey, replayGuardOf, replayGuardPreload","py":"replay_guard.py replay_path_key, replay_guard_of, replay_guard_preload"},
+      "notes": "A replay's page guard. replayPathKey is a request's method (upper-cased), origin and path as a browser serializes them (host lower-cased, an IPv6 host bracketed, a default port dropped, dot segments resolved, unsafe characters percent-encoded, a backslash read as a slash), without query or fragment; any other scheme keeps its whole URL less the fragment. replayGuardOf lists every recorded request's path once, from requests when the recording has the list (an empty list is a recording that made none) and from responses when it has none. replayGuardPreload is the preload that hands the top frame its guard, as JSON.",
       "cases": [
         {
           "name": "a path key drops the query and fragment",
@@ -3629,7 +3629,14 @@
             ]
           },
           "expect": "() => { if (window === window.top) { window.__wdioReplayGuard = {\"paths\":[\"GET https://site.test/user\",\"POST https://site.test/login\"]} } }"
-        }
+        },
+        {"name":"an IPv6 host keeps its brackets and loses the query","fn":"replayPathKey","input":["GET","http://[::1]:8080/a?b=1"],"expect":"GET http://[::1]:8080/a"},
+        {"name":"dot segments resolve and a space is percent-encoded","fn":"replayPathKey","input":["GET","https://Site.Test:443/a/./b/../c d?x"],"expect":"GET https://site.test/a/c%20d"},
+        {"name":"a backslash in an http path is a slash","fn":"replayPathKey","input":["GET","http://a.test/x\\y?q"],"expect":"GET http://a.test/x/y"},
+        {"name":"a string that is no URL is kept whole","fn":"replayPathKey","input":["GET","not a url"],"expect":"GET not a url"},
+        {"name":"the guard lists each recorded path once, hooks included","fn":"replayGuardOf","input":{"responses":[],"requests":[{"method":"GET","url":"https://a.test/api?x=1"},{"method":"GET","url":"https://a.test/api?x=2"},{"method":"POST","url":"https://a.test/login","beforeTest":true}]},"expect":{"paths":["GET https://a.test/api","POST https://a.test/login"]}},
+        {"name":"without a request list the responses stand for it","fn":"replayGuardOf","input":{"responses":[{"method":"GET","url":"https://a.test/r?x","occurrence":0,"status":200,"headers":{},"body":"{}"}]},"expect":{"paths":["GET https://a.test/r"]}},
+        {"name":"an empty request list is a recording that made none","fn":"replayGuardOf","input":{"responses":[{"method":"GET","url":"https://a.test/r","occurrence":0,"status":200,"headers":{},"body":"{}"}],"requests":[]},"expect":{"paths":[]}}
       ]
     }
   }

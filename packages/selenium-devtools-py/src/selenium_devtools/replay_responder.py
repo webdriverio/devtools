@@ -5,7 +5,7 @@ from __future__ import annotations
 import threading
 from typing import Any, Dict, List, Optional
 
-from .ordered_replay import replay_path_key, replay_request_key, without_fragment
+from .replay_guard import replay_path_key, replay_request_key, without_fragment
 
 
 def _calls_of(responses: List[Dict[str, Any]]) -> List[Dict[str, Any]]:

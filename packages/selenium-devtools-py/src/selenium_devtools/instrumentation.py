@@ -995,11 +995,12 @@ def _order_end(driver: Any, command: str, poll: Any, entry: Optional[dict]) -> O
     )
 
 
-def _prepare_ordered_replay(driver: Any) -> Optional[Any]:
-    """The ordered replay this driver's session replays in, or None. A recorded order the replay cannot follow loses
-    only its order: the responses are still served without it."""
+def _prepare_replay_pages(driver: Any) -> Optional[Any]:
+    """In a replayed rerun: guards this driver's pages against requests the recording does not have, and returns the
+    ordered replay its session replays in, or None. A recorded order the replay cannot follow loses only its order: the
+    responses are still served without it."""
     try:
-        return network_replay.prepare_ordered(driver, _guarded_execute_script(driver))
+        return network_replay.prepare_pages(driver, _guarded_execute_script(driver))
     except Exception as exc:  # noqa: BLE001, capture must never break the test
         _log.warning("ordered replay: could not prepare it (%s); responses are replayed without their order", exc)
         return None
@@ -1091,8 +1092,8 @@ def _ensure_session_setup(driver: Any, capturer: SessionCapturer) -> Optional[di
         if bidi.attach(driver, capturer, entry["network"]):
             _log.info("BiDi attached — capturing console + network")
         if entry["network"].get("attached"):
-            # Before the intercept and the collector's preload: a run that recorded its order replays in it.
-            ordered = _prepare_ordered_replay(driver)
+            # Before the intercept and the collector's preload: a replay guards the pages and follows a recorded order.
+            ordered = _prepare_replay_pages(driver)
             # Held requests are answered by the network handler; a plain script counts from here, pytest from its test start.
             network_replay.arm(driver, entry["network"], test_running=not _external_suites, ordered=ordered)
     except Exception as exc:  # noqa: BLE001 — capture must never break the test

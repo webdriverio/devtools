@@ -27,12 +27,17 @@ from .ordered_replay import (
     is_order_replay_result,
     replays_in_order,
 )
+from ._contract import REPLAY_MAX_BLOCKED
 from .replay_bidi import (  # noqa: F401, the module's public names, as core's network-replay re-exports them
     add_intercept_params,
     blocked_request_of,
     provide_response_params,
+)
+from .replay_guard import (  # noqa: F401, replay_guard_of and replay_guard_preload are public names here too
+    replay_blocked_note,
     replay_guard_of,
     replay_guard_preload,
+    replay_request_label,
 )
 from .replay_responder import ReplayResponder  # noqa: F401, re-exported as core's network-replay does
 
@@ -128,7 +133,7 @@ def _held_or_now(
     call the recording does not have is failed and noted, unless it loads a page. Returns what answers it now, for the
     caller to run outside the lock (no browser call is made under it), or None once it waits for its turn."""
     if match["kind"] == "unrecorded" and not blocked.get("navigation"):
-        note_blocked([f"{blocked['method']} {blocked['url']}"])
+        note_blocked([replay_request_label(blocked["method"], blocked["url"])])
         return lambda: _fail(replay, blocked)
     response = match.get("response")
     # The scheduler knows each call by the recorded URL it stands for, as the recording numbered it.
@@ -233,14 +238,16 @@ class _ProcessReplay:
 _process = _ProcessReplay()
 
 
-def prepare_ordered(driver: Any, run_script: Callable[..., Any]) -> Optional[OrderedReplay]:
-    """In a replayed rerun of a run that recorded its order: switches this session's pages to replay mode, so ``arm``
-    holds the requests the recording answered until their turn. Before the collector's preload, so the replay's runs
-    ahead of it; mirrors core ``NetworkReplaySession.prepareOrdered``."""
+def prepare_pages(driver: Any, run_script: Callable[..., Any]) -> Optional[OrderedReplay]:
+    """In a replayed rerun: guards this session's pages against requests the recording does not have and, when it
+    recorded its order, switches them to replay mode, so ``arm`` holds the requests the recording answered until their
+    turn. Before the collector's preload, so the replay's run ahead of it; a no-op outside a replay. Mirrors core
+    ``NetworkReplaySession.preparePages``."""
     recording = _process.recording()
-    if recording:
-        _guard(driver, run_script, recording)
-    order = recording.get("order") if recording else None
+    if not recording:
+        return None
+    _guard(driver, run_script, recording)
+    order = recording.get("order")
     if not order:
         return None
     with _process.lock:
@@ -263,20 +270,15 @@ def prepare_ordered(driver: Any, run_script: Callable[..., Any]) -> Optional[Ord
 def _guard(driver: Any, run_script: Callable[..., Any], recording: Dict[str, Any]) -> None:
     """Tells this session's pages which requests the recording made, so the page refuses any other fetch or XHR before
     it leaves (a ChromeDriver session cannot hold every request at the intercept to decide). Mirrors core
-    ``NetworkReplaySession`` ``#guard``."""
+    ``ReplayPageGuards.add``; a preload that registers after its ceiling is removed by ``add_preload_script``."""
     page = _DriverOrderPage(driver, run_script)
-    paths = replay_guard_of(recording.get("requests") or recording["responses"])
     try:
-        script_id = page.add_preload_script(replay_guard_preload(paths))
+        script_id = page.add_preload_script(replay_guard_preload(replay_guard_of(recording)))
     except Exception as exc:  # noqa: BLE001, the run still replays; the page just cannot refuse requests
         _log.warning("replay: the page cannot refuse requests the recording does not have (%s); they reach the server", exc)
         return
     with _process.lock:
         _process.guards.append((page, script_id))
-
-
-# A page stuck retrying one request is listed by its first tries.
-_MAX_BLOCKED = 200
 
 
 def note_blocked(requests: Any) -> None:
@@ -285,7 +287,7 @@ def note_blocked(requests: Any) -> None:
         return
     with _process.lock:
         for request in requests:
-            if isinstance(request, str) and len(_process.blocked) < _MAX_BLOCKED:
+            if isinstance(request, str) and len(_process.blocked) < REPLAY_MAX_BLOCKED:
                 _process.blocked.append(request)
 
 
@@ -330,9 +332,16 @@ def stop() -> None:
         except Exception as exc:  # noqa: BLE001, a session that has gone needs nothing more
             _log.info("replay: guard preload %s not removed (%s)", script_id, exc)
     if blocked:
-        shown = ", ".join(blocked[:10])
-        more = f" and {len(blocked) - 10} more" if len(blocked) > 10 else ""
-        _log.info("replay: blocked %d request(s) the recording does not have: %s%s", len(blocked), shown, more)
+        _log.info("%s", replay_blocked_note(blocked))
+
+
+def intercept_params(responder: ReplayResponder, urls: List[str], page_loads: bool) -> Dict[str, Any]:
+    """Holds each URL by its path; a page load is held whole, and in a session that holds none a path it shares is too,
+    so no page load is held there. Mirrors core ``interceptParams``."""
+    return add_intercept_params(
+        urls,
+        lambda url: responder.is_page_load(url) or (not page_loads and responder.shares_path_with_page_load(url)),
+    )
 
 
 def _release(network: Any, blocked: Dict[str, Any]) -> None:
@@ -363,10 +372,6 @@ def arm(driver: Any, stats: Dict[str, Any], test_running: bool, ordered: Optiona
     if not urls:
         _log.info("replay: the preserved run recorded no responses to serve")
         return False
-    # A page load is held whole, and in a session that holds none a path it shares is too, so no page load is held.
-    def exact(url: str) -> bool:
-        return responder.is_page_load(url) or (not page_loads and responder.shares_path_with_page_load(url))
-
     network = driver.network
     # Set before the intercept exists, so a request held before its id is known waits in `early`.
     replay: Dict[str, Any] = {
@@ -401,7 +406,7 @@ def arm(driver: Any, stats: Dict[str, Any], test_running: bool, ordered: Optiona
     try:
         result = call_with_timeout(
             driver,
-            lambda _cancelled: _execute(network, "network.addIntercept", add_intercept_params(urls, exact)),
+            lambda _cancelled: _execute(network, "network.addIntercept", intercept_params(responder, urls, page_loads)),
             BIDI_SETUP_TIMEOUT_S,
             None,
             "network.addIntercept",

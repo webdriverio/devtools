@@ -381,9 +381,14 @@ export const FEATURES = [
     name: 'Replay keeps fetch and XHR requests the recording does not have from the server',
     tables: ['readme-dashboard', 'cross-framework'],
     cells: {
-      'devtools-service': covered(`${WDIO}network-replay.test.ts`),
-      'selenium-devtools': covered(`${SELENIUM}network-replay.test.ts`),
-      'nightwatch-devtools': covered(`${NIGHTWATCH}sessionRearm.test.ts`),
+      // The intercept's matching and failing (core, Selenium's transport included) serve every JS adapter alike.
+      'devtools-service': covered('packages/core/tests/network-replay.test.ts'),
+      'selenium-devtools': covered(
+        'packages/core/tests/network-replay.test.ts'
+      ),
+      'nightwatch-devtools': covered(
+        'packages/core/tests/network-replay.test.ts'
+      ),
       'selenium-devtools-py': covered(`${PYTHON}test_network_replay.py`)
     }
   },

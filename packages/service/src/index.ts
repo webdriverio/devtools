@@ -115,7 +115,7 @@ import {
   type CommandFrame
 } from './command-stack.js'
 import { readOrderMark } from './order-mark.js'
-import { OrderedReplayHooks, prepareOrderedSession } from './ordered-replay.js'
+import { OrderedReplayHooks, prepareReplaySession } from './ordered-replay.js'
 
 export * from './types.js'
 export const launcher = DevToolsAppLauncher
@@ -1353,7 +1353,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     if (this.#browser && observesPage(this.#options.mode)) {
       const browser = this.#browser
       await runAsServiceWork(() =>
-        prepareOrderedSession(browser, this.#reportStrict)
+        prepareReplaySession(browser, this.#reportStrict)
       )
     }
     await this.#ensureInjected('reloadSession')
@@ -1401,9 +1401,9 @@ export default class DevToolsHookService implements Services.ServiceInstance {
       )
     }
 
-    // Ahead of the collector's preload, whose recorder reads the replay's switch at document start.
+    // Ahead of the collector's preload, which reads the replay's guard and switch at document start.
     await runAsServiceWork(() =>
-      prepareOrderedSession(browser, this.#reportStrict)
+      prepareReplaySession(browser, this.#reportStrict)
     )
     await this.#sessionCapturer.injectScript(getBrowserObject(browser))
     log.info('✓ Devtools preload script active')

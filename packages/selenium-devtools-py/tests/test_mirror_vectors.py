@@ -37,6 +37,7 @@ from selenium_devtools import (
     page_resources,
     performance,
     read_value_locators,
+    replay_guard,
     run_id,
     secret_redaction,
     wait_tracking,
@@ -603,6 +604,9 @@ class TestReplayBidiParams(unittest.TestCase):
             with self.subTest(case["name"]):
                 if case["fn"] == "addInterceptParams":
                     got = network_replay.add_intercept_params(case["input"])
+                elif case["fn"] == "interceptParams":
+                    responder = network_replay.ReplayResponder(case["input"]["responses"])
+                    got = network_replay.intercept_params(responder, case["input"]["urls"], case["input"]["pageLoads"])
                 elif case["fn"] == "addInterceptParamsByPath":
                     whole = case["input"]["whole"]
                     got = network_replay.add_intercept_params(case["input"]["urls"], lambda url: url in whole)
@@ -618,9 +622,11 @@ class TestReplayGuard(unittest.TestCase):
         for case in _cases("replayGuard"):
             with self.subTest(case["name"]):
                 if case["fn"] == "replayPathKey":
-                    got = ordered_replay.replay_path_key(*case["input"])
+                    got = replay_guard.replay_path_key(*case["input"])
+                elif case["fn"] == "replayGuardOf":
+                    got = replay_guard.replay_guard_of(case["input"])
                 else:
-                    got = network_replay.replay_guard_preload(case["input"]["paths"])
+                    got = replay_guard.replay_guard_preload(case["input"])
                 self.assertEqual(got, case["expect"])
 
 

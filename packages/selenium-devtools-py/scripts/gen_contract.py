@@ -56,15 +56,17 @@ REQUIRED_DATA_SCOPES = {
     "SCOPE_ORDER_EVENTS": "orderEvents",
 }
 
-# Ordered recording and replay: the page globals, the page calls and the settle bound, held equal to shared's
-# (order-events.ts, and replay-guard.ts for the replay's page guard).
+# Ordered recording and replay: the page globals, the page calls and the settle bound, held equal to shared's.
 ORDER_STRING_CONSTANTS = (
     "RECORD_ORDER_GLOBAL",
     "REPLAY_ORDER_GLOBAL",
     "ORDER_MARK_EXPRESSION",
     "ORDER_REPLAY_EXPRESSION",
-    "REPLAY_GUARD_GLOBAL",
 )
+
+# A replay's page guard (shared/replay-guard.ts): its page global, and the blocked-request note's bounds.
+GUARD_STRING_CONSTANTS = ("REPLAY_GUARD_GLOBAL",)
+GUARD_NUMBER_CONSTANTS = ("REPLAY_MAX_BLOCKED", "REPLAY_BLOCKED_SHOWN")
 
 
 def _repo_root() -> Path:
@@ -370,12 +372,27 @@ def _order_constants(order_ts: str) -> dict[str, str]:
     for name in ORDER_STRING_CONSTANTS:
         m = re.search(rf"export const {name} =\s*'([^']*)'", order_ts)
         if not m:
-            raise SystemExit(f"could not find `{name}` in shared/order-events.ts or shared/replay-guard.ts")
+            raise SystemExit(f"could not find `{name}` in shared/order-events.ts")
         found[name] = m.group(1)
     settle = re.search(r"export const ORDER_REPLAY_SETTLE_MS = ([0-9_]+)", order_ts)
     if not settle:
         raise SystemExit("could not find `ORDER_REPLAY_SETTLE_MS` in shared/order-events.ts")
     found["ORDER_REPLAY_SETTLE_S"] = str(int(settle.group(1).replace("_", "")) / 1000)
+    return found
+
+
+def _guard_constants(guard_ts: str) -> dict[str, str]:
+    found: dict[str, str] = {}
+    for name in GUARD_STRING_CONSTANTS:
+        m = re.search(rf"export const {name} =\s*'([^']*)'", guard_ts)
+        if not m:
+            raise SystemExit(f"could not find `{name}` in shared/replay-guard.ts")
+        found[name] = json.dumps(m.group(1))
+    for name in GUARD_NUMBER_CONSTANTS:
+        m = re.search(rf"export const {name} = ([0-9_]+)", guard_ts)
+        if not m:
+            raise SystemExit(f"could not find `{name}` in shared/replay-guard.ts")
+        found[name] = str(int(m.group(1).replace("_", "")))
     return found
 
 
@@ -423,9 +440,8 @@ def main() -> int:
     runner_cwd_env = _runner_cwd_env(runner_ts)
     reuse_env = _reuse_env(runner_ts)
     action_commands = _action_commands(shared / "wire-schema.json")
-    order = _order_constants(
-        (shared / "src" / "order-events.ts").read_text() + (shared / "src" / "replay-guard.ts").read_text()
-    )
+    order = _order_constants((shared / "src" / "order-events.ts").read_text())
+    guard = _guard_constants((shared / "src" / "replay-guard.ts").read_text())
 
     # Drift-guard.
     missing = [v for v in REQUIRED_DATA_SCOPES.values() if v not in data_keys]
@@ -542,6 +558,8 @@ def main() -> int:
         "",
         *(f"{name} = {json.dumps(order[name])}" for name in ORDER_STRING_CONSTANTS),
         f"ORDER_REPLAY_SETTLE_S = {order['ORDER_REPLAY_SETTLE_S']}",
+        "",
+        *(f"{name} = {guard[name]}" for name in (*GUARD_STRING_CONSTANTS, *GUARD_NUMBER_CONSTANTS)),
         "",
     ]
     pkg = shared.parent / "selenium-devtools-py" / "src" / "selenium_devtools"
