@@ -5,7 +5,11 @@ import {
   TracerProvider,
   type SpanExporter
 } from '@opentelemetry/sdk-trace'
-import { SteppedExport, telemetryWith } from '../src/providers.js'
+import {
+  resourceAttributes,
+  SteppedExport,
+  telemetryWith
+} from '../src/providers.js'
 
 const RECORDS = 5000
 const SPAN_COUNT = 20_000
@@ -79,28 +83,21 @@ describe('telemetry wiring', () => {
     await expect(telemetry.flush()).rejects.toThrow('refused')
   })
 
-  it('a user-set resource attribute wins over the detected one', async () => {
-    const previous = process.env.OTEL_RESOURCE_ATTRIBUTES
-    process.env.OTEL_RESOURCE_ATTRIBUTES = 'vcs.ref.head.revision=from-user'
-    try {
-      const spans = new InMemorySpanExporter()
-      const telemetry = telemetryOver(spans, {
-        'vcs.ref.head.revision': 'from-ci',
-        'cicd.pipeline.name': 'ci'
-      })
-      telemetry.tracer.startSpan('s').end()
-      await telemetry.flush()
-      expect(spans.getFinishedSpans()[0].resource.attributes).toMatchObject({
-        'vcs.ref.head.revision': 'from-user',
-        'cicd.pipeline.name': 'ci'
-      })
-    } finally {
-      if (previous === undefined) {
-        delete process.env.OTEL_RESOURCE_ATTRIBUTES
-      } else {
-        process.env.OTEL_RESOURCE_ATTRIBUTES = previous
-      }
-    }
+  it('an env resource attribute wins over the detected one', async () => {
+    const spans = new InMemorySpanExporter()
+    const telemetry = telemetryOver(
+      spans,
+      resourceAttributes(
+        { 'vcs.ref.head.revision': 'from-ci', 'cicd.pipeline.name': 'ci' },
+        { OTEL_RESOURCE_ATTRIBUTES: 'vcs.ref.head.revision=from-user' }
+      )
+    )
+    telemetry.tracer.startSpan('s').end()
+    await telemetry.flush()
+    expect(spans.getFinishedSpans()[0].resource.attributes).toMatchObject({
+      'vcs.ref.head.revision': 'from-user',
+      'cicd.pipeline.name': 'ci'
+    })
   })
 })
 

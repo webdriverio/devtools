@@ -9,13 +9,15 @@ import {
   type SpanProcessor
 } from '@opentelemetry/sdk-trace'
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http'
-import {
-  detectResources,
-  envDetector,
-  resourceFromAttributes
-} from '@opentelemetry/resources'
+import { resourceFromAttributes } from '@opentelemetry/resources'
 import { TraceFlags, type Tracer } from '@opentelemetry/api'
 import { ciResourceAttributes } from './ci.js'
+import {
+  envResourceAttributes,
+  otlpTraceExporterOptions,
+  type Attributes,
+  type Env
+} from './env-config.js'
 import { PinnedIdGenerator } from './span-ids.js'
 
 const SCOPE_NAME = '@wdio/opentelemetry'
@@ -108,17 +110,25 @@ export interface Telemetry {
   oldestEndMs(): number | undefined
 }
 
+export function resourceAttributes(
+  ciAttributes: Attributes,
+  env: Env
+): Attributes {
+  return {
+    'service.name': DEFAULT_SERVICE_NAME,
+    ...ciAttributes,
+    ...envResourceAttributes(env)
+  }
+}
+
 // A TRACEPARENT recorded unsampled drops its spans unless the caller asks for everything.
 export function telemetryWith(
   spanProcessor: SpanProcessor,
   count: ExportCount,
-  ciAttributes: Record<string, string>,
+  attributes: Attributes,
   ignoreParentSampling: boolean
 ): Telemetry {
-  const resource = resourceFromAttributes({
-    'service.name': DEFAULT_SERVICE_NAME,
-    ...ciAttributes
-  }).merge(detectResources({ detectors: [envDetector] }))
+  const resource = resourceFromAttributes(attributes)
   const ids = new PinnedIdGenerator()
   const root = new AlwaysOnSampler()
   const tracerProvider = new TracerProvider({
@@ -146,15 +156,25 @@ export function createTelemetry(options: {
   ignoreParentSampling: boolean
   env: Record<string, string | undefined>
 }): Telemetry {
-  const ci = ciResourceAttributes(options.env)
+  const attributes = resourceAttributes(
+    ciResourceAttributes(options.env),
+    options.env
+  )
   if (options.dryRun) {
     return telemetryWith(
       new SimpleSpanProcessor({ exporter: new ConsoleSpanExporter() }),
       { pending: 0, exported: 0, oldestEndMs: undefined },
-      ci,
+      attributes,
       options.ignoreParentSampling
     )
   }
-  const processor = new SteppedExport(new OTLPTraceExporter())
-  return telemetryWith(processor, processor, ci, options.ignoreParentSampling)
+  const processor = new SteppedExport(
+    new OTLPTraceExporter(otlpTraceExporterOptions(options.env))
+  )
+  return telemetryWith(
+    processor,
+    processor,
+    attributes,
+    options.ignoreParentSampling
+  )
 }
