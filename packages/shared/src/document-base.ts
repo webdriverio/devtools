@@ -1,17 +1,6 @@
 // A captured document's own `<base href>`, read off its serialized tree, so the trace writer and the player resolve its URLs alike.
 
-interface VNodeLike {
-  type?: unknown
-  props?: { href?: unknown; children?: unknown }
-}
-
-function childrenOf(node: VNodeLike): unknown[] {
-  const children = node.props?.children
-  if (children === undefined || children === null) {
-    return []
-  }
-  return Array.isArray(children) ? children : [children]
-}
+import { childrenOf, type VNodeLike } from './vnode.js'
 
 /** The URL a document's relative URLs resolve against: its first http(s) `<base href>` outside `<body>`, else the document URL. */
 export function documentBaseUrl(

@@ -6,6 +6,7 @@ import {
 
 import { DUPLICATE_REQUEST_TOLERANCE_MS, ORIGINLESS_BASE } from './constants.js'
 import { bodyCarries } from './failure-value.js'
+import { answerOrderChanges, answerRanks } from './answer-order.js'
 import { hostOf, pageSiteOf, siteOf } from './network-origin.js'
 import type {
   CompareRun,
@@ -206,6 +207,14 @@ export function compareNetwork(
         ...origins(listA[i], listB[i], pageSite, failureValue)
       })
     }
+  }
+  // Every rank is shown, so a replay that kept the failed run's order still says what that order was.
+  for (const [comparison, rank] of answerRanks(out)) {
+    comparison.answerRank = rank
+  }
+  for (const [comparison, changes] of answerOrderChanges(out)) {
+    comparison.differences.push('answerOrder')
+    comparison.answerOrder = changes
   }
   return out.sort(
     (x, y) =>

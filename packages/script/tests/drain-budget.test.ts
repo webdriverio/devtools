@@ -148,3 +148,21 @@ describe('takeWithinBudget', () => {
     expect(sent.consoleLogs).toEqual([entry])
   })
 })
+
+describe('takeWithinBudget: order events', () => {
+  it('sends order events within the budget and holds the rest, in order', () => {
+    const event = (seq: number) => ({
+      doc: 1,
+      seq,
+      t: seq,
+      kind: 'timer' as const
+    })
+    const size = JSON.stringify(event(1)).length
+    const { sent, held } = takeWithinBudget(
+      lists({ orderEvents: [event(1), event(2), event(3)] }),
+      { drain: size * 2 + 1, item: 1_000 }
+    )
+    expect(sent.orderEvents.map((e) => e.seq)).toEqual([1, 2])
+    expect(held.orderEvents.map((e) => e.seq)).toEqual([3])
+  })
+})

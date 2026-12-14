@@ -475,6 +475,13 @@ export const compareStyles = css`
     background: var(--vscode-editorWidget-background);
     border: 1px solid var(--vscode-panel-border);
   }
+  .net-answer-rank {
+    font-size: 11px;
+    color: var(--vscode-descriptionForeground);
+  }
+  .net-answer-rank.moved {
+    color: var(--vscode-errorForeground);
+  }
   .net-cell.missing {
     justify-content: center;
     font-style: italic;

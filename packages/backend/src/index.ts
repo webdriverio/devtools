@@ -16,6 +16,7 @@ import { getCollectorSource, getDevtoolsApp } from './utils.js'
 import { DEFAULT_PORT } from './constants.js'
 import { testRunner } from './runner.js'
 import { baselineStore } from './baselineStore.js'
+import { replayOrder } from './baseline/replay-order.js'
 import { replayResponses } from './baseline/replay-responses.js'
 import { baselineSavedMessage } from './baseline/saved-message.js'
 import { createWorkerMessageHandler } from './worker-message-handler.js'
@@ -31,6 +32,7 @@ import {
   NOTHING_TO_REPLAY,
   NOTHING_TO_REPLAY_STATUS,
   replaysPageLoads,
+  replaysStrict,
   buildElementScripts,
   buildPageScripts,
   isTestRunnerId,
@@ -171,14 +173,16 @@ function replayRefusal(
 }
 
 async function handleTestRun(
-  body: RunnerRequestBody,
+  request: RunnerRequestBody,
   host: string,
   port: number,
   reply: FastifyReply
 ): Promise<FastifyReply> {
-  if (!body?.uid || !body.entryType) {
+  if (!request?.uid || !request.entryType) {
     return reply.code(400).send({ error: 'Invalid run payload' })
   }
+  // Settled here, once: everything after reads `replayStrict` as "a strict replay".
+  const body = { ...request, replayStrict: replaysStrict(request) }
   const refusal = replayRefusal(body.replayFrom)
   if (refusal) {
     return reply.code(refusal.code).send({ error: refusal.error })
@@ -211,7 +215,7 @@ async function handleTestRun(
     }
   }
   // Tracked before the run starts, so a rerun that ends quickly still records its outcome.
-  baselineStore.trackRerun(body.uid, rerunKind(body))
+  baselineStore.trackRerun(body.uid, rerunKind(body), body.replayStrict)
   try {
     await testRunner.run({ ...body, devtoolsHost: host, devtoolsPort: port })
     markRerunKind(body)
@@ -281,7 +285,11 @@ function markRerunKind(body: RunnerRequestBody): void {
   if (replayed === undefined) {
     return
   }
-  const marked = baselineStore.setNetworkReplayed(body.uid, replayed)
+  const marked = baselineStore.setNetworkReplayed(
+    body.uid,
+    replayed,
+    body.replayStrict
+  )
   if (marked) {
     broadcastBaselineSaved(marked)
   }
@@ -351,9 +359,11 @@ function registerBaselineRoutes(s: FastifyInstance): void {
       if (!attempt) {
         return reply.code(404).send({ error: 'No preserved run for this uid' })
       }
+      const order = replayOrder(attempt)
       const body: BaselineResponsesResponse = {
         testUid: attempt.testUid,
-        responses: replayResponses(attempt)
+        responses: replayResponses(attempt),
+        ...(order ? { order } : {})
       }
       return reply.send(body)
     }

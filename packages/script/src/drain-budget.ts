@@ -1,6 +1,7 @@
 import {
   TRACE_DRAIN_MAX_BYTES,
-  TRACE_ITEM_MAX_BYTES
+  TRACE_ITEM_MAX_BYTES,
+  type OrderEvent
 } from '@wdio/devtools-shared'
 
 /** The buffered trace data a drain hands back, listed in the order a budget fills it. */
@@ -10,6 +11,8 @@ export interface TraceDataLists {
   mutations: TraceMutation[]
   networkRequests: NetworkRequest[]
   consoleLogs: ConsoleLogs[]
+  /** With `recordOrder`; empty otherwise. */
+  orderEvents: OrderEvent[]
 }
 
 export interface BudgetedDrain {
@@ -43,7 +46,8 @@ export function emptyTraceData(): TraceDataLists {
     traceLogs: [],
     mutations: [],
     networkRequests: [],
-    consoleLogs: []
+    consoleLogs: [],
+    orderEvents: []
   }
 }
 
@@ -56,7 +60,8 @@ export function joinTraceData(
     traceLogs: [...first.traceLogs, ...then.traceLogs],
     mutations: [...first.mutations, ...then.mutations],
     networkRequests: [...first.networkRequests, ...then.networkRequests],
-    consoleLogs: [...first.consoleLogs, ...then.consoleLogs]
+    consoleLogs: [...first.consoleLogs, ...then.consoleLogs],
+    orderEvents: [...first.orderEvents, ...then.orderEvents]
   }
 }
 
@@ -134,6 +139,9 @@ const withoutArgs: Shrink<ConsoleLogs> = (entry, limit) => ({
 // A DOM change cannot be cut without breaking the replay; one that large goes alone.
 const wholeMutation: Shrink<TraceMutation> = (mutation) => mutation
 
+// An order event is a few fields; cutting one would lose its place in the order.
+const wholeOrderEvent: Shrink<OrderEvent> = (event) => event
+
 /** Splits buffered trace data into what one drain returns and what waits for the next. */
 export function takeWithinBudget(
   lists: TraceDataLists,
@@ -149,15 +157,28 @@ export function takeWithinBudget(
     state
   )
   const [consoleLogs, heldConsole] = fill(lists.consoleLogs, withoutArgs, state)
+  const [orderEvents, heldOrder] = fill(
+    lists.orderEvents,
+    wholeOrderEvent,
+    state
+  )
   const held: TraceDataLists = {
     errors: heldErrors,
     traceLogs: heldLogs,
     mutations: heldMutations,
     networkRequests: heldRequests,
-    consoleLogs: heldConsole
+    consoleLogs: heldConsole,
+    orderEvents: heldOrder
   }
   return {
-    sent: { errors, traceLogs, mutations, networkRequests, consoleLogs },
+    sent: {
+      errors,
+      traceLogs,
+      mutations,
+      networkRequests,
+      consoleLogs,
+      orderEvents
+    },
     held,
     heldCount: Object.values(held).reduce((n, list) => n + list.length, 0),
     bytes: state.bytes

@@ -32,6 +32,8 @@ export interface CollectorDrainPayload {
   pendingResources?: unknown
   /** Trace items the collector still holds because this reply reached `TRACE_DRAIN_MAX_BYTES`. */
   pendingTraceData?: unknown
+  /** With `recordOrder`: `OrderEvent`s since the last drain. */
+  orderEvents?: unknown
 }
 
 /** UTF-8 bytes of trace data one drain returns, page resources aside; the rest waits for the next drain. Appium's Web Inspector drops a reply over 20 MB, and an older XCUITest driver exits with it (appium/appium-xcuitest-driver#3171). */

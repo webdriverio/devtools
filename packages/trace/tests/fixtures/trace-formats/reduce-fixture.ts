@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { crc32 } from 'node:zlib'
 import { strFromU8, unzipSync } from 'fflate'
 import yazl from 'yazl'
+import { NETWORK_CAPTURE_SOURCE } from '@wdio/devtools-shared'
 
 import type { TraceFormatManifest } from './fixture-manifest.js'
 
@@ -227,6 +228,26 @@ function describePageResources(
     }))
 }
 
+interface HarSnapshot {
+  request: { url: string }
+  response?: { status?: number }
+  _inFlight?: boolean
+  _source?: string
+}
+
+/** The sorted, distinct URLs of the HAR rows that match. */
+function requestUrls(
+  requests: TraceEvent[],
+  matches: (snapshot: HarSnapshot) => boolean
+): string[] {
+  const snapshots = requests.map((entry) => entry.snapshot as HarSnapshot)
+  return [
+    ...new Set(
+      snapshots.filter(matches).map((snapshot) => snapshot.request.url)
+    )
+  ].sort()
+}
+
 function describe(entries: Entries, source: string): TraceFormatManifest {
   const events = ndjson(entries, '.trace')
   const context = events.find((event) => event.type === 'context-options')
@@ -248,14 +269,19 @@ function describe(entries: Entries, source: string): TraceFormatManifest {
     ).length,
     networkRequests: {
       count: requests.length,
-      urls: [
-        ...new Set(
-          requests.map(
-            (entry) =>
-              (entry.snapshot as { request: { url: string } }).request.url
-          )
-        )
-      ].sort()
+      urls: requestUrls(requests, () => true),
+      inFlight: requestUrls(
+        requests,
+        (snapshot) => snapshot._inFlight === true
+      ),
+      failedInTransport: requestUrls(
+        requests,
+        (snapshot) =>
+          snapshot._inFlight !== true &&
+          // A Resource Timing row's status 0 stands for a status the browser does not expose.
+          snapshot._source !== NETWORK_CAPTURE_SOURCE.RESOURCE_TIMING &&
+          snapshot.response?.status === 0
+      )
     },
     mutations: {
       count: mutations.length,

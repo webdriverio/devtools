@@ -5,6 +5,7 @@
 // See ARCHITECTURE.md § Packages and CLAUDE.md § Layering.
 
 import type { DeviceInfo, NativePlatform } from './device.js'
+import type { OrderEvent, PageSeq, ReplayDivergence } from './order-events.js'
 import type {
   PageResource,
   ResourceReRead,
@@ -203,6 +204,8 @@ export interface CommandLog {
    *  row it was issued before, so an equal `startTime` otherwise resolved in
    *  insertion order and put the assert after the command that followed it. */
   sequence?: number
+  /** With `recordOrder`: where the command started in its page's event order (`OrderEvent`). */
+  pageSeq?: PageSeq
   callSource?: string
   screenshot?: string
   testUid?: string
@@ -466,6 +469,10 @@ export interface BaseDevToolsOptions {
   /** Capture node:assert assertions (and framework `expect` matchers where
    *  supported) as first-class commands. Default true. */
   captureAssertions?: boolean
+  /** Record the order in which each page saw its fetch and XHR answers, timers, animation frames and input events, and
+   *  where each test command fell in it, so a rerun can replay that order. Costs one page call per command. Default
+   *  false. */
+  recordOrder?: boolean
   /** `live` (default) launches the DevTools UI; `trace` writes zips; `telemetry`
    *  writes only the artifacts manifest. */
   mode?: DevToolsMode
@@ -709,6 +716,8 @@ export interface TraceLog {
   pageResources?: PageResource[]
   /** The collector's own reads, whose driver-side network rows the trace writer drops. */
   resourceReReads?: ResourceReRead[]
+  /** With `recordOrder`: the events each page saw, in the order it saw them. */
+  orderEvents?: OrderEvent[]
 }
 
 // ─── Preserve-and-rerun ─────────────────────────────────────────────────────
@@ -743,6 +752,12 @@ export interface RerunOutcome {
   status: Extract<TestStatus, 'passed' | 'failed'>
   /** When the rerun's test ended, in ms since the epoch on the test runner's clock. */
   finishedAt: number
+  /** A strict replay whose worker reported comparing steps with the recording (not just one launched as strict). */
+  strict?: boolean
+  /** Where a strict replay first left the recording; its pass or fail then says nothing about the recorded run. */
+  divergence?: ReplayDivergence
+  /** A failed rerun's error message, so Compare can tell a failure on other data from the baseline's own. */
+  message?: string
 }
 
 /** The most recent finished rerun of each kind against one baseline. Compare reads them together: failing only when replayed means the recorded data caused it. */
@@ -776,10 +791,14 @@ export interface PreservedAttempt {
   /** See note on TraceLog.mutations. */
   mutations: unknown[]
   sources: Record<string, string>
+  /** With `recordOrder`: the events the test's pages saw, in the order they saw them. */
+  orderEvents?: OrderEvent[]
   /** The browser the preserved test ran on, which decides whether a replayed rerun may hold its page loads. */
   browserName?: string
   /** Whether the rerun compared with this baseline was launched to replay the baseline's recorded responses (true) or against the live server (false). A replay the browser cannot intercept (no WebDriver BiDi) reaches the server; the adapter logs that, the backend cannot see it. */
   networkReplayed?: boolean
+  /** With `networkReplayed`: the replay was launched in strict mode. */
+  networkReplayStrict?: boolean
   /** The latest finished rerun of each kind against this baseline, recorded by kind as launched (see `networkReplayed`). Absent until a rerun of that test finishes; a new or cleared baseline starts without them. */
   rerunOutcomes?: RerunOutcomes
 }

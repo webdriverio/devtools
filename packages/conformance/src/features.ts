@@ -242,6 +242,12 @@ export const FEATURES = [
     cells: allCovered('packages/trace/tests/trace-transcript.test.ts')
   },
   {
+    id: 'agent-trace-queries',
+    name: 'Trace queries for coding agents (`@wdio/mcp` trace tools, `@wdio/devtools-trace-query`)',
+    tables: ['readme-trace', 'cross-framework'],
+    cells: allCovered('packages/trace-query/tests/fixture-queries.test.ts')
+  },
+  {
     id: 'input-masking',
     name: 'Typed passwords and credential headers masked and redacted (`maskInputs`, `maskSelectors`, `secrets`)',
     tables: ['readme-trace', 'cross-framework'],
@@ -368,6 +374,28 @@ export const FEATURES = [
       'selenium-devtools': covered(`${SELENIUM}network-replay.test.ts`),
       'nightwatch-devtools': covered(`${NIGHTWATCH}sessionRearm.test.ts`),
       'selenium-devtools-py': covered(`${PYTHON}test_network_replay.py`)
+    }
+  },
+  {
+    id: 'record-order',
+    name: 'Record the order of page events and test commands (`recordOrder`)',
+    tables: ['readme-dashboard', 'cross-framework'],
+    cells: {
+      'devtools-service': covered(`${WDIO}order-mark.test.ts`),
+      'selenium-devtools': partial(REASONS.ORDER_EVENTS_ONLY, 'events only'),
+      'nightwatch-devtools': partial(REASONS.ORDER_EVENTS_ONLY, 'events only'),
+      'selenium-devtools-py': unsupported(REASONS.PYTHON_NO_ORDER)
+    }
+  },
+  {
+    id: 'ordered-replay',
+    name: 'Replay network in the recorded order (`recordOrder`)',
+    tables: ['readme-dashboard', 'cross-framework'],
+    cells: {
+      'devtools-service': covered(`${WDIO}ordered-replay.test.ts`),
+      'selenium-devtools': unsupported(REASONS.ORDER_REPLAY_NEEDS_PLACEMENT),
+      'nightwatch-devtools': unsupported(REASONS.ORDER_REPLAY_NEEDS_PLACEMENT),
+      'selenium-devtools-py': unsupported(REASONS.PYTHON_NO_ORDER)
     }
   },
   {

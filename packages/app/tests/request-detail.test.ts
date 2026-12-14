@@ -12,7 +12,7 @@
 
 import { describe, it, expect, beforeEach } from 'vitest'
 import { render } from 'lit'
-import type { NetworkRequest } from '@wdio/devtools-shared'
+import { statusKind, type NetworkRequest } from '@wdio/devtools-shared'
 
 import { renderNetworkRequestDetail } from '../src/components/workbench/network/request-detail.js'
 import {
@@ -22,8 +22,7 @@ import {
 import {
   contentType,
   formatBytes,
-  formatTime,
-  statusKind
+  formatTime
 } from '../src/utils/network-helpers.js'
 
 function req(partial: Partial<NetworkRequest> = {}): NetworkRequest {
@@ -292,7 +291,7 @@ describe('renderNetworkRequestDetail', () => {
       expect(generalValue(root, 'Size')).toBeNull()
     })
 
-    // `handleNetworkFetchError` in `service/src/session.ts` reports a transport
+    // `handleBidiFetchError` in `core/src/bidi-network-events.ts` reports a transport
     // failure as status 0 plus the failure text, and sets no `error` field, so a
     // truthiness read files a request that demonstrably failed under "no status
     // yet" — dashed and coloured as pending, like a request still in flight.

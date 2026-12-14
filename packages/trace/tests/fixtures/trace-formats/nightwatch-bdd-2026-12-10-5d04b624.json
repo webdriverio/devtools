@@ -1,0 +1,90 @@
+{
+  "source": "Local run of a one-off Nightwatch BDD test against https://the-internet.herokuapp.com/slow from the working tree committed as 5d04b624 (2026-12-10); home path rewritten to /home/runner/work/devtools/devtools",
+  "runner": "nightwatch",
+  "browserName": "chrome",
+  "commands": {
+    "count": 2,
+    "failed": 1,
+    "titles": [
+      "Element.waitForDisplayed(\"#never-there\")",
+      "Page.navigate(\"https://the-internet.herokuapp.com/slow\")"
+    ],
+    "withSnapshotText": 2,
+    "withCallSource": 2
+  },
+  "consoleLogs": 31,
+  "networkRequests": {
+    "count": 14,
+    "urls": [
+      "https://298279967.log.optimizely.com/event?a=298279967&d=298279967&y=false&n=https%3A%2F%2Fthe-internet.herokuapp.com%2Fslow&u=oeu1796893356110r0.3652824351181724&wxhr=true&t=1796893356111&f=298349752,318188263",
+      "https://the-internet.herokuapp.com/css/app.css",
+      "https://the-internet.herokuapp.com/css/font-awesome.css",
+      "https://the-internet.herokuapp.com/css/sauce.css",
+      "https://the-internet.herokuapp.com/fonts/atkinson-hyperlegible-next.woff2",
+      "https://the-internet.herokuapp.com/fonts/fraunces.woff2",
+      "https://the-internet.herokuapp.com/img/forkme_right_sauce.svg",
+      "https://the-internet.herokuapp.com/js/foundation/foundation.alerts.js",
+      "https://the-internet.herokuapp.com/js/foundation/foundation.js",
+      "https://the-internet.herokuapp.com/js/vendor/298279967.js",
+      "https://the-internet.herokuapp.com/js/vendor/jquery-3.7.1.min.js",
+      "https://the-internet.herokuapp.com/js/vendor/jquery-ui-1.11.4/jquery-ui.js",
+      "https://the-internet.herokuapp.com/slow",
+      "https://the-internet.herokuapp.com/slow_external"
+    ],
+    "inFlight": [
+      "https://the-internet.herokuapp.com/slow_external"
+    ],
+    "failedInTransport": [
+      "https://298279967.log.optimizely.com/event?a=298279967&d=298279967&y=false&n=https%3A%2F%2Fthe-internet.herokuapp.com%2Fslow&u=oeu1796893356110r0.3652824351181724&wxhr=true&t=1796893356111&f=298349752,318188263"
+    ]
+  },
+  "mutations": {
+    "count": 2,
+    "documentAnchors": 1
+  },
+  "frames": [
+    "73151b13e263052b9a8d82c9deb177018ebf150e",
+    "24ffcd41fd6edb80b0de00d0430132f430363ae8"
+  ],
+  "sourceFiles": [
+    "/home/runner/work/devtools/devtools/examples/nightwatch/bdd/inflight-check.js"
+  ],
+  "transcript": true,
+  "inlineScreenshots": 0,
+  "snapshotScreenshots": [
+    "resources/page@274aa0eb-1796893356611.png",
+    "resources/page@274aa0eb-1796893356611.png"
+  ],
+  "pageResources": [
+    {
+      "url": "https://the-internet.herokuapp.com/css/app.css",
+      "kind": "stylesheet",
+      "mimeType": "text/css",
+      "size": 353394
+    },
+    {
+      "url": "https://the-internet.herokuapp.com/css/font-awesome.css",
+      "kind": "stylesheet",
+      "mimeType": "text/css",
+      "size": 28747
+    },
+    {
+      "url": "https://the-internet.herokuapp.com/css/sauce.css",
+      "kind": "stylesheet",
+      "mimeType": "text/css",
+      "size": 10874
+    },
+    {
+      "url": "https://the-internet.herokuapp.com/fonts/atkinson-hyperlegible-next.woff2",
+      "kind": "font",
+      "mimeType": "font/woff2",
+      "size": 34024
+    },
+    {
+      "url": "https://the-internet.herokuapp.com/fonts/fraunces.woff2",
+      "kind": "font",
+      "mimeType": "font/woff2",
+      "size": 67388
+    }
+  ]
+}
