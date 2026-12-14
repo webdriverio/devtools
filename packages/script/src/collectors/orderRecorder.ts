@@ -58,6 +58,13 @@ function describeTarget(target: EventTarget | null): string | undefined {
 
 type Callback = (...args: unknown[]) => unknown
 
+/** The delay to record: a number or numeric string as the browser reads it, anything else 0. Only primitives are read, so recording never runs page code (an object's `valueOf`). */
+function timerDelay(delay: unknown): number {
+  const ms =
+    typeof delay === 'number' || typeof delay === 'string' ? Number(delay) : 0
+  return Number.isFinite(ms) && ms > 0 ? ms : 0
+}
+
 /** `setTimeout` / `setInterval` as a browser has them: a handler, a delay, and a numeric id back. */
 type BrowserTimer = (
   handler: unknown,
@@ -168,13 +175,19 @@ export class OrderRecorder {
         if (typeof handler !== 'function') {
           return real.call(window, handler, delay, ...args)
         }
+        const recordedDelay = timerDelay(delay)
         self.#footprint.did(
-          `${repeat ? 'interval' : 'timer'} ${Number(delay) || 0} ms`
+          `${repeat ? 'interval' : 'timer'} ${recordedDelay} ms`
         )
         const made = self.#timersMade++
         let id = 0
         const fired = function (this: unknown, ...callArgs: unknown[]) {
-          self.#record('timer', { timer: id, delay: delay ?? 0, repeat, made })
+          self.#record('timer', {
+            timer: id,
+            delay: recordedDelay,
+            repeat,
+            made
+          })
           return (handler as Callback).apply(this, callArgs)
         }
         id = replay
@@ -182,7 +195,7 @@ export class OrderRecorder {
               made,
               () => fired.apply(window, args),
               repeat,
-              Number(delay) || 0
+              recordedDelay
             )
           : real.call(window, fired, delay, ...args)
         return id
