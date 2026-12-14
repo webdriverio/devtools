@@ -30,7 +30,8 @@
       "http://127.0.0.1:4572/user"
     ],
     "inFlight": [],
-    "failedInTransport": []
+    "failedInTransport": [],
+    "failedByStatus": []
   },
   "mutations": {
     "count": 4,

@@ -21,8 +21,40 @@ function image(shot: unknown): ScreenshotImage {
   return shot as ScreenshotImage
 }
 
+// Fixtures whose writer records page text per action; the others show the filmstrip alone.
+const withSnapshots = fixtures.filter(
+  ({ manifest }) => manifest.commands.withSnapshotText > 0
+)
+const filmstripOnly = fixtures.filter(
+  ({ manifest }) =>
+    manifest.commands.withSnapshotText === 0 && manifest.frames.length > 0
+)
+
 describe('traceScreenshot on the older-writer fixtures', () => {
-  it.each(fixtures.map(({ zipName }) => zipName))(
+  it('has a fixture whose writer records only a filmstrip', () => {
+    expect(filmstripOnly.length).toBeGreaterThan(0)
+  })
+
+  it.each(filmstripOnly.map(({ zipName }) => zipName))(
+    'shows every action of %s after the first frame the latest frame at or before it',
+    async (zipName) => {
+      const trace = await openFixture(zipName)
+      const { data, archive } = traceStateOf(trace)
+      const first = data.frames[0]!.timestamp
+      const actions = data.trace.commands.filter(
+        (command) => command.timestamp >= first
+      )
+      expect(actions.length).toBeGreaterThan(0)
+      for (const { callId, timestamp } of actions) {
+        const shot = image(await traceScreenshot(trace, callId!))
+        const frame = data.frames.filter((f) => f.timestamp <= timestamp).at(-1)
+        expect(shot.capture.callId).toBeUndefined()
+        expect(shot.bytes).toEqual(await archive.read(frame!.entry))
+      }
+    }
+  )
+
+  it.each(withSnapshots.map(({ zipName }) => zipName))(
     'shows every action of %s the image of the capture its snapshot names',
     async (zipName) => {
       const trace = await openFixture(zipName)

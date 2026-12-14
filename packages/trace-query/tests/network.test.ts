@@ -39,17 +39,19 @@ describe('traceNetwork over every adapter fixture', () => {
     'lists every request of $zipName without headers, its origin stated once',
     async ({ zipName, manifest }) => {
       const page = traceNetwork(await openFixture(zipName))
-      const { count, urls, inFlight, failedInTransport } =
+      const { count, urls, inFlight, failedInTransport, failedByStatus } =
         manifest.networkRequests
       expect(page.total).toBe(count)
       expect(page.nextCursor).toBeUndefined()
       expect(page.origin).toBe(commonestOrigin(urls))
+      // The manifest lists distinct URLs; a URL can carry several rows, so count the rows each list names.
+      const rowsOf = (list: string[]) =>
+        page.items.filter((row) => list.includes(fullUrl(row.url, page.origin)))
+          .length
+      const pending = rowsOf(inFlight)
+      const failed = rowsOf([...failedInTransport, ...failedByStatus])
       expect(page.byStatus).toEqual(
-        nonZero({
-          ok: count - inFlight.length - failedInTransport.length,
-          pending: inFlight.length,
-          error: failedInTransport.length
-        })
+        nonZero({ ok: count - pending - failed, pending, error: failed })
       )
       expect(
         [

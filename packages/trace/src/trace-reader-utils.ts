@@ -2,7 +2,8 @@
 // No I/O — the reader pipeline (trace-reader.ts) composes these.
 
 import { strFromU8 } from 'fflate'
-import { sourceResourceName } from './trace-sources.js'
+import { portableSha1Hex } from './sha1-portable.js'
+import { storedEntry, storedSourceHash } from './trace-reader-entries.js'
 import {
   isDeviceInfo,
   isOrderEvent,
@@ -10,6 +11,7 @@ import {
   isTestRunnerId,
   NETWORK_CAPTURE_SOURCE,
   NETWORK_TIMING_PHASES,
+  stripAnsi,
   TRACE_ZIP_ENTRIES,
   TraceType,
   type ConsoleLog,
@@ -203,11 +205,13 @@ export function responseBodyEntry(
   names: ReadonlySet<string>
 ): string | undefined {
   const content = snapshot.response?.content
-  if (!content?._sha1 || !isTextualMime(responseMimeType(snapshot))) {
+  if (
+    !(content?._sha1 ?? content?._file) ||
+    !isTextualMime(responseMimeType(snapshot))
+  ) {
     return undefined
   }
-  const entry = `resources/${content._sha1}`
-  return names.has(entry) ? entry : undefined
+  return storedEntry(names, content._sha1 ?? content._file)
 }
 
 /** HAR marks a phase that does not apply as `-1`; the wire type omits it. */
@@ -245,7 +249,11 @@ export function harToNetworkRequest(
   const response = snapshot.response
   const content = response?.content
   const mimeType = responseMimeType(snapshot)
-  const status = response?.status ?? 0
+  // HAR writes -1 where a value does not apply, which other writers use for a transport failure's status, an
+  // unmeasured duration and an unknown size; read as-is they would be a status, a time and a size below zero.
+  const status = Math.max(0, response?.status ?? 0)
+  const measured = Number.isFinite(snapshot.time) && snapshot.time >= 0
+  // An unmeasured row still ended: a missing endTime would read as a request still in flight.
   const timings = restoreTimings(snapshot.timings)
   const base = {
     id: String(index),
@@ -253,8 +261,8 @@ export function harToNetworkRequest(
     method: snapshot.request.method,
     timestamp: startTime,
     startTime,
-    endTime: startTime + snapshot.time,
-    time: snapshot.time,
+    endTime: startTime + (measured ? snapshot.time : 0),
+    ...(measured ? { time: snapshot.time } : {}),
     type: isRequestType(snapshot._resourceType)
       ? snapshot._resourceType
       : mimeToType(mimeType),
@@ -267,7 +275,7 @@ export function harToNetworkRequest(
     return {
       ...base,
       ...(status > 0 ? { status } : {}),
-      ...(content?.size ? { size: content.size } : {}),
+      ...(content?.size && content.size > 0 ? { size: content.size } : {}),
       source: NETWORK_CAPTURE_SOURCE.RESOURCE_TIMING
     }
   }
@@ -287,7 +295,7 @@ export function harToNetworkRequest(
     statusText: response?.statusText ?? '',
     requestHeaders,
     responseHeaders,
-    size: content?.size ?? 0,
+    ...((content?.size ?? 0) >= 0 ? { size: content?.size ?? 0 } : {}),
     ...(response?._failureText ? { error: response._failureText } : {}),
     ...(responseBody !== undefined ? { responseBody } : {}),
     response: {
@@ -386,12 +394,22 @@ export function attachSidecarStacks(
   }
 }
 
-/** Recover `sources` by matching stack-frame paths to `src@<sha1(path)>.txt`. */
+/** Recover `sources` by matching stack-frame paths to the stored source named by the sha1 of each path, in any layout `storedSourceHash` reads. */
 export function buildSources(
   befores: Iterable<BeforeEvent>,
   files: Record<string, Uint8Array>
 ): Record<string, string> {
   const sources: Record<string, string> = {}
+  const byHash = new Map<string, Uint8Array>()
+  for (const [name, data] of Object.entries(files)) {
+    const hash = storedSourceHash(name)
+    if (hash) {
+      byHash.set(hash, data)
+    }
+  }
+  if (!byHash.size) {
+    return sources
+  }
   for (const before of befores) {
     const rawFile = before.stack?.[0]?.file
     if (!rawFile) {
@@ -402,7 +420,7 @@ export function buildSources(
     if (file in sources) {
       continue
     }
-    const data = files[`resources/${sourceResourceName(file)}`]
+    const data = byHash.get(portableSha1Hex(file))
     if (data) {
       sources[file] = strFromU8(data)
     }
@@ -439,9 +457,29 @@ export function buildMetadata(ctx: ContextOptionsEvent | undefined): Metadata {
   }
 }
 
-/** An after event's error message when it is a string; a zip is untrusted input and may carry any value there. */
+/** An after event's error message when it is a string, without the terminal colour codes a runner may keep in it; a zip is untrusted input and may carry any value there. */
 export function errorMessageOf(
   error: { message?: unknown } | undefined
 ): string | undefined {
-  return typeof error?.message === 'string' ? error.message : undefined
+  return typeof error?.message === 'string'
+    ? stripAnsi(error.message)
+    : undefined
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null
+}
+
+/** The text of a page error event: its stack, which opens with its message, else `name: message`. Read by shape, as writers wrap the error differently (`{ error: { error } }` or `{ error }`). */
+export function pageErrorText(params: unknown): string | undefined {
+  const outer = isRecord(params) ? params.error : undefined
+  const error = isRecord(outer) && isRecord(outer.error) ? outer.error : outer
+  if (!isRecord(error) || typeof error.message !== 'string') {
+    return undefined
+  }
+  if (typeof error.stack === 'string' && error.stack.includes(error.message)) {
+    return stripAnsi(error.stack)
+  }
+  const name = typeof error.name === 'string' && error.name ? error.name : ''
+  return stripAnsi(name ? `${name}: ${error.message}` : error.message)
 }
