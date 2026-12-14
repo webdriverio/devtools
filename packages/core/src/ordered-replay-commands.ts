@@ -13,6 +13,10 @@ export const PAGE_SCRIPT_COMMANDS: ReadonlySet<string> = new Set([
   'executeAsyncScript'
 ])
 
+/** Whether a command waits on the page: `true` always, `'when-recorded'` only when its recording noted where it
+ *  returned (a lookup that may or may not have waited), `false` never. */
+export type CommandWaits = boolean | 'when-recorded'
+
 /**
  * Before a test command, in an ordered replay: releases what the recording's page saw before the command, and for a
  * command that waits on the page (`waits`), what it saw while the command ran. A test script's own requests are then
@@ -20,7 +24,7 @@ export const PAGE_SCRIPT_COMMANDS: ReadonlySet<string> = new Set([
  */
 export async function beforeOrderedCommand(
   command: string,
-  waits = false,
+  waits: CommandWaits = false,
   /** Called once the command's own place is reached; see `OrderedReplay.beforeCommand`. */
   onPlaced?: () => Promise<void>
 ): Promise<void> {
@@ -33,7 +37,10 @@ export async function beforeOrderedCommand(
   await (onPlaced
     ? ordered.beforeCommand(command, onPlaced)
     : ordered.beforeCommand(command))
-  if (waits) {
+  if (
+    waits === true ||
+    (waits === 'when-recorded' && ordered.recordedWhereItReturned())
+  ) {
     await ordered.whileWaiting()
   }
   if (PAGE_SCRIPT_COMMANDS.has(command)) {
@@ -57,7 +64,7 @@ export interface CommandPlace {
  */
 export async function placeCommand(
   command: string,
-  waits: boolean,
+  waits: CommandWaits,
   readMark: () => Promise<PageSeq | undefined>
 ): Promise<CommandPlace> {
   let place: CommandPlace | undefined

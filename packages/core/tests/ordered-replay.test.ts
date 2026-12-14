@@ -379,12 +379,14 @@ describe('OrderedReplay', () => {
     replay.hold(held(SETTINGS, []))
 
     await replay.beforeCommand('findElement')
+    expect(replay.recordedWhereItReturned()).toBe(true)
     await replay.whileWaiting()
     expect(steps).toEqual([
       'expect answer /settings',
       'settle answer /settings'
     ])
     await replay.beforeCommand('getText')
+    expect(replay.recordedWhereItReturned()).toBe(false)
     expect(steps.slice(2)).toEqual(['fire timer'])
   })
 

@@ -94,7 +94,8 @@ function replaying() {
     ),
     whileWaiting: vi.fn(async () => {}),
     passThrough: vi.fn((_on: boolean) => {}),
-    releaseHeld: vi.fn()
+    releaseHeld: vi.fn(),
+    recordedWhereItReturned: vi.fn(() => true)
   }
   vi.mocked(orderedReplay).mockReturnValue(
     ordered as unknown as OrderedReplay // only the calls the command helpers make
@@ -219,6 +220,16 @@ describe('markBeforeCommand in an ordered replay', () => {
     )
     await run(() => steps.push('getText'))
     expect(steps).toEqual(['release', 'release while waiting', 'getText'])
+
+    // An older recording noted no end for the read: it is not moved past what it read.
+    ordered.recordedWhereItReturned.mockReturnValue(false)
+    markBeforeCommand(
+      browser,
+      pending({ methodName: 'getText', logArgs: ['#status'] }),
+      PAGE
+    )
+    await run(() => steps.push('getText'))
+    expect(steps.slice(3)).toEqual(['release', 'getText'])
   })
 
   it('notes where the page was when an element read returned, recording, and nothing for other commands', async () => {

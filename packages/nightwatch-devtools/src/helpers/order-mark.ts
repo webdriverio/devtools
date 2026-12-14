@@ -3,6 +3,7 @@
 
 import logger from '@wdio/logger'
 import {
+  type CommandWaits,
   afterOrderedCommand,
   beginPageScript,
   errorMessage,
@@ -35,21 +36,26 @@ function placesCommand(cmd: PendingCommand): boolean {
 
 /**
  * Whether what the recording's page saw while the command ran is released after its start: a wait that polls the page
- * itself (`waitForElementVisible`), a poll inside a wait, whose folded row keeps its first poll's place and start, and
- * an element read, whose lookup Nightwatch retries in its own transport until the element is there. A `waitUntil`
- * polls through commands of its own, which release it.
+ * itself (`waitForElementVisible`), and a poll inside a wait, whose folded row keeps its first poll's place and start.
+ * An element read, whose lookup Nightwatch retries in its own transport until the element is there, is given it only
+ * when its recording noted where it returned, so an older recording's read is not moved past what it read. A
+ * `waitUntil` polls through commands of its own, which release it.
  */
-function releasesWhileWaiting(cmd: PendingCommand): boolean {
-  return (
+function releasesWhileWaiting(cmd: PendingCommand): CommandWaits {
+  if (
     cmd.parent !== undefined ||
-    readsElement(cmd.methodName) ||
     (cmd.wait !== undefined && cmd.methodName !== 'waitUntil')
-  )
+  ) {
+    return true
+  }
+  return readsElement(cmd.methodName) ? 'when-recorded' : false
 }
 
 /**
  * Recording, when an element read returns: the page's mark then (`pageSeqEnd`), so a replay releases while the read
  * waits only what the page saw before it returned. Undefined for any other command, or when the run records no order.
+ * shortcut: the mark is read one WebDriver round trip after the element's value, so a page event in that gap is
+ * released before the read in a replay; reading both in one request needs Nightwatch's element read to run the mark.
  */
 export function markWhereReturned(
   browser: NightwatchBrowser,
