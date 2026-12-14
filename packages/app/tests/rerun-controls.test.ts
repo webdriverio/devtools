@@ -9,7 +9,10 @@ import type {
 
 import { replaysInOrder } from '@wdio/devtools-shared'
 
-import { renderRerunBar } from '../src/components/workbench/compare/rerun-controls.js'
+import {
+  latestKind,
+  renderRerunBar
+} from '../src/components/workbench/compare/rerun-controls.js'
 
 const EVENT: OrderEvent = { doc: 1, seq: 1, t: 4, kind: 'timer', made: 0 }
 const row = (pageSeq?: CommandLog['pageSeq']): CommandLog => ({
@@ -99,5 +102,19 @@ describe('renderRerunBar', () => {
       "Baseline's page saw: answer /settings › timer › answer /user › click"
     )
     expect(orderLine(baseline('failed'))).toBeNull()
+  })
+})
+
+describe('latestKind', () => {
+  it('names a strict replay as such in the pop-out, not as a plain replay', () => {
+    expect(latestKind({ replayed: true, strict: true }).label).toBe(
+      'Replay strict'
+    )
+    expect(latestKind({ replayed: true, strict: false }).label).toBe(
+      'Replay network'
+    )
+    expect(latestKind({ replayed: false, strict: false }).label).toBe(
+      'Rerun live'
+    )
   })
 })
