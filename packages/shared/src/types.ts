@@ -377,6 +377,9 @@ export interface NetworkRequest {
   source?: NetworkCaptureSource
   /** When the browser reported the request starting, epoch ms on the browser's own clock; set by driver-side sources only. */
   wallTime?: number
+  /** BiDi's request destination at its start, on driver-side rows: '' for a fetch or XHR, 'document' or 'iframe' for a
+   *  page load, 'script', 'style', 'image' and others for a page's resources. Set whether or not a body was kept. */
+  destination?: string
   /** Set when a replayed rerun answered this request from the preserved run's recording, so it never reached the server. */
   replayed?: true
 }

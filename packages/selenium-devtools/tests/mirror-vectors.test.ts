@@ -41,6 +41,9 @@ import {
   orderRecordingPrelude,
   orderReplayPreload,
   replaysInOrder,
+  replayGuardOf,
+  replayGuardPreload,
+  replayPathKey,
   type CaptureMaskOptions,
   type OrderReplayStep,
   type ReplayOrder
@@ -58,9 +61,11 @@ import {
   forgetStartedResponse,
   handleBidiResponseStarted,
   addInterceptParams,
+  interceptParams,
   blockedRequestOf,
   provideResponseParams,
   ReplayResponder,
+  BlockedRequests,
   bytesText,
   NetworkTwinLinker,
   networkRowId,
@@ -158,7 +163,9 @@ const RUNNERS = [
   'drainRounds',
   'orderScripts',
   'orderPlaces',
-  'orderedReplayRelease'
+  'orderedReplayRelease',
+  'replayGuard',
+  'replayBlocked'
 ]
 
 it('runs every section the vectors file declares', () => {
@@ -741,18 +748,58 @@ describe('networkTwin', () => {
   }
 })
 
+describe('replayBlocked', () => {
+  for (const c of section<
+    Named & {
+      steps: [string, unknown?][]
+      expect: unknown[]
+      all: string[]
+    }
+  >('replayBlocked').cases) {
+    it(c.name, () => {
+      const blocked = new BlockedRequests()
+      const taken: unknown[] = []
+      for (const [step, value] of c.steps) {
+        if (step === 'note') {
+          blocked.note(value)
+        } else {
+          taken.push(blocked.take())
+        }
+      }
+      expect(taken).toEqual(c.expect)
+      expect(blocked.all).toEqual(c.all)
+    })
+  }
+})
+
+describe('replayGuard', () => {
+  type Case = Named & { fn: string; input: unknown; expect: unknown }
+  for (const c of section<Case>('replayGuard').cases) {
+    it(c.name, () => {
+      const got =
+        c.fn === 'replayPathKey'
+          ? replayPathKey(...(c.input as [string, string]))
+          : c.fn === 'replayGuardOf'
+            ? replayGuardOf(c.input as Parameters<typeof replayGuardOf>[0])
+            : replayGuardPreload(c.input as { paths: string[] })
+      expect(got).toEqual(c.expect)
+    })
+  }
+})
+
 describe('replayUrls', () => {
   for (const c of section<
     Named & {
       pageLoads: boolean
       responses: ConstructorParameters<typeof ReplayResponder>[0]
+      requests?: ConstructorParameters<typeof ReplayResponder>[1]
       expect: string[]
     }
   >('replayUrls').cases) {
     it(c.name, () => {
-      expect(new ReplayResponder(c.responses).urls(c.pageLoads)).toEqual(
-        c.expect
-      )
+      expect(
+        new ReplayResponder(c.responses, c.requests).urls(c.pageLoads)
+      ).toEqual(c.expect)
     })
   }
 })
@@ -762,19 +809,27 @@ describe('replayAnswers', () => {
   for (const c of section<
     Named & {
       responses: ConstructorParameters<typeof ReplayResponder>[0]
+      requests?: ConstructorParameters<typeof ReplayResponder>[1]
       steps: Step[]
       expect: (string | null)[]
       counts?: { served: number; unserved: string[] }
     }
   >('replayAnswers').cases) {
     it(c.name, () => {
-      const responder = new ReplayResponder(c.responses)
+      const responder = new ReplayResponder(c.responses, c.requests)
       const served = c.steps.flatMap((step) => {
         if (step[0] === 'start') {
           responder.startTest()
           return []
         }
-        return [responder.answer(step[1], step[2])?.body ?? null]
+        const match = responder.match(step[1], step[2])
+        return [
+          match.kind === 'unrecorded'
+            ? 'blocked'
+            : match.kind === 'recorded'
+              ? (match.response?.body ?? null)
+              : null
+        ]
       })
       expect(served).toEqual(c.expect)
       if (c.counts) {
@@ -790,6 +845,23 @@ describe('replayBidiParams', () => {
     switch (c.fn) {
       case 'addInterceptParams':
         return addInterceptParams(c.input as string[])
+      case 'interceptParams': {
+        const { responses, requests, urls, pageLoads } = c.input as {
+          responses: ConstructorParameters<typeof ReplayResponder>[0]
+          requests?: ConstructorParameters<typeof ReplayResponder>[1]
+          urls: string[]
+          pageLoads: boolean
+        }
+        return interceptParams(
+          new ReplayResponder(responses, requests),
+          urls,
+          pageLoads
+        )
+      }
+      case 'addInterceptParamsByPath': {
+        const { urls, whole } = c.input as { urls: string[]; whole: string[] }
+        return addInterceptParams(urls, (url) => whole.includes(url))
+      }
       case 'provideResponseParams': {
         const { request, response } = c.input as {
           request: string

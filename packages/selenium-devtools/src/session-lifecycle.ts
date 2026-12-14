@@ -37,7 +37,7 @@ import { ScreencastRecorder } from './screencast.js'
 import { buildDriverMetadata } from './helpers/driverMetadata.js'
 import { attachBidiHandlers, buildBidiSinks } from './bidi.js'
 import { getDriverOriginals } from './driverPatcher.js'
-import { prepareOrderedSession } from './order-mark.js'
+import { prepareReplaySession } from './order-mark.js'
 import { gracefulShutdown } from './helpers/processHooks.js'
 import { isRunnerless } from './helpers/runtime.js'
 import {
@@ -240,8 +240,8 @@ async function initPerDriverCapture(
       })()
     : Promise.resolve()
 
-  // Ahead of the collector's preload, which reads the replay's switch at document start.
-  await prepareOrderedSession(ctx.sessionCapturer, driver, ctx.options.mode)
+  // Ahead of the collector's preload, which reads the replay's guard and switch at document start.
+  await prepareReplaySession(ctx.sessionCapturer, driver, ctx.options.mode)
   await Promise.all([
     screencastPromise,
     attachBidi(ctx, driver),

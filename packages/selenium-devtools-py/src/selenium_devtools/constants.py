@@ -288,3 +288,6 @@ ELEMENT_WAIT_COMMANDS = {
     "visibility_of_element_located": "waitForElementVisible",
 }
 EXPECTED_CONDITIONS_MODULE = "selenium.webdriver.support.expected_conditions"
+
+# The port each http(s) URL drops from its origin, as a browser serializes it.
+DEFAULT_PORTS = {"http": 80, "https": 443}

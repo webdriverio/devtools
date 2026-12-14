@@ -7,16 +7,16 @@ const ordered = {
   passThrough: vi.fn()
 }
 let running: typeof ordered | undefined
-const prepareOrderedReplay = vi.fn(async (..._args: unknown[]) => undefined)
+const prepareReplayPages = vi.fn(async (..._args: unknown[]) => undefined)
 
 // Mocked where core keeps its process's replay, so core's own command helpers run against it.
 vi.mock('../../core/src/network-replay.js', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   orderedReplay: () => running,
-  prepareOrderedReplay: (...args: unknown[]) => prepareOrderedReplay(...args)
+  prepareReplayPages: (...args: unknown[]) => prepareReplayPages(...args)
 }))
 
-const { OrderedReplayHooks, prepareOrderedSession } =
+const { OrderedReplayHooks, prepareReplaySession } =
   await import('../src/ordered-replay.js')
 
 beforeEach(() => {
@@ -79,13 +79,13 @@ describe('OrderedReplayHooks', () => {
   })
 })
 
-describe('prepareOrderedSession', () => {
+describe('prepareReplaySession', () => {
   it('prepares a BiDi session only', async () => {
-    await prepareOrderedSession({ isBidi: false } as never)
-    expect(prepareOrderedReplay).not.toHaveBeenCalled()
-    await prepareOrderedSession({ isBidi: true } as never)
-    expect(prepareOrderedReplay).toHaveBeenCalledTimes(1)
-    expect(prepareOrderedReplay).toHaveBeenCalledWith(
+    await prepareReplaySession({ isBidi: false } as never)
+    expect(prepareReplayPages).not.toHaveBeenCalled()
+    await prepareReplaySession({ isBidi: true } as never)
+    expect(prepareReplayPages).toHaveBeenCalledTimes(1)
+    expect(prepareReplayPages).toHaveBeenCalledWith(
       expect.anything(),
       expect.any(Function)
     )

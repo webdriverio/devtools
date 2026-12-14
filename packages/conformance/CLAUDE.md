@@ -10,6 +10,10 @@ Conformance suite (`packages/conformance`): scenario comparison, the KNOWN_GAPS 
 | `pnpm smoke:ordered-replay --adapter selenium\|nightwatch [--replays N] [--port N] [--race-port N]` | Run the adapter's race example live against a standalone backend, rerun it until a run fails, Preserve it, then replay it N times (default 5) through the dashboard's rerun request; exits non-zero unless every replay fails as the preserved run did and its report says it followed the recording. Needs `pnpm build` and a local Chrome. |
 | `pnpm player:e2e [--headed] [--port N]` | Build the hosted trace player, serve it under the `vercel.json` headers and open trace zips through it in headless Chrome with WebdriverIO (`packages/conformance/hosted-player/`). `pnpm exec tsx packages/conformance/hosted-player/run.ts --url <player>` runs the same check against a deployed page without building. |
 
+## File size
+
+- `src/features.ts` is over the cap (595 lines by eslint's max-lines, 95 over 500): one declarative row per capability. Splitting it by table is the next step.
+
 ## Known debt
 
 `tests/known-debt.test.ts` requires every `KNOWN_DEBT` reason in `src/constants.ts` to quote an entry as `Known debt: "<text>"`, and this file to hold a bold `**<text>` entry for it. Every scoped `KNOWN_GAPS` reason must be one of those `KNOWN_DEBT` values.

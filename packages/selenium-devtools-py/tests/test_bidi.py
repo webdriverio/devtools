@@ -4,7 +4,7 @@ import types
 import unittest
 from unittest import mock
 
-from selenium_devtools import bidi, network_twins, page_bodies
+from selenium_devtools import bidi, frames, network_twins, page_bodies
 from selenium_devtools.capturer import SessionCapturer
 
 from wire_contract import RecordingTransport
@@ -184,6 +184,18 @@ class TestNetworkMapping(unittest.TestCase):
         self.assertEqual(kw["start_time"], 1000)
         self.assertEqual(kw["request_type"], "script")  # .js extension
         self.assertEqual(kw["request_headers"], {"accept": "*/*"})
+
+    def test_request_sent_kwargs_keep_the_destination(self):
+        def sent(destination):
+            request = {"request": "req-1", "url": "https://x/a", "method": "GET"}
+            if destination is not None:
+                request["destination"] = destination
+            return bidi.request_sent_kwargs({"request": request, "timestamp": 1})
+
+        self.assertEqual(sent("")["destination"], "")
+        self.assertEqual(frames.network_request(**sent("script"))["destination"], "script")
+        self.assertNotIn("destination", sent(None))
+        self.assertNotIn("destination", sent(7))
 
     def test_request_sent_kwargs_none_without_id(self):
         self.assertIsNone(bidi.request_sent_kwargs({"request": {}}))

@@ -37,6 +37,8 @@ from selenium_devtools import (
     page_resources,
     performance,
     read_value_locators,
+    replay_blocked,
+    replay_guard,
     run_id,
     secret_redaction,
     wait_tracking,
@@ -78,6 +80,8 @@ RUNNERS = {
     "replayUrls",
     "baselineResponsesPath",
     "replayBidiParams",
+    "replayGuard",
+    "replayBlocked",
     "networkTwin",
     "networkTwinPairing",
     "redirectTarget",
@@ -575,21 +579,24 @@ class TestReplayUrls(unittest.TestCase):
     def test_cases(self):
         for case in _cases("replayUrls"):
             with self.subTest(case["name"]):
-                self.assertEqual(network_replay.ReplayResponder(case["responses"]).urls(case["pageLoads"]), case["expect"])
+                self.assertEqual(network_replay.ReplayResponder(case["responses"], case.get("requests")).urls(case["pageLoads"]), case["expect"])
 
 
 class TestReplayAnswers(unittest.TestCase):
     def test_cases(self):
         for case in _cases("replayAnswers"):
             with self.subTest(case["name"]):
-                responder = network_replay.ReplayResponder(case["responses"])
+                responder = network_replay.ReplayResponder(case["responses"], case.get("requests"))
                 served = []
                 for step in case["steps"]:
                     if step[0] == "start":
                         responder.start_test()
                     else:
-                        answer = responder.answer(step[1], step[2])
-                        served.append(answer["body"] if answer else None)
+                        match = responder.match(step[1], step[2])
+                        if match["kind"] == "unrecorded":
+                            served.append("blocked")
+                        else:
+                            served.append((match.get("response") or {}).get("body"))
                 self.assertEqual(served, case["expect"])
                 if "counts" in case:
                     self.assertEqual(responder.take_counts(), case["counts"])
@@ -601,10 +608,44 @@ class TestReplayBidiParams(unittest.TestCase):
             with self.subTest(case["name"]):
                 if case["fn"] == "addInterceptParams":
                     got = network_replay.add_intercept_params(case["input"])
+                elif case["fn"] == "interceptParams":
+                    responder = network_replay.ReplayResponder(case["input"]["responses"], case["input"].get("requests"))
+                    got = network_replay.intercept_params(responder, case["input"]["urls"], case["input"]["pageLoads"])
+                elif case["fn"] == "addInterceptParamsByPath":
+                    whole = case["input"]["whole"]
+                    got = network_replay.add_intercept_params(case["input"]["urls"], lambda url: url in whole)
                 elif case["fn"] == "provideResponseParams":
                     got = network_replay.provide_response_params(case["input"]["request"], case["input"]["response"])
                 else:
                     got = network_replay.blocked_request_of(case["input"])
+                self.assertEqual(got, case["expect"])
+
+
+class TestReplayBlocked(unittest.TestCase):
+    def test_cases(self):
+        for case in _cases("replayBlocked"):
+            with self.subTest(case["name"]):
+                blocked = replay_blocked.BlockedRequests()
+                taken = []
+                for step in case["steps"]:
+                    if step[0] == "note":
+                        blocked.note(step[1])
+                    else:
+                        taken.append(blocked.take())
+                self.assertEqual(taken, case["expect"])
+                self.assertEqual(blocked.all(), case["all"])
+
+
+class TestReplayGuard(unittest.TestCase):
+    def test_cases(self):
+        for case in _cases("replayGuard"):
+            with self.subTest(case["name"]):
+                if case["fn"] == "replayPathKey":
+                    got = replay_guard.replay_path_key(*case["input"])
+                elif case["fn"] == "replayGuardOf":
+                    got = replay_guard.replay_guard_of(case["input"])
+                else:
+                    got = replay_guard.replay_guard_preload(case["input"])
                 self.assertEqual(got, case["expect"])
 
 

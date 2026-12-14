@@ -259,6 +259,12 @@
         },
         "order": {
           "$ref": "#/$defs/ReplayOrder"
+        },
+        "requests": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RecordedRequest"
+          }
         }
       },
       "required": [
@@ -722,6 +728,9 @@
         },
         "wallTime": {
           "type": "number"
+        },
+        "destination": {
+          "type": "string"
         },
         "replayed": {
           "const": true
@@ -1219,6 +1228,31 @@
       ],
       "additionalProperties": false
     },
+    "RecordedRequest": {
+      "type": "object",
+      "properties": {
+        "method": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        },
+        "beforeTest": {
+          "const": true
+        },
+        "pageLoad": {
+          "const": true
+        },
+        "call": {
+          "const": true
+        }
+      },
+      "required": [
+        "method",
+        "url"
+      ],
+      "additionalProperties": false
+    },
     "ReplaceCommandWsPayload": {
       "type": "object",
       "properties": {
@@ -1295,6 +1329,12 @@
         },
         "ordered": {
           "$ref": "#/$defs/OrderedReplayReport"
+        },
+        "blocked": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       },
       "required": [

@@ -13,7 +13,8 @@ import {
   REPLAY_ORDER_GLOBAL,
   isReplayDivergence,
   orderDomHash,
-  checksPages
+  checksPages,
+  sameOrderEffect
 } from '../src/order-events.js'
 
 describe('orderRecordingPrelude', () => {
@@ -192,6 +193,54 @@ describe('checksPages', () => {
     expect(checksPages({ orderEvents: [event], commands: placed })).toBe(false)
     expect(
       checksPages({ orderEvents: [{ ...event, dom: 'a:1' }], commands: [] })
+    ).toBe(false)
+  })
+})
+
+describe('sameOrderEffect', () => {
+  const stood = new Set([
+    'GET https://a.test/poll?t=2 GET https://a.test/poll?t=1'
+  ])
+  const standsFor = (now: string, was: string) => stood.has(`${now} ${was}`)
+
+  it('takes a request for the recorded one only where the replay matched it to that recorded call', () => {
+    expect(sameOrderEffect('timer 100 ms', 'timer 100 ms', standsFor)).toBe(
+      true
+    )
+    expect(
+      sameOrderEffect(
+        'request GET https://a.test/poll?t=1',
+        'request GET https://a.test/poll?t=2#x',
+        standsFor
+      )
+    ).toBe(true)
+    expect(
+      sameOrderEffect(
+        'request GET https://a.test/poll?t=1',
+        'request GET https://a.test/poll?t=3',
+        standsFor
+      )
+    ).toBe(false)
+    // Only the fragment differs: the same request, which the browser sends without it, so no pairing is needed.
+    expect(
+      sameOrderEffect(
+        'request GET https://a.test/user#old',
+        'request GET https://a.test/user#new',
+        standsFor
+      )
+    ).toBe(true)
+    expect(
+      sameOrderEffect(
+        'request GET https://a.test/poll?t=2',
+        'request GET https://a.test/poll?t=1',
+        standsFor
+      )
+    ).toBe(false)
+    expect(sameOrderEffect('timer 100 ms', 'timer 200 ms', standsFor)).toBe(
+      false
+    )
+    expect(
+      sameOrderEffect('request GET https://a.test/poll', undefined, standsFor)
     ).toBe(false)
   })
 })

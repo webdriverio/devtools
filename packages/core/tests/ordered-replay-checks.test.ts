@@ -68,19 +68,25 @@ function fakePage(
   return page
 }
 
-const held = (url: string): HeldRequest => ({
+const held = (url: string, requested?: string): HeldRequest => ({
   method: 'GET',
   url,
+  ...(requested ? { requested } : {}),
   answer: vi.fn(async () => {}),
   fail: vi.fn(async () => {})
 })
 
-async function replayWith(page: OrderPage, order: ReplayOrder = RECORDED) {
+async function replayWith(
+  page: OrderPage,
+  order: ReplayOrder = RECORDED,
+  /** The URL the page asked for, by the recorded URL the replay matched it to. */
+  requested: Record<string, string> = {}
+) {
   const log = vi.fn()
   const replay = new OrderedReplay(order, log)
   await replay.armPage(page)
-  replay.hold(held(USER))
-  replay.hold(held(SETTINGS))
+  replay.hold(held(USER, requested[USER]))
+  replay.hold(held(SETTINGS, requested[SETTINGS]))
   await replay.beforeCommand('getText')
   const report = replay.takeReport()
   const divergences = report.divergence ? [report.divergence] : []
@@ -137,6 +143,37 @@ describe('OrderedReplay checking the page against the recording', () => {
         message: `As it loaded, the recording's page did "request GET ${SETTINGS}" where the replay's page did nothing more (before answer GET ${USER})`
       }
     ])
+  })
+
+  it('reads a request whose query changed this run as the recorded call the replay matched it to, and only that', async () => {
+    const changed = fakePage({
+      ...FAITHFUL,
+      [USER]: {
+        dom: 'empty',
+        effects: [`request GET ${USER}?t=new`, `request GET ${SETTINGS}`]
+      }
+    })
+    const matched = await replayWith(changed, RECORDED, {
+      [USER]: `${USER}?t=new`
+    })
+    expect(matched.divergences).toEqual([])
+    const unmatched = await replayWith(changed)
+    expect(unmatched.divergences).toEqual([
+      expect.objectContaining({ check: 'effects' })
+    ])
+  })
+
+  it('reports two recorded requests the page made in another order, though each kept its own URL', async () => {
+    const { divergences } = await replayWith(
+      fakePage({
+        ...FAITHFUL,
+        [USER]: {
+          dom: 'empty',
+          effects: [`request GET ${SETTINGS}`, `request GET ${USER}`]
+        }
+      })
+    )
+    expect(divergences).toEqual([expect.objectContaining({ check: 'effects' })])
   })
 
   it('reports the page before a command looking different, once, and stops checking', async () => {

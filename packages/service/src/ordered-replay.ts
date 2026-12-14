@@ -4,7 +4,7 @@ import {
   endReplayedTest,
   orderedReplay,
   PAGE_SCRIPT_COMMANDS,
-  prepareOrderedReplay
+  prepareReplayPages
 } from '@wdio/devtools-core'
 import { isWaitCommand } from '@wdio/devtools-shared'
 import logger from '@wdio/logger'
@@ -14,12 +14,13 @@ import { wdioOrderPage } from './network-replay.js'
 const log = logger('@wdio/devtools-service:ordered-replay')
 const logTo = (level: 'info' | 'warn', message: string) => log[level](message)
 
-/** Before the collector's preload: readies the session to replay a run that recorded its order (no-op otherwise). */
-export async function prepareOrderedSession(
+/** Before the collector's preload, in a replayed rerun: guards the session's pages against requests the recording does
+ *  not have and, when the run recorded its order, readies them to replay in it. A no-op outside a replay. */
+export async function prepareReplaySession(
   browser: WebdriverIO.Browser
 ): Promise<void> {
   if (browser.isBidi) {
-    await prepareOrderedReplay(wdioOrderPage(browser), logTo)
+    await prepareReplayPages(wdioOrderPage(browser), logTo)
   }
 }
 

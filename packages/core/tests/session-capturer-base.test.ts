@@ -3,6 +3,7 @@ import {
   type NetworkRequest
 } from '@wdio/devtools-shared'
 import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { replayBlockedRequests } from '../src/network-replay.js'
 import { SessionCapturerBase } from '../src/session-capturer.js'
 
 /**
@@ -32,6 +33,7 @@ class TestSessionCapturer extends SessionCapturerBase {
       resourceReReads?: unknown
       pendingResources?: unknown
       orderEvents?: unknown
+      replayBlocked?: unknown
     },
     opts?: {
       skipConsoleLogs?: boolean
@@ -715,6 +717,15 @@ describe('processTracePayload: order events', () => {
       data: events
     })
     expect(capturer.orderEvents).toEqual(events)
+  })
+
+  it("notes the requests a page's guard refused for the run's replay", () => {
+    const capturer = new TestSessionCapturer()
+    const before = replayBlockedRequests().length
+    capturer.process({ replayBlocked: ['GET https://site.test/extra'] })
+    expect(replayBlockedRequests().slice(before)).toEqual([
+      'GET https://site.test/extra'
+    ])
   })
 
   it('sends nothing for a drain without order events', () => {

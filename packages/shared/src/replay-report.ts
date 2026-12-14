@@ -15,6 +15,9 @@ export interface ReplayReport {
   notIntercepted?: string
   /** In a replay of a run that recorded its order. */
   ordered?: OrderedReplayReport
+  /** Requests the recording does not have, kept from the server (refused in the page or failed at the intercept), as
+   *  "METHOD url". A replay that blocked some still followed its recording. */
+  blocked?: string[]
 }
 
 export interface OrderedReplayReport {
@@ -31,7 +34,8 @@ export interface OrderedReplayReport {
 }
 
 /** Whether a replay followed its recording: every request intercepted and every call answered from it, every recorded
- *  event released and command reached, and the page as the recording's at every check. */
+ *  event released and command reached, and the page as the recording's at every check. A request it blocked was never
+ *  in the recording, so it does not count against it. */
 export function replayFollowed(report: ReplayReport): boolean {
   const ordered = report.ordered
   return (
@@ -72,6 +76,7 @@ export function isReplayReport(value: unknown): value is ReplayReport {
     (candidate.notIntercepted === undefined ||
       typeof candidate.notIntercepted === 'string') &&
     (candidate.ordered === undefined ||
-      isOrderedReplayReport(candidate.ordered))
+      isOrderedReplayReport(candidate.ordered)) &&
+    (candidate.blocked === undefined || isStrings(candidate.blocked))
   )
 }

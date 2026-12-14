@@ -1,6 +1,7 @@
 import {
   ORDER_REPLAY_SETTLE_MS,
   REPLAY_ORDER_GLOBAL,
+  replayPathKey,
   type OrderEvent,
   type OrderReplayResult,
   type OrderReplayStep
@@ -90,6 +91,12 @@ export class OrderReplay {
   /** Where the event being released started counting reads from. */
   #readsMark = 0
   #answers = new Set<string>()
+  /** The answers seen to each method and path (`replayPathKey`), in the order seen, for a recorded answer whose URL
+   *  changed this run (a cache buster, a session id), as the replay matched its request by path. */
+  #answersByPath = new Map<string, string[]>()
+  /** Which answer the page saw stands for each recorded one a step named, and the answers so taken. */
+  #claims = new Map<string, string>()
+  #claimed = new Set<string>()
   #inputs = 0
   /** The page's own record of each event it saw, by what a step names it by, for the step to report back: answers and
    *  inputs, and timers and frames, kept apart so only the second are capped. */
@@ -197,10 +204,38 @@ export class OrderReplay {
     if (event.kind === 'input') {
       this.#inputs++
     } else if (event.kind === 'answer' || event.kind === 'answer-failed') {
-      this.#answers.add(
-        answerKey(event.method ?? 'GET', event.url ?? '', event.call ?? 0)
-      )
+      this.#answers.add(key)
+      const path = replayPathKey(event.method ?? 'GET', event.url ?? '')
+      const seen = this.#answersByPath.get(path) ?? []
+      seen.push(key)
+      this.#answersByPath.set(path, seen)
     }
+  }
+
+  /** The answer the page saw that stands for a recorded one: its own (same method, URL and call), else the first seen
+   *  to its method and path that no other stands for, as the replay answered a request whose URL changed with the
+   *  recorded call to its path. Once found it keeps standing for it; undefined until the page has seen one. */
+  #answerFor(event: OrderEvent): string | undefined {
+    const recorded = answerKey(
+      event.method ?? 'GET',
+      event.url ?? '',
+      event.call ?? 0
+    )
+    const claimed = this.#claims.get(recorded)
+    if (claimed) {
+      return claimed
+    }
+    const found =
+      this.#answers.has(recorded) && !this.#claimed.has(recorded)
+        ? recorded
+        : this.#answersByPath
+            .get(replayPathKey(event.method ?? 'GET', event.url ?? ''))
+            ?.find((key) => !this.#claimed.has(key))
+    if (found) {
+      this.#claims.set(recorded, found)
+      this.#claimed.add(found)
+    }
+    return found
   }
 
   /** How a step names an event: an answer by its request and call, an input by its place, a timer or frame by `made`. */
@@ -243,7 +278,9 @@ export class OrderReplay {
         ? await this.#fire(event)
         : await this.#seen(event, nth ?? 0, within ?? SEEN_WITHIN_MS)
     // Read before settling: a repeating timer's fallback may fire again meanwhile and replace its record.
-    const key = this.#stepKey(event, nth ?? 0)
+    const key = this.#isAnswer(event)
+      ? (this.#answerFor(event) ?? this.#stepKey(event, 0))
+      : this.#stepKey(event, nth ?? 0)
     const records = this.#recordsOf(event)
     const record = seen ? records.get(key) : undefined
     records.delete(key)
@@ -256,6 +293,10 @@ export class OrderReplay {
       ...(record?.dom ? { dom: record.dom } : {}),
       ...(record ? { effects: record.effects ?? [] } : {})
     }
+  }
+
+  #isAnswer(event: OrderEvent): boolean {
+    return event.kind === 'answer' || event.kind === 'answer-failed'
   }
 
   #recordsOf(event: OrderEvent): Map<string, OrderEvent> {
@@ -317,9 +358,7 @@ export class OrderReplay {
     const saw = () =>
       event.kind === 'input'
         ? this.#inputs > nth
-        : this.#answers.has(
-            answerKey(event.method ?? 'GET', event.url ?? '', event.call ?? 0)
-          )
+        : this.#answerFor(event) !== undefined
     const deadline = this.#realNow() + within
     while (!saw()) {
       if (this.#realNow() > deadline) {

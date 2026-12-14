@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   configureOrderRecording,
   orderedReplay,
-  prepareOrderedReplay,
+  prepareReplayPages,
   type OrderedReplay,
   type OrderPage
 } from '@wdio/devtools-core'
@@ -13,7 +13,7 @@ import {
   inOrderSlot,
   newOrderSlot,
   patchExecuteForOrder,
-  prepareOrderedSession,
+  prepareReplaySession,
   readPageOrder
 } from '../src/order-mark.js'
 import type { SessionCapturer } from '../src/session.js'
@@ -29,7 +29,7 @@ import type {
 vi.mock('../../core/src/network-replay.js', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   orderedReplay: vi.fn(() => undefined),
-  prepareOrderedReplay: vi.fn(async () => undefined)
+  prepareReplayPages: vi.fn(async () => undefined)
 }))
 
 vi.mock('../src/wait-tracking.js', async (importOriginal) => ({
@@ -505,7 +505,7 @@ describe('readPageOrder', () => {
   })
 })
 
-describe('prepareOrderedSession', () => {
+describe('prepareReplaySession', () => {
   afterEach(async () => {
     const { getDriverOriginals } = await import('../src/driverPatcher.js')
     delete getDriverOriginals().executeScript
@@ -515,7 +515,7 @@ describe('prepareOrderedSession', () => {
     ({
       isNativeAppSession: nativeApp,
       captureCalls: { run: (call: () => Promise<unknown>) => call() }
-    }) as unknown as SessionCapturer // A capturer stub: only what prepareOrderedSession reads
+    }) as unknown as SessionCapturer // A capturer stub: only what prepareReplaySession reads
 
   it('readies the replay with a page whose steps go through the unpatched executeScript, so they never become rows', async () => {
     const executeScript = vi.fn(async (_script: string, _step: unknown) => ({
@@ -526,8 +526,8 @@ describe('prepareOrderedSession', () => {
     const { getDriverOriginals } = await import('../src/driverPatcher.js')
     getDriverOriginals().executeScript = (_driver, script, ...args) =>
       executeScript(script, args[0])
-    await prepareOrderedSession(capturer(), {} as SeleniumDriverLike, 'live')
-    const page = vi.mocked(prepareOrderedReplay).mock.calls[0][0] as OrderPage
+    await prepareReplaySession(capturer(), {} as SeleniumDriverLike, 'live')
+    const page = vi.mocked(prepareReplayPages).mock.calls[0][0] as OrderPage
     const step = {
       step: 'fire' as const,
       event: { doc: 1, seq: 1, t: 0, kind: 'timer' as const },
@@ -542,12 +542,12 @@ describe('prepareOrderedSession', () => {
 
   it('readies nothing on a native app, in telemetry, before the capturer exists or without executeScript', async () => {
     const driver = {} as SeleniumDriverLike
-    await prepareOrderedSession(capturer(), driver, 'live')
+    await prepareReplaySession(capturer(), driver, 'live')
     const { getDriverOriginals } = await import('../src/driverPatcher.js')
     getDriverOriginals().executeScript = async () => undefined
-    await prepareOrderedSession(capturer(true), driver, 'live')
-    await prepareOrderedSession(capturer(), driver, 'telemetry')
-    await prepareOrderedSession(undefined, driver, 'live')
-    expect(prepareOrderedReplay).not.toHaveBeenCalled()
+    await prepareReplaySession(capturer(true), driver, 'live')
+    await prepareReplaySession(capturer(), driver, 'telemetry')
+    await prepareReplaySession(undefined, driver, 'live')
+    expect(prepareReplayPages).not.toHaveBeenCalled()
   })
 })

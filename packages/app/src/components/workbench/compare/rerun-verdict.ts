@@ -58,7 +58,18 @@ function whereLeft(report: ReplayReport): string {
   return `${plural(report.unserved.length, 'call')} to recorded URLs reached the server (first: ${report.unserved[0]})`
 }
 
-/** Whether a replay followed its recording, from its own report: the first thing Compare says after one. */
+/** What a replay kept from the server that the recording never had, in a sentence after its fidelity; empty when none. */
+function blockedNote(report: ReplayReport): string {
+  const blocked = report.blocked ?? []
+  if (blocked.length === 0) {
+    return ''
+  }
+  const were = blocked.length === 1 ? 'was' : 'were'
+  return ` ${plural(blocked.length, 'request')} the recording does not have ${were} blocked (first: ${blocked[0]}).`
+}
+
+/** Whether a replay followed its recording, from its own report: the first thing Compare says after one. A request it
+ *  blocked was never in the recording, so a replay that blocked some still followed it, and says what it blocked. */
 function replayFidelity(report: ReplayReport): string {
   if (!replayFollowed(report)) {
     return `Replay left the recording: ${whereLeft(report)}. Its pass or fail is not a reading of this baseline.`
@@ -66,9 +77,9 @@ function replayFidelity(report: ReplayReport): string {
   const ordered = report.ordered
   if (ordered) {
     const checked = ordered.checked ? ', the page matched at every check' : ''
-    return `Replay followed the recording: ${plural(ordered.released, 'recorded event')} released in order${checked}.`
+    return `Replay followed the recording: ${plural(ordered.released, 'recorded event')} released in order${checked}.${blockedNote(report)}`
   }
-  return `Replay followed the recording: ${plural(report.served, 'recorded response')} served.`
+  return `Replay followed the recording: ${plural(report.served, 'recorded response')} served.${blockedNote(report)}`
 }
 
 /** What the reruns against a failed baseline say about its failure: a reading once both kinds have run, the rerun still to try when one has, undefined before either. The readings explain a failure, so a baseline that did not fail gets none. A replay that reported how far it followed its recording leads with that, for any baseline, and one that left it gets no reading. */

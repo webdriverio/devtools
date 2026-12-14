@@ -224,6 +224,7 @@ def request_sent_kwargs(params: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         "start_time": start_time,
         "request_type": request_type_for(request.get("url") or ""),
         "request_headers": headers_to_object(request.get("headers")),
+        **({"destination": request["destination"]} if isinstance(request.get("destination"), str) else {}),
     }
 
 

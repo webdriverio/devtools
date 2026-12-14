@@ -377,6 +377,22 @@ export const FEATURES = [
     }
   },
   {
+    id: 'replay-blocks-unrecorded',
+    name: 'Replay keeps fetch and XHR requests the recording does not have from the server',
+    tables: ['readme-dashboard', 'cross-framework'],
+    cells: {
+      // The intercept's matching and failing (core, Selenium's transport included) serve every JS adapter alike.
+      'devtools-service': covered('packages/core/tests/network-replay.test.ts'),
+      'selenium-devtools': covered(
+        'packages/core/tests/network-replay.test.ts'
+      ),
+      'nightwatch-devtools': covered(
+        'packages/core/tests/network-replay.test.ts'
+      ),
+      'selenium-devtools-py': covered(`${PYTHON}test_network_replay.py`)
+    }
+  },
+  {
     id: 'record-order',
     name: 'Record the order of page events and test commands (`recordOrder`)',
     tables: ['readme-dashboard', 'cross-framework'],

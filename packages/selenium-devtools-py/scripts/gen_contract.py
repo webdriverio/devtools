@@ -65,6 +65,10 @@ ORDER_STRING_CONSTANTS = (
     "ORDER_REPLAY_EXPRESSION",
 )
 
+# A replay's page guard (shared/replay-guard.ts): its page global, and the blocked-request note's bounds.
+GUARD_STRING_CONSTANTS = ("REPLAY_GUARD_GLOBAL",)
+GUARD_NUMBER_CONSTANTS = ("REPLAY_MAX_BLOCKED", "REPLAY_BLOCKED_SHOWN")
+
 
 def _repo_root() -> Path:
     for parent in Path(__file__).resolve().parents:
@@ -378,6 +382,21 @@ def _order_constants(order_ts: str) -> dict[str, str]:
     return found
 
 
+def _guard_constants(guard_ts: str) -> dict[str, str]:
+    found: dict[str, str] = {}
+    for name in GUARD_STRING_CONSTANTS:
+        m = re.search(rf"export const {name} =\s*'([^']*)'", guard_ts)
+        if not m:
+            raise SystemExit(f"could not find `{name}` in shared/replay-guard.ts")
+        found[name] = json.dumps(m.group(1))
+    for name in GUARD_NUMBER_CONSTANTS:
+        m = re.search(rf"export const {name} = ([0-9_]+)", guard_ts)
+        if not m:
+            raise SystemExit(f"could not find `{name}` in shared/replay-guard.ts")
+        found[name] = str(int(m.group(1).replace("_", "")))
+    return found
+
+
 def main() -> int:
     root = _repo_root()
     shared = root / "packages" / "shared"
@@ -423,6 +442,7 @@ def main() -> int:
     reuse_env = _reuse_env(runner_ts)
     action_commands = _action_commands(shared / "wire-schema.json")
     order = _order_constants((shared / "src" / "order-events.ts").read_text())
+    guard = _guard_constants((shared / "src" / "replay-guard.ts").read_text())
 
     # Drift-guard.
     missing = [v for v in REQUIRED_DATA_SCOPES.values() if v not in data_keys]
@@ -539,6 +559,8 @@ def main() -> int:
         "",
         *(f"{name} = {json.dumps(order[name])}" for name in ORDER_STRING_CONSTANTS),
         f"ORDER_REPLAY_SETTLE_S = {order['ORDER_REPLAY_SETTLE_S']}",
+        "",
+        *(f"{name} = {guard[name]}" for name in (*GUARD_STRING_CONSTANTS, *GUARD_NUMBER_CONSTANTS)),
         "",
     ]
     pkg = shared.parent / "selenium-devtools-py" / "src" / "selenium_devtools"

@@ -1,4 +1,5 @@
 import { FNV1A_OFFSET, fnv1aStep } from './fnv1a.js'
+import { replayRequestKey } from './replay-guard.js'
 
 /**
  * Ordered recording (`recordOrder`): the order in which a page saw the events that move it forward, and where each test
@@ -53,6 +54,31 @@ export interface OrderEvent {
   /** What the page did since the event before it in its document (`OrderEffect` descriptions, in order): the requests
    *  it made and the timers and frames it asked for or cleared. Absent when it did none of those. */
   effects?: string[]
+}
+
+/** A request effect as the page records it: `request METHOD url`. */
+const REQUEST_EFFECT = /^request (\S+) (.+)$/
+
+/** Whether the replay's page did what the recording's did at one place in its effects: the same effect, the same
+ *  request (method and URL without its fragment, which a browser never sends), or a request the replay matched to the
+ *  recorded one (`standsFor`, by `replayRequestKey`s), as it does a request whose query changed this run (a cache
+ *  buster, a session id). Two recorded requests made in another order are not the same. */
+export function sameOrderEffect(
+  recorded: string | undefined,
+  replayed: string | undefined,
+  standsFor: (replayed: string, recorded: string) => boolean
+): boolean {
+  if (recorded === replayed) {
+    return true
+  }
+  const was = recorded === undefined ? null : REQUEST_EFFECT.exec(recorded)
+  const now = replayed === undefined ? null : REQUEST_EFFECT.exec(replayed)
+  if (!was || !now) {
+    return false
+  }
+  const recordedKey = replayRequestKey(was[1], was[2])
+  const replayedKey = replayRequestKey(now[1], now[2])
+  return replayedKey === recordedKey || standsFor(replayedKey, recordedKey)
 }
 
 /** Effects kept per event: a page busier than this between two events is compared on the first ones and their count. */

@@ -38,7 +38,7 @@ import { reattributeDomAnchors } from '@wdio/devtools-trace/trace-mutations'
 import { TestCapture } from './test-capture.js'
 import { nativeAppOf, type NativeApp } from './action-snapshot.js'
 import { PageResourceStore } from './page-resource-store.js'
-import type { ReplayResponder } from './network-replay.js'
+import { noteReplayBlocked, type ReplayResponder } from './network-replay.js'
 import { ReplayedRequests } from './replayed-requests.js'
 import { NetworkTwinLinker } from './network-twins.js'
 import {
@@ -576,6 +576,9 @@ export abstract class SessionCapturerBase {
     this.pageResourceStore.ingest(payload)
 
     this.#ingestMutations(mutations, opts.anchorTimestamp)
+
+    // In a replay: the fetch and XHR requests the page's guard refused, for the run's end-of-run note.
+    noteReplayBlocked(payload.replayBlocked)
 
     // A page-side bag: the collector builds each entry as an OrderEvent (script `OrderRecorder`).
     const orderEvents = payload.orderEvents as OrderEvent[] | undefined

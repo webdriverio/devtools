@@ -184,6 +184,31 @@ describe('OrderReplay', () => {
     await reading
   })
 
+  it('takes an answer whose query changed this run for the recorded one to its path, each once', async () => {
+    const answer = (url: string, effects: string[]) =>
+      event({ kind: 'answer', method: 'GET', url, call: 0, effects })
+    replay.saw(answer('http://127.0.0.1/poll?t=new1', ['a']))
+    replay.saw(answer('http://127.0.0.1/poll?t=new2', ['b']))
+    const first = await replay.run({
+      step: 'settle',
+      event: answer('http://127.0.0.1/poll?t=old1', []),
+      within: 50
+    })
+    const second = await replay.run({
+      step: 'settle',
+      event: answer('http://127.0.0.1/poll?t=old2', []),
+      within: 50
+    })
+    const third = await replay.run({
+      step: 'settle',
+      event: answer('http://127.0.0.1/poll?t=old3', []),
+      within: 50
+    })
+    expect([first.seen, first.effects]).toEqual([true, ['a']])
+    expect([second.seen, second.effects]).toEqual([true, ['b']])
+    expect(third.seen).toBe(false)
+  })
+
   it('does nothing for a step meant for another document', async () => {
     const fired: string[] = []
     window.setTimeout(() => fired.push('ran'), 0)

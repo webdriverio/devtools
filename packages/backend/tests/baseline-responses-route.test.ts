@@ -98,7 +98,8 @@ describe('GET BASELINE_API.responses', () => {
           headers: { 'content-type': 'application/json' },
           body: '{"name":"Ada"}'
         }
-      ]
+      ],
+      requests: [{ method: 'GET', url: 'https://site.test/api/user' }]
     })
   })
 

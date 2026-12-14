@@ -26,7 +26,7 @@ import logging
 import os
 from typing import Any, Callable, Dict, List, NamedTuple, Optional
 
-from . import page_resources
+from . import network_replay, page_resources
 from .order_recording import order_events_of, with_order_recording
 from .drain_rounds import drain_held
 from .collector_source import fetch_collector_source
@@ -287,6 +287,8 @@ class SnapshotCapturer:
             if data is _UNREADABLE:
                 return TracePayload([], [])
         data = drain_held(data, self._drain)
+        # In a replay: the fetch and XHR requests the page's guard refused, for the run's end-of-run note.
+        network_replay.note_blocked(data.get("replayBlocked") if isinstance(data, dict) else None)
         resources, re_reads = page_resources.take(data)
         return TracePayload(
             normalize_mutations(data),

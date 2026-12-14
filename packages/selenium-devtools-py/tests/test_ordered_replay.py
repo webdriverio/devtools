@@ -280,7 +280,7 @@ class HoldAtTheInterceptTest(unittest.TestCase):
         self.run_script = mock.Mock(side_effect=lambda script, step: {"seen": step["step"] != "expect", "settled": True, "doc": 1000})
         self.stats = {}
         with mock.patch.object(network_replay, "fetch_replay_recording", return_value={"responses": [RESPONSE], "order": ORDER}):
-            self.ordered = network_replay.prepare_ordered(self.driver, self.run_script)
+            self.ordered = network_replay.prepare_pages(self.driver, self.run_script)
             network_replay.arm(self.driver, self.stats, test_running=True, ordered=self.ordered)
 
     @staticmethod
@@ -293,7 +293,11 @@ class HoldAtTheInterceptTest(unittest.TestCase):
 
     def test_the_replay_preload_goes_in_before_the_intercept(self):
         self.assertIsNotNone(self.ordered)
-        self.driver.script.pin.assert_called_once_with(ordered_replay.order_replay_preload())
+        # The page's guard goes in first, then the ordered replay's own preload.
+        pinned = [call.args[0] for call in self.driver.script.pin.call_args_list]
+        self.assertEqual(len(pinned), 2)
+        self.assertIn("__wdioReplayGuard", pinned[0])
+        self.assertEqual(pinned[1], ordered_replay.order_replay_preload())
         self.assertEqual(self.methods(), ["network.addIntercept"])
 
     def test_a_request_the_recording_ordered_is_answered_on_its_turn(self):
@@ -352,9 +356,9 @@ class PrepareIsolatedTest(unittest.TestCase):
     def test_an_order_the_replay_cannot_read_leaves_the_responses_served(self):
         from selenium_devtools import instrumentation
 
-        with mock.patch.object(network_replay, "prepare_ordered", side_effect=KeyError("seq")), \
+        with mock.patch.object(network_replay, "prepare_pages", side_effect=KeyError("seq")), \
                 self.assertLogs("selenium_devtools", level="WARNING") as logs:
-            instrumentation._prepare_ordered_replay(mock.Mock())
+            instrumentation._prepare_replay_pages(mock.Mock())
         self.assertIn("responses are replayed without their order", logs.output[0])
 
 

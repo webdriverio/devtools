@@ -22,6 +22,7 @@ from typing import Any, Callable, Dict, List, NamedTuple, Optional, Protocol, Se
 from ._contract import ORDER_REPLAY_SETTLE_S, REPLAY_ORDER_GLOBAL
 from ._wire_types import OrderedReplayReport
 from .constants import INPUT_COMMANDS, LOGGER_NAME
+from .replay_guard import replay_request_key, without_fragment  # noqa: F401, also read from here by older imports
 
 _log = logging.getLogger(LOGGER_NAME)
 
@@ -38,16 +39,6 @@ COMMAND_LOOKAHEAD = 5
 def order_replay_preload() -> str:
     """The preload an ordered replay registers before the collector's; byte for byte shared ``orderReplayPreload``."""
     return f"() => {{ if (window === window.top) {{ window.{REPLAY_ORDER_GLOBAL} = true }} }}"
-
-
-def without_fragment(url: str) -> str:
-    """A URL as a browser sends it: without its fragment."""
-    return url.split("#")[0]
-
-
-def replay_request_key(method: str, url: str) -> str:
-    """A request's identity in a replay; mirrors core ``replayRequestKey``."""
-    return f"{method.upper()} {without_fragment(url)}"
 
 
 def _place(event: Dict[str, Any]) -> Tuple[float, float]:
