@@ -156,6 +156,57 @@ describe('OrderedReplay in strict mode', () => {
     expect(replay.divergence).toEqual(reports[0])
   })
 
+  it('checks a timer fired ahead of a click as it checks any other release', async () => {
+    // /settings answered at the click's place; the page then fired a timer it already held, then took the click.
+    const order: ReplayOrder = {
+      events: [
+        answer(1, SETTINGS, { dom: 'empty' }),
+        {
+          doc: DOC,
+          seq: 2,
+          t: 20,
+          kind: 'timer',
+          made: 0,
+          dom: 'greeted',
+          effects: ['timer 100 ms']
+        },
+        { doc: DOC, seq: 3, t: 30, kind: 'input', input: 'click' }
+      ],
+      commands: [
+        { command: 'click', pageSeq: { doc: DOC, seq: 1 } },
+        { command: 'getText', pageSeq: { doc: DOC, seq: 3 } }
+      ]
+    }
+    const page = fakePage({ [SETTINGS]: { dom: 'empty' } })
+    const settle = page.step.getMockImplementation()!
+    page.step.mockImplementation(async (s: OrderReplayStep) =>
+      s.step === 'fire'
+        ? {
+            seen: true,
+            settled: true,
+            doc: PAGE_DOC,
+            dom: 'greeted',
+            effects: []
+          }
+        : settle(s)
+    )
+    const reports: StrictReplayReport[] = []
+    const replay = new OrderedReplay(order, vi.fn(), {
+      strict: true,
+      report: (report) => reports.push(report)
+    })
+    await replay.armPage(page)
+    replay.hold(held(SETTINGS))
+    await replay.beforeCommand('click')
+
+    expect(page.step).toHaveBeenCalledWith(
+      expect.objectContaining({ step: 'fire' })
+    )
+    expect(
+      reports.flatMap((r) => (r.divergence ? [r.divergence] : []))
+    ).toEqual([expect.objectContaining({ check: 'effects' })])
+  })
+
   it('compares nothing the page kept no record of, rather than an empty list', async () => {
     const { divergences } = await replayWith(
       fakePage({ ...FAITHFUL, [USER]: { dom: 'empty' } })

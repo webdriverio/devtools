@@ -281,13 +281,23 @@ export class OrderedReplay {
       return false
     }
     const result = await page.step({ step: 'fire', event, doc })
-    if (result?.seen && !result.settled) {
+    if (!result?.seen) {
+      return false
+    }
+    this.#saw(event, result, doc)
+    this.#lastReleased.set(doc, describeEvent(event))
+    return true
+  }
+
+  /** A released event the page saw: checked against the recording, and a warning if its handlers were still reading. */
+  #saw(event: OrderEvent, result: OrderReplayResult, doc: number): void {
+    this.#checkEvent(event, result, doc)
+    if (!result.settled) {
       this.#log(
         'warn',
         `ordered replay: ${describeEvent(event)} still had handlers reading a body after ${ORDER_REPLAY_SETTLE_MS / 1000} s; the next event is released anyway`
       )
     }
-    return result?.seen === true
   }
 
   /** Whether the request an answer goes to is already held, without taking it (`#heldNow`). */
@@ -493,13 +503,7 @@ export class OrderedReplay {
       result = await page.step({ step: 'fire', event, doc })
     }
     if (result?.seen) {
-      this.#checkEvent(event, result, doc)
-      if (!result.settled) {
-        this.#log(
-          'warn',
-          `ordered replay: ${describeEvent(event)} still had handlers reading a body after ${ORDER_REPLAY_SETTLE_MS / 1000} s; the next event is released anyway`
-        )
-      }
+      this.#saw(event, result, doc)
       return RELEASED
     }
     return result && result.doc !== doc ? LEFT : 'the page did not see it'
