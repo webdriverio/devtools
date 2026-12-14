@@ -796,7 +796,8 @@ describe('parseTraceZip with a foreign multi-stream zip', () => {
       'expect'
     ])
     expect(trace.commands[0].args).toEqual(['#go'])
-    expect(trace.commands[0].title).toBe('Frame.click("#go")')
+    // A browser call reads as the runner step it renders under.
+    expect(trace.commands[0].title).toBe('Click "go"')
     expect(trace.commands[1].error?.message).toBe('nope')
     expect(trace.commands[2].title).toBe('Expect "toBeVisible"')
   })

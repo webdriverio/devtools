@@ -2,6 +2,7 @@ import {
   effectiveFailure,
   rowFailure,
   type CommandLog,
+  type TraceActionChild,
   type TracePlayerData
 } from '@wdio/devtools-shared'
 import { ACTION_STATUS } from './constants.js'
@@ -42,15 +43,44 @@ export function orderedActions(data: TracePlayerData): OrderedAction[] {
     )
 }
 
-/** The row a callId names, with its position and clock; refuses one the trace does not hold. */
+/** The row a runner step stands for when it wraps that one row alone and is titled as it is, as a writer that records a browser call apart from its runner step names the step; undefined for any other step. */
+function mirroredRow(
+  children: readonly TraceActionChild[] | undefined,
+  callId: string,
+  commands: readonly CommandLog[]
+): number | undefined {
+  for (const child of children ?? []) {
+    if (!('group' in child)) {
+      continue
+    }
+    const { group } = child
+    const only = group.children.length === 1 ? group.children[0] : undefined
+    if (group.callId === callId) {
+      return only &&
+        'commandIndex' in only &&
+        commands[only.commandIndex]?.title?.startsWith(group.title)
+        ? only.commandIndex
+        : undefined
+    }
+    const found = mirroredRow(group.children, callId, commands)
+    if (found !== undefined) {
+      return found
+    }
+  }
+  return undefined
+}
+
+/** The row a callId names, or the one row a runner step with that callId mirrors, with its position and clock; refuses one the trace does not hold. */
 export function actionByCallId(
   data: TracePlayerData,
   callId: string
 ): OrderedAction {
   const { commands } = data.trace
-  const index = commands.findIndex(
+  const own = commands.findIndex(
     (command, at) => actionId(command, at) === callId
   )
+  const index =
+    own < 0 ? (mirroredRow(data.groups, callId, commands) ?? -1) : own
   if (index < 0) {
     throw new Error(
       `The trace has no action ${JSON.stringify(callId)}: pass a callId from the action list`

@@ -39,16 +39,17 @@ describe('traceNetwork over every adapter fixture', () => {
     'lists every request of $zipName without headers, its origin stated once',
     async ({ zipName, manifest }) => {
       const page = traceNetwork(await openFixture(zipName))
-      const { count, urls, inFlight, failedInTransport } =
+      const { count, urls, inFlight, failedInTransport, failedByStatus } =
         manifest.networkRequests
+      const failed = failedInTransport.length + failedByStatus.length
       expect(page.total).toBe(count)
       expect(page.nextCursor).toBeUndefined()
       expect(page.origin).toBe(commonestOrigin(urls))
       expect(page.byStatus).toEqual(
         nonZero({
-          ok: count - inFlight.length - failedInTransport.length,
+          ok: count - inFlight.length - failed,
           pending: inFlight.length,
-          error: failedInTransport.length
+          error: failed
         })
       )
       expect(
