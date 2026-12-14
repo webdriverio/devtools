@@ -20,7 +20,7 @@ import {
 } from '../src/reused-session.js'
 import {
   attachBidiListeners,
-  restartPageBodies,
+  restartBidiCapture,
   subscribeResponseStarted
 } from '../src/bidi-listeners.js'
 import { specFrameBelow } from '../src/call-source.js'
@@ -83,7 +83,7 @@ const mockSessionCapturerInstance = {
 vi.mock('../src/bidi-listeners.js', () => ({
   attachBidiListeners: vi.fn(),
   subscribeResponseStarted: vi.fn(),
-  restartPageBodies: vi.fn()
+  restartBidiCapture: vi.fn()
 }))
 
 vi.mock('../src/session.js', () => ({
@@ -903,7 +903,7 @@ describe('DevtoolsService - Screencast Integration', () => {
     service = new DevToolsHookService({ mode: 'live' })
     await service.before({} as any, [], mockBrowser)
     await service.onReload('old-session', 'new-session')
-    expect(restartPageBodies).toHaveBeenCalledWith(mockBrowser)
+    expect(restartBidiCapture).toHaveBeenCalledWith(mockBrowser)
   })
 
   it('onReload finalizes old session and starts fresh recorder', async () => {
