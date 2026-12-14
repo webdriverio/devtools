@@ -526,7 +526,7 @@ export const FEATURES = [
       'devtools-service': covered(`${WDIO}otel-push.test.ts`),
       'selenium-devtools': unsupported(REASONS.OTEL_PUSH_CLI_ONLY),
       'nightwatch-devtools': unsupported(REASONS.OTEL_PUSH_CLI_ONLY),
-      'selenium-devtools-py': unsupported(REASONS.OTEL_PUSH_CLI_ONLY)
+      'selenium-devtools-py': unsupported(REASONS.PYTHON_NO_MANIFEST)
     }
   },
   {

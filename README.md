@@ -266,7 +266,7 @@ The Python adapter (`selenium-devtools-py`) writes the same archive through the 
 | Typed passwords and credential headers masked and redacted (`maskInputs`, `maskSelectors`, `secrets`) | ✓ | ✓ | ✓ | ✓ |
 | Unpacked trace output (`traceFormat: 'ndjson-directory'`) | ✓ | ✓ | ✓ | ✕ ²⁰ |
 | Artifacts manifest for CI and reporters (`emitArtifactsManifest`) | ✓ | ✓ | ◐ ²¹ | ✕ ²² |
-| Push artifacts manifests to OpenTelemetry at end of run (`otel`) | ✓ | ✕ ²³ | ✕ ²³ | ✕ ²³ |
+| Push artifacts manifests to OpenTelemetry at end of run (`otel`) | ✓ | ✕ ²³ | ✕ ²³ | ✕ ²² |
 | Prints where each kept trace was written | ✓ ²⁴ | ◐ ²⁵ | ◐ ²⁵ | ◐ ²⁶ |
 | Network without BiDi (Safari, Appium mobile browsers) | ◐ ²⁷ | ◐ ²⁷ | ◐ ²⁷ | ◐ ²⁷ |
 
