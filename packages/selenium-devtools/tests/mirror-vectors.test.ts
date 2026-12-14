@@ -764,6 +764,7 @@ describe('replayAnswers', () => {
       responses: ConstructorParameters<typeof ReplayResponder>[0]
       steps: Step[]
       expect: (string | null)[]
+      counts?: { served: number; unserved: string[] }
     }
   >('replayAnswers').cases) {
     it(c.name, () => {
@@ -776,6 +777,9 @@ describe('replayAnswers', () => {
         return [responder.answer(step[1], step[2])?.body ?? null]
       })
       expect(served).toEqual(c.expect)
+      if (c.counts) {
+        expect(responder.takeCounts()).toEqual(c.counts)
+      }
     })
   }
 })

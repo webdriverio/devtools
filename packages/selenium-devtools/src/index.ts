@@ -68,6 +68,7 @@ import {
   configureInputMasking,
   configureOrderRecording,
   endOrderedTest,
+  reportReplayedTest,
   configureSecretRedaction,
   RetryTracker,
   errorMessage,
@@ -498,6 +499,7 @@ class SeleniumDevToolsPlugin {
   // open; otherwise allure closes the test before attachment() runs.
   async endTest(state: TestStats['state'] = 'passed', error?: string) {
     endOrderedTest()
+    await reportReplayedTest(this.#sessionCapturer)
     const ended = this.#testManager?.getCurrentTest() ?? null
     tmEndTest(this.#getInternals(), state, error)
     await settlePageResources(this.#getInternals())
@@ -515,6 +517,7 @@ class SeleniumDevToolsPlugin {
 
   async endScenario(state: TestStats['state'] = 'passed', error?: string) {
     endOrderedTest()
+    await reportReplayedTest(this.#sessionCapturer)
     const ended = this.#testManager?.getCurrentTest() ?? null
     tmEndScenario(this.#getInternals(), state, error)
     await settlePageResources(this.#getInternals())

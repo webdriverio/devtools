@@ -22,6 +22,7 @@ from ._contract import (
     SCOPE_NETWORK_REQUESTS,
     SCOPE_PAGE_RESOURCES,
     SCOPE_REPLACE_COMMAND,
+    SCOPE_REPLAY_REPORT,
     SCOPE_RESOURCE_RE_READS,
     SCOPE_SCREENCAST,
     SCOPE_SOURCES,
@@ -201,6 +202,10 @@ class SessionCapturer:
         (packages/script) — the UI renders them into the snapshot iframe."""
         if mutations:
             self._tx.send_json(SCOPE_MUTATIONS, mutations)
+
+    def send_replay_report(self, report: Any) -> None:
+        """Tell the dashboard how far a replayed test followed its recording (``ReplayReport``), before its outcome."""
+        self._tx.send_json(SCOPE_REPLAY_REPORT, report)
 
     def send_order_events(self, events: List[Any]) -> None:
         """Forward the page events a ``record_order`` run's collector numbered."""

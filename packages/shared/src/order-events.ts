@@ -269,26 +269,20 @@ export function orderDomHash(markup: string, refAttr: string): string {
   return `${hash.toString(16).padStart(8, '0')}:${text.length}`
 }
 
-/** Which check a strict replay stopped at: what the page looked like, what it did, or an event it never saw. */
+/** Which check found a replay off its recording: what the page looked like, what it did, or an event it never saw. */
 export const REPLAY_DIVERGENCE_CHECKS = ['dom', 'effects', 'event'] as const
 export type ReplayDivergenceCheck = (typeof REPLAY_DIVERGENCE_CHECKS)[number]
 
-/** Where a strict replay left its recording. */
+/** Where a replay left its recording. */
 export interface ReplayDivergence {
   check: ReplayDivergenceCheck
   /** What differed and where, in a sentence: "The page after answer GET /user differs from the recording". */
   message: string
 }
 
-/** What a strict replay tells the dashboard (`WS_SCOPE.replayStrict`): that it compared a step with the recording, once
- *  its first check ran, and where it first left the recording, if it did. Absent, no check ran. */
-export interface StrictReplayReport {
-  divergence?: ReplayDivergence
-}
-
-/** Whether a run recorded what its pages looked like, which a strict replay compares: an order to replay, with page
- *  footprints (`OrderEvent.dom`). A recording made before strict mode has none. */
-export function replaysStrictly(run: {
+/** Whether a run recorded what its pages looked like, which an ordered replay compares with the replay's: an order to
+ *  replay, with page footprints (`OrderEvent.dom`). A recording made before those were recorded has none. */
+export function checksPages(run: {
   orderEvents?: readonly OrderEvent[]
   commands: readonly { pageSeq?: PageSeq }[]
 }): boolean {
@@ -309,18 +303,5 @@ export function isReplayDivergence(value: unknown): value is ReplayDivergence {
     typeof candidate.message === 'string' &&
     typeof candidate.check === 'string' &&
     DIVERGENCE_CHECKS.has(candidate.check)
-  )
-}
-
-/** Whether a worker's message is a `StrictReplayReport`. */
-export function isStrictReplayReport(
-  value: unknown
-): value is StrictReplayReport {
-  const candidate = value as Partial<StrictReplayReport> | null
-  return (
-    typeof candidate === 'object' &&
-    candidate !== null &&
-    (candidate.divergence === undefined ||
-      isReplayDivergence(candidate.divergence))
   )
 }

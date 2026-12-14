@@ -7,6 +7,7 @@ import {
   blockedRequestOf,
   provideResponseParams,
   NetworkReplaySession,
+  reportReplayedTest,
   ReplayResponder,
   type BlockedRequest,
   type InterceptTransport
@@ -171,10 +172,6 @@ describe('fetchReplayRecording', () => {
     expect(
       (await fetchReplayRecording(log, env, emptyOrder))?.order
     ).toBeUndefined()
-    const strictEnv = { ...env, [REUSE_ENV.REPLAY_STRICT]: '1' }
-    expect(await fetchReplayRecording(log, strictEnv, withOrder)).toMatchObject(
-      { strict: true, order }
-    )
   })
 
   it('lets the run reach the server when the backend has nothing, answers garbage or cannot be reached', async () => {
@@ -600,6 +597,45 @@ describe('NetworkReplaySession', () => {
     vi.unstubAllEnvs()
   })
 
+  it("reports each test's served calls, and the ordered replay's part, then starts the next report afresh", async () => {
+    for (const [name, value] of Object.entries(env)) {
+      vi.stubEnv(name, value)
+    }
+    const order = {
+      events: [{ doc: 1, seq: 1, t: 5, kind: 'timer' as const, made: 0 }],
+      commands: [{ command: 'click', pageSeq: { doc: 1, seq: 1 } }]
+    }
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(Response.json({ ...recording, order }))
+    const page = {
+      step: vi.fn(async () => ({ seen: true, settled: true, doc: 9 })),
+      addPreloadScript: vi.fn(async () => 'p1'),
+      removePreloadScript: vi.fn(async () => undefined)
+    }
+    try {
+      const session = new NetworkReplaySession()
+      expect(await session.takeReport()).toBeUndefined()
+      await session.prepareOrdered(page, log)
+      const responder = await session.start(async () => undefined, log, true)
+      responder?.answer('GET', URL_USER)
+      responder?.answer('GET', URL_USER)
+      responder?.answer('GET', URL_USER)
+      expect(await session.takeReport()).toEqual({
+        served: 2,
+        unserved: [`GET ${URL_USER}`],
+        ordered: { released: 0, skipped: [], checked: false }
+      })
+      expect(await session.takeReport()).toMatchObject({
+        served: 0,
+        unserved: []
+      })
+    } finally {
+      fetchSpy.mockRestore()
+      vi.unstubAllEnvs()
+    }
+  })
+
   // A kept browser session outlives the worker, and its next run would find its requests held with nothing to answer them.
   it('removes every intercept it added when stopped, on each session it armed', async () => {
     for (const [name, value] of Object.entries(env)) {
@@ -647,6 +683,15 @@ describe('NetworkReplaySession', () => {
     vi.stubEnv(REUSE_ENV.REPLAY_FROM, '')
     await expect(new NetworkReplaySession().stop(log)).resolves.toBeUndefined()
     vi.unstubAllEnvs()
+  })
+})
+
+describe('reportReplayedTest', () => {
+  it('sends the dashboard nothing outside a replayed rerun', async () => {
+    const capturer = { sendUpstream: vi.fn() }
+    await reportReplayedTest(capturer)
+    await reportReplayedTest(undefined)
+    expect(capturer.sendUpstream).not.toHaveBeenCalled()
   })
 })
 

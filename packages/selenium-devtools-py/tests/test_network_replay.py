@@ -74,6 +74,13 @@ class ArmAndAnswerTest(unittest.TestCase):
         network_replay.handle_request_sent(self.stats, self.held("r1"))
         self.assertEqual([c["method"] for c in self.sent[1:]], ["network.continueRequest", "network.provideResponse"])
 
+    def test_reports_the_calls_it_served_and_those_the_recording_had_no_response_for(self):
+        self.arm(test_running=True)
+        network_replay.handle_request_sent(self.stats, self.held("r1"))
+        network_replay.handle_request_sent(self.stats, self.held("r2"))
+        self.assertEqual(network_replay.take_report(), {"served": 1, "unserved": [f"GET {URL}"]})
+        self.assertEqual(network_replay.take_report(), {"served": 0, "unserved": []})
+
     def test_lets_a_request_through_when_the_browser_refuses_its_recorded_response(self):
         self.arm(test_running=True)
 

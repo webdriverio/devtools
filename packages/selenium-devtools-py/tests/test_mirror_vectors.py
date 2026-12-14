@@ -591,6 +591,8 @@ class TestReplayAnswers(unittest.TestCase):
                         answer = responder.answer(step[1], step[2])
                         served.append(answer["body"] if answer else None)
                 self.assertEqual(served, case["expect"])
+                if "counts" in case:
+                    self.assertEqual(responder.take_counts(), case["counts"])
 
 
 class TestReplayBidiParams(unittest.TestCase):

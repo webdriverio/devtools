@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import type { PreservedAttempt } from '@wdio/devtools-shared'
+import type { PreservedAttempt, ReplayReport } from '@wdio/devtools-shared'
 
 import { RerunTracker, withReplayKind } from '../src/baseline/rerun-outcome.js'
 import type { TimeWindowNode } from '../src/baseline/types.js'
@@ -17,9 +17,18 @@ const baseline = {
   mutations: [],
   sources: {}
 } as PreservedAttempt
-const DIVERGENCE = {
-  check: 'dom' as const,
-  message: 'The page after answer GET /user differs from the recording'
+const REPORT: ReplayReport = {
+  served: 2,
+  unserved: [],
+  ordered: {
+    released: 4,
+    skipped: [],
+    checked: true,
+    divergence: {
+      check: 'dom',
+      message: 'The page after answer GET /user differs from the recording'
+    }
+  }
 }
 
 const node = (start: number, end?: number): TimeWindowNode => ({
@@ -33,98 +42,66 @@ const node = (start: number, end?: number): TimeWindowNode => ({
 
 /** The rerun's own test, started after the launch and still running. */
 const RUNNING = new Map([[UID, node(200)]])
+const ENDED = new Map([[UID, node(200, 300)]])
 
-function rerun(strict: boolean, report?: unknown) {
+function tracked(replayed = true) {
   const tracker = new RerunTracker()
-  tracker.track(UID, true, node(0, 100), true, strict)
-  if (report !== undefined) {
-    tracker.reported(report, RUNNING)
-  }
-  return tracker.record(
-    new Map([[UID, baseline]]),
-    new Map([[UID, node(200, 300)]])
-  )?.rerunOutcomes?.replayed
+  tracker.track(UID, replayed, node(0, 100), true)
+  return tracker
 }
 
-describe('RerunTracker for a strict replay', () => {
-  it('records the replay as strict, with where it first left the recording', () => {
-    expect(rerun(true, { divergence: DIVERGENCE })).toEqual({
+const recorded = (tracker: RerunTracker) =>
+  tracker.record(new Map([[UID, baseline]]), ENDED)?.rerunOutcomes?.replayed
+
+describe("RerunTracker with a replay's report", () => {
+  it('records the report a replay sent while its test ran with its outcome', () => {
+    const tracker = tracked()
+    expect(tracker.reported(REPORT, RUNNING)).toBe(false)
+    expect(recorded(tracker)).toEqual({
       status: 'passed',
       finishedAt: 300,
-      strict: true,
-      divergence: DIVERGENCE
+      report: REPORT
     })
   })
 
-  it('records a strict replay that followed the recording as strict alone', () => {
-    expect(rerun(true, {})).toEqual({
-      status: 'passed',
-      finishedAt: 300,
-      strict: true
-    })
+  it("asks for the outcome to be recorded again when the report lands after the test's end", () => {
+    const tracker = tracked()
+    expect(recorded(tracker)).toEqual({ status: 'passed', finishedAt: 300 })
+    expect(tracker.reported(REPORT, ENDED)).toBe(true)
+    expect(recorded(tracker)?.report).toEqual(REPORT)
   })
 
-  it('does not call a replay strict when its worker never reported a check', () => {
-    expect(rerun(true)).toEqual({ status: 'passed', finishedAt: 300 })
+  it('records no report when none came', () => {
+    expect(recorded(tracked())).toEqual({ status: 'passed', finishedAt: 300 })
   })
 
-  it('ignores a report for a loose replay, and a report that is not one', () => {
-    expect(rerun(false, { divergence: DIVERGENCE })).toEqual({
-      status: 'passed',
-      finishedAt: 300
-    })
-    expect(
-      rerun(true, { divergence: { check: 'colour', message: 'x' } })
-    ).toEqual({ status: 'passed', finishedAt: 300 })
+  it('ignores a report for a live rerun, and a message that is not a report', () => {
+    const live = tracked(false)
+    expect(live.reported(REPORT, RUNNING)).toBe(false)
+    const replay = tracked()
+    expect(replay.reported({ served: 'all' }, RUNNING)).toBe(false)
+    expect(recorded(replay)).not.toHaveProperty('report')
   })
 
-  it('keeps the first divergence a rerun reported', () => {
-    const tracker = new RerunTracker()
-    tracker.track(UID, true, node(0, 100), true, true)
-    tracker.reported({ divergence: DIVERGENCE }, RUNNING)
-    tracker.reported(
-      { divergence: { check: 'event', message: 'later' } },
-      RUNNING
-    )
-    expect(
-      tracker.record(
-        new Map([[UID, baseline]]),
-        new Map([[UID, node(200, 300)]])
-      )?.rerunOutcomes?.replayed?.divergence
-    ).toEqual(DIVERGENCE)
-  })
-
-  it('ignores a divergence reported while the rerun’s own test is not running', () => {
+  it("ignores a report from before the rerun's own attempt", () => {
     for (const nodes of [
       new Map<string, TimeWindowNode>(),
       new Map([[UID, node(0, 100)]]),
       new Map([[UID, node(50)]])
     ]) {
-      const tracker = new RerunTracker()
-      tracker.track(UID, true, node(0, 100), true, true)
-      tracker.reported({ divergence: DIVERGENCE }, nodes)
-      expect(
-        tracker.record(
-          new Map([[UID, baseline]]),
-          new Map([[UID, node(200, 300)]])
-        )?.rerunOutcomes?.replayed
-      ).not.toHaveProperty('divergence')
+      const tracker = tracked()
+      expect(tracker.reported(REPORT, nodes)).toBe(false)
+      expect(recorded(tracker)).not.toHaveProperty('report')
     }
   })
 })
 
 describe('withReplayKind', () => {
-  it('marks a strict replay, and drops the mark for a loose replay or a live rerun', () => {
-    const strict = withReplayKind(baseline, true, true)
-    expect(strict).toMatchObject({
-      networkReplayed: true,
-      networkReplayStrict: true
-    })
-    expect(withReplayKind(strict!, true, true)).toBeUndefined()
-    expect(withReplayKind(strict!, true, false)).not.toHaveProperty(
-      'networkReplayStrict'
-    )
-    expect(withReplayKind(strict!, false, false)).toEqual({
+  it('marks the kind of rerun launched, and nothing when it is marked so already', () => {
+    const replayed = withReplayKind(baseline, true)
+    expect(replayed).toEqual({ ...baseline, networkReplayed: true })
+    expect(withReplayKind(replayed!, true)).toBeUndefined()
+    expect(withReplayKind(replayed!, false)).toEqual({
       ...baseline,
       networkReplayed: false
     })

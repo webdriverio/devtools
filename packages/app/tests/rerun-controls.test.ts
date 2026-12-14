@@ -106,15 +106,8 @@ describe('renderRerunBar', () => {
 })
 
 describe('latestKind', () => {
-  it('names a strict replay as such in the pop-out, not as a plain replay', () => {
-    expect(latestKind({ replayed: true, strict: true }).label).toBe(
-      'Replay strict'
-    )
-    expect(latestKind({ replayed: true, strict: false }).label).toBe(
-      'Replay network'
-    )
-    expect(latestKind({ replayed: false, strict: false }).label).toBe(
-      'Rerun live'
-    )
+  it('names the rerun the latest run was launched as in the pop-out', () => {
+    expect(latestKind({ replayed: true }).label).toBe('Replay network')
+    expect(latestKind({ replayed: false }).label).toBe('Rerun live')
   })
 })

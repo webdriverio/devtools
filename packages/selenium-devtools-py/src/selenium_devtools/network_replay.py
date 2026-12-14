@@ -52,6 +52,9 @@ class ReplayResponder:
         self._by_key: Dict[str, Dict[int, Dict[str, Any]]] = {}
         self._calls: Dict[str, int] = {}
         self._counting = False
+        # Since the last report (``take_counts``): calls answered from the recording, and calls it had no response for.
+        self._served = 0
+        self._unserved: List[str] = []
         # Selenium runs each event callback on a thread of its own.
         self._lock = threading.Lock()
         self._page_load_urls = {without_fragment(r["url"]) for r in responses if r.get("pageLoad")}
@@ -81,7 +84,20 @@ class ReplayResponder:
             key = replay_request_key(method, url)
             call = self._calls.get(key, 0)
             self._calls[key] = call + 1
-            return self._by_key.get(key, {}).get(call)
+            response = self._by_key.get(key, {}).get(call)
+            if response is not None:
+                self._served += 1
+            else:
+                self._unserved.append(f"{method} {url}")
+            return response
+
+    def take_counts(self) -> Dict[str, Any]:
+        """What was served since the last call, for the test's report; mirrors core ``ReplayResponder.takeCounts``."""
+        with self._lock:
+            counts = {"served": self._served, "unserved": self._unserved}
+            self._served = 0
+            self._unserved = []
+            return counts
 
 
 # ChromeDriver and EdgeDriver run a BiDi command only once a running classic one returns, and a click that loads a page waits for it.
@@ -290,6 +306,11 @@ class _ProcessReplay:
                     self._responder.start_test()
             return self._responder
 
+    def existing_responder(self) -> Optional[ReplayResponder]:
+        """The responder, when a session of this replayed rerun made one; never fetches the recording."""
+        with self.lock:
+            return self._responder
+
     def start_test(self) -> None:
         self.test_started = True
         if self._responder is not None:
@@ -342,6 +363,19 @@ def end_test(driver: Any = None) -> None:
     ordered = _process.ordered
     if ordered is not None and (driver is None or ordered.follows(driver)):
         ordered.release_held()
+
+
+def take_report() -> Optional[Dict[str, Any]]:
+    """At a replayed test's end: how far it followed its recording (``ReplayReport``), for the dashboard; None outside a
+    replay. Mirrors core ``NetworkReplaySession.takeReport``. The Python scheduler compares no pages: ``checked`` is
+    False."""
+    responder = _process.existing_responder()
+    if responder is None:
+        return None
+    report: Dict[str, Any] = responder.take_counts()
+    if _process.ordered is not None:
+        report["ordered"] = _process.ordered.take_report()
+    return report
 
 
 def stop() -> None:

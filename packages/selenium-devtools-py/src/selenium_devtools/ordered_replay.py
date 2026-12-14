@@ -128,6 +128,9 @@ class OrderedReplay:
         self._lock = threading.Lock()
         self.released = 0
         self.skipped: List[str] = []
+        # What the running test released and skipped, for its report (``take_report``).
+        self._test_released = 0
+        self._test_skipped: List[str] = []
         self._preloads: List[Tuple[OrderPage, Any]] = []
         self._docs: Dict[float, float] = {}
         self._page_docs: Set[float] = set()
@@ -255,6 +258,7 @@ class OrderedReplay:
             elif self._fired_if_held(event):
                 self._next += 1
                 self.released += 1
+                self._test_released += 1
             else:
                 return
 
@@ -309,6 +313,15 @@ class OrderedReplay:
         with self._releasing:
             if self._window_end is not None:
                 self._release_through(self._window_end, stop_at_input=True)
+
+    def take_report(self) -> Dict[str, Any]:
+        """What the replay did since the last report: the running test's part of it. Mirrors core
+        ``OrderedReplay.takeReport``; this scheduler compares no pages, so ``checked`` is False."""
+        with self._lock:
+            report = {"released": self._test_released, "skipped": self._test_skipped, "checked": False}
+            self._test_released = 0
+            self._test_skipped = []
+            return report
 
     def release_held(self) -> None:
         """At a test's end: answers every request still held, so none waits on a turn that will not come. Each is
@@ -382,6 +395,7 @@ class OrderedReplay:
                 outcome = str(exc)
         if outcome == _RELEASED:
             self.released += 1
+            self._test_released += 1
             return
         # An answer the replay could not place still has to reach the page, or its request waits until the test ends.
         if _is_answer(event):
@@ -471,4 +485,5 @@ class OrderedReplay:
 
     def _skip(self, event: Dict[str, Any], why: str) -> None:
         self.skipped.append(describe_event(event))
+        self._test_skipped.append(describe_event(event))
         self._log.warning("ordered replay: skipped %s: %s", describe_event(event), why)

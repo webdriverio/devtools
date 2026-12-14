@@ -2,7 +2,8 @@
 //
 // Replays the race example's failure in its recorded order through the dashboard's own HTTP path, in a real browser:
 // a standalone backend, the example's first run attached to it, live reruns until one fails, Preserve, then N replayed
-// reruns. Exits non-zero unless every replay fails as the preserved run did. Run after `pnpm build`.
+// reruns. Exits non-zero unless every replay fails as the preserved run did and reports that it followed the recording
+// (`ReplayReport`). Run after `pnpm build`.
 
 import { spawn, type ChildProcess } from 'node:child_process'
 import path from 'node:path'
@@ -16,6 +17,8 @@ import {
   TESTS_API,
   runPayload,
   type Metadata,
+  type PreservedAttempt,
+  replayFollowed,
   type SocketMessage,
   type SuiteStats,
   type TestStats
@@ -48,6 +51,8 @@ const ADAPTERS = {
 /** Live reruns tried for a failing recording; the race fails about one run in two. */
 const RECORDING_TRIES = 20
 const RUN_WITHIN_MS = 120_000
+/** How long a replay's report may take to reach its recorded outcome after the test ends. */
+const REPORT_WITHIN_MS = 5_000
 
 const { values } = parseArgs({
   options: {
@@ -212,6 +217,25 @@ async function rerun(dashboard: Dashboard, replay: boolean): Promise<string> {
   return dashboard.outcome(since)
 }
 
+/** What the replay that ended after `since` reported about its recording: `followed`, or what it reported instead. */
+async function followed(testUid: string, since: number): Promise<string> {
+  const deadline = Date.now() + REPORT_WITHIN_MS
+  while (Date.now() < deadline) {
+    const res = await fetch(
+      `${BASE}/api/baseline/${encodeURIComponent(testUid)}?scope=test`
+    )
+    const { baseline } = (await res.json()) as { baseline?: PreservedAttempt }
+    const replayed = baseline?.rerunOutcomes?.replayed
+    if (replayed?.report && replayed.finishedAt >= since) {
+      return replayFollowed(replayed.report)
+        ? 'followed'
+        : `left: ${JSON.stringify(replayed.report)}`
+    }
+    await sleep(100)
+  }
+  return 'no report'
+}
+
 /** Live reruns until the race fails, then Preserve; resolves to how it failed. */
 async function preserveAFailure(dashboard: Dashboard): Promise<string> {
   let recorded = await dashboard.outcome(0)
@@ -270,16 +294,22 @@ async function main(): Promise<void> {
     )
     const recorded = await preserveAFailure(dashboard)
     const outcomes: string[] = []
+    const fidelity: string[] = []
     for (let i = 0; i < Number(values.replays); i++) {
+      const since = Date.now()
       outcomes.push(await rerun(dashboard, true))
+      fidelity.push(await followed(dashboard.test!.uid, since))
     }
     console.log(
-      `ordered replay (${values.adapter}): recorded ${recorded}; replays ${outcomes.join(', ')}`
+      `ordered replay (${values.adapter}): recorded ${recorded}; replays ${outcomes.join(', ')}; ${fidelity.join(', ')}`
     )
     if (outcomes.some((outcome) => outcome !== recorded)) {
       throw new Error(
         `a replay did not fail as the preserved run did (${recorded})`
       )
+    }
+    if (fidelity.some((reading) => reading !== 'followed')) {
+      throw new Error('a replay did not report following its recording')
     }
   } finally {
     stopAll(children)

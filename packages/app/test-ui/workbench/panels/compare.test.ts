@@ -451,7 +451,7 @@ describe('wdio-devtools-compare', () => {
       ])
     })
 
-    it('offers no strict replay, even for a baseline whose recording could replay strictly', async () => {
+    it('offers one replay, which checks itself, even for a recording that says what its pages looked like', async () => {
       const panel = await mountLogin({
         baselines: baselineMap(
           preservedAttempt({

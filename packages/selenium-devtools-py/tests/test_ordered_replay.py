@@ -57,6 +57,19 @@ class SchedulerTest(unittest.TestCase):
             ordered.before_command("clickElement")
         self.assertEqual(ordered.skipped, [f"answer GET {URL}"])
 
+    def test_reports_what_each_test_released_and_skipped(self):
+        ordered = ordered_replay.OrderedReplay(ORDER)
+        ordered.arm_page(Page())
+        ordered.hold(self.held([]))
+        ordered.before_command("clickElement")
+        self.assertEqual(ordered.take_report(), {"released": 1, "skipped": [], "checked": False})
+        self.assertEqual(ordered.take_report(), {"released": 0, "skipped": [], "checked": False})
+        skipping = ordered_replay.OrderedReplay(ORDER)
+        skipping.arm_page(Page())
+        with mock.patch.object(ordered_replay, "REQUEST_WITHIN_S", 0.01):
+            skipping.before_command("clickElement")
+        self.assertEqual(skipping.take_report()["skipped"], [f"answer GET {URL}"])
+
     def test_the_test_end_answers_what_is_still_held(self):
         log = []
         ordered = ordered_replay.OrderedReplay(ORDER)
