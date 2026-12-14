@@ -1741,7 +1741,7 @@
       ]
     },
     "replayUrls": {
-      "mirrors": {"ts": "core/network-replay.ts ReplayResponder.urls", "py": "network_replay.py ReplayResponder.urls"},
+      "mirrors": {"ts": "core/replay-responder.ts ReplayResponder.urls", "py": "replay_responder.py ReplayResponder.urls"},
       "notes": "The URLs a replayed rerun intercepts: each recorded URL once, in recorded order; with pageLoads false (a ChromeDriver session), a URL any page-load response (pageLoad true) was recorded for is left out.",
       "cases": [
         {"name": "everything, where page loads can be held", "pageLoads": true, "responses": [{"method": "GET", "url": "https://site.test/login", "occurrence": 0, "status": 200, "headers": {}, "body": "<p>login</p>", "pageLoad": true}, {"method": "GET", "url": "https://site.test/api/user", "occurrence": 0, "status": 200, "headers": {}, "body": "{}"}], "expect": ["https://site.test/login", "https://site.test/api/user"]},
@@ -1751,19 +1751,19 @@
       ]
     },
     "replayAnswers": {
-      "mirrors": {
-        "ts": "core/network-replay.ts ReplayResponder",
-        "py": "network_replay.py ReplayResponder"
-      },
-      "notes": "Which recorded response a replayed rerun serves each request. steps run in order: [\"start\"] is a test starting, [\"request\", method, url] a held request; expect lists, per request step, the served response's body or null for a request let through to the server. Calls are counted per method (upper-cased) and URL from the first test start.",
+      "mirrors": {"ts": "core/replay-responder.ts ReplayResponder.match", "py": "replay_responder.py ReplayResponder.match"},
+      "notes": "Which recorded call a replayed rerun takes each held request for. steps run in order: [\"start\"] is a test starting, [\"request\", method, url] a held request; expect lists, per request step, the served response's body, null for a request let through (before the test starts, or a recorded call whose body the recording did not keep), or \"blocked\" for a call the recording does not have, which the replay fails. A request takes its own call to its method and URL (calls counted per method, upper-cased, and URL from the first test start), else the next untaken recorded call to its method and path (replayPathKey), so a URL whose query changes each run still matches; each recorded call is taken once. requests, when present, is every request the recording made (beforeTest: made before the first test, not counted); without it the responses stand for it.",
       "cases": [
         {"name": "a recorded fragment is not part of the request", "responses": [{"method": "GET", "url": "https://site.test/api/user#top", "occurrence": 0, "status": 200, "headers": {}, "body": "a"}], "steps": [["start"], ["request", "GET", "https://site.test/api/user"]], "expect": ["a"]},
         {"name": "nothing is answered before the test starts", "responses": [{"method": "GET", "url": "https://site.test/api/user", "occurrence": 0, "status": 200, "headers": {}, "body": "a"}], "steps": [["request", "GET", "https://site.test/api/user"], ["start"], ["request", "GET", "https://site.test/api/user"]], "expect": [null, "a"]},
-        {"name": "each call to a URL gets its own occurrence", "responses": [{"method": "GET", "url": "https://site.test/api/user", "occurrence": 0, "status": 200, "headers": {}, "body": "a"}, {"method": "GET", "url": "https://site.test/api/user", "occurrence": 1, "status": 200, "headers": {}, "body": "b"}], "steps": [["start"], ["request", "GET", "https://site.test/api/user"], ["request", "GET", "https://site.test/api/user"], ["request", "GET", "https://site.test/api/user"]], "expect": ["a", "b", null]},
+        {"name": "each call to a URL gets its own occurrence, and one more is blocked", "responses": [{"method": "GET", "url": "https://site.test/api/user", "occurrence": 0, "status": 200, "headers": {}, "body": "a"}, {"method": "GET", "url": "https://site.test/api/user", "occurrence": 1, "status": 200, "headers": {}, "body": "b"}], "steps": [["start"], ["request", "GET", "https://site.test/api/user"], ["request", "GET", "https://site.test/api/user"], ["request", "GET", "https://site.test/api/user"]], "expect": ["a", "b", "blocked"]},
         {"name": "an occurrence the recording did not serve is let through, and later ones still match", "responses": [{"method": "GET", "url": "https://site.test/api/user", "occurrence": 1, "status": 200, "headers": {}, "body": "b"}], "steps": [["start"], ["request", "GET", "https://site.test/api/user"], ["request", "GET", "https://site.test/api/user"]], "expect": [null, "b"]},
-        {"name": "the method is part of the key, in any case", "responses": [{"method": "POST", "url": "https://site.test/api/user", "occurrence": 0, "status": 200, "headers": {}, "body": "post"}], "steps": [["start"], ["request", "get", "https://site.test/api/user"], ["request", "post", "https://site.test/api/user"]], "expect": [null, "post"]},
-        {"name": "another URL is let through", "responses": [{"method": "GET", "url": "https://site.test/api/user", "occurrence": 0, "status": 200, "headers": {}, "body": "a"}], "steps": [["start"], ["request", "GET", "https://site.test/api/user?x=1"]], "expect": [null]},
-        {"name": "a second test start does not reset the count", "responses": [{"method": "GET", "url": "https://site.test/api/user", "occurrence": 0, "status": 200, "headers": {}, "body": "a"}, {"method": "GET", "url": "https://site.test/api/user", "occurrence": 1, "status": 200, "headers": {}, "body": "b"}], "steps": [["start"], ["request", "GET", "https://site.test/api/user"], ["start"], ["request", "GET", "https://site.test/api/user"]], "expect": ["a", "b"]}
+        {"name": "the method is part of the key, in any case: a method the recording never sent is blocked", "responses": [{"method": "POST", "url": "https://site.test/api/user", "occurrence": 0, "status": 200, "headers": {}, "body": "post"}], "steps": [["start"], ["request", "get", "https://site.test/api/user"], ["request", "post", "https://site.test/api/user"]], "expect": ["blocked", "post"]},
+        {"name": "a URL with another query takes the recorded call to its path", "responses": [{"method": "GET", "url": "https://site.test/api/user", "occurrence": 0, "status": 200, "headers": {}, "body": "a"}], "steps": [["start"], ["request", "GET", "https://site.test/api/user?x=1"]], "expect": ["a"]},
+        {"name": "a second test start does not reset the count", "responses": [{"method": "GET", "url": "https://site.test/api/user", "occurrence": 0, "status": 200, "headers": {}, "body": "a"}, {"method": "GET", "url": "https://site.test/api/user", "occurrence": 1, "status": 200, "headers": {}, "body": "b"}], "steps": [["start"], ["request", "GET", "https://site.test/api/user"], ["start"], ["request", "GET", "https://site.test/api/user"]], "expect": ["a", "b"]},
+        {"name":"a URL whose query changes each run takes the next recorded call to its path","responses":[{"method":"GET","url":"https://site.test/socket.io/?t=1","occurrence":0,"status":200,"headers":{},"body":"first"},{"method":"GET","url":"https://site.test/socket.io/?t=2","occurrence":0,"status":200,"headers":{},"body":"second"}],"steps":[["start"],["request","GET","https://site.test/socket.io/?t=2"],["request","GET","https://site.test/socket.io/?t=99"],["request","GET","https://site.test/socket.io/?t=100"]],"expect":["second","first","blocked"]},
+        {"name":"a recorded call without a kept body is let through, a hook's call is not counted, and one more is blocked","responses":[{"method":"GET","url":"https://site.test/user","occurrence":1,"status":200,"headers":{},"body":"user"}],"requests":[{"method":"GET","url":"https://site.test/user","beforeTest":true},{"method":"GET","url":"https://site.test/user"},{"method":"GET","url":"https://site.test/user"}],"steps":[["start"],["request","GET","https://site.test/user"],["request","GET","https://site.test/user"],["request","GET","https://site.test/user"]],"expect":[null,"user","blocked"]},
+        {"name":"another method on a recorded path is not the same request","responses":[{"method":"GET","url":"https://site.test/user","occurrence":0,"status":200,"headers":{},"body":"user"}],"steps":[["start"],["request","POST","https://site.test/user"]],"expect":["blocked"]}
       ]
     },
     "baselineResponsesPath": {
@@ -1782,8 +1782,8 @@
     },
     "replayBidiParams": {
       "mirrors": {
-        "ts": "core/network-replay.ts addInterceptParams, provideResponseParams, blockedRequestOf",
-        "py": "network_replay.py add_intercept_params, provide_response_params, blocked_request_of"
+        "ts": "core/network-replay-bidi.ts addInterceptParams, provideResponseParams, blockedRequestOf",
+        "py": "replay_bidi.py add_intercept_params, provide_response_params, blocked_request_of"
       },
       "notes": "The BiDi parameters a replayed rerun sends and reads. fn names the function; for provideResponseParams, input is {request, response}. A pattern backslash-escapes \\, *, (, ), { and } because BiDi's string pattern unescapes \\ and refuses the others unescaped. A held request's rowId is the network row it lands on (networkRowId of its request and redirectCount): an answer from the recording notes it, so that row is marked replayed.",
       "cases": [
@@ -1795,7 +1795,8 @@
         {"name": "a held page load is marked a navigation", "fn": "blockedRequestOf", "input": {"isBlocked": true, "intercepts": ["i1"], "navigation": "n1", "request": {"request": "r1", "method": "GET", "url": "https://site.test/login"}}, "expect": {"request": "r1", "method": "GET", "url": "https://site.test/login", "intercepts": ["i1"], "rowId": "r1", "navigation": true}},
         {"name": "a held request with no method reads as GET", "fn": "blockedRequestOf", "input": {"isBlocked": true, "request": {"request": "r1", "method": "", "url": "https://site.test/api/user"}}, "expect": {"request": "r1", "method": "GET", "url": "https://site.test/api/user", "intercepts": [], "rowId": "r1"}},
         {"name": "a request no intercept holds", "fn": "blockedRequestOf", "input": {"isBlocked": false, "request": {"request": "r1", "method": "GET", "url": "https://site.test/api/user"}}, "expect": null},
-        {"name": "an event without a request id", "fn": "blockedRequestOf", "input": {"isBlocked": true, "request": {}}, "expect": null}
+        {"name": "an event without a request id", "fn": "blockedRequestOf", "input": {"isBlocked": true, "request": {}}, "expect": null},
+        {"name":"intercept params hold a URL by its path, and a listed one whole","fn":"addInterceptParamsByPath","input":{"urls":["https://api.test/poll?t=1","https://api.test/poll?t=2","http://127.0.0.1:4570/user","https://api.test/x(1)","https://api.test/"],"whole":["https://api.test/"]},"expect":{"phases":["beforeRequestSent"],"urlPatterns":[{"type":"pattern","protocol":"https","hostname":"api.test","pathname":"/poll"},{"type":"pattern","protocol":"http","hostname":"127.0.0.1","port":"4570","pathname":"/user"},{"type":"pattern","protocol":"https","hostname":"api.test","pathname":"/x\\(1\\)"},{"type":"string","pattern":"https://api.test/"}]}}
       ]
     },
     "networkRowId": {
@@ -3563,6 +3564,71 @@
               "placed"
             ]
           ]
+        }
+      ]
+    },
+    "replayGuard": {
+      "mirrors": {
+        "ts": "shared/replay-guard.ts replayPathKey, replayGuardPreload",
+        "py": "ordered_replay.py replay_path_key; replay_bidi.py replay_guard_preload"
+      },
+      "notes": "A replay's page guard. replayPathKey is a request's method (upper-cased), origin and path, without query or fragment; any other scheme keeps its whole URL less the fragment. replayGuardPreload is the preload that hands the top frame its guard: the recorded paths, as JSON.",
+      "cases": [
+        {
+          "name": "a path key drops the query and fragment",
+          "fn": "replayPathKey",
+          "input": [
+            "get",
+            "https://randomuser.me/socket.io/?EIO=4&t=abc#x"
+          ],
+          "expect": "GET https://randomuser.me/socket.io/"
+        },
+        {
+          "name": "a path key keeps a non-default port",
+          "fn": "replayPathKey",
+          "input": [
+            "POST",
+            "http://127.0.0.1:4570/user?x=1"
+          ],
+          "expect": "POST http://127.0.0.1:4570/user"
+        },
+        {
+          "name": "a default port is not part of the origin, and the host is lower-cased",
+          "fn": "replayPathKey",
+          "input": [
+            "GET",
+            "https://Site.Test:443/A?b"
+          ],
+          "expect": "GET https://site.test/A"
+        },
+        {
+          "name": "a URL with no path has the root path",
+          "fn": "replayPathKey",
+          "input": [
+            "GET",
+            "https://site.test"
+          ],
+          "expect": "GET https://site.test/"
+        },
+        {
+          "name": "another scheme keeps its whole URL",
+          "fn": "replayPathKey",
+          "input": [
+            "GET",
+            "data:text/plain,x#y"
+          ],
+          "expect": "GET data:text/plain,x"
+        },
+        {
+          "name": "the guard preload hands the top frame the recorded paths",
+          "fn": "replayGuardPreload",
+          "input": {
+            "paths": [
+              "GET https://site.test/user",
+              "POST https://site.test/login"
+            ]
+          },
+          "expect": "() => { if (window === window.top) { window.__wdioReplayGuard = {\"paths\":[\"GET https://site.test/user\",\"POST https://site.test/login\"]} } }"
         }
       ]
     }

@@ -1,0 +1,158 @@
+import {
+  replayPathKey,
+  type RecordedRequest,
+  type ReplayResponse
+} from '@wdio/devtools-shared'
+
+import { replayRequestKey, withoutFragment } from './replay-request-key.js'
+
+/** One call the preserved run made, and whether a replayed call stands for it yet. */
+interface RecordedCall {
+  url: string
+  key: string
+  occurrence: number
+  taken: boolean
+}
+
+/** How a replay meets one request it holds:
+ *  - `uncounted`: made before the test started, which the recording does not count; the server answers it.
+ *  - `recorded`: stands for the recorded call at `url` (its own, or, when its URL changes each run, the next call to
+ *    its method and path), answered with `response` when the recording kept one.
+ *  - `unrecorded`: a call the recording does not have. */
+export type ReplayMatch =
+  | { kind: 'uncounted' }
+  | { kind: 'recorded'; url: string; response?: ReplayResponse }
+  | { kind: 'unrecorded' }
+
+/** The calls the responses stand for, without the request list: a gap in a URL's occurrences is a call the recording
+ *  made but kept no body for, so it is still a recorded call. */
+function callsOf(
+  responses: readonly ReplayResponse[]
+): { method: string; url: string; occurrence: number }[] {
+  const counted = new Map<string, number>()
+  return responses.flatMap(({ method, url, occurrence }) => {
+    const key = replayRequestKey(method, url)
+    const from = counted.get(key) ?? 0
+    counted.set(key, Math.max(from, occurrence + 1))
+    return Array.from(
+      { length: Math.max(0, occurrence + 1 - from) },
+      (_, i) => ({
+        method,
+        url,
+        occurrence: from + i
+      })
+    )
+  })
+}
+
+/** Picks the recorded call for each request, counting calls per method and URL from the first test's start. */
+export class ReplayResponder {
+  #responses = new Map<string, Map<number, ReplayResponse>>()
+  #byKey = new Map<string, RecordedCall[]>()
+  #byPath = new Map<string, RecordedCall[]>()
+  #calls = new Map<string, number>()
+  #counting = false
+  #pageLoadUrls = new Set<string>()
+  #pageLoadPaths = new Set<string>()
+
+  constructor(
+    responses: readonly ReplayResponse[],
+    /** Every request the recording made (`BaselineResponsesResponse.requests`); the responses stand for it when absent. */
+    requests?: readonly RecordedRequest[]
+  ) {
+    for (const response of responses) {
+      if (response.pageLoad) {
+        this.#pageLoadUrls.add(withoutFragment(response.url))
+        this.#pageLoadPaths.add(replayPathKey('GET', response.url))
+      }
+      const key = replayRequestKey(response.method, response.url)
+      const byOccurrence = this.#responses.get(key) ?? new Map()
+      byOccurrence.set(response.occurrence, response)
+      this.#responses.set(key, byOccurrence)
+    }
+    const counted = new Map<string, number>()
+    const calls = requests
+      ? requests
+          .filter((request) => !request.beforeTest)
+          .map((request) => {
+            const key = replayRequestKey(request.method, request.url)
+            const occurrence = counted.get(key) ?? 0
+            counted.set(key, occurrence + 1)
+            return { ...request, occurrence }
+          })
+      : callsOf(responses)
+    for (const call of calls) {
+      const recorded: RecordedCall = {
+        url: call.url,
+        key: replayRequestKey(call.method, call.url),
+        occurrence: call.occurrence,
+        taken: false
+      }
+      this.#push(this.#byKey, recorded.key, recorded)
+      this.#push(this.#byPath, replayPathKey(call.method, call.url), recorded)
+    }
+  }
+
+  #push(map: Map<string, RecordedCall[]>, key: string, call: RecordedCall) {
+    const calls = map.get(key) ?? []
+    calls.push(call)
+    map.set(key, calls)
+  }
+
+  /** The URLs worth intercepting, once each in recorded order; any other request is never held, nor a page load's URL where `pageLoads` is false. */
+  urls(pageLoads = true): string[] {
+    return [
+      ...new Set(
+        [...this.#responses.keys()].map((key) =>
+          key.slice(key.indexOf(' ') + 1)
+        )
+      )
+    ].filter((url) => pageLoads || !this.#pageLoadUrls.has(url))
+  }
+
+  /** Whether the recording loaded a page from this URL, which a session that holds no page loads must not intercept. */
+  isPageLoad(url: string): boolean {
+    return this.#pageLoadUrls.has(withoutFragment(url))
+  }
+
+  /** Whether a page was loaded from this URL's path: held by its path, such a page load would be held too. */
+  sharesPathWithPageLoad(url: string): boolean {
+    return this.#pageLoadPaths.has(replayPathKey('GET', url))
+  }
+
+  /** How many recorded page-load URLs a session that holds no page loads leaves to the server. */
+  pageLoadUrlCount(): number {
+    return this.#pageLoadUrls.size
+  }
+
+  /** The recording counted from its test's start, so earlier requests (session setup, hooks before it) pass uncounted. */
+  startTest(): void {
+    this.#counting = true
+  }
+
+  /** The recorded call this request stands for: its own call to this method and URL, else, for a URL that changes
+   *  each run, the next untaken call to its method and path. Each recorded call answers one request. */
+  match(method: string, url: string): ReplayMatch {
+    if (!this.#counting) {
+      return { kind: 'uncounted' }
+    }
+    const key = replayRequestKey(method, url)
+    const call = this.#calls.get(key) ?? 0
+    this.#calls.set(key, call + 1)
+    const recorded =
+      this.#byKey
+        .get(key)
+        ?.find((each) => each.occurrence === call && !each.taken) ??
+      this.#byPath.get(replayPathKey(method, url))?.find((each) => !each.taken)
+    if (!recorded) {
+      return { kind: 'unrecorded' }
+    }
+    recorded.taken = true
+    const response = this.#responses.get(recorded.key)?.get(recorded.occurrence)
+    return {
+      kind: 'recorded',
+      url: recorded.url,
+      ...(response ? { response } : {})
+    }
+  }
+}

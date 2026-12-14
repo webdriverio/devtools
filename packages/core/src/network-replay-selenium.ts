@@ -96,7 +96,9 @@ export async function seleniumInterceptTransport(
     provideResponse: (params) =>
       sendOrThrow(bidi, 'network.provideResponse', params),
     continueRequest: (request) =>
-      sendOrThrow(bidi, 'network.continueRequest', { request })
+      sendOrThrow(bidi, 'network.continueRequest', { request }),
+    failRequest: (request) =>
+      sendOrThrow(bidi, 'network.failRequest', { request })
   }
 }
 

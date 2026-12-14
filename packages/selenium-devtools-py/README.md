@@ -497,6 +497,17 @@ bugs:
   the Compare tab disappears after an ordinary rerun rather than diffing
   against something you did not ask to keep.
 
+### Keeping the server out of a replay
+
+A replay never lets a `fetch` or XHR the recording does not have reach the
+server. The page refuses one whose method and path the preserved run never
+requested before it leaves, as a network error, and a call beyond the ones the
+recording made to a URL is failed at the intercept. A request whose URL changes
+every run (a cache buster, a session id) still matches: when its exact URL
+misses, it takes the next recorded call to the same method and path. The run's
+log ends with what it blocked. Page loads, scripts, stylesheets and images
+still reach the server.
+
 ### Replaying in the recorded order
 
 A flake can come from the order a page sees its answers in, not from what they

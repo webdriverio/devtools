@@ -1,7 +1,10 @@
 import { describe, it, expect } from 'vitest'
 import type { NetworkRequest } from '@wdio/devtools-shared'
 
-import { replayResponses } from '../src/baseline/replay-responses.js'
+import {
+  replayRequests,
+  replayResponses
+} from '../src/baseline/replay-responses.js'
 
 const T0 = 1_800_000_000_000
 
@@ -124,5 +127,26 @@ describe('replayResponses', () => {
     )
     expect(served.statusText).toBe('OK')
     expect(served.headers).toEqual({ 'content-type': 'application/json' })
+  })
+})
+
+describe('replayRequests', () => {
+  it('lists every request in start order, served or not, marking those before the test', () => {
+    expect(
+      replayRequests(
+        attempt([
+          driver('test', 100, { responseBody: undefined }),
+          driver('setup', -50, { url: 'https://site.test/login' }),
+          driver('data', 50, { url: 'data:text/plain,x' })
+        ])
+      )
+    ).toEqual([
+      {
+        method: 'GET',
+        url: 'https://site.test/login',
+        beforeTest: true
+      },
+      { method: 'GET', url: 'https://site.test/api/poll' }
+    ])
   })
 })

@@ -1,5 +1,9 @@
 import { describe, it, expect, vi } from 'vitest'
-import { REUSE_ENV, type ReplayResponse } from '@wdio/devtools-shared'
+import {
+  replayGuardPreload,
+  REUSE_ENV,
+  type ReplayResponse
+} from '@wdio/devtools-shared'
 
 import {
   addInterceptParams,
@@ -40,7 +44,8 @@ function fakeTransport(intercept = 'icpt-1') {
     }),
     removeIntercept: vi.fn(async () => undefined),
     provideResponse: vi.fn(async () => undefined),
-    continueRequest: vi.fn(async () => undefined)
+    continueRequest: vi.fn(async () => undefined),
+    failRequest: vi.fn(async () => undefined)
   } satisfies InterceptTransport
   const block = (request: string, url = URL_USER, intercepts = [intercept]) =>
     listener?.({ request, method: 'GET', url, intercepts, rowId: request })
@@ -101,6 +106,40 @@ describe('addInterceptParams', () => {
           pattern: 'https://api.test/items?fields=\\(id,name\\)&q=\\*'
         },
         { type: 'string', pattern: 'https://a.test/x\\{1\\}\\\\y' }
+      ]
+    })
+  })
+})
+
+describe('addInterceptParams by path', () => {
+  it('holds a URL by its path, any query, and a page load whole', () => {
+    expect(
+      addInterceptParams(
+        [
+          'https://api.test/poll?t=1',
+          'https://api.test/poll?t=2',
+          'http://127.0.0.1:4570/user',
+          'https://api.test/'
+        ],
+        (url) => url === 'https://api.test/'
+      )
+    ).toEqual({
+      phases: ['beforeRequestSent'],
+      urlPatterns: [
+        {
+          type: 'pattern',
+          protocol: 'https',
+          hostname: 'api.test',
+          pathname: '/poll'
+        },
+        {
+          type: 'pattern',
+          protocol: 'http',
+          hostname: '127.0.0.1',
+          port: '4570',
+          pathname: '/user'
+        },
+        { type: 'string', pattern: 'https://api.test/' }
       ]
     })
   })
@@ -229,7 +268,7 @@ describe('armNetworkReplay', () => {
     )
     await armNetworkReplay(transport, responder, log, false, undefined, ordered)
     expect(transport.addIntercept).toHaveBeenCalledWith(
-      addInterceptParams([URL_USER])
+      addInterceptParams([URL_USER], () => false)
     )
     listener?.({
       request: 'nav',
@@ -272,7 +311,7 @@ describe('armNetworkReplay', () => {
     })
     await armNetworkReplay(transport, responder, log, true, undefined, ordered)
     expect(transport.addIntercept).toHaveBeenCalledWith(
-      addInterceptParams([URL_USER])
+      addInterceptParams([URL_USER], () => false)
     )
     block('r-user')
     expect(transport.provideResponse).not.toHaveBeenCalled()
@@ -331,13 +370,24 @@ describe('armNetworkReplay', () => {
     )
   })
 
-  it('intercepts the recorded URLs and answers each held call from the recording, then lets the rest through', async () => {
+  it('intercepts the recorded URLs and answers each held call from the recording, then fails a call it does not have', async () => {
     const { transport, block } = fakeTransport()
     const responder = new ReplayResponder([response(0, 'first')])
     responder.startTest()
-    expect(await armNetworkReplay(transport, responder, log)).toBe(true)
+    const blocked: string[] = []
+    expect(
+      await armNetworkReplay(
+        transport,
+        responder,
+        log,
+        true,
+        undefined,
+        undefined,
+        (request) => blocked.push(request)
+      )
+    ).toBe(true)
     expect(transport.addIntercept).toHaveBeenCalledWith(
-      addInterceptParams([URL_USER])
+      addInterceptParams([URL_USER], () => false)
     )
 
     block('r1')
@@ -349,7 +399,25 @@ describe('armNetworkReplay', () => {
         body: { type: 'string', value: 'first' }
       })
     )
-    expect(transport.continueRequest).toHaveBeenCalledWith('r2')
+    expect(transport.failRequest).toHaveBeenCalledWith('r2')
+    expect(transport.continueRequest).not.toHaveBeenCalled()
+    expect(blocked).toEqual([`GET ${URL_USER}`])
+  })
+
+  it('answers a request whose query changes each run with the recorded call to its path', async () => {
+    const { transport, block } = fakeTransport()
+    const responder = new ReplayResponder([
+      response(0, 'poll', { url: `${URL_USER}?sid=old&t=1` })
+    ])
+    responder.startTest()
+    await armNetworkReplay(transport, responder, log)
+    block('r1', `${URL_USER}?sid=new&t=2`)
+    expect(transport.provideResponse).toHaveBeenCalledWith(
+      expect.objectContaining({
+        request: 'r1',
+        body: { type: 'string', value: 'poll' }
+      })
+    )
   })
 
   it("never holds a page load's URL where page loads cannot be answered, and says how many reach the server", async () => {
@@ -362,7 +430,7 @@ describe('armNetworkReplay', () => {
     log.mockClear()
     expect(await armNetworkReplay(transport, responder, log, false)).toBe(true)
     expect(transport.addIntercept).toHaveBeenCalledWith(
-      addInterceptParams([URL_USER])
+      addInterceptParams([URL_USER], () => false)
     )
     expect(log).toHaveBeenCalledWith(
       'info',
@@ -565,9 +633,52 @@ describe('NetworkReplaySession', () => {
 
       fetchSpy.mockResolvedValue(Response.json({ ...recording, order }))
       const refused = new NetworkReplaySession()
-      page.addPreloadScript.mockRejectedValueOnce(new Error('no BiDi'))
+      page.addPreloadScript
+        .mockRejectedValueOnce(new Error('no BiDi'))
+        .mockRejectedValueOnce(new Error('no BiDi'))
       expect(await refused.prepareOrdered(page, log)).toBeUndefined()
       expect(refused.ordered).toBeUndefined()
+    } finally {
+      fetchSpy.mockRestore()
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('tells the page which requests the recording made, and notes and reports what the replay blocked', async () => {
+    for (const [name, value] of Object.entries(env)) {
+      vi.stubEnv(name, value)
+    }
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      Response.json({
+        ...recording,
+        requests: [
+          { method: 'POST', url: 'https://site.test/login', beforeTest: true },
+          { method: 'GET', url: `${URL_USER}?t=1` }
+        ]
+      })
+    )
+    const page = {
+      step: vi.fn(async () => ({ seen: true, settled: true, doc: 9 })),
+      addPreloadScript: vi.fn(async () => 'guard-1'),
+      removePreloadScript: vi.fn(async () => undefined)
+    }
+    try {
+      const session = new NetworkReplaySession()
+      expect(await session.prepareOrdered(page, log)).toBeUndefined()
+      expect(page.addPreloadScript).toHaveBeenCalledWith(
+        replayGuardPreload({
+          paths: ['POST https://site.test/login', `GET ${URL_USER}`]
+        })
+      )
+      session.noteBlocked(['GET https://site.test/extra', 42])
+      expect(session.blocked).toEqual(['GET https://site.test/extra'])
+      log.mockClear()
+      await session.stop(log)
+      expect(page.removePreloadScript).toHaveBeenCalledWith('guard-1')
+      expect(log).toHaveBeenCalledWith(
+        'info',
+        'replay: blocked 1 request(s) the recording does not have: GET https://site.test/extra'
+      )
     } finally {
       fetchSpy.mockRestore()
       vi.unstubAllEnvs()
@@ -687,6 +798,16 @@ describe('seleniumInterceptTransport', () => {
     }
     return { driver: { getBidi: async () => bidi }, bidi, listeners }
   }
+
+  it('fails a request over the driver’s BiDi connection, so a call the recording lacks never reaches the server', async () => {
+    const { driver, bidi } = fakeDriver({ result: {} })
+    const transport = await seleniumInterceptTransport(driver)
+    await transport!.failRequest!('r9')
+    expect(bidi.send).toHaveBeenCalledWith({
+      method: 'network.failRequest',
+      params: { request: 'r9' }
+    })
+  })
 
   it('adds the intercept over the driver’s BiDi connection, whichever shape the reply takes', async () => {
     for (const reply of [

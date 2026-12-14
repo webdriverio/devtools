@@ -1,0 +1,70 @@
+/** @vitest-environment happy-dom */
+import { REPLAY_GUARD_GLOBAL } from '@wdio/devtools-shared'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { NetworkRequestCollector } from '../src/collectors/networkRequests.js'
+
+const realFetch = window.fetch
+let fetchMock: ReturnType<typeof vi.fn>
+let collector: NetworkRequestCollector
+const guarded = (paths: string[]) => {
+  ;(window as unknown as Record<string, unknown>)[REPLAY_GUARD_GLOBAL] = {
+    paths
+  }
+}
+
+beforeEach(() => {
+  fetchMock = vi.fn(async () => new Response('{}'))
+  window.fetch = fetchMock as unknown as typeof fetch
+  collector = new NetworkRequestCollector()
+})
+
+afterEach(() => {
+  delete (window as unknown as Record<string, unknown>)[REPLAY_GUARD_GLOBAL]
+  collector.clear()
+  window.fetch = realFetch
+})
+
+describe('the page guard in a replay', () => {
+  it('refuses a fetch the recording never made, before it reaches the network, and lists it', async () => {
+    guarded(['GET https://api.test/user'])
+    await expect(window.fetch('https://api.test/extra')).rejects.toThrow(
+      'Failed to fetch'
+    )
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(collector.takeReplayBlocked()).toEqual([
+      'GET https://api.test/extra'
+    ])
+    expect(collector.takeReplayBlocked()).toEqual([])
+  })
+
+  it('lets through a recorded path, whatever its query', async () => {
+    guarded(['GET https://api.test/socket.io/'])
+    await window.fetch('https://api.test/socket.io/?EIO=4&t=new')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(collector.takeReplayBlocked()).toEqual([])
+  })
+
+  it('refuses nothing outside a replay', async () => {
+    await window.fetch('https://api.test/anything')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(collector.takeReplayBlocked()).toEqual([])
+  })
+
+  it('ends a refused XHR as a network failure, without sending it', async () => {
+    guarded(['GET https://api.test/user'])
+    const xhr = new XMLHttpRequest()
+    const seen: string[] = []
+    for (const type of ['readystatechange', 'error', 'loadend', 'load']) {
+      xhr.addEventListener(type, () => seen.push(type))
+    }
+    xhr.open('POST', 'https://api.test/user')
+    xhr.send('{}')
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(seen).toEqual(['readystatechange', 'error', 'loadend'])
+    expect([xhr.readyState, xhr.status]).toEqual([4, 0])
+    expect(collector.takeReplayBlocked()).toEqual([
+      'POST https://api.test/user'
+    ])
+  })
+})

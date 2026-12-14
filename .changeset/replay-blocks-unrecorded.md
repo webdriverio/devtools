@@ -1,0 +1,9 @@
+---
+'@wdio/devtools-service': minor
+'@wdio/selenium-devtools': minor
+'@wdio/nightwatch-devtools': minor
+'@wdio/devtools-backend': minor
+'@wdio/devtools-script': minor
+---
+
+A replay keeps the server out of the run: a `fetch` or `XMLHttpRequest` the recording does not have never reaches it. The page refuses one whose method and path the preserved run never requested before it leaves, as a network error does, and a call beyond the ones the recording made to a URL is failed at the intercept. A request whose URL changes every run, such as a cache-busting or session query, still matches: when its exact URL misses, it takes the next recorded call to the same method and path. The backend serves every recorded request with the responses, and each replayed rerun's log ends with what it blocked. Page loads, scripts, stylesheets and images still reach the server.

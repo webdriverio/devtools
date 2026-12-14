@@ -377,6 +377,17 @@ export const FEATURES = [
     }
   },
   {
+    id: 'replay-blocks-unrecorded',
+    name: 'Replay keeps fetch and XHR requests the recording does not have from the server',
+    tables: ['readme-dashboard', 'cross-framework'],
+    cells: {
+      'devtools-service': covered(`${WDIO}network-replay.test.ts`),
+      'selenium-devtools': covered(`${SELENIUM}network-replay.test.ts`),
+      'nightwatch-devtools': covered(`${NIGHTWATCH}sessionRearm.test.ts`),
+      'selenium-devtools-py': covered(`${PYTHON}test_network_replay.py`)
+    }
+  },
+  {
     id: 'record-order',
     name: 'Record the order of page events and test commands (`recordOrder`)',
     tables: ['readme-dashboard', 'cross-framework'],

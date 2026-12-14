@@ -3,6 +3,7 @@ import {
   schemeOf,
   type NetworkRequest,
   type PreservedAttempt,
+  type RecordedRequest,
   type ReplayResponse
 } from '@wdio/devtools-shared'
 
@@ -90,4 +91,21 @@ export function replayResponses(
       }
     ]
   })
+}
+
+/** Every request the preserved run made, in start order: the ones before its first test are marked, since a replay
+ *  counts calls from there; the page's guard knows them all, so a hook's own requests are not blocked. */
+export function replayRequests(
+  attempt: Pick<PreservedAttempt, 'networkRequests' | 'window' | 'steps'>
+): RecordedRequest[] {
+  const from = firstTestStart(attempt)
+  return attempt.networkRequests
+    .filter(isDriverRow)
+    .filter((row) => SERVABLE_SCHEMES.has(schemeOf(row.url) ?? ''))
+    .sort((a, b) => a.wallTime - b.wallTime)
+    .map((row) => ({
+      method: row.method,
+      url: row.url,
+      ...(row.wallTime < from ? { beforeTest: true as const } : {})
+    }))
 }

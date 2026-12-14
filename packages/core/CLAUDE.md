@@ -44,4 +44,4 @@ Owns the framework-agnostic capture, reporting and transport logic that the thre
 
 Caps are eslint `warn`, not a CI gate.
 
-- `packages/core/src/session-capturer.ts` is over the cap (563 lines by eslint's max-lines, 63 over 500). The drain ingestion (`processTracePayload` with `#tagBrowserConsoleLogs`, `#acceptedNetworkRequests`, `#listNetworkRows` and `#ingestMutations`) is the next extraction.
+- `packages/core/src/session-capturer.ts` is over the cap (564 lines by eslint's max-lines, 64 over 500). The drain ingestion (`processTracePayload` with `#tagBrowserConsoleLogs`, `#acceptedNetworkRequests`, `#listNetworkRows` and `#ingestMutations`) is the next extraction.

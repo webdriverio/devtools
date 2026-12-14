@@ -61,4 +61,5 @@ RECORD_ORDER_GLOBAL = "__wdioRecordOrder"
 REPLAY_ORDER_GLOBAL = "__wdioReplayOrder"
 ORDER_MARK_EXPRESSION = "return window.wdioTraceCollector && window.wdioTraceCollector.orderMark ? window.wdioTraceCollector.orderMark() : null"
 ORDER_REPLAY_EXPRESSION = "return window.wdioTraceCollector && window.wdioTraceCollector.orderReplay ? window.wdioTraceCollector.orderReplay(arguments[0]) : null"
+REPLAY_GUARD_GLOBAL = "__wdioReplayGuard"
 ORDER_REPLAY_SETTLE_S = 2.0

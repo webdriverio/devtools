@@ -7,6 +7,7 @@ from selenium_devtools import network_replay
 from selenium_devtools._contract import ENV_REPLAY_FROM, ENV_REUSE_HOST, ENV_REUSE_PORT
 
 URL = "https://site.test/api/user"
+PATH_PATTERN = {"type": "pattern", "protocol": "https", "hostname": "site.test", "pathname": "/api/user"}
 RESPONSE = {"method": "GET", "url": URL, "occurrence": 0, "status": 200, "statusText": "OK",
             "headers": {"content-type": "application/json"}, "body": "{}"}
 ENV = {ENV_REPLAY_FROM: "tests/test_a.py::test_one", ENV_REUSE_HOST: "localhost", ENV_REUSE_PORT: "3000"}
@@ -55,17 +56,20 @@ class ArmAndAnswerTest(unittest.TestCase):
     def test_intercepts_the_recorded_urls(self):
         self.assertTrue(self.arm())
         self.assertEqual(self.sent[0]["method"], "network.addIntercept")
-        self.assertEqual(self.sent[0]["params"]["urlPatterns"], [{"type": "string", "pattern": URL}])
+        # Held by its path, so a request whose query changes each run is held too.
+        self.assertEqual(self.sent[0]["params"]["urlPatterns"], [PATH_PATTERN])
 
-    def test_answers_from_the_recording_once_a_test_runs_and_lets_the_rest_through(self):
+    def test_answers_from_the_recording_once_a_test_runs_and_fails_a_call_it_does_not_have(self):
         self.arm(test_running=True)
+        before = len(network_replay.blocked_requests())
         network_replay.handle_request_sent(self.stats, self.held("r1"))
         network_replay.handle_request_sent(self.stats, self.held("r2"))
-        provided, continued = self.sent[1], self.sent[2]
+        provided, failed = self.sent[1], self.sent[2]
         self.assertEqual(provided["method"], "network.provideResponse")
         self.assertEqual(provided["params"]["reasonPhrase"], "OK")
         self.assertEqual(provided["params"]["body"], {"type": "string", "value": "{}"})
-        self.assertEqual(continued, {"method": "network.continueRequest", "params": {"request": "r2"}})
+        self.assertEqual(failed, {"method": "network.failRequest", "params": {"request": "r2"}})
+        self.assertEqual(network_replay.blocked_requests()[before:], [f"GET {URL}"])
 
     def test_counts_nothing_before_the_test_starts(self):
         self.arm()
@@ -159,11 +163,11 @@ class ArmAndAnswerTest(unittest.TestCase):
     def test_numbers_a_buffered_request_before_releasing_the_lock(self):
         """Selenium calls back on other threads; numbering outside the lock let a later request take occurrence 0."""
         locked_while_numbering = []
-        real_answer = network_replay.ReplayResponder.answer
+        real_match = network_replay.ReplayResponder.match
 
-        def answer(responder, method, url):
+        def match(responder, method, url):
             locked_while_numbering.append(self.stats["replay"]["lock"].locked())
-            return real_answer(responder, method, url)
+            return real_match(responder, method, url)
 
         def add_intercept_while_a_request_is_held(cmd):
             command = next(cmd)
@@ -174,7 +178,7 @@ class ArmAndAnswerTest(unittest.TestCase):
             return {}
 
         self.network._conn.execute.side_effect = add_intercept_while_a_request_is_held
-        with mock.patch.object(network_replay.ReplayResponder, "answer", answer):
+        with mock.patch.object(network_replay.ReplayResponder, "match", match):
             self.arm(test_running=True)
             network_replay.handle_request_sent(self.stats, self.held("later"))
         self.assertEqual(locked_while_numbering, [True, True])
@@ -188,13 +192,13 @@ class ArmAndAnswerTest(unittest.TestCase):
         page = {**RESPONSE, "url": "https://site.test/login", "body": "<h1>Login</h1>", "pageLoad": True}
         with self.assertLogs("selenium_devtools", level="INFO") as logs:
             self.assertTrue(self.arm(responses=(page, RESPONSE)))
-        self.assertEqual(self.sent[0]["params"]["urlPatterns"], [{"type": "string", "pattern": URL}])
+        self.assertEqual(self.sent[0]["params"]["urlPatterns"], [PATH_PATTERN])
         self.assertTrue(any("1 page-load URL(s) reach the server" in line for line in logs.output))
         self.sent.clear()
         self.assertTrue(self.arm(responses=(page, RESPONSE), browser="firefox"))
         self.assertEqual(
-            [pattern["pattern"] for pattern in self.sent[0]["params"]["urlPatterns"]],
-            ["https://site.test/login", URL],
+            self.sent[0]["params"]["urlPatterns"],
+            [{"type": "string", "pattern": "https://site.test/login"}, PATH_PATTERN],
         )
 
     def test_arms_nothing_with_no_responses(self):
@@ -238,3 +242,47 @@ class ArmAndAnswerTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BlockUnrecordedTest(unittest.TestCase):
+    """A replay keeps every request the recording does not have from the server."""
+
+    def setUp(self):
+        process = mock.patch.object(network_replay, "_process", network_replay._ProcessReplay())
+        process.start()
+        self.addCleanup(process.stop)
+        self.network = mock.Mock()
+        self.sent = []
+        self.network._conn.execute.side_effect = lambda cmd: self.sent.append(next(cmd)) or {"intercept": "i1"}
+
+    def test_a_request_whose_query_changes_each_run_takes_the_recorded_call_to_its_path(self):
+        poll = {**RESPONSE, "url": f"{URL}?sid=old&t=1", "body": "poll"}
+        driver = mock.Mock(network=self.network, caps={"browserName": "chrome", "browserVersion": "149.0"})
+        stats = {}
+        with mock.patch.object(network_replay, "fetch_replay_recording", return_value={"responses": [poll]}):
+            network_replay.arm(driver, stats, test_running=True)
+        network_replay.handle_request_sent(stats, ArmAndAnswerTest.held("r1", url=f"{URL}?sid=new&t=2"))
+        self.assertEqual(self.sent[1]["method"], "network.provideResponse")
+        self.assertEqual(self.sent[1]["params"]["body"], {"type": "string", "value": "poll"})
+
+    def test_the_page_is_told_the_recorded_paths_and_the_run_notes_what_was_blocked(self):
+        recording = {
+            "responses": [RESPONSE],
+            "requests": [{"method": "POST", "url": "https://site.test/login", "beforeTest": True}, {"method": "GET", "url": f"{URL}?t=1"}],
+        }
+        driver = mock.Mock()
+        driver.script.pin.return_value = "guard-1"
+        with mock.patch.object(network_replay, "fetch_replay_recording", return_value=recording):
+            self.assertIsNone(network_replay.prepare_ordered(driver, mock.Mock()))
+        driver.script.pin.assert_called_once_with(
+            network_replay.replay_guard_preload(["POST https://site.test/login", f"GET {URL}"])
+        )
+        network_replay.note_blocked(["GET https://site.test/extra", 42])
+        self.assertEqual(network_replay.blocked_requests(), ["GET https://site.test/extra"])
+        with self.assertLogs("selenium_devtools", level="INFO") as logs:
+            network_replay.stop()
+        driver.script.unpin.assert_called_once_with("guard-1")
+        self.assertIn(
+            "replay: blocked 1 request(s) the recording does not have: GET https://site.test/extra",
+            "\n".join(logs.output),
+        )

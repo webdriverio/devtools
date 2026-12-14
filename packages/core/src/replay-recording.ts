@@ -4,6 +4,7 @@ import {
   REUSE_ENV,
   replaysInOrder,
   type BaselineResponsesResponse,
+  type RecordedRequest,
   type ReplayOrder,
   type ReplayResponse
 } from '@wdio/devtools-shared'
@@ -14,6 +15,8 @@ import { errorMessage } from './error.js'
 /** What a replayed rerun serves: the preserved run's responses, and the order to release them in when it recorded one. */
 export interface ReplayRecording {
   responses: ReplayResponse[]
+  /** Every request the preserved run made; absent from a backend that predates the list. */
+  requests?: RecordedRequest[]
   order?: ReplayOrder
   /** The rerun asked for a strict replay (`REUSE_ENV.REPLAY_STRICT`). */
   strict?: boolean
@@ -47,6 +50,7 @@ export async function fetchReplayRecording(
     }
     return {
       responses: body.responses,
+      ...(Array.isArray(body.requests) ? { requests: body.requests } : {}),
       ...(env[REUSE_ENV.REPLAY_STRICT] === '1' ? { strict: true } : {}),
       ...(body.order &&
       replaysInOrder({

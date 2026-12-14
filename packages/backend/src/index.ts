@@ -17,7 +17,7 @@ import { DEFAULT_PORT } from './constants.js'
 import { testRunner } from './runner.js'
 import { baselineStore } from './baselineStore.js'
 import { replayOrder } from './baseline/replay-order.js'
-import { replayResponses } from './baseline/replay-responses.js'
+import { replayRequests, replayResponses } from './baseline/replay-responses.js'
 import { baselineSavedMessage } from './baseline/saved-message.js'
 import { createWorkerMessageHandler } from './worker-message-handler.js'
 import { resolveByteRange } from './video-range.js'
@@ -363,6 +363,7 @@ function registerBaselineRoutes(s: FastifyInstance): void {
       const body: BaselineResponsesResponse = {
         testUid: attempt.testUid,
         responses: replayResponses(attempt),
+        requests: replayRequests(attempt),
         ...(order ? { order } : {})
       }
       return reply.send(body)

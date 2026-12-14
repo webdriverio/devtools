@@ -41,6 +41,8 @@ import {
   orderRecordingPrelude,
   orderReplayPreload,
   replaysInOrder,
+  replayGuardPreload,
+  replayPathKey,
   type CaptureMaskOptions,
   type OrderReplayStep,
   type ReplayOrder
@@ -158,7 +160,8 @@ const RUNNERS = [
   'drainRounds',
   'orderScripts',
   'orderPlaces',
-  'orderedReplayRelease'
+  'orderedReplayRelease',
+  'replayGuard'
 ]
 
 it('runs every section the vectors file declares', () => {
@@ -741,6 +744,19 @@ describe('networkTwin', () => {
   }
 })
 
+describe('replayGuard', () => {
+  type Case = Named & { fn: string; input: unknown; expect: unknown }
+  for (const c of section<Case>('replayGuard').cases) {
+    it(c.name, () => {
+      const got =
+        c.fn === 'replayPathKey'
+          ? replayPathKey(...(c.input as [string, string]))
+          : replayGuardPreload(c.input as { paths: string[] })
+      expect(got).toEqual(c.expect)
+    })
+  }
+})
+
 describe('replayUrls', () => {
   for (const c of section<
     Named & {
@@ -762,18 +778,26 @@ describe('replayAnswers', () => {
   for (const c of section<
     Named & {
       responses: ConstructorParameters<typeof ReplayResponder>[0]
+      requests?: ConstructorParameters<typeof ReplayResponder>[1]
       steps: Step[]
       expect: (string | null)[]
     }
   >('replayAnswers').cases) {
     it(c.name, () => {
-      const responder = new ReplayResponder(c.responses)
+      const responder = new ReplayResponder(c.responses, c.requests)
       const served = c.steps.flatMap((step) => {
         if (step[0] === 'start') {
           responder.startTest()
           return []
         }
-        return [responder.answer(step[1], step[2])?.body ?? null]
+        const match = responder.match(step[1], step[2])
+        return [
+          match.kind === 'unrecorded'
+            ? 'blocked'
+            : match.kind === 'recorded'
+              ? (match.response?.body ?? null)
+              : null
+        ]
       })
       expect(served).toEqual(c.expect)
     })
@@ -786,6 +810,10 @@ describe('replayBidiParams', () => {
     switch (c.fn) {
       case 'addInterceptParams':
         return addInterceptParams(c.input as string[])
+      case 'addInterceptParamsByPath': {
+        const { urls, whole } = c.input as { urls: string[]; whole: string[] }
+        return addInterceptParams(urls, (url) => whole.includes(url))
+      }
       case 'provideResponseParams': {
         const { request, response } = c.input as {
           request: string

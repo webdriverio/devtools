@@ -259,7 +259,11 @@ class HoldAtTheInterceptTest(unittest.TestCase):
 
     def test_the_replay_preload_goes_in_before_the_intercept(self):
         self.assertIsNotNone(self.ordered)
-        self.driver.script.pin.assert_called_once_with(ordered_replay.order_replay_preload())
+        # The page's guard goes in first, then the ordered replay's own preload.
+        pinned = [call.args[0] for call in self.driver.script.pin.call_args_list]
+        self.assertEqual(len(pinned), 2)
+        self.assertIn("__wdioReplayGuard", pinned[0])
+        self.assertEqual(pinned[1], ordered_replay.order_replay_preload())
         self.assertEqual(self.methods(), ["network.addIntercept"])
 
     def test_a_request_the_recording_ordered_is_answered_on_its_turn(self):
