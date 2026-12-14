@@ -10,7 +10,7 @@ For every attempt of every test it emits:
 
 - **One span in Tempo per attempt.** Without `TRACEPARENT` each attempt is a root span in its test's trace, which the attempts of a retried test share; when the run was launched under a `TRACEPARENT` (a CI job that propagates one), every attempt is a child of that job's span, so a job's attempts share its trace. The attempt span carries the trace and span ids the run recorded when the attempt started, so the same manifest pushed twice produces the same spans. It also carries the test's name, status, duration, run id and artifact URL as attributes, which the dashboard queries. Span attributes add the session id, the test uid, and the browser name, version and platform (`session.id`, `devtools.test.uid`, `devtools.browser.name`, `devtools.browser.version`, `devtools.platform.name`) where the run recorded them. On GitHub Actions and GitLab CI the pipeline and branch are resource attributes on every span (`vcs.ref.head.name`, `vcs.ref.head.revision`, `cicd.pipeline.name`, `cicd.pipeline.run.id`). `test.suite.name` is the spec file relative to the directory the tests ran in.
 - **Action spans, with `--trace-zips`.** Each action of the final attempt becomes a child span carrying `devtools.action.key` and `devtools.action.index`. The CLI reads the zip only with this flag.
-- **A link to the trace zip in your own bucket.** The zips never go to the OTLP backend. You upload them yourself, and `--artifact-base-url` tells the CLI where they live.
+- **A link to the trace zip in your own bucket.** The zips never go to the OTLP backend. You upload them yourself, and `otel.artifactBaseUrl` (the service option, or `--artifact-base-url` with the CLI) tells the links where they live.
 
 Two tests with the same full title in the same file share one test id, so the second is read as a retry of the first and the first is stamped failed. This is a known limitation.
 
@@ -105,6 +105,7 @@ jobs:
       OTEL_EXPORTER_OTLP_ENDPOINT: ${{ secrets.OTEL_EXPORTER_OTLP_ENDPOINT }}
       OTEL_EXPORTER_OTLP_HEADERS: ${{ secrets.OTEL_EXPORTER_OTLP_HEADERS }}
       DEVTOOLS_RUN_ID: ${{ github.run_id }}
+      DEVTOOLS_ARTIFACT_BASE_URL: https://traces.example.com/${{ github.run_id }}
     steps:
       - uses: actions/checkout@v4
       - run: npm ci
@@ -117,7 +118,7 @@ jobs:
 
 On GitHub Actions the push reads the branch, commit and run from the runner's own variables, so the job sets no `OTEL_RESOURCE_ATTRIBUTES`; a key set there replaces the detected one. `DEVTOOLS_RUN_ID` is both the upload folder and the spans' `devtools.run.id`, so a re-run of the job reuses it.
 
-In CI, set the service's `otel.artifactBaseUrl` to that bucket's address instead of the local RustFS one above, for example `` `https://traces.example.com/${process.env.DEVTOOLS_RUN_ID}` ``. It (or `--artifact-base-url` when you push with the CLI) must be the https address that serves that bucket to your browser (with anonymous read and CORS for `https://trace.webdriver.io`, see One-click replay); an `s3://` URL is recorded but cannot be replayed. The upload step needs AWS credentials. Configure them in whatever way your organisation uses, for example `aws-actions/configure-aws-credentials`.
+In CI, set the service's `otel.artifactBaseUrl` to the bucket's address instead of the local RustFS one above. The job passes that address as `DEVTOOLS_ARTIFACT_BASE_URL`, so `artifactBaseUrl: process.env.DEVTOOLS_ARTIFACT_BASE_URL` makes replay links point at the bucket instead of `127.0.0.1`. It (or `--artifact-base-url` when you push with the CLI) must be the https address that serves that bucket to your browser (with anonymous read and CORS for `https://trace.webdriver.io`, see One-click replay); an `s3://` URL is recorded but cannot be replayed. The upload step needs AWS credentials. Configure them in whatever way your organisation uses, for example `aws-actions/configure-aws-credentials`.
 
 ## Grafana Cloud
 

@@ -219,7 +219,7 @@ Add a step after the test step. The package must be installed in the project so 
     # Optional: only when the collector needs a token
     OTEL_EXPORTER_OTLP_HEADERS: ${{ secrets.OTEL_EXPORTER_OTLP_HEADERS }}
     OTEL_SERVICE_NAME: shop-web-e2e
-  run: npx wdio-otel push test-results/devtools-artifacts-*.json --run-id ${{ github.run_id }} --artifact-base-url https://bucket.example/run-${{ github.run_id }}
+  run: npx --package=@wdio/opentelemetry wdio-otel push test-results/devtools-artifacts-*.json --run-id ${{ github.run_id }} --artifact-base-url https://bucket.example/run-${{ github.run_id }}
 ```
 
 ## Not included yet
