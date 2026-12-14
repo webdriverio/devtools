@@ -74,6 +74,37 @@ class ArmAndAnswerTest(unittest.TestCase):
         network_replay.handle_request_sent(self.stats, self.held("r1"))
         self.assertEqual([c["method"] for c in self.sent[1:]], ["network.continueRequest", "network.provideResponse"])
 
+    def test_reports_the_calls_it_served_and_those_the_recording_had_no_response_for(self):
+        self.arm(test_running=True)
+        network_replay.handle_request_sent(self.stats, self.held("r1"))
+        network_replay.handle_request_sent(self.stats, self.held("r2"))
+        self.assertEqual(network_replay.take_report(), {"served": 1, "unserved": [f"GET {URL}"]})
+        self.assertEqual(network_replay.take_report(), {"served": 0, "unserved": []})
+
+    def test_reports_a_recorded_response_the_browser_refused_as_reaching_the_server(self):
+        self.arm(test_running=True)
+
+        def refuse_provide(cmd):
+            command = next(cmd)
+            self.sent.append(command)
+            if command["method"] == "network.provideResponse":
+                raise RuntimeError("invalid argument")
+            return {}
+
+        self.network._conn.execute.side_effect = refuse_provide
+        network_replay.handle_request_sent(self.stats, self.held("r1"))
+        self.assertEqual(
+            network_replay.take_report(),
+            {"served": 0, "unserved": [f"GET {URL} (the browser refused its recorded response)"]},
+        )
+
+    def test_reports_a_session_that_could_not_intercept(self):
+        self.arm(test_running=True)
+        network_replay.not_intercepting("the browser session offers no WebDriver BiDi")
+        self.assertEqual(
+            network_replay.take_report()["notIntercepted"], "the browser session offers no WebDriver BiDi"
+        )
+
     def test_lets_a_request_through_when_the_browser_refuses_its_recorded_response(self):
         self.arm(test_running=True)
 

@@ -1,4 +1,4 @@
-import { type ReplayResponse } from '@wdio/devtools-shared'
+import { type ReplayReport, type ReplayResponse } from '@wdio/devtools-shared'
 
 import {
   BIDI_SETUP_TIMEOUT_MS,
@@ -6,11 +6,7 @@ import {
 } from './capture-call-guard.js'
 import { errorMessage } from './error.js'
 import { networkRowId } from './network-row-id.js'
-import {
-  OrderedReplay,
-  type OrderedReplayOptions,
-  type OrderPage
-} from './ordered-replay.js'
+import { OrderedReplay, type OrderPage } from './ordered-replay.js'
 import { replayRequestKey, withoutFragment } from './replay-request-key.js'
 import {
   fetchReplayRecording,
@@ -63,6 +59,11 @@ export class ReplayResponder {
   #calls = new Map<string, number>()
   #counting = false
   #pageLoadUrls = new Set<string>()
+  /** Since the last report (`takeCounts`): calls answered from the recording, and calls that reached the server. */
+  #served = 0
+  #unserved: string[] = []
+  /** Why a session of this replay intercepts nothing, so its requests reach the server; kept, as that session stays so. */
+  #notIntercepted: string | undefined
 
   constructor(responses: readonly ReplayResponse[]) {
     for (const response of responses) {
@@ -108,7 +109,38 @@ export class ReplayResponder {
     const key = replayRequestKey(method, url)
     const call = this.#calls.get(key) ?? 0
     this.#calls.set(key, call + 1)
-    return this.#byKey.get(key)?.get(call)
+    const response = this.#byKey.get(key)?.get(call)
+    if (response) {
+      this.#served++
+    } else {
+      this.#unserved.push(`${method} ${url}`)
+    }
+    return response
+  }
+
+  /** The browser refused a recorded response it was given, so the call reached the server after all. */
+  refused(method: string, url: string): void {
+    this.#served--
+    this.#unserved.push(
+      `${method} ${url} (the browser refused its recorded response)`
+    )
+  }
+
+  /** A session of this replay could not intercept its requests: why, for every report from now on. */
+  notIntercepting(why: string): void {
+    this.#notIntercepted ??= why
+  }
+
+  /** What was served since the last call, for the test's report. */
+  takeCounts(): Pick<ReplayReport, 'served' | 'unserved' | 'notIntercepted'> {
+    const counts = {
+      served: this.#served,
+      unserved: this.#unserved,
+      ...(this.#notIntercepted ? { notIntercepted: this.#notIntercepted } : {})
+    }
+    this.#served = 0
+    this.#unserved = []
+    return counts
   }
 }
 
@@ -171,7 +203,9 @@ function answerWith(
   response: ReplayResponse | undefined,
   blocked: BlockedRequest,
   log: CaptureCallLog,
-  replayed?: ReplayedRequests
+  replayed?: ReplayedRequests,
+  /** The browser refused the recorded response, so the request goes to the server instead. */
+  onRefused?: () => void
 ): Promise<void> {
   const unanswered = (err: unknown) =>
     log(
@@ -189,6 +223,7 @@ function answerWith(
     .catch((err) => {
       unanswered(err)
       replayed?.refused(blocked.rowId)
+      onRefused?.()
       return transport.continueRequest(blocked.request)
     })
     .then(() => {}, unanswered)
@@ -244,7 +279,10 @@ function answerOrHold(
   return (blocked) => {
     // Picked as the request starts, in start order as the recording numbered its calls, whenever it is released.
     const response = responder.answer(blocked.method, blocked.url)
-    const answer = () => answerWith(transport, response, blocked, log, replayed)
+    const answer = () =>
+      answerWith(transport, response, blocked, log, replayed, () =>
+        responder.refused(blocked.method, blocked.url)
+      )
     if (blocked.navigation || !ordered?.claims(blocked.method, blocked.url)) {
       void answer()
       return
@@ -354,6 +392,7 @@ export async function armNetworkReplay(
     }
   )
   if (id === undefined) {
+    responder.notIntercepting('the browser did not set up the intercept')
     state = { kind: 'abandoned' }
     abandonLateIntercept(adding, early, transport, log, (late) => {
       state = { kind: 'abandoned', id: late }
@@ -421,6 +460,7 @@ export class NetworkReplaySession {
         this.#ordered
       )
     } else {
+      responder.notIntercepting('the browser session offers no WebDriver BiDi')
       log(
         'warn',
         'replay: this session offers no WebDriver BiDi, so its requests go to the server'
@@ -440,19 +480,14 @@ export class NetworkReplaySession {
    */
   async prepareOrdered(
     page: OrderPage,
-    log: CaptureCallLog,
-    /** Where a strict replay reports leaving its recording: the adapter sends it to the dashboard. */
-    report?: OrderedReplayOptions['report']
+    log: CaptureCallLog
   ): Promise<OrderedReplay | undefined> {
     const recording = await this.#recordingOf(log)
     const order = recording?.order
     if (!order) {
       return undefined
     }
-    const ordered = (this.#ordered ??= new OrderedReplay(order, log, {
-      strict: recording.strict,
-      report
-    }))
+    const ordered = (this.#ordered ??= new OrderedReplay(order, log))
     if (await ordered.armPage(page)) {
       return ordered
     }
@@ -467,6 +502,18 @@ export class NetworkReplaySession {
   /** The ordered replay this process runs, once `prepareOrdered` found an order. */
   get ordered(): OrderedReplay | undefined {
     return this.#ordered
+  }
+
+  /** How far the replay followed its recording since the last report; undefined outside a replay. */
+  async takeReport(): Promise<ReplayReport | undefined> {
+    const responder = await this.#responder
+    if (!responder) {
+      return undefined
+    }
+    return {
+      ...responder.takeCounts(),
+      ...(this.#ordered ? { ordered: this.#ordered.takeReport() } : {})
+    }
   }
 
   #tracked(transport: InterceptTransport): InterceptTransport {
@@ -519,10 +566,15 @@ export function startNetworkReplay(
  *  `NetworkReplaySession.prepareOrdered`). Before the collector's preload, so the replay's runs ahead of it. */
 export function prepareOrderedReplay(
   page: OrderPage,
-  log: CaptureCallLog,
-  report?: OrderedReplayOptions['report']
+  log: CaptureCallLog
 ): Promise<OrderedReplay | undefined> {
-  return processReplay.prepareOrdered(page, log, report)
+  return processReplay.prepareOrdered(page, log)
+}
+
+/** How far the running test followed its recording since the last report (`endReplayedTest`); undefined outside a
+ *  replay. */
+export function takeReplayReport(): Promise<ReplayReport | undefined> {
+  return processReplay.takeReport()
 }
 
 /** The process's ordered replay, when one is running. */

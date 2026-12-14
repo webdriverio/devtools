@@ -7,6 +7,7 @@ import {
   blockedRequestOf,
   provideResponseParams,
   NetworkReplaySession,
+  takeReplayReport,
   ReplayResponder,
   type BlockedRequest,
   type InterceptTransport
@@ -171,10 +172,6 @@ describe('fetchReplayRecording', () => {
     expect(
       (await fetchReplayRecording(log, env, emptyOrder))?.order
     ).toBeUndefined()
-    const strictEnv = { ...env, [REUSE_ENV.REPLAY_STRICT]: '1' }
-    expect(await fetchReplayRecording(log, strictEnv, withOrder)).toMatchObject(
-      { strict: true, order }
-    )
   })
 
   it('lets the run reach the server when the backend has nothing, answers garbage or cannot be reached', async () => {
@@ -600,6 +597,87 @@ describe('NetworkReplaySession', () => {
     vi.unstubAllEnvs()
   })
 
+  it("reports each test's served calls, and the ordered replay's part, then starts the next report afresh", async () => {
+    for (const [name, value] of Object.entries(env)) {
+      vi.stubEnv(name, value)
+    }
+    const order = {
+      events: [{ doc: 1, seq: 1, t: 5, kind: 'timer' as const, made: 0 }],
+      commands: [{ command: 'click', pageSeq: { doc: 1, seq: 1 } }]
+    }
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(Response.json({ ...recording, order }))
+    const page = {
+      step: vi.fn(async () => ({ seen: true, settled: true, doc: 9 })),
+      addPreloadScript: vi.fn(async () => 'p1'),
+      removePreloadScript: vi.fn(async () => undefined)
+    }
+    try {
+      const session = new NetworkReplaySession()
+      expect(await session.takeReport()).toBeUndefined()
+      await session.prepareOrdered(page, log)
+      const responder = await session.start(async () => undefined, log, true)
+      responder?.answer('GET', URL_USER)
+      responder?.answer('GET', URL_USER)
+      responder?.answer('GET', URL_USER)
+      expect(await session.takeReport()).toEqual({
+        served: 2,
+        unserved: [`GET ${URL_USER}`],
+        // This session was given no transport to intercept on.
+        notIntercepted: 'the browser session offers no WebDriver BiDi',
+        ordered: { released: 0, skipped: [], unreached: [], checked: false }
+      })
+      expect(await session.takeReport()).toEqual({
+        served: 0,
+        unserved: [],
+        notIntercepted: 'the browser session offers no WebDriver BiDi',
+        ordered: { released: 0, skipped: [], unreached: [], checked: false }
+      })
+    } finally {
+      fetchSpy.mockRestore()
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('reports a session that could not intercept, and a recorded response the browser refused, as reaching the server', async () => {
+    for (const [name, value] of Object.entries(env)) {
+      vi.stubEnv(name, value)
+    }
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async () => Response.json(recording))
+    try {
+      const noBidi = new NetworkReplaySession()
+      await noBidi.start(async () => undefined, log, true)
+      expect(await noBidi.takeReport()).toEqual({
+        served: 0,
+        unserved: [],
+        notIntercepted: 'the browser session offers no WebDriver BiDi'
+      })
+
+      const refusing = new NetworkReplaySession()
+      const browser = fakeTransport('i1')
+      vi.mocked(browser.transport.provideResponse).mockRejectedValue(
+        new Error('invalid argument')
+      )
+      await refusing.start(async () => browser.transport, log, true)
+      browser.block('r1')
+      await vi.waitFor(() =>
+        expect(browser.transport.continueRequest).toHaveBeenCalled()
+      )
+      expect(await refusing.takeReport()).toEqual({
+        served: 0,
+        unserved: [
+          `GET ${URL_USER} (the browser refused its recorded response)`
+        ]
+      })
+    } finally {
+      fetchSpy.mockRestore()
+      vi.unstubAllEnvs()
+    }
+  })
+
   // A kept browser session outlives the worker, and its next run would find its requests held with nothing to answer them.
   it('removes every intercept it added when stopped, on each session it armed', async () => {
     for (const [name, value] of Object.entries(env)) {
@@ -647,6 +725,12 @@ describe('NetworkReplaySession', () => {
     vi.stubEnv(REUSE_ENV.REPLAY_FROM, '')
     await expect(new NetworkReplaySession().stop(log)).resolves.toBeUndefined()
     vi.unstubAllEnvs()
+  })
+})
+
+describe('takeReplayReport', () => {
+  it('reports nothing outside a replayed rerun', async () => {
+    expect(await takeReplayReport()).toBeUndefined()
   })
 })
 

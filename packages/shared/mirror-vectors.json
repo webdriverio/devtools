@@ -1755,7 +1755,7 @@
         "ts": "core/network-replay.ts ReplayResponder",
         "py": "network_replay.py ReplayResponder"
       },
-      "notes": "Which recorded response a replayed rerun serves each request. steps run in order: [\"start\"] is a test starting, [\"request\", method, url] a held request; expect lists, per request step, the served response's body or null for a request let through to the server. Calls are counted per method (upper-cased) and URL from the first test start.",
+      "notes": "Which recorded response a replayed rerun serves each request. steps run in order: [\"start\"] is a test starting, [\"request\", method, url] a held request; expect lists, per request step, the served response's body or null for a request let through to the server. Calls are counted per method (upper-cased) and URL from the first test start. counts, when present, is what takeCounts / take_counts reports after the steps: calls served from the recording, and the calls it had no response for (\"METHOD url\"); calls before the test start count for neither.",
       "cases": [
         {"name": "a recorded fragment is not part of the request", "responses": [{"method": "GET", "url": "https://site.test/api/user#top", "occurrence": 0, "status": 200, "headers": {}, "body": "a"}], "steps": [["start"], ["request", "GET", "https://site.test/api/user"]], "expect": ["a"]},
         {"name": "nothing is answered before the test starts", "responses": [{"method": "GET", "url": "https://site.test/api/user", "occurrence": 0, "status": 200, "headers": {}, "body": "a"}], "steps": [["request", "GET", "https://site.test/api/user"], ["start"], ["request", "GET", "https://site.test/api/user"]], "expect": [null, "a"]},
@@ -1763,7 +1763,8 @@
         {"name": "an occurrence the recording did not serve is let through, and later ones still match", "responses": [{"method": "GET", "url": "https://site.test/api/user", "occurrence": 1, "status": 200, "headers": {}, "body": "b"}], "steps": [["start"], ["request", "GET", "https://site.test/api/user"], ["request", "GET", "https://site.test/api/user"]], "expect": [null, "b"]},
         {"name": "the method is part of the key, in any case", "responses": [{"method": "POST", "url": "https://site.test/api/user", "occurrence": 0, "status": 200, "headers": {}, "body": "post"}], "steps": [["start"], ["request", "get", "https://site.test/api/user"], ["request", "post", "https://site.test/api/user"]], "expect": [null, "post"]},
         {"name": "another URL is let through", "responses": [{"method": "GET", "url": "https://site.test/api/user", "occurrence": 0, "status": 200, "headers": {}, "body": "a"}], "steps": [["start"], ["request", "GET", "https://site.test/api/user?x=1"]], "expect": [null]},
-        {"name": "a second test start does not reset the count", "responses": [{"method": "GET", "url": "https://site.test/api/user", "occurrence": 0, "status": 200, "headers": {}, "body": "a"}, {"method": "GET", "url": "https://site.test/api/user", "occurrence": 1, "status": 200, "headers": {}, "body": "b"}], "steps": [["start"], ["request", "GET", "https://site.test/api/user"], ["start"], ["request", "GET", "https://site.test/api/user"]], "expect": ["a", "b"]}
+        {"name": "a second test start does not reset the count", "responses": [{"method": "GET", "url": "https://site.test/api/user", "occurrence": 0, "status": 200, "headers": {}, "body": "a"}, {"method": "GET", "url": "https://site.test/api/user", "occurrence": 1, "status": 200, "headers": {}, "body": "b"}], "steps": [["start"], ["request", "GET", "https://site.test/api/user"], ["start"], ["request", "GET", "https://site.test/api/user"]], "expect": ["a", "b"]},
+        {"name": "counts the calls it served and those the recording had no response for", "responses": [{"method": "GET", "url": "https://site.test/api/user", "occurrence": 0, "status": 200, "headers": {}, "body": "a"}], "steps": [["request", "GET", "https://site.test/api/user"], ["start"], ["request", "GET", "https://site.test/api/user"], ["request", "get", "https://site.test/api/user"]], "expect": [null, "a", null], "counts": {"served": 1, "unserved": ["get https://site.test/api/user"]}}
       ]
     },
     "baselineResponsesPath": {
@@ -2367,7 +2368,7 @@
         "ts": "core/ordered-replay.ts OrderedReplay",
         "py": "ordered_replay.py OrderedReplay"
       },
-      "notes": "What an ordered replay releases at each hook, with every recorded request held up front and a page that sees each event at once. `command` is a test's own command (beforeCommand, before_command), `waiting` a poll inside a wait (whileWaiting, while_waiting). Each step is logged as the held request or the page saw it: `answer <url>`, `fail <url>`, `settle <seq>` after an answer or an input, `fire <seq>` for a timer or frame. A replayed command is matched by name up to 5 recorded commands ahead; a poll releases up to the next recorded command's place and stops at an input. With `refusedPage`, a second session that refuses the replay's preload is armed after the first; every step still goes to the first. Before a command that dispatches input (core isInputDispatchingCommand; Selenium's clickElement, sendKeysToElement and actions in Python), when the recorded input lies in its window, what already exists is released ahead of it in recorded order: an answer whose request is held, a timer or frame the page holds; the first event that does not exist yet ends it, with nothing skipped. `notYetHeld` names timers the page reports unseen on their first `fire`, logged `fire <seq> not held yet`. A recorded command's `until` (where a command that waited on the page returned) ends its window when it comes before the next command's place. With `placed`, the callback a command is placed by logs `placed`: once its own place is reached, before what precedes its input.",
+      "notes": "What an ordered replay releases at each hook, with every recorded request held up front and a page that sees each event at once. `command` is a test's own command (beforeCommand, before_command), `waiting` a poll inside a wait (whileWaiting, while_waiting). Each step is logged as the held request or the page saw it: `answer <url>`, `fail <url>`, `settle <seq>` after an answer or an input, `fire <seq>` for a timer or frame. A replayed command is matched by name up to 5 recorded commands ahead; a poll releases up to the next recorded command's place and stops at an input. With `refusedPage`, a second session that refuses the replay's preload is armed after the first; every step still goes to the first. Before a command that dispatches input (core isInputDispatchingCommand; Selenium's clickElement, sendKeysToElement and actions in Python), when the recorded input lies in its window, what already exists is released ahead of it in recorded order: an answer whose request is held, a timer or frame the page holds; the first event that does not exist yet ends it, with nothing skipped. `notYetHeld` names timers the page reports unseen on their first `fire`, logged `fire <seq> not held yet`. A recorded command's `until` (where a command that waited on the page returned) ends its window when it comes before the next command's place. With `placed`, the callback a command is placed by logs `placed`: once its own place is reached, before what precedes its input. `report`, when present, is what takeReport / take_report returns after the calls: events released in order, those skipped, the recorded commands the test never reached, and whether the page was compared. Python compares no pages, so `checked` is always false there and Python never reports a divergence; these cases record no page footprints, so both sides report false.",
       "cases": [
         {
           "name": "the racy page's failing order",
@@ -2498,7 +2499,13 @@
             ],
             [],
             []
-          ]
+          ],
+          "report": {
+            "released": 4,
+            "skipped": [],
+            "unreached": [],
+            "checked": false
+          }
         },
         {
           "name": "a click before /user answers",

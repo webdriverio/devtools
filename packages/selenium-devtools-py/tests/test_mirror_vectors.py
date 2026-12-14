@@ -591,6 +591,8 @@ class TestReplayAnswers(unittest.TestCase):
                         answer = responder.answer(step[1], step[2])
                         served.append(answer["body"] if answer else None)
                 self.assertEqual(served, case["expect"])
+                if "counts" in case:
+                    self.assertEqual(responder.take_counts(), case["counts"])
 
 
 class TestReplayBidiParams(unittest.TestCase):
@@ -793,6 +795,8 @@ class TestOrderedReplayRelease(unittest.TestCase):
                     released.append(seen[:])
                     seen.clear()
                 self.assertEqual(released, case["expect"])
+                if "report" in case:
+                    self.assertEqual(ordered.take_report(), case["report"])
 
 
 if __name__ == "__main__":

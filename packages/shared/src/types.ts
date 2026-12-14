@@ -5,7 +5,8 @@
 // See ARCHITECTURE.md § Packages and CLAUDE.md § Layering.
 
 import type { DeviceInfo, NativePlatform } from './device.js'
-import type { OrderEvent, PageSeq, ReplayDivergence } from './order-events.js'
+import type { OrderEvent, PageSeq } from './order-events.js'
+import type { ReplayReport } from './replay-report.js'
 import type {
   PageResource,
   ResourceReRead,
@@ -755,10 +756,8 @@ export interface RerunOutcome {
   status: Extract<TestStatus, 'passed' | 'failed'>
   /** When the rerun's test ended, in ms since the epoch on the test runner's clock. */
   finishedAt: number
-  /** A strict replay whose worker reported comparing steps with the recording (not just one launched as strict). */
-  strict?: boolean
-  /** Where a strict replay first left the recording; its pass or fail then says nothing about the recorded run. */
-  divergence?: ReplayDivergence
+  /** A replayed rerun's own report of how far it followed the recording; absent when its worker sent none. */
+  report?: ReplayReport
   /** A failed rerun's error message, so Compare can tell a failure on other data from the baseline's own. */
   message?: string
 }
@@ -800,8 +799,6 @@ export interface PreservedAttempt {
   browserName?: string
   /** Whether the rerun compared with this baseline was launched to replay the baseline's recorded responses (true) or against the live server (false). A replay the browser cannot intercept (no WebDriver BiDi) reaches the server; the adapter logs that, the backend cannot see it. */
   networkReplayed?: boolean
-  /** With `networkReplayed`: the replay was launched in strict mode. */
-  networkReplayStrict?: boolean
   /** The latest finished rerun of each kind against this baseline, recorded by kind as launched (see `networkReplayed`). Absent until a rerun of that test finishes; a new or cleared baseline starts without them. */
   rerunOutcomes?: RerunOutcomes
 }

@@ -88,7 +88,7 @@ export class OrderRecorder {
   #framesMade = 0
   /** In an ordered replay: holds timers and frames until released, and is told what the page saw. */
   readonly #replay: OrderReplay | undefined
-  /** What the page looks like and did between events, for a strict replay to compare. */
+  /** What the page looks like and did between events, for a replay to compare. */
   readonly #footprint = new PageFootprint()
 
   constructor(replay?: OrderReplay) {

@@ -70,9 +70,10 @@ class BaselineStore {
       this.#ingestSuites(data)
       return this.#recordRerunOutcome()
     }
-    if (scope === WS_SCOPE.replayStrict) {
-      this.#reruns.reported(data, this.#activeRun.nodes)
-      return undefined
+    if (scope === WS_SCOPE.replayReport) {
+      return this.#reruns.reported(data, this.#activeRun.nodes)
+        ? this.#recordRerunOutcome()
+        : undefined
     }
     this.#recordStream(scope, data)
     return undefined
@@ -545,14 +546,13 @@ class BaselineStore {
     return this.#baselines.get(uid)
   }
 
-  /** Records whether the rerun compared with this baseline replayed its network, and strictly (`networkReplayStrict`); undefined when none is preserved or nothing changed. A fresh baseline has no kind yet, so its first rerun, live or replayed, is recorded: Preserve & Rerun reads it. */
+  /** Records whether the rerun compared with this baseline replayed its network; undefined when none is preserved or nothing changed. A fresh baseline has no kind yet, so its first rerun, live or replayed, is recorded: Preserve & Rerun reads it. */
   setNetworkReplayed(
     uid: string,
-    replayed: boolean,
-    strict = false
+    replayed: boolean
   ): PreservedAttempt | undefined {
     const baseline = this.#baselines.get(uid)
-    const marked = baseline && withReplayKind(baseline, replayed, strict)
+    const marked = baseline && withReplayKind(baseline, replayed)
     if (marked) {
       this.#baselines.set(uid, marked)
     }
@@ -560,9 +560,9 @@ class BaselineStore {
   }
 
   /** Tracks the run being launched, so its end is recorded as an outcome of its kind (`RerunTracker.track`). */
-  trackRerun(uid: string, replayed: boolean | undefined, strict = false) {
+  trackRerun(uid: string, replayed: boolean | undefined) {
     const node = this.#activeRun.nodes.get(uid)
-    this.#reruns.track(uid, replayed, node, this.#baselines.has(uid), strict)
+    this.#reruns.track(uid, replayed, node, this.#baselines.has(uid))
   }
 
   /** A run the dashboard did not launch: none of its endings is a rerun's. */

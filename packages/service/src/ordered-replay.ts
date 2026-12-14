@@ -1,12 +1,12 @@
 import {
   afterOrderedCommand,
   beforeOrderedCommand,
-  endOrderedTest,
+  endReplayedTest,
   orderedReplay,
   PAGE_SCRIPT_COMMANDS,
   prepareOrderedReplay
 } from '@wdio/devtools-core'
-import { isWaitCommand, type StrictReplayReport } from '@wdio/devtools-shared'
+import { isWaitCommand } from '@wdio/devtools-shared'
 import logger from '@wdio/logger'
 
 import { wdioOrderPage } from './network-replay.js'
@@ -14,14 +14,12 @@ import { wdioOrderPage } from './network-replay.js'
 const log = logger('@wdio/devtools-service:ordered-replay')
 const logTo = (level: 'info' | 'warn', message: string) => log[level](message)
 
-/** Before the collector's preload: readies the session to replay a run that recorded its order (no-op otherwise). A
- *  strict replay reports where it left the recording through `report`. */
+/** Before the collector's preload: readies the session to replay a run that recorded its order (no-op otherwise). */
 export async function prepareOrderedSession(
-  browser: WebdriverIO.Browser,
-  report: (report: StrictReplayReport) => void
+  browser: WebdriverIO.Browser
 ): Promise<void> {
   if (browser.isBidi) {
-    await prepareOrderedReplay(wdioOrderPage(browser), logTo, report)
+    await prepareOrderedReplay(wdioOrderPage(browser), logTo)
   }
 }
 
@@ -79,10 +77,12 @@ export class OrderedReplayHooks {
     this.#inAssertion = false
   }
 
-  /** At a test's end: whatever the replay still holds is answered, so nothing waits on a turn that will not come. */
-  endTest(): void {
+  /** At a test's end: what the replay still holds is answered, and the dashboard told how far it followed (`endReplayedTest`). */
+  async endTest(
+    capturer: Parameters<typeof endReplayedTest>[0]
+  ): Promise<void> {
     this.#inAssertion = false
     this.#script = undefined
-    endOrderedTest()
+    await endReplayedTest(capturer)
   }
 }

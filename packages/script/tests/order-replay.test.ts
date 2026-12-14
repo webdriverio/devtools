@@ -279,7 +279,7 @@ describe('the replay’s clock', () => {
   })
 })
 
-describe('a strict replay’s footprint', () => {
+describe('what a replay compares at each step', () => {
   const ownDoc = () => Math.round(performance.timeOrigin)
 
   it('stamps each event with the page as the events before it left it, and what the page did since', () => {
