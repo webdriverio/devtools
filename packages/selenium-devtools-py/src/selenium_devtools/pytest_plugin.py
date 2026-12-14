@@ -762,10 +762,12 @@ def pytest_runtest_logreport(report) -> None:  # noqa: ANN001
     if report.when == "call":
         # Test over: answer what the replay holds, drain what the page refused since, then report, before the outcome.
         network_replay.end_test()
-        instrumentation.settle_page_resources(capturer)
+        if network_replay.replaying():
+            instrumentation.drain_pages(capturer)
         replay_report = network_replay.take_report()
         if replay_report is not None:
             capturer.send_replay_report(replay_report)
+        instrumentation.settle_page_resources(capturer)
         instrumentation.capture_final_frame()
     instrumentation.drain_native_network(capturer)
     file, line, name = report.location

@@ -110,7 +110,8 @@ export async function endReplayedTest(
 ): Promise<void> {
   const ordered = orderedReplay()
   ordered?.passThrough(false)
-  ordered?.releaseHeld()
+  // Answered before the drain, so a request an answer's handler makes is refused before the page is read.
+  await ordered?.releaseHeld()
   if (drain && (await isReplaying())) {
     await drain()
   }
