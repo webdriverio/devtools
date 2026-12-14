@@ -7,6 +7,7 @@ import '~icons/mdi/open-in-new.js'
 
 import {
   networkRequestOverlaps,
+  replaysInOrder,
   type CommandLog,
   type NetworkRequest,
   type PreservedAttempt,
@@ -358,7 +359,8 @@ export class DevtoolsCompare extends Element {
           commands: latestCommands,
           requests: this.#liveRequestsForSelectedUid()
         },
-        received
+        received,
+        baseline.networkReplayed === true && !replaysInOrder(baseline)
       ),
       columns: this.#columns(),
       commands: { baseline: baselineCommands, latest: latestCommands },
