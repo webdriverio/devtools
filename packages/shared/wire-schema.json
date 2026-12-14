@@ -776,6 +776,9 @@
         },
         "until": {
           "$ref": "#/$defs/PageSeq"
+        },
+        "test": {
+          "type": "string"
         }
       },
       "required": [

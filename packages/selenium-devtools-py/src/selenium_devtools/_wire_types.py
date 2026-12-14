@@ -242,6 +242,7 @@ class _OrderedCommandRequired(TypedDict):
 
 class OrderedCommand(_OrderedCommandRequired, total=False):
     until: PageSeq
+    test: str
 
 
 class _OrderedReplayReportRequired(TypedDict):

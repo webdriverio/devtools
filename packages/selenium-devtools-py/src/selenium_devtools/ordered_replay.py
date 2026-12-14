@@ -132,6 +132,8 @@ class OrderedReplay:
         # What the running test released and skipped, for its report (``take_report``).
         self._test_released = 0
         self._test_skipped: List[str] = []
+        # Whether the running test matched a recorded command, which tells whose recorded commands it is running.
+        self._test_matched = False
         self._preloads: List[Tuple[OrderPage, Any]] = []
         self._docs: Dict[float, float] = {}
         self._page_docs: Set[float] = set()
@@ -228,6 +230,7 @@ class OrderedReplay:
             return
         index = self._command_at + at
         self._command_at = index + 1
+        self._test_matched = True
         place = self._commands[index]["pageSeq"]
         until = self._commands[index].get("until")
         following = self._commands[index + 1]["pageSeq"] if index + 1 < len(self._commands) else None
@@ -315,13 +318,27 @@ class OrderedReplay:
             if self._window_end is not None:
                 self._release_through(self._window_end, stop_at_input=True)
 
+    def _take_unreached(self) -> List[str]:
+        """The ending test's recorded commands it never reached, which the replay then moves past; only the test's own, as a
+        preserved suite's later tests keep theirs. Whose they are is told by the last command the test matched, so a test
+        that matched none, or a recording that names no test for its commands, counts none. Mirrors core
+        ``OrderedReplay.#takeUnreached``."""
+        commands = self._commands
+        matched, self._test_matched = self._test_matched, False
+        test = commands[self._command_at - 1].get("test") if matched and self._command_at > 0 else None
+        if test is None:
+            return []
+        unreached: List[str] = []
+        while self._command_at < len(commands) and commands[self._command_at].get("test") == test:
+            unreached.append(commands[self._command_at]["command"])
+            self._command_at += 1
+        return unreached
+
     def take_report(self) -> OrderedReplayReport:
         """What the replay did since the last report: the running test's part of it. Mirrors core
         ``OrderedReplay.takeReport``; this scheduler compares no pages, so ``checked`` is False."""
         with self._lock:
-            # The test ended before these recorded commands, so what the recording's page saw around them never happened.
-            unreached = [command["command"] for command in self._commands[self._command_at :]]
-            self._command_at = len(self._commands)
+            unreached = self._take_unreached()
             report: OrderedReplayReport = {
                 "released": self._test_released,
                 "skipped": self._test_skipped,

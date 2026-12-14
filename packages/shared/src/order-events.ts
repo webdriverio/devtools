@@ -157,6 +157,9 @@ export interface OrderedCommand {
   /** Where the page was when a command that waited on it returned (`CommandLog.pageSeqEnd`): what the replay releases
    *  while it waits ends there, rather than at the next command's place. */
   until?: PageSeq
+  /** The test that ran it (`CommandLog.testUid`): a preserved suite holds several tests' commands, and a test's report
+   *  covers only its own. */
+  test?: string
 }
 
 /** What an ordered replay follows: the events the preserved test's pages saw and its commands, in recorded order. */

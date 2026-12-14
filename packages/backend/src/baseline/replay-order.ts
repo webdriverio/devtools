@@ -28,7 +28,8 @@ export function replayOrder(
             {
               command: row.command,
               pageSeq: row.pageSeq,
-              ...(row.pageSeqEnd ? { until: row.pageSeqEnd } : {})
+              ...(row.pageSeqEnd ? { until: row.pageSeqEnd } : {}),
+              ...(row.testUid ? { test: row.testUid } : {})
             }
           ]
         : []

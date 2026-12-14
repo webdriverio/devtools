@@ -209,6 +209,35 @@ describe('OrderedReplay checking the page against the recording', () => {
     })
   })
 
+  it("reports only the ending test's unreached commands, so a suite's next test keeps its own", async () => {
+    const suite: ReplayOrder = {
+      events: [answer(1, USER), answer(2, SETTINGS)],
+      commands: [
+        { command: 'url', pageSeq: { doc: DOC, seq: 0 }, test: 'a' },
+        { command: 'getText', pageSeq: { doc: DOC, seq: 1 }, test: 'a' },
+        { command: 'url', pageSeq: { doc: DOC, seq: 1 }, test: 'b' },
+        { command: 'getTitle', pageSeq: { doc: DOC, seq: 2 }, test: 'b' }
+      ]
+    }
+    const page = fakePage(FAITHFUL)
+    const replay = new OrderedReplay(suite, vi.fn())
+    await replay.armPage(page)
+    replay.hold(held(USER))
+    replay.hold(held(SETTINGS))
+    await replay.beforeCommand('url')
+    // Test a fails before its getText.
+    expect(replay.takeReport().unreached).toEqual(['getText'])
+    await replay.beforeCommand('url')
+    await replay.beforeCommand('getTitle')
+    expect(replay.takeReport()).toMatchObject({ released: 2, unreached: [] })
+  })
+
+  it('counts no unreached command for a test that matched none, as whose they are cannot be told', async () => {
+    const replay = new OrderedReplay(RECORDED, vi.fn())
+    await replay.armPage(fakePage(FAITHFUL))
+    expect(replay.takeReport().unreached).toEqual([])
+  })
+
   it('compares nothing the page kept no record of, rather than an empty list', async () => {
     const { divergences } = await replayWith(
       fakePage({ ...FAITHFUL, [USER]: { dom: 'empty' } })

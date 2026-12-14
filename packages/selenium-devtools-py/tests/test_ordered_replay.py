@@ -64,9 +64,27 @@ class SchedulerTest(unittest.TestCase):
         ordered.before_command("clickElement")
         self.assertEqual(ordered.take_report(), {"released": 1, "skipped": [], "unreached": [], "checked": False})
         self.assertEqual(ordered.take_report(), {"released": 0, "skipped": [], "unreached": [], "checked": False})
-        unfinished = ordered_replay.OrderedReplay(ORDER)
-        unfinished.arm_page(Page())
-        self.assertEqual(unfinished.take_report()["unreached"], ["clickElement"])
+        unmatched = ordered_replay.OrderedReplay(ORDER)
+        unmatched.arm_page(Page())
+        self.assertEqual(unmatched.take_report()["unreached"], [])
+
+    def test_reports_only_the_ending_tests_unreached_commands(self):
+        suite = {
+            "events": [],
+            "commands": [
+                {"command": "get", "pageSeq": {"doc": 1, "seq": 0}, "test": "a"},
+                {"command": "getElementText", "pageSeq": {"doc": 1, "seq": 0}, "test": "a"},
+                {"command": "get", "pageSeq": {"doc": 1, "seq": 0}, "test": "b"},
+                {"command": "getTitle", "pageSeq": {"doc": 1, "seq": 0}, "test": "b"},
+            ],
+        }
+        ordered = ordered_replay.OrderedReplay(suite)
+        ordered.arm_page(Page())
+        ordered.before_command("get")
+        self.assertEqual(ordered.take_report()["unreached"], ["getElementText"])
+        ordered.before_command("get")
+        ordered.before_command("getTitle")
+        self.assertEqual(ordered.take_report()["unreached"], [])
         skipping = ordered_replay.OrderedReplay(ORDER)
         skipping.arm_page(Page())
         with mock.patch.object(ordered_replay, "REQUEST_WITHIN_S", 0.01):

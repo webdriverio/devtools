@@ -120,6 +120,8 @@ export class OrderedReplay {
   #testSkipped: string[] = []
   #testChecked = false
   #testDivergence: ReplayDivergence | undefined
+  /** Whether the running test matched a recorded command, which tells whose recorded commands it is running. */
+  #testMatched = false
   /** The last event released in each of the replay's documents, to say where a difference was found. */
   #lastReleased = new Map<number, string>()
 
@@ -142,11 +144,7 @@ export class OrderedReplay {
 
   /** What the replay did since the last report: the running test's part of it, for the dashboard. */
   takeReport(): OrderedReplayReport {
-    // The test ended before these recorded commands, so what the recording's page saw around them never happened.
-    const unreached = this.#commands
-      .slice(this.#commandAt)
-      .map(({ command }) => command)
-    this.#commandAt = this.#commands.length
+    const unreached = this.#takeUnreached()
     const report: OrderedReplayReport = {
       released: this.#testReleased,
       skipped: this.#testSkipped,
@@ -159,6 +157,27 @@ export class OrderedReplay {
     this.#testChecked = false
     this.#testDivergence = undefined
     return report
+  }
+
+  /**
+   * The ending test's recorded commands it never reached, so what the recording's page saw around them never happened;
+   * the replay then moves past them. Only the test's own: a preserved suite's later tests keep theirs. Whose they are
+   * is told by the last command the test matched, so a test that matched none, or a recording that names no test for
+   * its commands, counts none.
+   */
+  #takeUnreached(): string[] {
+    const matched = this.#testMatched
+    this.#testMatched = false
+    const test = matched ? this.#commands[this.#commandAt - 1]?.test : undefined
+    if (test === undefined) {
+      return []
+    }
+    const unreached: string[] = []
+    while (this.#commands[this.#commandAt]?.test === test) {
+      unreached.push(this.#commands[this.#commandAt].command)
+      this.#commandAt++
+    }
+    return unreached
   }
 
   /** Whether a page of this replay was switched to replay mode. */
@@ -235,6 +254,7 @@ export class OrderedReplay {
     }
     const index = this.#commandAt + at
     this.#commandAt = index + 1
+    this.#testMatched = true
     const { pageSeq: place, until } = this.#commands[index]
     const next = this.#commands[index + 1]?.pageSeq ?? {
       doc: place.doc,

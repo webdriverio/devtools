@@ -626,13 +626,7 @@ describe('NetworkReplaySession', () => {
         unserved: [`GET ${URL_USER}`],
         // This session was given no transport to intercept on.
         notIntercepted: 'the browser session offers no WebDriver BiDi',
-        // The test never reached the recorded click.
-        ordered: {
-          released: 0,
-          skipped: [],
-          unreached: ['click'],
-          checked: false
-        }
+        ordered: { released: 0, skipped: [], unreached: [], checked: false }
       })
       expect(await session.takeReport()).toEqual({
         served: 0,
