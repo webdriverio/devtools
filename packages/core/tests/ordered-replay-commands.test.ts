@@ -28,7 +28,8 @@ function replay() {
     whileWaiting: vi.fn(async () => {
       calls.push('while waiting')
     }),
-    releaseHeld: vi.fn(() => calls.push('release held'))
+    releaseHeld: vi.fn(() => calls.push('release held')),
+    recordedWhereItReturned: vi.fn(() => false)
   }
   vi.mocked(orderedReplay).mockReturnValue(
     ordered as unknown as OrderedReplay // only the calls these helpers make
@@ -45,6 +46,20 @@ describe('beforeOrderedCommand', () => {
     await expect(beforeOrderedCommand('click')).resolves.toBeUndefined()
     expect(() => afterOrderedCommand('execute')).not.toThrow()
     await expect(endReplayedTest(undefined)).resolves.toBeUndefined()
+  })
+
+  it('gives a command that only may wait what the page saw while it ran only when its recording noted where it returned', async () => {
+    const { ordered, calls } = replay()
+    await beforeOrderedCommand('getText', 'when-recorded')
+    ordered.recordedWhereItReturned.mockReturnValue(true)
+    await beforeOrderedCommand('getText', 'when-recorded')
+    expect(calls).toEqual([
+      'passThrough false',
+      'before getText',
+      'passThrough false',
+      'before getText',
+      'while waiting'
+    ])
   })
 
   it("releases the command's recorded window, and for a wait what the page saw while it ran", async () => {
