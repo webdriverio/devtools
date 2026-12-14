@@ -1,13 +1,19 @@
-// A command's place in the page's recorded order, with recordOrder on: the mark the page gives just before the command's first driver request.
+// A command's place in the page's order, just before the command's first driver request: with recordOrder on, the mark
+// the page gives there; in an ordered replay, the wait there for the recorded events the command came after.
 
 import { AsyncLocalStorage } from 'node:async_hooks'
 import logger from '@wdio/logger'
 import {
+  afterOrderedCommand,
   errorMessage,
   isThenable,
   marksCommand,
+  orderedReplay,
+  placeCommand,
+  prepareOrderedReplay,
   readOrderMark,
-  recordsOrder
+  recordsOrder,
+  seleniumOrderPage
 } from '@wdio/devtools-core'
 import {
   observesPage,
@@ -19,14 +25,17 @@ import { pageScript } from './capture-calls.js'
 import { PATCHED_SYMBOL } from './constants.js'
 import type { SessionCapturer } from './session.js'
 import type { OrderSlot, Patchable, SeleniumDriverLike } from './types.js'
+import { inWaitPoll } from './wait-tracking.js'
 
 const log = logger('@wdio/selenium-devtools:order')
 
 const slots = new AsyncLocalStorage<OrderSlot>()
 
-/** A slot for a user command, or none when the run records no order, so a run without it pays nothing. */
-export function newOrderSlot(): OrderSlot | undefined {
-  return recordsOrder() ? { claimed: false } : undefined
+/** A slot for a user command, or none when the run neither records nor replays an order, so it pays nothing. */
+export function newOrderSlot(command: string): OrderSlot | undefined {
+  return recordsOrder() || orderedReplay()
+    ? { command, claimed: false }
+    : undefined
 }
 
 /** Runs a user command so every driver request it sends, however late, finds its slot. */
@@ -58,11 +67,82 @@ function elementsFound(command: unknown): Promise<unknown> | undefined {
   return pending.length > 0 ? Promise.all(pending) : undefined
 }
 
+/** The implicit wait each driver last set (`setTimeout` with `implicit`), in ms: under one, a lookup waits on the page
+ *  in the driver, where an ordered replay cannot answer a held request until it returns. */
+const implicitWaits = new WeakMap<object, number>()
+
+/** The lookups an implicit wait applies to, by their driver request names. */
+const LOOKUPS: ReadonlySet<string> = new Set([
+  'findElement',
+  'findElements',
+  'findChildElement',
+  'findChildElements',
+  'findElementsRelative',
+  'findElementFromShadowRoot',
+  'findElementsFromShadowRoot'
+])
+
+function noteImplicitWait(driver: object, command: unknown): void {
+  if (commandName(command) !== 'setTimeout') {
+    return
+  }
+  const implicit = (
+    (command as { getParameters?: () => unknown }).getParameters?.() as
+      { implicit?: unknown } | undefined
+  )?.implicit
+  if (typeof implicit === 'number') {
+    implicitWaits.set(driver, implicit)
+  }
+}
+
+/** Whether a command waits on the page while it runs: a `driver.wait` poll, or a lookup under an implicit wait. Either
+ *  is given, after its start, what the recording's page saw while it ran, since nothing else can release it then. */
+function waitsOnPage(driver: object, command: unknown): boolean {
+  return (
+    inWaitPoll() ||
+    (LOOKUPS.has(commandName(command)) && (implicitWaits.get(driver) ?? 0) > 0)
+  )
+}
+
 function commandName(command: unknown): string {
   const getName = (command as { getName?: () => unknown } | null)?.getName
   const name: unknown =
     typeof getName === 'function' ? getName.call(command) : undefined
   return typeof name === 'string' ? name : ''
+}
+
+/** Places a user command's first request in the page's order, sends it, and, for a command that waited on the page,
+ *  notes where the page was when it returned. */
+function sendInPlace(
+  driver: SeleniumDriverLike,
+  command: unknown,
+  slot: OrderSlot,
+  readMark: (driver: SeleniumDriverLike) => Promise<PageSeq | undefined>,
+  original: (this: SeleniumDriverLike, command: unknown) => Promise<unknown>
+): Promise<unknown> {
+  const waits = waitsOnPage(driver, command)
+  const found = elementsFound(command)
+  const place = () => placeCommand(slot.command, waits, () => readMark(driver))
+  const placed = found
+    ? found.then(
+        place,
+        // The command fails on its own when its element is not found.
+        () => undefined
+      )
+    : place()
+  return placed
+    .then((taken) => {
+      slot.pageSeq = taken?.pageSeq
+      slot.placedAt = taken?.placedAt
+      return original.call(driver, command)
+    })
+    .then(async (result) => {
+      // Where the page was when a command that waited on it returned: a replay releases only through there.
+      if (waits && recordsOrder()) {
+        slot.pageSeqEnd = await readMark(driver)
+      }
+      return result
+    })
 }
 
 /** Wraps `WebDriver.execute`, every command's path to the driver; only a user command's first request claims its slot, so the mark's own script passes through. */
@@ -82,6 +162,7 @@ export function patchExecuteForOrder(
     this: SeleniumDriverLike,
     command: unknown
   ): Promise<unknown> {
+    noteImplicitWait(this, command)
     const slot = slots.getStore()
     if (!slot || slot.claimed) {
       return original.call(this, command)
@@ -90,18 +171,9 @@ export function patchExecuteForOrder(
     if (!marksCommand(commandName(command))) {
       return original.call(this, command)
     }
-    const found = elementsFound(command)
-    const mark = found
-      ? found.then(
-          () => readMark(this),
-          // The command fails on its own when its element is not found.
-          () => undefined
-        )
-      : readMark(this)
-    return mark.then((pageSeq) => {
-      slot.pageSeq = pageSeq
-      return original.call(this, command)
-    })
+    return sendInPlace(this, command, slot, readMark, original).finally(() =>
+      afterOrderedCommand(slot.command)
+    )
   }
   driverProto.execute = Object.assign(orderedExecute, {
     [PATCHED_SYMBOL]: true
@@ -123,5 +195,25 @@ export function readPageOrder(
   }
   return readOrderMark(exec, (error) =>
     log.debug(`order mark not read: ${errorMessage(error)}`)
+  )
+}
+
+/** Before the collector's preload, whose replay mode reads the switch this sets at document start: readies a replayed
+ *  rerun of a run that recorded its order to replay in it. A no-op for any other run. */
+export async function prepareOrderedSession(
+  capturer: SessionCapturer | undefined,
+  driver: SeleniumDriverLike,
+  mode: DevToolsMode | undefined
+): Promise<void> {
+  if (!observesPage(mode) || !capturer || capturer.isNativeAppSession) {
+    return
+  }
+  const exec = pageScript(capturer.captureCalls, driver, 'ordered replay')
+  if (!exec) {
+    return
+  }
+  await prepareOrderedReplay(
+    seleniumOrderPage(driver, (script, args) => exec(script, ...args)),
+    (level, message) => log[level](message)
   )
 }

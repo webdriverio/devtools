@@ -160,6 +160,8 @@ function makeSettle(
       ...meta,
       // Filled before the command's first request left, so it is read here, at settle.
       ...(slot?.pageSeq ? { pageSeq: slot.pageSeq } : {}),
+      ...(slot?.placedAt ? { startTime: slot.placedAt } : {}),
+      ...(slot?.pageSeqEnd ? { pageSeqEnd: slot.pageSeqEnd } : {}),
       result: error ? undefined : safeSerialize(result),
       rawResult: error ? undefined : result,
       error,
@@ -255,7 +257,7 @@ export function makeWrappedMethod(
     !fromElement &&
     (ELEMENT_LOCATOR_METHODS as readonly string[]).includes(methodName)
   return function (this: unknown, ...args: unknown[]): unknown {
-    const slot = newOrderSlot()
+    const slot = newOrderSlot(methodName)
     const settle = settleCall(hooks, methodName, args, fromElement, this, slot)
 
     let result: unknown

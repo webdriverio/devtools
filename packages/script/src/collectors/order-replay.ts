@@ -219,7 +219,8 @@ export class OrderReplay {
     step,
     event,
     nth,
-    doc
+    doc,
+    within
   }: OrderReplayStep): Promise<OrderReplayResult> {
     const own = this.#doc
     if ((doc !== undefined && doc !== own) || !event) {
@@ -240,7 +241,7 @@ export class OrderReplay {
     const seen =
       step === 'fire'
         ? await this.#fire(event)
-        : await this.#seen(event, nth ?? 0)
+        : await this.#seen(event, nth ?? 0, within ?? SEEN_WITHIN_MS)
     // Read before settling: a repeating timer's fallback may fire again meanwhile and replace its record.
     const key = this.#stepKey(event, nth ?? 0)
     const records = this.#recordsOf(event)
@@ -308,14 +309,18 @@ export class OrderReplay {
     return true
   }
 
-  async #seen(event: OrderEvent, nth: number): Promise<boolean> {
+  async #seen(
+    event: OrderEvent,
+    nth: number,
+    within: number
+  ): Promise<boolean> {
     const saw = () =>
       event.kind === 'input'
         ? this.#inputs > nth
         : this.#answers.has(
             answerKey(event.method ?? 'GET', event.url ?? '', event.call ?? 0)
           )
-    const deadline = this.#realNow() + SEEN_WITHIN_MS
+    const deadline = this.#realNow() + within
     while (!saw()) {
       if (this.#realNow() > deadline) {
         return false

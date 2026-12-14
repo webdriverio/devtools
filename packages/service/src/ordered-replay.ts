@@ -1,4 +1,11 @@
-import { orderedReplay, prepareOrderedReplay } from '@wdio/devtools-core'
+import {
+  afterOrderedCommand,
+  beforeOrderedCommand,
+  endOrderedTest,
+  orderedReplay,
+  PAGE_SCRIPT_COMMANDS,
+  prepareOrderedReplay
+} from '@wdio/devtools-core'
 import { isWaitCommand, type StrictReplayReport } from '@wdio/devtools-shared'
 import logger from '@wdio/logger'
 
@@ -6,14 +13,6 @@ import { wdioOrderPage } from './network-replay.js'
 
 const log = logger('@wdio/devtools-service:ordered-replay')
 const logTo = (level: 'info' | 'warn', message: string) => log[level](message)
-
-/** Commands that run the test's own script in the page, which may wait on a request no later command can release. */
-const PAGE_SCRIPTS: ReadonlySet<string> = new Set([
-  'execute',
-  'executeAsync',
-  'executeScript',
-  'executeAsyncScript'
-])
 
 /** Before the collector's preload: readies the session to replay a run that recorded its order (no-op otherwise). A
  *  strict replay reports where it left the recording through `report`. */
@@ -44,10 +43,9 @@ export class OrderedReplayHooks {
     }
     if (topLevel && !this.#inAssertion) {
       this.#topLevelWaits = isWaitCommand(command)
-      await ordered.beforeCommand(command)
-      if (PAGE_SCRIPTS.has(command)) {
+      await beforeOrderedCommand(command)
+      if (PAGE_SCRIPT_COMMANDS.has(command)) {
         this.#script = command
-        ordered.passThrough(true)
       }
     } else if (
       this.#inAssertion ||
@@ -62,7 +60,7 @@ export class OrderedReplayHooks {
   afterCommand(command: string): void {
     if (command === this.#script) {
       this.#script = undefined
-      orderedReplay()?.passThrough(false)
+      afterOrderedCommand(command)
     }
   }
 
@@ -84,9 +82,7 @@ export class OrderedReplayHooks {
   /** At a test's end: whatever the replay still holds is answered, so nothing waits on a turn that will not come. */
   endTest(): void {
     this.#inAssertion = false
-    if (this.#script) {
-      this.afterCommand(this.#script)
-    }
-    orderedReplay()?.releaseHeld()
+    this.#script = undefined
+    endOrderedTest()
   }
 }

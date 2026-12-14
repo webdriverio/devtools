@@ -23,7 +23,15 @@ export function replayOrder(
       (a, b) => started(a) - started(b) || (a.sequence ?? 0) - (b.sequence ?? 0)
     )
     .flatMap((row): OrderedCommand[] =>
-      row.pageSeq ? [{ command: row.command, pageSeq: row.pageSeq }] : []
+      row.pageSeq
+        ? [
+            {
+              command: row.command,
+              pageSeq: row.pageSeq,
+              ...(row.pageSeqEnd ? { until: row.pageSeqEnd } : {})
+            }
+          ]
+        : []
     )
   return { events, commands }
 }
