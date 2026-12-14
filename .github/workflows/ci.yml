@@ -213,6 +213,13 @@ jobs:
           bash .github/scripts/examples-smoke/run-example.sh python-pytest
           python -m pytest examples/selenium-py/pytest
           -o devtools_trace_policy=on -o devtools_trace_granularity=session
+      # Live, against the race example's own local site: a failing run is preserved, then every replay must fail the same way.
+      - name: 🧪 Ordered replay (Selenium + Mocha, examples/selenium-js/race)
+        if: ${{ !cancelled() }}
+        run: pnpm smoke:ordered-replay --adapter selenium
+      - name: 🧪 Ordered replay (Nightwatch, examples/nightwatch/race)
+        if: ${{ !cancelled() }}
+        run: pnpm smoke:ordered-replay --adapter nightwatch
       # Kept on success too: a green run's zips are where new trace-format reader fixtures come from, and its capture timings show any stall it hit.
       - name: Upload traces and run logs
         if: ${{ !cancelled() }}

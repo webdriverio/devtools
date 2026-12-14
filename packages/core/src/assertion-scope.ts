@@ -28,7 +28,7 @@ export function markAssertionChecked(): void {
   }
 }
 
-const isThenable = (value: unknown): value is PromiseLike<unknown> =>
+export const isThenable = (value: unknown): value is PromiseLike<unknown> =>
   typeof (value as { then?: unknown } | null)?.then === 'function'
 
 /** Only the outermost call records (chai methods call one another); its row takes its time and element when it starts. */

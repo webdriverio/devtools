@@ -38,7 +38,7 @@ import { reattributeDomAnchors } from '@wdio/devtools-trace/trace-mutations'
 import { TestCapture } from './test-capture.js'
 import { nativeAppOf, type NativeApp } from './action-snapshot.js'
 import { PageResourceStore } from './page-resource-store.js'
-import type { ReplayResponder } from './network-replay.js'
+import { noteReplayBlocked, type ReplayResponder } from './network-replay.js'
 import { ReplayedRequests } from './replayed-requests.js'
 import { NetworkTwinLinker } from './network-twins.js'
 import {
@@ -134,6 +134,8 @@ export abstract class SessionCapturerBase {
   readonly replayedRequests = new ReplayedRequests()
   mutations: TraceMutation[] = []
   traceLogs: string[] = []
+  /** With `recordOrder`: the events each page saw, in the order it saw them, for the trace's `trace.order`. */
+  orderEvents: OrderEvent[] = []
   metadata?: Metadata
   /** Stylesheets and fonts read back by the page in trace mode, for the trace writer. */
   readonly pageResourceStore = new PageResourceStore()
@@ -575,9 +577,13 @@ export abstract class SessionCapturerBase {
 
     this.#ingestMutations(mutations, opts.anchorTimestamp)
 
+    // In a replay: the fetch and XHR requests the page's guard refused, for the run's end-of-run note.
+    noteReplayBlocked(payload.replayBlocked)
+
     // A page-side bag: the collector builds each entry as an OrderEvent (script `OrderRecorder`).
     const orderEvents = payload.orderEvents as OrderEvent[] | undefined
     if (Array.isArray(orderEvents) && orderEvents.length > 0) {
+      this.orderEvents.push(...orderEvents)
       this.sendUpstream('orderEvents', orderEvents)
     }
 

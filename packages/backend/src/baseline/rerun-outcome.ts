@@ -1,7 +1,7 @@
 import {
-  isStrictReplayReport,
+  isReplayReport,
   type PreservedAttempt,
-  type ReplayDivergence,
+  type ReplayReport,
   type RerunOutcome,
   type TestStatus
 } from '@wdio/devtools-shared'
@@ -13,12 +13,8 @@ import { deriveState } from './utils.js'
 interface TrackedRerun {
   uid: string
   replayed: boolean
-  /** A replay launched in strict mode. */
-  strict?: boolean
-  /** Its worker reported that its checks ran. */
-  checked?: boolean
-  /** Where that strict replay first left its recording, once its worker reported it. */
-  divergence?: ReplayDivergence
+  /** A replay's own report of how far it followed its recording, once its worker sent it. */
+  report?: ReplayReport
   /** The test's end when the rerun was launched, on the runner's clock: only an attempt starting after it is the rerun's. */
   after?: number
 }
@@ -63,8 +59,7 @@ export function withOutcome(
   if (
     current?.status === outcome.status &&
     current.finishedAt === outcome.finishedAt &&
-    current.strict === outcome.strict &&
-    current.divergence?.message === outcome.divergence?.message
+    JSON.stringify(current.report) === JSON.stringify(outcome.report)
   ) {
     return undefined
   }
@@ -74,25 +69,15 @@ export function withOutcome(
   }
 }
 
-/** The baseline marked with the kind of rerun just launched against it (`networkReplayed`, `networkReplayStrict`);
- *  undefined when it is already marked so. */
+/** The baseline marked with the kind of rerun just launched against it (`networkReplayed`); undefined when it is
+ *  already marked so. */
 export function withReplayKind(
   baseline: PreservedAttempt,
-  replayed: boolean,
-  strict: boolean
+  replayed: boolean
 ): PreservedAttempt | undefined {
-  if (
-    baseline.networkReplayed === replayed &&
-    (baseline.networkReplayStrict === true) === strict
-  ) {
-    return undefined
-  }
-  const { networkReplayStrict: _previous, ...rest } = baseline
-  return {
-    ...rest,
-    networkReplayed: replayed,
-    ...(strict ? { networkReplayStrict: true } : {})
-  }
+  return baseline.networkReplayed === replayed
+    ? undefined
+    : { ...baseline, networkReplayed: replayed }
 }
 
 /** Which rerun's ending is recorded as an outcome, and of which kind. */
@@ -104,8 +89,7 @@ export class RerunTracker {
     uid: string,
     replayed: boolean | undefined,
     node: TimeWindowNode | undefined,
-    hasBaseline: boolean,
-    strict = false
+    hasBaseline: boolean
   ): void {
     const running = node?.start !== undefined && node.end === undefined
     this.#rerun =
@@ -113,27 +97,27 @@ export class RerunTracker {
         ? {
             uid,
             replayed,
-            after: node?.end,
-            ...(strict ? { strict: true } : {})
+            after: node?.end
           }
         : undefined
   }
 
-  /** A strict replay's worker reported that its checks ran, and where it left the recording if it did. Kept only while
-   *  the rerun's own test runs, so a hook or another test of the same process cannot speak for it; the first
-   *  divergence stands. */
-  reported(data: unknown, nodes: ReadonlyMap<string, TimeWindowNode>): void {
+  /**
+   * A replayed rerun's worker reported how far its test followed the recording. Kept only for the rerun's own attempt
+   * (started after the launch), so another test of the same process cannot speak for it; true when that attempt has
+   * ended already, so its recorded outcome takes the report too.
+   */
+  reported(data: unknown, nodes: ReadonlyMap<string, TimeWindowNode>): boolean {
     const rerun = this.#rerun
     const node = rerun && nodes.get(rerun.uid)
-    const running =
+    const own =
       node?.start !== undefined &&
-      node.end === undefined &&
       (rerun?.after === undefined || node.start > rerun.after)
-    if (!rerun?.strict || !running || !isStrictReplayReport(data)) {
-      return
+    if (!rerun?.replayed || !own || !isReplayReport(data)) {
+      return false
     }
-    rerun.checked = true
-    rerun.divergence ??= data.divergence
+    rerun.report = data
+    return node.end !== undefined
   }
 
   /** Stops tracking the rerun of `uid`, or any rerun when no uid is given. */
@@ -159,8 +143,7 @@ export class RerunTracker {
       outcome &&
       withOutcome(baseline, rerun.replayed, {
         ...outcome,
-        ...(rerun.checked ? { strict: true } : {}),
-        ...(rerun.divergence ? { divergence: rerun.divergence } : {})
+        ...(rerun.report ? { report: rerun.report } : {})
       })
     )
   }

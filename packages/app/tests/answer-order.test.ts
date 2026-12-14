@@ -81,18 +81,15 @@ describe('answerOrderTitle', () => {
     )
   })
 
-  it('names three requests, counts the rest and says when the latest run was replayed', () => {
+  it('names three requests and counts the rest', () => {
     const examples = ['/a', '/b', '/c'].map((path) => ({
       other: `GET ${path}`,
       firstInBaseline: true
     }))
-    const title = answerOrderTitle({ examples, total: 5 }, true)
+    const title = answerOrderTitle({ examples, total: 5 })
     expect(title).toContain('GET /c in the baseline')
     expect(title).not.toContain('GET /d')
     expect(title).toContain('and 2 more')
-    expect(title).toContain(
-      'The latest run was replayed: it was answered in the order the page asked'
-    )
   })
 })
 

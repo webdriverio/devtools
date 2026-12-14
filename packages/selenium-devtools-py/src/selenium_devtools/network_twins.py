@@ -8,6 +8,7 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 from urllib.parse import quote, urljoin, urlsplit, urlunsplit
 
 from .capturer import SessionCapturer
+from .constants import DEFAULT_PORTS
 from .frames import network_request
 
 NETWORK_TWIN_TOLERANCE_MS = 1000
@@ -58,7 +59,6 @@ def is_network_twin(page: Dict[str, Any], driver: Dict[str, Any]) -> bool:
 # What a browser's URL parser leaves unescaped in a path, and in an http(s) query (which escapes ' too).
 _PATH_SAFE = "!$%&'()*+,-./:;=@[\\]^_|~"
 _QUERY_SAFE = "!$%&()*+,-./:;=?@[\\]^_`{|}~"
-_DEFAULT_PORTS = {"http": 80, "https": 443}
 # The statuses fetch and XHR follow; a 300, 304 or 305 with a Location is answered, not followed.
 _FOLLOWED_REDIRECTS = (301, 302, 303, 307, 308)
 
@@ -113,7 +113,7 @@ def browser_url(location: str, base: str) -> Optional[str]:
         return None
     scheme = parts.scheme.lower()
     netloc = _host(hostname)
-    if port is not None and port != _DEFAULT_PORTS.get(scheme):
+    if port is not None and port != DEFAULT_PORTS.get(scheme):
         netloc = f"{netloc}:{port}"
     if "@" in parts.netloc:
         netloc = f"{parts.netloc.rsplit('@', 1)[0]}@{netloc}"

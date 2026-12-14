@@ -3,6 +3,7 @@ import {
   type NetworkRequest
 } from '@wdio/devtools-shared'
 import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { replayBlockedRequests } from '../src/network-replay.js'
 import { SessionCapturerBase } from '../src/session-capturer.js'
 
 /**
@@ -32,6 +33,7 @@ class TestSessionCapturer extends SessionCapturerBase {
       resourceReReads?: unknown
       pendingResources?: unknown
       orderEvents?: unknown
+      replayBlocked?: unknown
     },
     opts?: {
       skipConsoleLogs?: boolean
@@ -687,7 +689,7 @@ describe('recordNetworkRequests: one row per fetch when BiDi and the page both r
 })
 
 describe('processTracePayload: order events', () => {
-  it('forwards the order events a drain carries', () => {
+  it('keeps and forwards the order events a drain carries', () => {
     const capturer = new TestSessionCapturer()
     const events = [
       {
@@ -714,6 +716,16 @@ describe('processTracePayload: order events', () => {
       scope: 'orderEvents',
       data: events
     })
+    expect(capturer.orderEvents).toEqual(events)
+  })
+
+  it("notes the requests a page's guard refused for the run's replay", () => {
+    const capturer = new TestSessionCapturer()
+    const before = replayBlockedRequests().length
+    capturer.process({ replayBlocked: ['GET https://site.test/extra'] })
+    expect(replayBlockedRequests().slice(before)).toEqual([
+      'GET https://site.test/extra'
+    ])
   })
 
   it('sends nothing for a drain without order events', () => {
@@ -721,5 +733,6 @@ describe('processTracePayload: order events', () => {
     capturer.process({ orderEvents: [] })
     capturer.process({})
     expect(capturer.upstream.some((m) => m.scope === 'orderEvents')).toBe(false)
+    expect(capturer.orderEvents).toEqual([])
   })
 })

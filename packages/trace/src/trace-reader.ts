@@ -3,19 +3,22 @@
 // entry ending in `.trace` is an action-event stream (foreign tools write
 // `test.trace` plus per-context `0-trace.trace`, ...), every `.network` entry
 // is a HAR stream, and `.stacks` sidecars carry call stacks. Commands come
-// from before/after events, the filmstrip from screencast-frame events +
-// resources/*, console logs from console/stdio events, sources from stack
-// frames + src@ resources, and DOM mutations from the `.mutations` stream when
-// present. Fields the zip never carried (suites) come back empty. Images,
-// stored bodies and page resources are named by entry, never read here: the
-// player reads each one from the zip when it shows it. Constants, event types,
-// and pure helpers live in the sibling trace-reader-{constants,types,utils,
-// groups}.ts files.
+// from before/after events, the filmstrip from screencast-frame events, console
+// logs from console/stdio events and page errors, sources from stack frames,
+// and DOM mutations from the `.mutations` stream when present. Writers lay a
+// zip out differently (frames under `resources/` by hash or by path, sources
+// as `resources/src@<sha1>` or `src/<sha1>`): trace-reader-entries.ts resolves
+// a reference by every layout seen. Fields the zip never carried (suites) come
+// back empty. Images, stored bodies and page resources are named by entry,
+// never read here: the player reads each one from the zip when it shows it.
+// Constants, event types, and pure helpers live in the sibling
+// trace-reader-{constants,types,utils,groups,entries}.ts files.
 
 import { unzipSync, strFromU8 } from 'fflate'
 import {
   imageBytesDimensions,
   isMutationsTruncationMarker,
+  isPageSeq,
   TRACE_ZIP_ENTRIES,
   type CommandLog,
   type NetworkRequest,
@@ -25,6 +28,7 @@ import {
   type TracePlayerFrame
 } from '@wdio/devtools-shared'
 
+import { isEagerEntry, storedEntry } from './trace-reader-entries.js'
 import { pageResourcesOf } from './trace-reader-page-resources.js'
 import {
   buildSnapshotSources,
@@ -39,6 +43,7 @@ import {
 
 // The app may import only this module from `trace`, so the sources it opens a zip over come through it.
 export { bytesZipSource, type ZipSource } from './zip-index.js'
+export { isEagerEntry } from './trace-reader-entries.js'
 import {
   FRAME_RESOURCE_SUFFIXES,
   MUTATIONS_STREAM_SUFFIX,
@@ -78,6 +83,8 @@ import {
   paramsToArgs,
   responseBodyEntry,
   parseNdjson,
+  orderEventsOf,
+  pageErrorText,
   stackToCallSource
 } from './trace-reader-utils.js'
 
@@ -116,6 +123,20 @@ function categorizeEvents(
       case 'stderr':
         consoleEvents.push(event as unknown as ConsoleEvent | StdioEvent)
         break
+      case 'event': {
+        // An error the page threw and did not catch, which other writers record as an event rather than a console line.
+        const text =
+          event.method === 'pageError' ? pageErrorText(event.params) : undefined
+        if (text !== undefined && typeof event.time === 'number') {
+          consoleEvents.push({
+            type: 'console',
+            time: event.time,
+            messageType: 'error',
+            text
+          })
+        }
+        break
+      }
     }
   }
   return { ctx, befores, afters, frameEvents, frameSnapshots, consoleEvents }
@@ -173,15 +194,6 @@ function mergeStreams(streams: CategorizedEvents[]): MergedEvents {
   return merged
 }
 
-function frameResource(
-  names: ReadonlySet<string>,
-  sha1: string
-): string | undefined {
-  return FRAME_RESOURCE_SUFFIXES.map(
-    (suffix) => `resources/${sha1}${suffix}`
-  ).find((name) => names.has(name))
-}
-
 function buildFrames(
   names: ReadonlySet<string>,
   frameEvents: ScreencastFrameEvent[]
@@ -189,7 +201,11 @@ function buildFrames(
   const frames: TracePlayerFrame[] = []
   let maxTime = 0
   for (const event of frameEvents) {
-    const entry = frameResource(names, event.sha1)
+    const entry = storedEntry(
+      names,
+      event.file ?? event.sha1,
+      FRAME_RESOURCE_SUFFIXES
+    )
     if (!entry) {
       continue
     }
@@ -200,28 +216,70 @@ function buildFrames(
   return { frames, maxTime }
 }
 
-// Foreign runner streams may record a failure only on the wrapper step a
-// library call renders under; surface it on the visible command row.
+/** The runner steps that wrap exactly one browser call (`stepId`): such a step is that call as the test wrote it. */
+function soleCallSteps(befores: Map<string, BeforeEvent>): Set<string> {
+  const calls = new Map<string, number>()
+  for (const before of befores.values()) {
+    if (before.stepId && before.stepId !== before.callId) {
+      calls.set(before.stepId, (calls.get(before.stepId) ?? 0) + 1)
+    }
+  }
+  return new Set(
+    [...calls].filter(([, count]) => count === 1).map(([stepId]) => stepId)
+  )
+}
+
+/** What a command row is read from: every event, and the steps that each stand for one call. */
+interface CommandSources extends Pick<MergedEvents, 'befores' | 'afters'> {
+  soleSteps: Set<string>
+}
+
+/** The id of the runner step a call stands for, when that step wraps this call alone. */
+function soleStepOf(
+  before: BeforeEvent,
+  soleSteps: Set<string>
+): string | undefined {
+  return before.stepId && soleSteps.has(before.stepId)
+    ? before.stepId
+    : undefined
+}
+
+// A writer that records a browser call apart from the runner step it renders under keeps the failure the test
+// reported (a failed assertion's expected and actual) on the step, and may give the call only a bare "failed".
+// A step that stands for this call alone gives its error; under a step of several calls, a call that recorded no
+// error of its own fails with the step, as each of them ran inside it.
 function commandError(
   before: BeforeEvent,
   after: AfterEvent | undefined,
-  afters: Map<string, AfterEvent>
+  { afters, soleSteps }: CommandSources
 ): { message: string } | undefined {
   const own = after?.error ?? after?.retriedError
-  if (own) {
-    return own
-  }
-  if (before.stepId && before.stepId !== before.callId) {
-    return afters.get(before.stepId)?.error
-  }
-  return undefined
+  const sole = soleStepOf(before, soleSteps)
+  const stepError =
+    before.stepId && before.stepId !== before.callId
+      ? afters.get(before.stepId)?.error
+      : undefined
+  return (sole ? stepError : undefined) ?? own ?? stepError
+}
+
+/** An action's label: the title of the runner step that stands for it alone, which reads as the test wrote it, else its own, else one built from its method; with the target a writer keeps apart (`subtitle`, such as a locator) after it. */
+function actionTitle(
+  before: BeforeEvent,
+  { befores, soleSteps }: CommandSources
+): string {
+  const sole = soleStepOf(before, soleSteps)
+  const step = sole ? befores.get(sole) : undefined
+  const labelled = step?.title ? step : before
+  const title =
+    labelled.title ?? actionLabel(before.class, before.method, before.params)
+  return labelled.subtitle ? `${title} ${labelled.subtitle}` : title
 }
 
 /** Reconstruct one CommandLog from its before/after events; its image is the player's `nearestFrame`. */
 function reconstructCommand(
   before: BeforeEvent,
   after: AfterEvent | undefined,
-  afters: Map<string, AfterEvent>,
+  events: CommandSources,
   snapshotText?: string
 ): CommandLog {
   const endTime = after?.endTime ?? before.startTime
@@ -231,12 +289,11 @@ function reconstructCommand(
     args: paramsToArgs(before.params),
     // Show the trace-style label (`Element.fill("x")`); the command name above
     // still drives the UI's category colour and icon.
-    title:
-      before.title ?? actionLabel(before.class, before.method, before.params),
+    title: actionTitle(before, events),
     startTime: before.startTime,
     timestamp: endTime
   }
-  const error = commandError(before, after, afters)
+  const error = commandError(before, after, events)
   if (error) {
     command.error = {
       name: 'Error',
@@ -260,6 +317,9 @@ function reconstructCommand(
   if (typeof locator === 'string') {
     command.selector = locator
   }
+  if (isPageSeq(before.pageSeq)) {
+    command.pageSeq = { doc: before.pageSeq.doc, seq: before.pageSeq.seq }
+  }
   return command
 }
 
@@ -273,6 +333,10 @@ function buildCommands(
 } {
   const entries: { callId: string; command: CommandLog }[] = []
   const structural = collectStructuralIds(events.befores)
+  const sources: CommandSources = {
+    ...events,
+    soleSteps: soleCallSteps(events.befores)
+  }
   const snapshotByCallId = buildSnapshotTextByCallId(
     files,
     events.frameSnapshots
@@ -288,7 +352,7 @@ function buildCommands(
     const command = reconstructCommand(
       before,
       after,
-      events.afters,
+      sources,
       snapshotByCallId.get(callId)
     )
     command.callId = callId
@@ -388,16 +452,6 @@ function earliestWallTime(ctxs: ContextOptionsEvent[]): number {
     .map((ctx) => ctx.wallTime)
     .filter((time) => Number.isFinite(time))
   return wallTimes.length ? Math.min(...wallTimes) : 0
-}
-
-/** Entries the payload is built from; frame images, stored bodies and page resources are read only when shown. */
-export function isEagerEntry(name: string): boolean {
-  const prefix = `${TRACE_ZIP_ENTRIES.resourcesDir}/`
-  if (!name.startsWith(prefix)) {
-    return true
-  }
-  const resource = name.slice(prefix.length)
-  return resource.startsWith('src@') || resource.endsWith('-snapshot.txt')
 }
 
 /** A trace zip opened for reading: every entry name, and any entry's bytes on demand. */
@@ -530,7 +584,8 @@ export function parseTraceEntries(files: TraceEntries): TracePlayerData {
     ),
     commands,
     sources: buildSources(merged.befores.values(), entries),
-    suites: []
+    suites: [],
+    ...orderEventsOf(entries)
   }
   return {
     trace,

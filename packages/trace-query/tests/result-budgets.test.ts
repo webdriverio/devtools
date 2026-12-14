@@ -224,6 +224,7 @@ describe('every query within every budget it accepts', () => {
       const requestId = traceNetwork(handle).items[0]?.id
       const { commands } = traceStateOf(handle).data.trace
       const lastCallId = commands[commands.length - 1]!.callId!
+      const hasSnapshot = traceSnapshot(handle, lastCallId) !== undefined
       for (const maxChars of [
         MIN_QUERY_CHARS,
         1_200,
@@ -247,21 +248,27 @@ describe('every query within every budget it accepts', () => {
           ).map(
             (page, at) => [`network page ${at}`, page] as [string, unknown]
           ),
-          ...allPages((cursor) =>
-            traceSnapshot(handle, lastCallId, { maxChars, cursor })!
-          ).map(
-            (page, at) => [`snapshot page ${at}`, page] as [string, unknown]
-          ),
-          ...allPages((cursor) =>
-            traceSnapshot(handle, lastCallId, {
-              maxChars,
-              cursor,
-              text: 'link'
-            })!
-          ).map(
-            (page, at) =>
-              [`scoped snapshot page ${at}`, page] as [string, unknown]
-          ),
+          // A zip whose writer records no page text has no snapshot to page through.
+          ...(hasSnapshot
+            ? [
+                ...allPages((cursor) =>
+                  traceSnapshot(handle, lastCallId, { maxChars, cursor })!
+                ).map(
+                  (page, at) =>
+                    [`snapshot page ${at}`, page] as [string, unknown]
+                ),
+                ...allPages((cursor) =>
+                  traceSnapshot(handle, lastCallId, {
+                    maxChars,
+                    cursor,
+                    text: 'link'
+                  })!
+                ).map(
+                  (page, at) =>
+                    [`scoped snapshot page ${at}`, page] as [string, unknown]
+                )
+              ]
+            : []),
           ...(requestId
             ? [
                 [
@@ -290,6 +297,6 @@ describe('every query within every budget it accepts', () => {
       }
     }
     expect(over).toEqual([])
-    // Every query at six budgets over nine traces takes a few seconds, past vitest's default on a slow runner.
-  }, 30_000)
+    // Every query at six budgets over every fixture takes about 7 s alone and several times that beside the full suite.
+  }, 60_000)
 })

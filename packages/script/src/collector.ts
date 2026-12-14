@@ -174,8 +174,10 @@ export class DataCollector {
       opts,
       bytes <= TRACE_DRAIN_MAX_BYTES
     )
+    const replayBlocked = this.#networkRequests.takeReplayBlocked()
     return {
       ...sent,
+      ...(replayBlocked.length > 0 ? { replayBlocked } : {}),
       metadata: this.getMetadata(),
       ...resources,
       pendingTraceData: heldCount
