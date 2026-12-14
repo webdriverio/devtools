@@ -36,10 +36,11 @@ import {
 import { AssertionTracker } from './assertion-tracker.js'
 import {
   cucumberScenarioUid,
+  hookTestUid,
   isFailedResult,
   recordRetriedAttempt,
   stampTestState,
-  testMetadataUid,
+  type HookTest,
   type TestOutcomeResult
 } from './test-metadata.js'
 import { resolveCallSourceFromFrame, specFrameBelow } from './call-source.js'
@@ -60,6 +61,8 @@ import {
   skipsCapture,
   startsBackend,
   type ActionSnapshot,
+  type StrictReplayReport,
+  WS_SCOPE,
   type TestMetadataMap,
   observesPage
 } from '@wdio/devtools-shared'
@@ -78,7 +81,7 @@ import {
 import { ScreencastLifecycle } from './screencast-lifecycle.js'
 import {
   attachBidiListeners,
-  restartPageBodies,
+  restartBidiCapture,
   subscribeResponseStarted
 } from './bidi-listeners.js'
 import { wdioInterceptTransport } from './network-replay.js'
@@ -209,6 +212,10 @@ export default class DevToolsHookService implements Services.ServiceInstance {
   }
 
   #orderedReplay = new OrderedReplayHooks()
+  /** A strict replay's reports (its checks ran; where it left the recording), sent to the dashboard for Compare. Reads
+   *  the capturer when called: a reloaded session replaces it. */
+  #reportStrict = (report: StrictReplayReport) =>
+    this.#sessionCapturer.sendUpstream(WS_SCOPE.replayStrict, report)
   /** Which commands are rows: top-level user commands, and the commands an open wait issued. */
   #commandStack = new CommandStack()
   #hooksInFlight = new HooksInFlight()
@@ -545,7 +552,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
   }
 
   /** Mocha/Jasmine hook: the beforeScenario equivalent for file-based specs. */
-  beforeTest(test?: { file?: string; title?: string; fullTitle?: string }) {
+  beforeTest(test?: HookTest, context?: unknown) {
     this.resetStack()
     this.#captureSpecExpect()
     this.#currentTestStartWallTime = Date.now()
@@ -553,13 +560,9 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     this.#awaitingInitialCapture = true
     this.#initialCaptureAttempts = 0
 
-    // Track test identity for command tagging. Generate a stable UID
-    // from file + title so commands can be partitioned across reruns.
-    // WDIO's Test type always provides `fullTitle`; `title` is a
-    // fallback for non-WDIO frameworks. Derived before the boundary so
-    // `test` granularity keys the slice on the metadata-map uid.
+    // Derived before the boundary so `test` granularity keys the slice on the metadata-map uid.
     const testTitle = test?.fullTitle || test?.title
-    const uid = testTitle ? testMetadataUid(test?.file, testTitle) : undefined
+    const uid = hookTestUid(test, context)
 
     this.#slices.recordBoundary(test?.file, uid)
 
@@ -662,16 +665,15 @@ export default class DevToolsHookService implements Services.ServiceInstance {
   }
 
   async afterTest(
-    test?: { file?: string; title?: string; fullTitle?: string },
-    _context?: unknown,
+    test?: HookTest,
+    context?: unknown,
     result?: TestOutcomeResult
   ) {
     const endTime = Date.now()
     this.#orderedReplay.endTest()
     await this.#closeOpenRows(result?.error, endTime)
     await this.#assertionTracker.handleOutcome(result?.error)
-    const testTitle = test?.fullTitle || test?.title
-    const uid = testTitle ? testMetadataUid(test?.file, testTitle) : undefined
+    const uid = hookTestUid(test, context)
     if (uid) {
       this.#stampOutcome(uid, result, endTime)
     }
@@ -1228,7 +1230,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
       this.#sessionCapturer.noteResolvedSelector(args[0])
     }
 
-    const settled = this.#commandStack.settle(command, issuedByService)
+    const settled = this.#commandStack.settle(command, issuedByService, error)
     if (settled) {
       const { frame, nesting } = settled
       if (this.#browser) {
@@ -1239,7 +1241,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
         const captured = await this.#sessionCapturer.afterCommand(
           this.#browser,
           command,
-          args,
+          frame.attemptArgs ?? args,
           result,
           error,
           frame.callSource,
@@ -1316,6 +1318,8 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     await finalizeTraceExport(this.#traceContext(this.#browser))
     // A kept session (watch mode, warm reruns) outlives this worker; an intercept left on it would hold the next run's requests.
     await stopNetworkReplay((level, message) => log[level](message))
+    // Its collector preload too: each new document runs every preload still registered, and the first collector stays.
+    await this.#sessionCapturer.removePreload(this.#browser)
 
     // Clean up console patching
     this.#sessionCapturer.cleanup()
@@ -1348,14 +1352,16 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     this.#forgetFinalFrame()
     if (this.#browser && observesPage(this.#options.mode)) {
       const browser = this.#browser
-      await runAsServiceWork(() => prepareOrderedSession(browser))
+      await runAsServiceWork(() =>
+        prepareOrderedSession(browser, this.#reportStrict)
+      )
     }
     await this.#ensureInjected('reloadSession')
     if (this.#browser?.isBidi && observesPage(this.#options.mode)) {
       await subscribeResponseStarted(this.#browser)
     }
     await this.#nativeNetwork?.start(this.#browser)
-    await restartPageBodies(this.#browser)
+    await restartBidiCapture(this.#browser)
     if (this.#browser) {
       await this.#armReplay(this.#browser, this.#sessionCapturer)
     }
@@ -1396,7 +1402,9 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     }
 
     // Ahead of the collector's preload, whose recorder reads the replay's switch at document start.
-    await runAsServiceWork(() => prepareOrderedSession(browser))
+    await runAsServiceWork(() =>
+      prepareOrderedSession(browser, this.#reportStrict)
+    )
     await this.#sessionCapturer.injectScript(getBrowserObject(browser))
     log.info('✓ Devtools preload script active')
   }

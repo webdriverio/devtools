@@ -63,7 +63,7 @@ function fakePage(pageDoc = () => PAGE_DOC) {
       // The document probe a replay makes before a document's first event is not one of its steps.
       if (doc !== undefined) {
         steps.push(
-          `${step} ${event.kind}${event.url ? ` ${new URL(event.url).pathname}` : ''}${nth === undefined ? '' : ` #${nth}`}`
+          `${step} ${event?.kind}${event?.url ? ` ${new URL(event.url).pathname}` : ''}${nth === undefined ? '' : ` #${nth}`}`
         )
       }
       return { seen: true, settled: true, doc: own }
@@ -334,7 +334,7 @@ describe('OrderedReplay', () => {
     const { page } = fakePage()
     const step = page.step.getMockImplementation()!
     page.step.mockImplementation(async (s: OrderReplayStep) =>
-      s.event.kind === 'input' && !clicked
+      s.event?.kind === 'input' && !clicked
         ? { seen: false, settled: false, doc: PAGE_DOC }
         : step(s)
     )
@@ -415,6 +415,35 @@ describe('OrderedReplay', () => {
       'expect answer /settings',
       'settle answer /settings'
     ])
+  })
+
+  it("gives an action sequence after a waiting command what came between that command's end and its input", async () => {
+    // A poll that returned at /settings, /user answered after it, then a click through actions(); no row places it.
+    const replay = new OrderedReplay(
+      {
+        events: [answer(1, SETTINGS), answer(2, USER), click(3)],
+        commands: [
+          {
+            command: 'isEnabled',
+            pageSeq: { doc: DOC, seq: 0 },
+            until: { doc: DOC, seq: 1 }
+          },
+          { command: 'getText', pageSeq: { doc: DOC, seq: 3 } }
+        ]
+      },
+      log
+    )
+    const { page } = fakePage()
+    await replay.armPage(page)
+    const sent: string[] = []
+    replay.hold(held(SETTINGS, sent))
+    replay.hold(held(USER, sent))
+
+    await replay.beforeCommand('isEnabled')
+    await replay.whileWaiting()
+    expect(sent).toEqual(['answer /settings'])
+    await replay.beforeUnplacedInput()
+    expect(sent).toEqual(['answer /settings', 'answer /user'])
   })
 
   it('answers each call to one URL as the call the recording released, whatever order they were made in', async () => {

@@ -25,22 +25,16 @@ import {
   collectorDrainExpression,
   drainCollectorWithRecovery,
   errorMessage,
-  failedRowFields,
   foldedStartTime,
-  forgetStartedResponse,
-  getRequestType,
-  handleBidiResponseStarted,
   isSessionGoneError,
   loadCollectorSource,
   loadInjectableScript,
   LOG_SOURCES,
-  networkRowId,
   rememberReadValue,
   RetryTracker,
   runningMatcherCall,
   SessionCapturerBase,
-  type SessionCapturerOptions,
-  type StartedResponse
+  type SessionCapturerOptions
 } from '@wdio/devtools-core'
 import { startsBackend } from '@wdio/devtools-shared'
 import type {
@@ -58,6 +52,7 @@ import {
   readPerformanceWithin,
   readWithin,
   registerPreloadWithin,
+  removePreloadWithin,
   screenshotWithin
 } from './capture-calls.js'
 import type { CommandNesting } from './command-stack.js'
@@ -78,11 +73,13 @@ export class SessionCapturer extends SessionCapturerBase {
   traceMode: DevToolsMode = 'live'
 
   #isScriptInjected = false
+  /** This run's collector preload: a kept session outlives the run, so it is removed when the run ends. */
+  #preloadScript: string | undefined
   #replacedDocumentInLastDrain = false
   /** Whether BiDi has delivered at least one network event. `browser.isBidi`
    *  says a session advertised BiDi; Appium's shim advertises it and sends
    *  nothing, so only a delivered event makes BiDi the network source. */
-  #bidiNetworkObserved = false
+  bidiNetworkObserved = false
   /** Session start wall time for trace event timestamps. */
   readonly startWallTime = Date.now()
   /** Last find-element selector — carried forward to the next element command. */
@@ -105,17 +102,6 @@ export class SessionCapturer extends SessionCapturerBase {
   })
   /** The selector each open wait was issued with, restored when it ends: what its condition located is not the test's. */
   #waitSelectors = new Map<number, string | undefined>()
-  #pendingNetworkRequests = new Map<
-    string,
-    {
-      url: string
-      method: string
-      timestamp: number
-      startTime: number
-      requestHeaders?: Record<string, string>
-    }
-  >()
-  #startedResponses = new Map<string, StartedResponse>()
 
   constructor(devtoolsOptions: SessionCapturerOptions = {}) {
     super(devtoolsOptions)
@@ -558,7 +544,11 @@ export class SessionCapturer extends SessionCapturerBase {
       const functionDeclaration = `async () => { ${await loadCollectorSource()} }`
 
       // A timed-out registration stays marked injected; a retry would wait out the same ceiling.
-      registered = await registerPreloadWithin(browser, functionDeclaration)
+      this.#preloadScript = await registerPreloadWithin(
+        browser,
+        functionDeclaration
+      )
+      registered = this.#preloadScript !== undefined
     } catch (err) {
       // Leave the guard open so a later attempt (context change, reload) can
       // retry — a stuck guard silently disables DOM capture for the session.
@@ -567,6 +557,24 @@ export class SessionCapturer extends SessionCapturerBase {
     }
     if (registered) {
       log.info('✓ Script injected successfully')
+    }
+  }
+
+  /**
+   * Removes this run's collector preload. A kept session (warm reruns, watch mode) outlives the run, and the preloads of
+   * every earlier run would otherwise start first in each new document: the first collector to start is the one that
+   * stays, so the next run's own (an ordered replay reads its switch when its collector starts) would never run.
+   */
+  async removePreload(browser: WebdriverIO.Browser): Promise<void> {
+    const script = this.#preloadScript
+    this.#preloadScript = undefined
+    this.#isScriptInjected = false
+    if (!script) {
+      return
+    }
+    const failed = await removePreloadWithin(browser, script)
+    if (failed) {
+      log.warn(`Collector preload not removed: ${failed}`)
     }
   }
 
@@ -598,6 +606,7 @@ export class SessionCapturer extends SessionCapturerBase {
    *  prevents double-adding within a single session. */
   resetScriptInjection() {
     this.#isScriptInjected = false
+    this.#preloadScript = undefined
   }
 
   /** Whether the most recent `captureTrace` brought a document this session had
@@ -669,7 +678,7 @@ export class SessionCapturer extends SessionCapturerBase {
         this.#replacedDocumentInLastDrain = true
       }
       this.processTracePayload(payload as Record<string, unknown>, {
-        driverServesNetwork: this.#bidiNetworkObserved
+        driverServesNetwork: this.bidiNetworkObserved
       })
     } catch (err) {
       log.error(`Failed to capture trace: ${errorMessage(err)}`)
@@ -763,156 +772,5 @@ export class SessionCapturer extends SessionCapturerBase {
     }
     this.consoleLogs.push(entry)
     this.sendUpstream('consoleLogs', [entry])
-  }
-
-  handleNetworkRequestStarted(event: {
-    request: {
-      request: string
-      url: string
-      method: string
-      headers?: {
-        name: string
-        value: { type?: string; value?: string } | string
-      }[]
-    }
-    timestamp: number
-  }) {
-    try {
-      this.#bidiNetworkObserved = true
-      const { request, timestamp } = event
-      const requestId = request.request
-      const requestHeaders = this.#flattenBidiHeaders(request.headers)
-
-      this.#pendingNetworkRequests.set(requestId, {
-        url: request.url,
-        method: request.method,
-        timestamp,
-        startTime: performance.now(),
-        requestHeaders
-      })
-    } catch (err) {
-      log.error(`handleNetworkRequestStarted error: ${err}`)
-    }
-  }
-
-  #flattenBidiHeaders(
-    headers:
-      | {
-          name: string
-          value: { type?: string; value?: string } | string
-        }[]
-      | undefined
-  ): Record<string, string> {
-    const out: Record<string, string> = {}
-    if (!headers) {
-      return out
-    }
-    for (const h of headers) {
-      const name = typeof h.name === 'string' ? h.name.toLowerCase() : ''
-      const value =
-        typeof h.value === 'string'
-          ? h.value
-          : typeof h.value === 'object' && h.value?.value
-            ? h.value.value
-            : ''
-      if (name) {
-        out[name] = value
-      }
-    }
-    return out
-  }
-
-  handleNetworkResponseCompleted(event: {
-    request: { request: string }
-    /** Which redirect hop this answers; 0 or absent for the request itself. */
-    redirectCount?: number
-    response: {
-      status?: number
-      statusText?: string
-      headers?: {
-        name: string
-        value: { type?: string; value?: string } | string
-      }[]
-      bytesReceived?: number
-    }
-    timestamp: number
-  }) {
-    // A finished hop can no longer fail, so its started answer is not needed.
-    forgetStartedResponse(event, this.#startedResponses)
-    try {
-      const { request, response, timestamp } = event
-      const requestId = request.request
-      const pending = this.#pendingNetworkRequests.get(requestId)
-      if (!pending) {
-        return
-      }
-      this.#pendingNetworkRequests.delete(requestId)
-      const responseHeaders = this.#flattenBidiHeaders(response.headers)
-      // A response with no body type (a redirect, a 204, a CORS preflight) is
-      // still a request the page made, so it is typed by its URL instead.
-      const declared = responseHeaders['content-type']?.trim()
-      const contentType = declared && declared !== '-' ? declared : undefined
-      const endTime = performance.now()
-      const rowId = networkRowId(requestId, event.redirectCount)
-      const networkRequest = this.replayedRequests.mark(rowId, {
-        // Each hop of a redirect chain is a row of its own, even when its answer lands in the same millisecond.
-        id: `${timestamp}-${rowId}`,
-        url: pending.url,
-        method: pending.method,
-        status: response.status,
-        statusText: response.statusText,
-        type: getRequestType(pending.url, contentType),
-        timestamp: pending.timestamp,
-        startTime: pending.startTime,
-        wallTime: pending.timestamp,
-        endTime,
-        time: endTime - pending.startTime,
-        requestHeaders: pending.requestHeaders,
-        responseHeaders,
-        size: response.bytesReceived
-      })
-      this.recordNetworkRequests([networkRequest])
-      return networkRequest
-    } catch (err) {
-      log.error(`handleNetworkResponseCompleted error: ${err}`)
-      return undefined
-    }
-  }
-
-  handleNetworkResponseStarted(event: unknown) {
-    handleBidiResponseStarted(event, this.#startedResponses, (level, message) =>
-      log[level](message)
-    )
-  }
-
-  handleNetworkFetchError(event: {
-    request: { request: string }
-    redirectCount?: number
-    errorText?: string
-  }) {
-    const requestId = event.request.request
-    const rowId = networkRowId(requestId, event.redirectCount)
-    const answered = this.#startedResponses.get(rowId)
-    this.#startedResponses.delete(rowId)
-    const pending = this.#pendingNetworkRequests.get(requestId)
-    if (pending) {
-      // Closed rather than dropped, so the trace viewer shows the failed request.
-      this.#pendingNetworkRequests.delete(requestId)
-      const endTime = performance.now()
-      const networkRequest = this.replayedRequests.mark(rowId, {
-        id: `${Date.now()}-${rowId}`,
-        url: pending.url,
-        method: pending.method,
-        type: 'other',
-        ...failedRowFields(pending.url, event.errorText ?? 'Failed', answered),
-        timestamp: pending.timestamp,
-        startTime: pending.startTime,
-        wallTime: pending.timestamp,
-        endTime,
-        time: endTime - pending.startTime,
-        requestHeaders: pending.requestHeaders
-      })
-      this.recordNetworkRequests([networkRequest])
-    }
   }
 }

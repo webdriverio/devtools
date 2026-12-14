@@ -17,6 +17,8 @@ export interface BeforeEvent {
   stepId?: string
   /** Group/container step this event nests under. */
   parentId?: string
+  /** Our extension, with `recordOrder`: unchecked here, the reader checks it before restoring CommandLog.pageSeq. */
+  pageSeq?: unknown
 }
 
 export interface AfterEvent {
@@ -44,7 +46,17 @@ export interface ScreencastFrameEvent {
  *  `-snapshot.txt` / `-elements.json` resources. */
 export interface FrameSnapshotEvent {
   type: 'frame-snapshot'
-  snapshot: { callId: string; pageId: string; wallTime: number }
+  snapshot: {
+    callId: string
+    pageId: string
+    wallTime: number
+    /** `after@<callId>` from this writer; a foreign zip may name a `before@` one, or none. */
+    snapshotName?: string
+    /** This writer's names the stored screenshot here; a foreign zip's name page resources. Untrusted, so read by shape. */
+    resourceOverrides?: unknown
+    /** The document; the writer before stored screenshots inlined the image in it. Untrusted, so read by shape. */
+    html?: unknown
+  }
 }
 
 export interface ConsoleEvent {
@@ -122,6 +134,7 @@ export interface HarSnapshot {
   _resourceType?: string
   _source?: string
   _replayed?: boolean
+  _inFlight?: boolean
 }
 
 /** One stream's trace events grouped by kind for the reconstruction pipeline. */

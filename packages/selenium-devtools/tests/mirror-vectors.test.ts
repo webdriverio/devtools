@@ -1020,15 +1020,14 @@ describe('orderedReplayRelease', () => {
       const notYetHeld = new Set(c.notYetHeld)
       await ordered.armPage({
         async step(step: OrderReplayStep) {
+          const doc = step.event?.doc ?? 0
           if (step.step === 'expect') {
-            return { seen: false, settled: true, doc: step.event.doc }
+            return { seen: false, settled: true, doc }
           }
-          const unseen =
-            step.step === 'fire' && notYetHeld.delete(step.event.seq)
-          seen.push(
-            `${step.step} ${step.event.seq}${unseen ? ' not held yet' : ''}`
-          )
-          return { seen: !unseen, settled: true, doc: step.event.doc }
+          const seq = step.event?.seq ?? -1
+          const unseen = step.step === 'fire' && notYetHeld.delete(seq)
+          seen.push(`${step.step} ${seq}${unseen ? ' not held yet' : ''}`)
+          return { seen: !unseen, settled: true, doc }
         },
         addPreloadScript: async () => 'preload',
         removePreloadScript: async () => undefined

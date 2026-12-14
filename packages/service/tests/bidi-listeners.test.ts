@@ -1,8 +1,10 @@
 import { describe, it, expect, vi } from 'vitest'
 import {
   attachBidiListeners,
+  restartBidiCapture,
   subscribeResponseStarted
 } from '../src/bidi-listeners.js'
+import type { NetworkRequest } from '@wdio/devtools-shared'
 import type { SessionCapturer } from '../src/session.js'
 
 function fakeBrowser(subscribe: () => Promise<void>) {
@@ -16,28 +18,83 @@ function fakeBrowser(subscribe: () => Promise<void>) {
   return { browser: browser as unknown as WebdriverIO.Browser, listeners }
 }
 
+/** The capturer members core's sinks and the log listener reach. */
 function fakeCapturer() {
   return {
-    handleNetworkRequestStarted: vi.fn(),
-    handleNetworkResponseStarted: vi.fn(),
-    handleNetworkResponseCompleted: vi.fn(),
-    handleNetworkFetchError: vi.fn(),
+    consoleLogs: [],
+    bidiNetworkObserved: false,
+    networkRequests: [] as NetworkRequest[],
+    sendUpstream: vi.fn(),
+    recordNetworkRequests: vi.fn(),
     handleLogEntryAdded: vi.fn()
-  } as unknown as SessionCapturer
+  }
 }
 
 describe('attachBidiListeners', () => {
   it('subscribes network.responseStarted, which WDIO leaves unsubscribed', async () => {
-    const { browser, listeners } = fakeBrowser(async () => {})
-    const capturer = fakeCapturer()
-    await attachBidiListeners(browser, capturer)
+    const { browser } = fakeBrowser(async () => {})
+    await attachBidiListeners(
+      browser,
+      fakeCapturer() as unknown as SessionCapturer
+    )
     expect(browser.sessionSubscribe).toHaveBeenCalledWith({
       events: ['network.responseStarted']
     })
-    listeners.get('network.responseStarted')?.({ request: { request: 'S1' } })
-    expect(capturer.handleNetworkResponseStarted).toHaveBeenCalledWith({
-      request: { request: 'S1' }
+  })
+
+  it("feeds each network event to core's rows: a 404 the browser then cancels keeps its status", async () => {
+    const { browser, listeners } = fakeBrowser(async () => {})
+    const capturer = fakeCapturer()
+    await attachBidiListeners(browser, capturer as unknown as SessionCapturer)
+    listeners.get('network.beforeRequestSent')?.({
+      request: {
+        request: 'S1',
+        url: 'https://site.test/app.js',
+        method: 'GET'
+      },
+      timestamp: 1
     })
+    listeners.get('network.responseStarted')?.({
+      request: { request: 'S1' },
+      response: { status: 404, statusText: 'Not Found', headers: [] }
+    })
+    listeners.get('network.fetchError')?.({
+      request: { request: 'S1' },
+      errorText: 'net::ERR_ABORTED'
+    })
+    expect(capturer.bidiNetworkObserved).toBe(true)
+    expect(capturer.recordNetworkRequests.mock.calls.flat(2)).toEqual([
+      expect.objectContaining({ id: 'S1', url: 'https://site.test/app.js' }),
+      expect.objectContaining({
+        id: 'S1',
+        status: 404,
+        error: 'net::ERR_ABORTED'
+      })
+    ])
+  })
+
+  it("starts a reloaded session's rows afresh, so a reused request id takes none of the last session's row", async () => {
+    const { browser, listeners } = fakeBrowser(async () => {})
+    const capturer = fakeCapturer()
+    await attachBidiListeners(browser, capturer as unknown as SessionCapturer)
+    const send = (timestamp: number) =>
+      listeners.get('network.beforeRequestSent')?.({
+        request: { request: '7', url: 'https://site.test/', method: 'GET' },
+        timestamp
+      })
+    send(1_000)
+
+    await restartBidiCapture(browser)
+    send(9_000)
+
+    expect(
+      capturer.recordNetworkRequests.mock.calls
+        .flat(2)
+        .map(({ wallTime, startTime }: NetworkRequest) => [wallTime, startTime])
+    ).toEqual([
+      [1_000, 1_000],
+      [9_000, 9_000]
+    ])
   })
 
   it('keeps every listener when the browser refuses the subscription', async () => {
@@ -45,7 +102,7 @@ describe('attachBidiListeners', () => {
       throw new Error('unknown event')
     })
     await expect(
-      attachBidiListeners(browser, fakeCapturer())
+      attachBidiListeners(browser, fakeCapturer() as unknown as SessionCapturer)
     ).resolves.toBeUndefined()
     expect([...listeners.keys()]).toEqual([
       'network.beforeRequestSent',

@@ -1,11 +1,12 @@
 // Convert the existing NetworkRequest shape into trace format
 // `resource-snapshot` NDJSON entries (HAR-flavoured) for trace.zip.
 
-import type {
-  NetworkCaptureSource,
-  NetworkRequest,
-  NetworkTimings,
-  RequestType
+import {
+  NETWORK_CAPTURE_SOURCE,
+  type NetworkCaptureSource,
+  type NetworkRequest,
+  type NetworkTimings,
+  type RequestType
 } from '@wdio/devtools-shared'
 
 import { headerContentType } from './content-type.js'
@@ -73,6 +74,8 @@ export interface ResourceSnapshotEntry {
     _source?: NetworkCaptureSource
     /** A replayed rerun answered it from the baseline's recording. */
     _replayed?: true
+    /** Sent and not yet answered when the trace was written; its `status` 0 is HAR's placeholder, not a failure. */
+    _inFlight?: true
   }
 }
 
@@ -142,7 +145,12 @@ export function networkRequestToHar(
   const startedDateTime = new Date(entry.timestamp).toISOString()
   const duration =
     entry.time ?? (entry.endTime ?? entry.startTime) - entry.startTime
-  const status = entry.response?.status ?? entry.status ?? 0
+  const answeredStatus = entry.response?.status ?? entry.status
+  const status = answeredStatus ?? 0
+  const inFlight =
+    answeredStatus === undefined &&
+    !entry.error &&
+    entry.source !== NETWORK_CAPTURE_SOURCE.RESOURCE_TIMING
   const responseHeaders = entry.response?.headers ?? entry.responseHeaders
   const mimeType =
     entry.response?.mimeType || headerContentType(responseHeaders)
@@ -177,7 +185,8 @@ export function networkRequestToHar(
       timings: toHarTimings(entry.timings, duration),
       _resourceType: entry.type,
       ...(entry.source ? { _source: entry.source } : {}),
-      ...(entry.replayed ? { _replayed: true as const } : {})
+      ...(entry.replayed ? { _replayed: true as const } : {}),
+      ...(inFlight ? { _inFlight: true as const } : {})
     }
   }
 }
