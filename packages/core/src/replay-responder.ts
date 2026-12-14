@@ -54,17 +54,23 @@ export class ReplayResponder {
   #counting = false
   #pageLoadUrls = new Set<string>()
   #pageLoadPaths = new Set<string>()
+  /** Every URL the recording requested, in recorded order: the ones it kept no body for and its hooks' too, so a call
+   *  beyond the recorded ones is held and failed rather than let through. */
+  #urls = new Set<string>()
 
   constructor(
     responses: readonly ReplayResponse[],
     /** Every request the recording made (`BaselineResponsesResponse.requests`); the responses stand for it when absent. */
     requests?: readonly RecordedRequest[]
   ) {
-    for (const response of responses) {
-      if (response.pageLoad) {
-        this.#pageLoadUrls.add(withoutFragment(response.url))
-        this.#pageLoadPaths.add(replayPathKey('GET', response.url))
+    for (const request of [...(requests ?? []), ...responses]) {
+      this.#urls.add(withoutFragment(request.url))
+      if (request.pageLoad) {
+        this.#pageLoadUrls.add(withoutFragment(request.url))
+        this.#pageLoadPaths.add(replayPathKey('GET', request.url))
       }
+    }
+    for (const response of responses) {
       const key = replayRequestKey(response.method, response.url)
       const byOccurrence = this.#responses.get(key) ?? new Map()
       byOccurrence.set(response.occurrence, response)
@@ -101,16 +107,12 @@ export class ReplayResponder {
 
   /** The URLs worth intercepting, once each in recorded order; any other request is never held, nor a page load's URL where `pageLoads` is false. */
   urls(pageLoads = true): string[] {
-    return [
-      ...new Set(
-        [...this.#responses.keys()].map((key) =>
-          key.slice(key.indexOf(' ') + 1)
-        )
-      )
-    ].filter((url) => pageLoads || !this.#pageLoadUrls.has(url))
+    return [...this.#urls].filter(
+      (url) => pageLoads || !this.#pageLoadUrls.has(url)
+    )
   }
 
-  /** Whether the recording loaded a page from this URL, which a session that holds no page loads must not intercept. */
+  /** Whether the recording loaded a page from this URL (body kept or not), which a session that holds no page loads must not intercept. */
   isPageLoad(url: string): boolean {
     return this.#pageLoadUrls.has(withoutFragment(url))
   }

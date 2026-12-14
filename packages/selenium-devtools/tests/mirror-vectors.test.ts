@@ -766,13 +766,14 @@ describe('replayUrls', () => {
     Named & {
       pageLoads: boolean
       responses: ConstructorParameters<typeof ReplayResponder>[0]
+      requests?: ConstructorParameters<typeof ReplayResponder>[1]
       expect: string[]
     }
   >('replayUrls').cases) {
     it(c.name, () => {
-      expect(new ReplayResponder(c.responses).urls(c.pageLoads)).toEqual(
-        c.expect
-      )
+      expect(
+        new ReplayResponder(c.responses, c.requests).urls(c.pageLoads)
+      ).toEqual(c.expect)
     })
   }
 })
@@ -815,12 +816,17 @@ describe('replayBidiParams', () => {
       case 'addInterceptParams':
         return addInterceptParams(c.input as string[])
       case 'interceptParams': {
-        const { responses, urls, pageLoads } = c.input as {
+        const { responses, requests, urls, pageLoads } = c.input as {
           responses: ConstructorParameters<typeof ReplayResponder>[0]
+          requests?: ConstructorParameters<typeof ReplayResponder>[1]
           urls: string[]
           pageLoads: boolean
         }
-        return interceptParams(new ReplayResponder(responses), urls, pageLoads)
+        return interceptParams(
+          new ReplayResponder(responses, requests),
+          urls,
+          pageLoads
+        )
       }
       case 'addInterceptParamsByPath': {
         const { urls, whole } = c.input as { urls: string[]; whole: string[] }

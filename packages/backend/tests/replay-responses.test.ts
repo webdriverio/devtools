@@ -149,4 +149,24 @@ describe('replayRequests', () => {
       { method: 'GET', url: 'https://site.test/api/poll' }
     ])
   })
+
+  it('marks a page load whether or not its body was kept, so a replay never holds it by a path it shares', () => {
+    expect(
+      replayRequests(
+        attempt([
+          driver('page', 100, {
+            url: 'https://site.test/report?format=html',
+            navigation: 'nav-1',
+            responseBody: undefined
+          })
+        ])
+      )
+    ).toEqual([
+      {
+        method: 'GET',
+        url: 'https://site.test/report?format=html',
+        pageLoad: true
+      }
+    ])
+  })
 })

@@ -577,7 +577,7 @@ class TestReplayUrls(unittest.TestCase):
     def test_cases(self):
         for case in _cases("replayUrls"):
             with self.subTest(case["name"]):
-                self.assertEqual(network_replay.ReplayResponder(case["responses"]).urls(case["pageLoads"]), case["expect"])
+                self.assertEqual(network_replay.ReplayResponder(case["responses"], case.get("requests")).urls(case["pageLoads"]), case["expect"])
 
 
 class TestReplayAnswers(unittest.TestCase):
@@ -605,7 +605,7 @@ class TestReplayBidiParams(unittest.TestCase):
                 if case["fn"] == "addInterceptParams":
                     got = network_replay.add_intercept_params(case["input"])
                 elif case["fn"] == "interceptParams":
-                    responder = network_replay.ReplayResponder(case["input"]["responses"])
+                    responder = network_replay.ReplayResponder(case["input"]["responses"], case["input"].get("requests"))
                     got = network_replay.intercept_params(responder, case["input"]["urls"], case["input"]["pageLoads"])
                 elif case["fn"] == "addInterceptParamsByPath":
                     whole = case["input"]["whole"]

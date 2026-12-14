@@ -26,6 +26,8 @@ export interface RecordedRequest {
   url: string
   /** Made before the preserved test started (a hook): known to the guard, but not one of the calls a replay counts. */
   beforeTest?: true
+  /** Loaded a page (a navigation): known whether or not its body was kept, since holding a page load can stall it. */
+  pageLoad?: true
 }
 
 /** A URL as a browser sends it: without its fragment. */
@@ -93,9 +95,18 @@ export function replayBlockedNote(blocked: readonly string[]): string {
   return `replay: blocked ${blocked.length} request(s) the recording does not have: ${shown}${more}`
 }
 
+/** JSON as a script literal: `<`, `>`, `/` and the line and paragraph separators are written as escapes, so no
+ *  recorded URL can end the literal or the script it sits in. */
+function scriptLiteral(value: unknown): string {
+  return JSON.stringify(value).replace(
+    /[<>/\u2028\u2029]/g,
+    (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`
+  )
+}
+
 /** The guard's preload: only the top frame is guarded, as only it replays in order. */
 export function replayGuardPreload(guard: ReplayGuard): string {
-  return `() => { if (window === window.top) { window.${REPLAY_GUARD_GLOBAL} = ${JSON.stringify(guard)} } }`
+  return `() => { if (window === window.top) { window.${REPLAY_GUARD_GLOBAL} = ${scriptLiteral(guard)} } }`
 }
 
 /** The guard a recording gives the page: every path it requested, its hooks' included. A recording from a backend

@@ -67,4 +67,36 @@ describe('the page guard in a replay', () => {
       'POST https://api.test/user'
     ])
   })
+
+  it('reads a reopened XHR from the browser again, and drops a failure still queued', async () => {
+    guarded(['GET https://api.test/user'])
+    const xhr = new XMLHttpRequest()
+    const seen: string[] = []
+    xhr.addEventListener('error', () => seen.push('error'))
+    xhr.open('POST', 'https://api.test/user')
+    xhr.send('{}')
+    xhr.open('GET', 'https://api.test/user')
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(seen).toEqual([])
+    expect(xhr.readyState).toBe(XMLHttpRequest.OPENED)
+
+    xhr.open('POST', 'https://api.test/user')
+    xhr.send('{}')
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(xhr.readyState).toBe(4)
+    xhr.open('GET', 'https://api.test/user')
+    expect(xhr.readyState).toBe(XMLHttpRequest.OPENED)
+  })
+
+  it('refuses a request the capture leaves out, but no local URL', async () => {
+    guarded(['GET https://api.test/user'])
+    await expect(
+      window.fetch('https://api.test/.well-known/openid-configuration')
+    ).rejects.toThrow('Failed to fetch')
+    await window.fetch('data:text/plain,x')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(collector.takeReplayBlocked()).toEqual([
+      'GET https://api.test/.well-known/openid-configuration'
+    ])
+  })
 })

@@ -360,6 +360,7 @@ class _RecordedRequestRequired(TypedDict):
 
 class RecordedRequest(_RecordedRequestRequired, total=False):
     beforeTest: Literal[True]
+    pageLoad: Literal[True]
 
 
 class ReplaceCommandWsPayload(TypedDict):

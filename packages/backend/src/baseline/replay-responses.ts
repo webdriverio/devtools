@@ -106,6 +106,7 @@ export function replayRequests(
     .map((row) => ({
       method: row.method,
       url: row.url,
-      ...(row.wallTime < from ? { beforeTest: true as const } : {})
+      ...(row.wallTime < from ? { beforeTest: true as const } : {}),
+      ...(row.navigation === undefined ? {} : { pageLoad: true as const })
     }))
 }

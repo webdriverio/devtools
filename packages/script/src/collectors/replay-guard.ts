@@ -3,6 +3,7 @@ import {
   REPLAY_MAX_BLOCKED,
   replayPathKey,
   replayRequestLabel,
+  replayUrlParts,
   type ReplayGuard
 } from '@wdio/devtools-shared'
 
@@ -16,8 +17,9 @@ function absoluteUrl(url: string): string {
   }
 }
 
-/** In a replay, refuses a fetch or XHR whose method and path the preserved run never requested, before it leaves the
- *  page, and lists it for the run. Inactive (refuses nothing) outside a replay, where the guard's global is unset. */
+/** In a replay, refuses an http(s) fetch or XHR whose method and path the preserved run never requested, before it
+ *  leaves the page, and lists it for the run. Inactive (refuses nothing) outside a replay, where the guard's global is
+ *  unset. It runs before the capture's noise filters: a request the capture leaves out still reaches the server. */
 export class PageReplayGuard {
   #known: { guard: ReplayGuard; paths: Set<string> } | undefined
   #blocked: string[] = []
@@ -34,6 +36,10 @@ export class PageReplayGuard {
       this.#known = { guard, paths: new Set(guard.paths) }
     }
     const absolute = absoluteUrl(url)
+    // A data:, blob: or other local URL never reaches a server.
+    if (!replayUrlParts(absolute)) {
+      return false
+    }
     if (this.#known.paths.has(replayPathKey(method, absolute))) {
       return false
     }
@@ -49,13 +55,29 @@ export class PageReplayGuard {
   }
 }
 
+/** Each refused XHR's pending failure, so reopening the object cancels it. */
+const failing = new WeakMap<XMLHttpRequest, object>()
+
 /** Ends a refused XHR as a network failure does: no request is sent, and the page sees status 0 and an `error`. */
 export function failXhr(xhr: XMLHttpRequest): void {
+  const failure = {}
+  failing.set(xhr, failure)
   ownSetTimeout(() => {
+    if (failing.get(xhr) !== failure) {
+      return
+    }
     Object.defineProperty(xhr, 'readyState', { configurable: true, value: 4 })
     Object.defineProperty(xhr, 'status', { configurable: true, value: 0 })
     xhr.dispatchEvent(new Event('readystatechange'))
     xhr.dispatchEvent(new ProgressEvent('error'))
     xhr.dispatchEvent(new ProgressEvent('loadend'))
   }, 0)
+}
+
+/** Undoes a refused send when the page opens the object again: its queued failure is dropped, and its state reads
+ *  from the browser's own properties once more. */
+export function reopenXhr(xhr: XMLHttpRequest): void {
+  failing.delete(xhr)
+  Reflect.deleteProperty(xhr, 'readyState')
+  Reflect.deleteProperty(xhr, 'status')
 }

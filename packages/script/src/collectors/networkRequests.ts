@@ -3,7 +3,7 @@ import type { Collector } from './collector.js'
 import type { NetworkRequest } from '../../types.js'
 import { resourceTimingUrl, shouldIgnoreRequest } from './network-helpers.js'
 import type { OrderedCall, OrderRecorder } from './orderRecorder.js'
-import { failXhr, PageReplayGuard } from './replay-guard.js'
+import { failXhr, PageReplayGuard, reopenXhr } from './replay-guard.js'
 
 /** A Resource Timing entry under a claimed URL that started within this many
  *  ms of the claim is the same request, seen from the other side. */
@@ -45,6 +45,11 @@ export class NetworkRequestCollector implements Collector<NetworkRequest> {
   readonly #xhrOrder = new WeakMap<
     XMLHttpRequest,
     OrderedCall & { method: string }
+  >()
+  /** Each XHR's method and URL as last opened, which the replay guard checks at send, whether captured or not. */
+  readonly #xhrTargets = new WeakMap<
+    XMLHttpRequest,
+    { method: string; url: string }
   >()
   /** XHRs already watched for DONE, so reusing one adds no second listener. */
   readonly #xhrWatched = new WeakSet<XMLHttpRequest>()
@@ -265,12 +270,12 @@ export class NetworkRequestCollector implements Collector<NetworkRequest> {
       init?: RequestInit
     ): Promise<Response> {
       const url = self.#extractFetchUrl(input)
-      if (shouldIgnoreRequest(url)) {
-        return self.#originalFetch!.apply(this, [input, init])
-      }
       const method = self.#fetchMethod(input, init)
       if (self.#guard.refuses(method, url)) {
         throw new TypeError('Failed to fetch')
+      }
+      if (shouldIgnoreRequest(url)) {
+        return self.#originalFetch!.apply(this, [input, init])
       }
       const id = self.#generateId()
       const startTime = pageNow()
@@ -358,6 +363,8 @@ export class NetworkRequestCollector implements Collector<NetworkRequest> {
       password?: string | null
     ) {
       const urlString = typeof url === 'string' ? url : url.href
+      reopenXhr(this)
+      self.#xhrTargets.set(this, { method, url: urlString })
       self.#watchXhrDone(this)
       if (!shouldIgnoreRequest(urlString)) {
         self.#pendingXHRRequests.set(this, {
@@ -418,13 +425,14 @@ export class NetworkRequestCollector implements Collector<NetworkRequest> {
     XMLHttpRequest.prototype.send = function (
       body?: Document | XMLHttpRequestBodyInit | null
     ) {
+      const target = self.#xhrTargets.get(this)
+      if (target && self.#guard.refuses(target.method, target.url)) {
+        failXhr(this)
+        return
+      }
       const requestData = self.#pendingXHRRequests.get(this)
       if (!requestData) {
         return self.#originalXhrSend!.call(this, body)
-      }
-      if (self.#guard.refuses(requestData.method!, requestData.url!)) {
-        failXhr(this)
-        return
       }
       if (body) {
         requestData.requestBody = String(body)

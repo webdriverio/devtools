@@ -36,8 +36,12 @@ class ReplayResponder:
         self._counting = False
         # Selenium runs each event callback on a thread of its own.
         self._lock = threading.Lock()
-        self._page_load_urls = {without_fragment(r["url"]) for r in responses if r.get("pageLoad")}
-        self._page_load_paths = {replay_path_key("GET", r["url"]) for r in responses if r.get("pageLoad")}
+        # Every URL the recording requested, in recorded order, hooks' and body-less ones included; page loads by
+        # either list, kept body or not.
+        requested = [*(requests or []), *responses]
+        self._urls = list(dict.fromkeys(without_fragment(r["url"]) for r in requested))
+        self._page_load_urls = {without_fragment(r["url"]) for r in requested if r.get("pageLoad")}
+        self._page_load_paths = {replay_path_key("GET", r["url"]) for r in requested if r.get("pageLoad")}
         for response in responses:
             key = replay_request_key(response["method"], response["url"])
             self._responses.setdefault(key, {})[response["occurrence"]] = response
@@ -64,8 +68,7 @@ class ReplayResponder:
 
     def urls(self, page_loads: bool = True) -> List[str]:
         """The URLs worth intercepting, once each in recorded order, without a page load's where ``page_loads`` is False."""
-        urls = dict.fromkeys(key.split(" ", 1)[1] for key in self._responses)
-        return [url for url in urls if page_loads or url not in self._page_load_urls]
+        return [url for url in self._urls if page_loads or url not in self._page_load_urls]
 
     def is_page_load(self, url: str) -> bool:
         """Whether the recording loaded a page from this URL, which a session that holds no page loads must not intercept."""

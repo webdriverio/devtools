@@ -4,6 +4,7 @@ shared/src/replay-guard.ts."""
 from __future__ import annotations
 
 import json
+import re
 from typing import Any, Dict, List, Optional
 from urllib.parse import urlsplit
 
@@ -70,9 +71,16 @@ def replay_blocked_note(blocked: List[str]) -> str:
     return f"replay: blocked {len(blocked)} request(s) the recording does not have: {shown}{more}"
 
 
+# Written as escapes in the preload, so no recorded URL can end the literal or the script it sits in.
+_SCRIPT_UNSAFE = re.compile("[<>/\u2028\u2029]")
+
+
 def replay_guard_preload(guard: Dict[str, List[str]]) -> str:
     """The guard's preload for the top frame; mirrors shared ``replayGuardPreload``."""
-    text = json.dumps(guard, separators=(",", ":"), ensure_ascii=False)
+    text = _SCRIPT_UNSAFE.sub(
+        lambda found: f"\\u{ord(found.group()):04x}",
+        json.dumps(guard, separators=(",", ":"), ensure_ascii=False),
+    )
     return f"() => {{ if (window === window.top) {{ window.{REPLAY_GUARD_GLOBAL} = {text} }} }}"
 
 

@@ -1203,6 +1203,9 @@
         },
         "beforeTest": {
           "const": true
+        },
+        "pageLoad": {
+          "const": true
         }
       },
       "required": [
