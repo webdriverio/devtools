@@ -20,7 +20,7 @@ import {
 } from '../src/reused-session.js'
 import {
   attachBidiListeners,
-  restartPageBodies,
+  restartBidiCapture,
   subscribeResponseStarted
 } from '../src/bidi-listeners.js'
 import { specFrameBelow } from '../src/call-source.js'
@@ -83,7 +83,7 @@ const mockSessionCapturerInstance = {
 vi.mock('../src/bidi-listeners.js', () => ({
   attachBidiListeners: vi.fn(),
   subscribeResponseStarted: vi.fn(),
-  restartPageBodies: vi.fn()
+  restartBidiCapture: vi.fn()
 }))
 
 vi.mock('../src/session.js', () => ({
@@ -107,12 +107,21 @@ vi.mock('../src/screencast.js', () => ({
   })
 }))
 
+// One stand-in for the process's ordered replay, where the service reads it and where core's own command helpers do.
+const { orderedReplayMock } = vi.hoisted(() => ({
+  orderedReplayMock: vi.fn((): unknown => undefined)
+}))
+vi.mock('../../core/src/network-replay.js', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  orderedReplay: orderedReplayMock
+}))
+
 vi.mock('@wdio/devtools-core', async (importOriginal) => {
   const actual = await importOriginal<typeof DevtoolsCore>()
   return {
     ...actual,
     startNetworkReplay: vi.fn().mockResolvedValue(undefined),
-    orderedReplay: vi.fn(() => undefined),
+    orderedReplay: orderedReplayMock,
     stopNetworkReplay: vi.fn().mockResolvedValue(undefined),
     prepareOrderedReplay: vi.fn().mockResolvedValue(undefined),
     encodeToVideo: vi.fn().mockResolvedValue(undefined),
@@ -453,16 +462,18 @@ describe('DevtoolsService - Internal Command Filtering', () => {
 
     it("moves the start of a command's open row past what an ordered replay released before it", async () => {
       const { orderedReplay } = await import('@wdio/devtools-core')
+      let released = 0
       vi.mocked(orderedReplay).mockReturnValue({
-        beforeCommand: async () =>
-          await new Promise((resolve) => setTimeout(resolve, 40)),
+        beforeCommand: async () => {
+          await new Promise((resolve) => setTimeout(resolve, 40))
+          released = Date.now()
+        },
         whileWaiting: async () => {},
         passThrough: () => {}
       } as never)
       try {
         await service.before({} as any, [], mockBrowser)
         mockSessionCapturerInstance.restartOpenRow.mockClear()
-        const before = Date.now()
         await service.beforeCommand('waitUntil' as any, [(() => true) as never])
         expect(mockSessionCapturerInstance.restartOpenRow).toHaveBeenCalledWith(
           42,
@@ -470,7 +481,8 @@ describe('DevtoolsService - Internal Command Filtering', () => {
         )
         const [, startTime] =
           mockSessionCapturerInstance.restartOpenRow.mock.calls[0]
-        expect(startTime).toBeGreaterThanOrEqual(before + 40)
+        expect(released).toBeGreaterThan(0)
+        expect(startTime).toBeGreaterThanOrEqual(released)
       } finally {
         vi.mocked(orderedReplay).mockReturnValue(undefined)
       }
@@ -900,7 +912,7 @@ describe('DevtoolsService - Screencast Integration', () => {
     service = new DevToolsHookService({ mode: 'live' })
     await service.before({} as any, [], mockBrowser)
     await service.onReload('old-session', 'new-session')
-    expect(restartPageBodies).toHaveBeenCalledWith(mockBrowser)
+    expect(restartBidiCapture).toHaveBeenCalledWith(mockBrowser)
   })
 
   it('onReload finalizes old session and starts fresh recorder', async () => {

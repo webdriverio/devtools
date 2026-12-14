@@ -30,6 +30,8 @@ from selenium_devtools import (
     instrumentation,
     network_replay,
     network_twins,
+    order_recording,
+    ordered_replay,
     output_dir,
     page_bodies,
     page_resources,
@@ -87,6 +89,9 @@ RUNNERS = {
     "networkRowId",
     "failedAfterResponse",
     "drainRounds",
+    "orderScripts",
+    "orderPlaces",
+    "orderedReplayRelease",
 }
 
 UUID4 = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
@@ -704,6 +709,90 @@ class TestCaptureGate(unittest.TestCase):
                     },
                     case["expect"],
                 )
+
+
+
+class TestOrderScripts(unittest.TestCase):
+    def test_cases(self):
+        fns = {
+            "orderRecordingPrelude": order_recording.order_recording_prelude,
+            "orderReplayPreload": ordered_replay.order_replay_preload,
+        }
+        for case in _cases("orderScripts"):
+            with self.subTest(case["name"]):
+                if case["fn"] == "withOrderRecording":
+                    order_recording.configure(case["recording"])
+                    try:
+                        self.assertEqual(order_recording.with_order_recording(case["input"]), case["expect"])
+                    finally:
+                        order_recording.configure(False)
+                    continue
+                self.assertEqual(fns[case["fn"]](), case["expect"])
+
+
+class TestOrderPlaces(unittest.TestCase):
+    def test_cases(self):
+        for case in _cases("orderPlaces"):
+            with self.subTest(case["name"]):
+                if case["fn"] == "isPageSeq":
+                    got = order_recording.is_page_seq(case["input"])
+                elif case["fn"] == "isOrderReplayResult":
+                    got = ordered_replay.is_order_replay_result(case["input"])
+                else:
+                    got = ordered_replay.replays_in_order(case["input"]["orderEvents"], case["input"]["commands"])
+                self.assertEqual(got, case["expect"])
+
+
+class TestOrderedReplayRelease(unittest.TestCase):
+    def test_cases(self):
+        for case in _cases("orderedReplayRelease"):
+            with self.subTest(case["name"]):
+                seen: List[str] = []
+                # A timer the page does not hold yet: its first `fire` reports it unseen.
+                not_yet_held = set(case.get("notYetHeld", []))
+
+                class Page:
+                    def step(self, step):
+                        if step["step"] == "expect":
+                            return {"seen": False, "settled": True, "doc": step["event"]["doc"]}
+                        unseen = step["step"] == "fire" and step["event"]["seq"] in not_yet_held
+                        not_yet_held.discard(step["event"]["seq"])
+                        seen.append(f"{step['step']} {step['event']['seq']}{' not held yet' if unseen else ''}")
+                        return {"seen": not unseen, "settled": True, "doc": step["event"]["doc"]}
+
+                    def add_preload_script(self, _declaration):
+                        return "preload"
+
+                    def remove_preload_script(self, _script_id):
+                        return None
+
+                ordered = ordered_replay.OrderedReplay(case["order"])
+                ordered.arm_page(Page())
+                if case.get("refusedPage"):
+                    refusing = mock.Mock()
+                    refusing.add_preload_script.side_effect = RuntimeError("no BiDi")
+                    refusing.step.side_effect = lambda step: seen.append(f"refused {step['step']}")
+                    ordered.arm_page(refusing)
+                for method, url in case["held"]:
+                    ordered.hold(
+                        ordered_replay.HeldRequest(
+                            method,
+                            url,
+                            lambda url=url: seen.append(f"answer {url}"),
+                            lambda url=url: seen.append(f"fail {url}"),
+                        )
+                    )
+                released = []
+                for call in case["calls"]:
+                    if call[0] == "command":
+                        ordered.before_command(
+                            call[1], (lambda: seen.append("placed")) if case.get("placed") else None
+                        )
+                    else:
+                        ordered.while_waiting()
+                    released.append(seen[:])
+                    seen.clear()
+                self.assertEqual(released, case["expect"])
 
 
 if __name__ == "__main__":

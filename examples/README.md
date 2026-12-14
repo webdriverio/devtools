@@ -14,7 +14,7 @@ examples/
 ├── wdio/          mocha/  cucumber/  mobile/  pageobjects/
 ├── nightwatch/    bdd/    cucumber/  mobile/
 ├── selenium-js/   mocha/  jest/  cucumber/  mobile/
-├── selenium-py/   scripts/  pytest/
+├── selenium-py/   scripts/  pytest/  race/
 └── race-site/     server.mjs  public/
 ```
 
@@ -33,11 +33,14 @@ each drive a site of their own.
 | `pnpm demo:wdio:race`        | WebdriverIO + Mocha, live, with a test that flakes on the order of its page's events, against a local racy site |
 | `pnpm demo:nightwatch`       | Nightwatch, BDD interface                                        |
 | `pnpm demo:nightwatch:retry` | The same, with `--retries 1`                                     |
+| `pnpm demo:nightwatch:race`  | Nightwatch, live, the order test against the racy site           |
 | `pnpm demo:selenium`         | Selenium + Cucumber                                              |
+| `pnpm demo:selenium:race`    | Selenium + Mocha, live, the order test against the racy site     |
 | `pnpm demo:wdio:retention`   | WebdriverIO + Cucumber, a passing and a failing spec under a retention policy |
 | `pnpm demo:python`           | Python, plain script                                             |
 | `pnpm demo:python:login`     | Python, plain script (login flow)                                |
 | `pnpm demo:python:pytest`    | Python + pytest; under `DEVTOOLS_MODE=trace`, one archive per failing test |
+| `pnpm demo:python:race`      | Python + pytest, live, the race example's test against the same racy site |
 | `pnpm demo:wdio:mobile`      | WebdriverIO against Appium                                       |
 | `pnpm demo:nightwatch:mobile` | Nightwatch against Appium                                       |
 | `pnpm demo:selenium:mobile`  | Selenium against Appium                                          |
@@ -45,7 +48,7 @@ each drive a site of their own.
 
 `pnpm --filter @wdio/selenium-devtools example:mocha`, `example:mocha:allure` (the Allure variant), `example:jest` or `example:cucumber` runs one Selenium runner directly.
 
-`demo:wdio`, `demo:wdio:mocha`, `demo:selenium`, `demo:python`, `demo:python:login` and `demo:python:pytest` default to live. `demo:nightwatch`, `demo:nightwatch:retry`, the `:mobile` demos, `demo:wdio:native` and the Selenium `example:mocha` and `example:mocha:allure` default to trace; `demo:wdio:retry`, `demo:wdio:retention` and `example:jest` always trace. `demo:wdio:replay` and `demo:wdio:race` always run live. The JavaScript demos read `DEVTOOLS_MODE=live`, `trace` or `telemetry`; pytest reads only `trace` (the Python adapter has no telemetry mode), `demo:python:mobile` only `live`, and `demo:python` and `demo:python:login` not at all.
+`demo:wdio`, `demo:wdio:mocha`, `demo:selenium`, `demo:python`, `demo:python:login` and `demo:python:pytest` default to live. `demo:nightwatch`, `demo:nightwatch:retry`, the `:mobile` demos, `demo:wdio:native` and the Selenium `example:mocha` and `example:mocha:allure` default to trace; `demo:wdio:retry`, `demo:wdio:retention` and `example:jest` always trace. `demo:wdio:replay` and the four `:race` demos (`demo:wdio:race`, `demo:selenium:race`, `demo:nightwatch:race`, `demo:python:race`) always run live. The JavaScript demos read `DEVTOOLS_MODE=live`, `trace` or `telemetry`; pytest reads only `trace` (the Python adapter has no telemetry mode), `demo:python:mobile` only `live`, and `demo:python` and `demo:python:login` not at all.
 The Python adapter does not read it, so the pytest example's `conftest.py`
 translates it into the plugin's own options.
 `DEVTOOLS_TRACE_GRANULARITY` and `DEVTOOLS_TRACE_POLICY` walk the rest of the
@@ -137,8 +140,9 @@ race; failing both ways, the test or app is broken.
 
 ## A test that flakes on the order of events
 
-`pnpm demo:wdio:race` starts a local racy site (`race-site/`, port 4570, or
-`RACE_PORT`) and opens the dashboard on one test against it. The page fetches
+`pnpm demo:wdio:race`, `pnpm demo:selenium:race` and `pnpm demo:nightwatch:race`
+start a local racy site (`race-site/`, port 4570, or `RACE_PORT`) and open the
+dashboard on one test against it. The page fetches
 `/user` and `/settings`, which the site answers after a random 0 to 300 ms each,
 and it has two bugs that only show in some orders:
 
@@ -149,9 +153,11 @@ and it has two bugs that only show in some orders:
 
 The responses never change, only their order, so this is a timing flake: on
 one machine, without devtools, 24 of 40 runs failed (12 on the greeting alone,
-11 on both, 1 on the welcome alone). Replay network answers each request as
-soon as the page asks for it, with its recorded body but not its recorded order
-or timing, so it does not repeat the order a failed run saw. The site is
+11 on both, 1 on the welcome alone). The four race demos turn on the
+recorded order (`recordOrder`, or `devtools_record_order` in pytest), so
+Replay network repeats the order a preserved run saw: each answer, timer and
+click is released in its recorded place, and a run that failed fails on every
+replay. The site is
 modelled on the racy page of AutomatedTester's order-based replay prototype.
 
 ## Per-adapter notes
@@ -163,17 +169,18 @@ files. `pageobjects/` is shared by both, which is why it sits beside them rather
 than inside either.
 
 **`nightwatch/`** — `bdd/` uses Nightwatch's `describe/it` interface, `cucumber/`
-its Cucumber runner. The two interfaces capture differently: Cucumber exposes
+its Cucumber runner, and `race/` the order test (`nightwatch.race.conf.cjs`). The two interfaces capture differently: Cucumber exposes
 per-scenario hooks, BDD `describe/it` does not, so per-test trace slicing
 degrades to session scope there.
 
-**`selenium-js/`** — one directory per JS runner. The adapter is required via
-`--require @wdio/selenium-devtools`, so each runner's own config is all that
-differs.
+**`selenium-js/`** — one directory per JS runner, plus `race/` for the order
+test (Mocha). The adapter is required via `--require @wdio/selenium-devtools`,
+so each runner's own config is all that differs.
 
 **`selenium-py/`** — `scripts/` holds the plain-script cases, which have no test
 runner at all and produce a single synthetic suite; `pytest/` holds the pytest
-case, where each test is a real node in the tree.
+case, where each test is a real node in the tree; `race/` holds the order
+test, which starts the racy site itself and records the page's event order.
 
 ## Output
 

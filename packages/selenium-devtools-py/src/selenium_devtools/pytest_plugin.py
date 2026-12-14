@@ -15,7 +15,7 @@ import sys
 from typing import Dict, List, Optional
 
 import selenium_devtools as devtools
-from . import assertions, frames, instrumentation, read_value_locators, rerun
+from . import assertions, frames, instrumentation, network_replay, read_value_locators, rerun
 from ._contract import TRACE_RESOURCES_MODES
 from .constants import ENV_OPT_IN, ENV_PORT, LOGGER_NAME
 from .secret_redaction import SecretEntry
@@ -76,6 +76,12 @@ def pytest_addoption(parser) -> None:  # noqa: ANN001
         help="Which runs keep their trace archive. Implies --devtools-trace.",
     )
     group.addoption(
+        "--devtools-record-order",
+        action="store_true",
+        default=None,
+        help="Record the order each page saw its answers, timers and input in, for ordered replay.",
+    )
+    group.addoption(
         "--devtools-no-mask-inputs",
         action="store_true",
         default=None,
@@ -103,6 +109,12 @@ def pytest_addoption(parser) -> None:  # noqa: ANN001
         "devtools_secret_envs",
         "Names of environment variables whose values are redacted from the dashboard and the trace, one per line.",
         type="linelist",
+        default=None,
+    )
+    parser.addini(
+        "devtools_record_order",
+        "Record the order each page saw its answers, timers and input in, for ordered replay (default false).",
+        type="bool",
         default=None,
     )
     parser.addini(
@@ -202,6 +214,13 @@ def _resolve_mask_inputs(config) -> Optional[bool]:  # noqa: ANN001
     if config.getoption("--devtools-no-mask-inputs", None):
         return False
     return _ini(config, "devtools_mask_inputs")
+
+
+def _resolve_record_order(config) -> Optional[bool]:  # noqa: ANN001
+    """Whether the page's event order is recorded: CLI, else ini, else undecided (``enable()`` reads the environment)."""
+    if config.getoption("--devtools-record-order", None):
+        return True
+    return _ini(config, "devtools_record_order")
 
 
 def _resolve_mask_selectors(config) -> Optional[List[str]]:  # noqa: ANN001
@@ -588,6 +607,7 @@ def pytest_configure(config) -> None:  # noqa: ANN001
             mask_inputs=_resolve_mask_inputs(config),
             mask_selectors=_resolve_mask_selectors(config),
             secrets=_resolve_secrets(config),
+            record_order=_resolve_record_order(config),
         )
         # pytest owns the suite tree — suppress the adapter's default script suite.
         from . import instrumentation
@@ -740,6 +760,8 @@ def pytest_runtest_logreport(report) -> None:  # noqa: ANN001
     from . import instrumentation
 
     if report.when == "call":
+        # The test is over: an ordered replay answers whatever it still holds, as nothing will take its turn.
+        network_replay.end_test()
         instrumentation.settle_page_resources(capturer)
         instrumentation.capture_final_frame()
     instrumentation.drain_native_network(capturer)

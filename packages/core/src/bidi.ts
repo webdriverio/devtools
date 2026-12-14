@@ -11,20 +11,8 @@ import {
 } from '@wdio/devtools-shared'
 import { NEVER_ABORTED } from './capture-call-guard.js'
 import { arrayHeadersToObject } from './bidi-headers.js'
-import {
-  bidiResponseTiming,
-  wallTimeOf,
-  type FetchTimings
-} from './bidi-timing.js'
-import {
-  failedRowFields,
-  forgetStartedResponse,
-  handleBidiResponseStarted,
-  type StartedResponse
-} from './bidi-started-response.js'
+import { BidiNetworkEvents } from './bidi-network-events.js'
 import { errorMessage } from './error.js'
-import { getRequestType } from './net.js'
-import { networkRowId } from './network-row-id.js'
 import { PageBodies } from './page-bodies.js'
 import type { ReplayedRequests } from './replayed-requests.js'
 
@@ -220,195 +208,6 @@ export async function attachLogInspector(
   }
 }
 
-interface BeforeRequestSentEvent {
-  /** How many redirects led to this hop; 0 or absent for the request itself. */
-  redirectCount?: number
-  request?: {
-    request?: string
-    url?: string
-    method?: string
-    headers?: unknown
-    timings?: FetchTimings
-  }
-  id?: string
-  timestamp?: number
-}
-
-interface ResponseCompletedEvent {
-  redirectCount?: number
-  request?: { request?: string; timings?: FetchTimings }
-  id?: string
-  timestamp?: number
-  response?: {
-    status?: number
-    statusText?: string
-    headers?: unknown
-    mimeType?: string
-    bytesReceived?: number
-  }
-}
-
-/** Rows a session has seen, by row id (`networkRowId`): an answer or failure
- *  closes the row of the hop it names, whatever order the hops arrive in. */
-export const MAX_TRACKED_REQUESTS = 5000
-
-function remember(
-  rows: Map<string, NetworkRequest>,
-  id: string,
-  entry: NetworkRequest
-): void {
-  rows.set(id, entry)
-  if (rows.size <= MAX_TRACKED_REQUESTS) {
-    return
-  }
-  // A row still open keeps its place: its answer has somewhere to land.
-  for (const [key, row] of rows) {
-    if (row.status !== undefined) {
-      rows.delete(key)
-      return
-    }
-  }
-  rows.delete(rows.keys().next().value as string)
-}
-
-export function handleBidiRequestSent(
-  rawEvent: unknown,
-  rows: Map<string, NetworkRequest>,
-  sinks: BidiHandlerSinks,
-  log: BidiLogger
-): void {
-  const event = rawEvent as BeforeRequestSentEvent
-  try {
-    const requestId = String(event?.request?.request ?? event?.id ?? '')
-    // selenium-webdriver's NetworkInspector hands every network event to every
-    // subscriber's callback, so response and failure events reach this
-    // handler too; taken as requests they pushed or reopened rows.
-    const shape = rawEvent as { response?: unknown; errorText?: unknown }
-    if (!requestId || shape?.response || shape?.errorText) {
-      return
-    }
-    const rowId = networkRowId(requestId, event?.redirectCount)
-    // The same hop sent again replaces its row.
-    const sameHop = rows.get(rowId)
-    const entry: NetworkRequest = {
-      id: rowId,
-      url: event?.request?.url ?? '',
-      method: event?.request?.method ?? 'GET',
-      requestHeaders: arrayHeadersToObject(event?.request?.headers),
-      timestamp: sameHop?.timestamp ?? Date.now(),
-      startTime: sameHop?.startTime ?? Number(event?.timestamp ?? Date.now()),
-      ...wallTimeOf(sameHop?.wallTime ?? event?.timestamp),
-      type: getRequestType(event?.request?.url ?? '')
-    }
-    remember(rows, rowId, entry)
-    if (sameHop) {
-      sinks.replaceNetworkRequest(rowId, entry)
-    } else {
-      sinks.pushNetworkRequest(entry)
-    }
-  } catch (err) {
-    log('warn', `beforeRequestSent threw: ${errorMessage(err)}`)
-  }
-}
-
-export function handleBidiResponseCompleted(
-  rawEvent: unknown,
-  rows: Map<string, NetworkRequest>,
-  sinks: BidiHandlerSinks,
-  log: BidiLogger
-): void {
-  const event = rawEvent as ResponseCompletedEvent
-  try {
-    const requestId = String(event?.request?.request ?? event?.id ?? '')
-    const previous = rows.get(networkRowId(requestId, event?.redirectCount))
-    // A request event delivered here (see handleBidiRequestSent) carries no
-    // response; finalizing on it emptied the row.
-    if (!previous || !event?.response) {
-      return
-    }
-    const { endTime, time } = bidiResponseTiming(
-      event?.request?.timings,
-      previous.startTime,
-      event?.timestamp
-    )
-    const finalized: NetworkRequest = {
-      ...previous,
-      status: Number(event?.response?.status) || previous.status,
-      statusText: event?.response?.statusText ?? previous.statusText,
-      responseHeaders: arrayHeadersToObject(event?.response?.headers),
-      type: getRequestType(previous.url, event?.response?.mimeType),
-      endTime,
-      time,
-      size: Number(event?.response?.bytesReceived) || undefined
-    }
-    remember(rows, finalized.id, finalized)
-    sinks.replaceNetworkRequest(finalized.id, finalized)
-  } catch (err) {
-    log('warn', `responseCompleted threw: ${errorMessage(err)}`)
-  }
-}
-
-/** Closes a response's row, then reads a page load's HTML onto it. */
-const onResponseCompleted =
-  (
-    rows: Map<string, NetworkRequest>,
-    sinks: BidiHandlerSinks,
-    log: BidiLogger,
-    pageBodies: PageBodies
-  ) =>
-  (event: unknown) => {
-    handleBidiResponseCompleted(event, rows, sinks, log)
-    pageBodies.attachToRows(event, rows, sinks.replaceNetworkRequest)
-  }
-
-interface FetchErrorEvent {
-  redirectCount?: number
-  request?: { request?: string; timings?: FetchTimings }
-  id?: string
-  timestamp?: number
-  errorText?: string
-}
-
-/** A request the browser gave up on: closed as a failure, as the WDIO service
- *  closes its own, so it never sits in the Network tab as pending. A hop the
- *  browser had already answered keeps that answer's status beside the error. */
-export function handleBidiFetchError(
-  rawEvent: unknown,
-  rows: Map<string, NetworkRequest>,
-  sinks: BidiHandlerSinks,
-  log: BidiLogger,
-  started: Map<string, StartedResponse> = new Map()
-): void {
-  const event = rawEvent as FetchErrorEvent
-  try {
-    const requestId = String(event?.request?.request ?? event?.id ?? '')
-    const rowId = networkRowId(requestId, event?.redirectCount)
-    const previous = rows.get(rowId)
-    // The inspector delivers every network event here too; only a failure
-    // carries `errorText`.
-    if (!previous || typeof event?.errorText !== 'string') {
-      return
-    }
-    const { endTime, time } = bidiResponseTiming(
-      event?.request?.timings,
-      previous.startTime,
-      event?.timestamp
-    )
-    const answered = started.get(rowId)
-    started.delete(rowId)
-    const finalized: NetworkRequest = {
-      ...previous,
-      ...failedRowFields(previous.url, event.errorText, answered),
-      endTime,
-      time
-    }
-    remember(rows, finalized.id, finalized)
-    sinks.replaceNetworkRequest(finalized.id, finalized)
-  } catch (err) {
-    log('warn', `fetchError threw: ${errorMessage(err)}`)
-  }
-}
-
 /** Subscribe to one BiDi event and read it off the inspector's socket by its
  *  method; the inspector's own callbacks lose the method, so a `responseStarted`
  *  reaches them looking like a `responseCompleted`. `alsoRead` names events
@@ -449,13 +248,9 @@ async function onSocketEvent(
  *  the inspector's own hook, or off the socket for an inspector without one. */
 async function subscribeFetchErrors(
   inspector: NetworkInspector,
-  rows: Map<string, NetworkRequest>,
-  sinks: BidiHandlerSinks,
-  log: BidiLogger,
-  started: Map<string, StartedResponse>
+  events: BidiNetworkEvents
 ): Promise<void> {
-  const handle = (e: unknown) =>
-    handleBidiFetchError(e, rows, sinks, log, started)
+  const handle = (e: unknown) => events.fetchError(e)
   if (typeof inspector.fetchError === 'function') {
     await inspector.fetchError(handle)
     return
@@ -468,12 +263,10 @@ async function subscribeFetchErrors(
  *  cancels reads as status 0; without `fetchError` it stays pending. */
 async function subscribeFailures(
   inspector: NetworkInspector,
-  rows: Map<string, NetworkRequest>,
-  sinks: BidiHandlerSinks,
+  events: BidiNetworkEvents,
   log: BidiLogger,
   signal: AbortSignal
 ): Promise<void> {
-  const started = new Map<string, StartedResponse>()
   try {
     // A completed hop frees its answer. Read off the socket by method: the
     // inspector's own responseCompleted callback also receives responseStarted,
@@ -481,10 +274,8 @@ async function subscribeFailures(
     await onSocketEvent(
       inspector,
       'network.responseStarted',
-      (e) => handleBidiResponseStarted(e, started, log),
-      new Map([
-        ['network.responseCompleted', (e) => forgetStartedResponse(e, started)]
-      ])
+      (e) => events.responseStarted(e),
+      new Map([['network.responseCompleted', (e) => events.forgetStarted(e)]])
     )
   } catch (err) {
     log(
@@ -496,7 +287,7 @@ async function subscribeFailures(
     return
   }
   try {
-    await subscribeFetchErrors(inspector, rows, sinks, log, started)
+    await subscribeFetchErrors(inspector, events)
   } catch (err) {
     log('warn', `BiDi network.fetchError unavailable: ${errorMessage(err)}`)
   }
@@ -529,25 +320,24 @@ export async function attachNetworkInspector(
 ): Promise<boolean> {
   try {
     const inspector = (await factory(driver)) as NetworkInspector
-    const rows = new Map<string, NetworkRequest>()
     const gate: SetupGate = { open: false }
-    const guarded = servingSinks(gate, signal, sinks)
-    if (signal.aborted) {
-      return false
-    }
-    await inspector.beforeRequestSent((e) =>
-      handleBidiRequestSent(e, rows, guarded, log)
+    const events = new BidiNetworkEvents(
+      servingSinks(gate, signal, sinks),
+      log,
+      pageBodies
     )
     if (signal.aborted) {
       return false
     }
-    await inspector.responseCompleted(
-      onResponseCompleted(rows, guarded, log, pageBodies)
-    )
+    await inspector.beforeRequestSent((e) => events.requestSent(e))
     if (signal.aborted) {
       return false
     }
-    await subscribeFailures(inspector, rows, guarded, log, signal)
+    await inspector.responseCompleted((e) => events.closeAnswered(e))
+    if (signal.aborted) {
+      return false
+    }
+    await subscribeFailures(inspector, events, log, signal)
     if (signal.aborted) {
       return false
     }

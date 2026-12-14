@@ -7,6 +7,7 @@ import {
   clearReadValues,
   configureInputMasking,
   configureOrderRecording,
+  marksCommand,
   recordsOrder,
   configureSecretRedaction,
   errorMessage,
@@ -35,10 +36,11 @@ import {
 import { AssertionTracker } from './assertion-tracker.js'
 import {
   cucumberScenarioUid,
+  hookTestUid,
   isFailedResult,
   recordRetriedAttempt,
   stampTestState,
-  testMetadataUid,
+  type HookTest,
   type TestOutcomeResult
 } from './test-metadata.js'
 import { resolveCallSourceFromFrame, specFrameBelow } from './call-source.js'
@@ -79,7 +81,7 @@ import {
 import { ScreencastLifecycle } from './screencast-lifecycle.js'
 import {
   attachBidiListeners,
-  restartPageBodies,
+  restartBidiCapture,
   subscribeResponseStarted
 } from './bidi-listeners.js'
 import { wdioInterceptTransport } from './network-replay.js'
@@ -112,7 +114,7 @@ import {
   withinWaitCondition,
   type CommandFrame
 } from './command-stack.js'
-import { marksCommand, readOrderMark } from './order-mark.js'
+import { readOrderMark } from './order-mark.js'
 import { OrderedReplayHooks, prepareOrderedSession } from './ordered-replay.js'
 
 export * from './types.js'
@@ -550,7 +552,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
   }
 
   /** Mocha/Jasmine hook: the beforeScenario equivalent for file-based specs. */
-  beforeTest(test?: { file?: string; title?: string; fullTitle?: string }) {
+  beforeTest(test?: HookTest, context?: unknown) {
     this.resetStack()
     this.#captureSpecExpect()
     this.#currentTestStartWallTime = Date.now()
@@ -558,13 +560,9 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     this.#awaitingInitialCapture = true
     this.#initialCaptureAttempts = 0
 
-    // Track test identity for command tagging. Generate a stable UID
-    // from file + title so commands can be partitioned across reruns.
-    // WDIO's Test type always provides `fullTitle`; `title` is a
-    // fallback for non-WDIO frameworks. Derived before the boundary so
-    // `test` granularity keys the slice on the metadata-map uid.
+    // Derived before the boundary so `test` granularity keys the slice on the metadata-map uid.
     const testTitle = test?.fullTitle || test?.title
-    const uid = testTitle ? testMetadataUid(test?.file, testTitle) : undefined
+    const uid = hookTestUid(test, context)
 
     this.#slices.recordBoundary(test?.file, uid)
 
@@ -667,16 +665,15 @@ export default class DevToolsHookService implements Services.ServiceInstance {
   }
 
   async afterTest(
-    test?: { file?: string; title?: string; fullTitle?: string },
-    _context?: unknown,
+    test?: HookTest,
+    context?: unknown,
     result?: TestOutcomeResult
   ) {
     const endTime = Date.now()
     this.#orderedReplay.endTest()
     await this.#closeOpenRows(result?.error, endTime)
     await this.#assertionTracker.handleOutcome(result?.error)
-    const testTitle = test?.fullTitle || test?.title
-    const uid = testTitle ? testMetadataUid(test?.file, testTitle) : undefined
+    const uid = hookTestUid(test, context)
     if (uid) {
       this.#stampOutcome(uid, result, endTime)
     }
@@ -1364,7 +1361,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
       await subscribeResponseStarted(this.#browser)
     }
     await this.#nativeNetwork?.start(this.#browser)
-    await restartPageBodies(this.#browser)
+    await restartBidiCapture(this.#browser)
     if (this.#browser) {
       await this.#armReplay(this.#browser, this.#sessionCapturer)
     }

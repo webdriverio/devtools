@@ -51,6 +51,9 @@ export interface HeldRequest {
 /** How long a replay waits for the page to make a request it is about to answer, or to reach a new document. */
 const REQUEST_WITHIN_MS = 1000
 const POLL_MS = 5
+/** How long a page is given to show an input an earlier action sequence may have caused: a real one is already there
+ *  when the sequence returns, and a pointer move or pause caused none, so the wait is kept short. */
+const INPUT_SEEN_WITHIN_MS = 250
 const DOC_POLL_MS = 50
 const RELEASED = 'released'
 const LEFT = 'its page was left'
@@ -98,6 +101,10 @@ export class OrderedReplay {
   #commandAt = 0
   /** Where the running command's recorded window ends: the next recorded command's place. */
   #windowEnd: PageSeq | undefined
+  /** Where the running command returned in the recording, when it waited on the page (`OrderedCommand.until`): what it
+   *  is given while it waits ends there; the window, for what no row places (action sequences), still runs to the next
+   *  command. */
+  #waitEnd: PageSeq | undefined
   #held = new Map<string, HeldRequest[]>()
   #queue: Promise<void> = Promise.resolve()
   #released = 0
@@ -109,6 +116,9 @@ export class OrderedReplay {
   /** Calls of each recorded document's request already released, by `doc key`: which held request a call is. */
   #takenCalls = new Map<string, Set<number>>()
   #passThrough = false
+  /** Sequences no row places (Selenium's actions) sent since the last input the replay released; each may have caused
+   *  one, or none (a move or a pause), which only the page can tell. */
+  #unplacedSequences = 0
   /** Whether this replay checks its steps: strict, and the recording carries what the page looked like. */
   readonly #strict: boolean
   readonly #report: ((report: StrictReplayReport) => void) | undefined
@@ -148,9 +158,10 @@ export class OrderedReplay {
 
   /** Switches the session's future documents to replay mode, ahead of the collector's own preload. */
   async armPage(page: OrderPage): Promise<boolean> {
-    this.#page = page
     try {
       const id = await page.addPreloadScript(orderReplayPreload())
+      // Only a page that took the preload replays: one that refused it must not take an armed session's place.
+      this.#page = page
       this.#preloads.push({ page, id })
       return true
     } catch (err) {
@@ -199,25 +210,35 @@ export class OrderedReplay {
   }
 
   /** Before a top-level command: releases what the recording's page saw before this command started. */
-  beforeCommand(command: string): Promise<void> {
+  beforeCommand(
+    command: string,
+    /** Called once the command's own place is reached, before what an input command's own input follows. */
+    onPlaced?: () => Promise<void>
+  ): Promise<void> {
     const at = this.#commands
       .slice(this.#commandAt, this.#commandAt + COMMAND_LOOKAHEAD)
       .findIndex((recorded) => recorded.command === command)
     if (at < 0) {
       this.#windowEnd = undefined
+      this.#waitEnd = undefined
       return Promise.resolve()
     }
     const index = this.#commandAt + at
     this.#commandAt = index + 1
-    const place = this.#commands[index].pageSeq
-    this.#windowEnd = this.#commands[index + 1]?.pageSeq ?? {
+    const { pageSeq: place, until } = this.#commands[index]
+    const next = this.#commands[index + 1]?.pageSeq ?? {
       doc: place.doc,
       seq: Number.POSITIVE_INFINITY
     }
+    this.#windowEnd = next
+    // A command that waited on the page recorded where it returned: what came after that is not its to wait for.
+    this.#waitEnd =
+      until && compareOrderPlace(until, next) < 0 ? until : undefined
     const end = this.#windowEnd
     return this.#serially(async () => {
       await this.#releaseThrough(place, false)
       await this.#checkBeforeCommand(command, place)
+      await onPlaced?.()
       if (isInputDispatchingCommand(command) && this.#inputBefore(end)) {
         await this.#releaseReadyBefore(end)
       }
@@ -305,10 +326,62 @@ export class OrderedReplay {
   /** While a command waits on the page: releases what the recording's page saw while it ran, up to the next input,
    *  which only the command after it can cause. */
   whileWaiting(): Promise<void> {
-    const end = this.#windowEnd
+    const end = this.#waitEnd ?? this.#windowEnd
     return end
       ? this.#serially(() => this.#releaseThrough(end, true))
       : Promise.resolve()
+  }
+
+  /**
+   * Before input no row places (a Selenium action sequence): releases the inputs earlier such sequences caused, then
+   * what the page saw up to its next input, which this one may cause. An earlier sequence's input counts only once the
+   * page reports it saw it: a move or a pause causes none, and its sequence must not take the click the next one sends.
+   */
+  beforeUnplacedInput(): Promise<void> {
+    const end = this.#windowEnd
+    return this.#serially(async () => {
+      while (
+        this.#unplacedSequences > 0 &&
+        this.#events[this.#next]?.kind === 'input'
+      ) {
+        if (!(await this.#inputSeen(this.#events[this.#next]))) {
+          this.#unplacedSequences = 0
+          break
+        }
+        this.#unplacedSequences--
+        this.#next++
+        this.#released++
+      }
+      if (end) {
+        await this.#releaseThrough(end, true)
+      }
+      this.#unplacedSequences++
+    })
+  }
+
+  /** Whether the page saw a recorded input, without skipping it when it did not. */
+  async #inputSeen(event: OrderEvent): Promise<boolean> {
+    const page = this.#page
+    const doc = page ? await this.#pageDocOf(page, event) : undefined
+    if (!page || typeof doc !== 'number') {
+      return false
+    }
+    const result = await page
+      .step({
+        step: 'settle',
+        event,
+        nth: this.#inputIndex(event),
+        doc,
+        within: INPUT_SEEN_WITHIN_MS
+      })
+      .catch((err: unknown) => {
+        this.#log(
+          'info',
+          `ordered replay: could not ask the page about ${describeEvent(event)} (${errorMessage(err)})`
+        )
+        return undefined
+      })
+    return result?.seen === true
   }
 
   /** At a test's end: answers every request still held, so none is left waiting on a turn that will not come. */
@@ -364,6 +437,10 @@ export class OrderedReplay {
         return
       }
       this.#next++
+      if (event.kind === 'input') {
+        // A placed command released the input; the action sequences before it are accounted for.
+        this.#unplacedSequences = 0
+      }
       await this.#release(event)
     }
   }

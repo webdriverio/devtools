@@ -228,6 +228,23 @@ function describePageResources(
     }))
 }
 
+function describeOrder(
+  events: TraceEvent[],
+  entries: Entries
+): Pick<TraceFormatManifest, 'order'> {
+  if (!('trace.order' in entries)) {
+    return {}
+  }
+  return {
+    order: {
+      kinds: ndjson(entries, 'trace.order').map((line) => String(line.kind)),
+      placedActions: events.filter(
+        (event) => event.type === 'before' && event.pageSeq
+      ).length
+    }
+  }
+}
+
 interface HarSnapshot {
   request: { url: string }
   response?: { status?: number }
@@ -294,7 +311,8 @@ function describe(entries: Entries, source: string): TraceFormatManifest {
     transcript: 'transcript.md' in entries,
     inlineScreenshots: countInlineScreenshots(entries),
     snapshotScreenshots: describeSnapshotScreenshots(events, entries),
-    pageResources: describePageResources(entries)
+    pageResources: describePageResources(entries),
+    ...describeOrder(events, entries)
   }
 }
 

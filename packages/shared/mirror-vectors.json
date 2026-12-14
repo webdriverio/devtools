@@ -1746,6 +1746,7 @@
       "cases": [
         {"name": "everything, where page loads can be held", "pageLoads": true, "responses": [{"method": "GET", "url": "https://site.test/login", "occurrence": 0, "status": 200, "headers": {}, "body": "<p>login</p>", "pageLoad": true}, {"method": "GET", "url": "https://site.test/api/user", "occurrence": 0, "status": 200, "headers": {}, "body": "{}"}], "expect": ["https://site.test/login", "https://site.test/api/user"]},
         {"name": "only the API call under ChromeDriver", "pageLoads": false, "responses": [{"method": "GET", "url": "https://site.test/login", "occurrence": 0, "status": 200, "headers": {}, "body": "<p>login</p>", "pageLoad": true}, {"method": "GET", "url": "https://site.test/api/user", "occurrence": 0, "status": 200, "headers": {}, "body": "{}"}], "expect": ["https://site.test/api/user"]},
+        {"name": "a page load recorded with a fragment is left out by its URL without one", "pageLoads": false, "responses": [{"method": "GET", "url": "https://site.test/login#form", "occurrence": 0, "status": 200, "headers": {}, "body": "<p>login</p>", "pageLoad": true}, {"method": "GET", "url": "https://site.test/api/user#top", "occurrence": 0, "status": 200, "headers": {}, "body": "{}"}], "expect": ["https://site.test/api/user"]},
         {"name": "nothing when every response was a page load", "pageLoads": false, "responses": [{"method": "GET", "url": "https://site.test/login", "occurrence": 0, "status": 200, "headers": {}, "body": "<p>login</p>", "pageLoad": true}], "expect": []}
       ]
     },
@@ -1756,6 +1757,7 @@
       },
       "notes": "Which recorded response a replayed rerun serves each request. steps run in order: [\"start\"] is a test starting, [\"request\", method, url] a held request; expect lists, per request step, the served response's body or null for a request let through to the server. Calls are counted per method (upper-cased) and URL from the first test start.",
       "cases": [
+        {"name": "a recorded fragment is not part of the request", "responses": [{"method": "GET", "url": "https://site.test/api/user#top", "occurrence": 0, "status": 200, "headers": {}, "body": "a"}], "steps": [["start"], ["request", "GET", "https://site.test/api/user"]], "expect": ["a"]},
         {"name": "nothing is answered before the test starts", "responses": [{"method": "GET", "url": "https://site.test/api/user", "occurrence": 0, "status": 200, "headers": {}, "body": "a"}], "steps": [["request", "GET", "https://site.test/api/user"], ["start"], ["request", "GET", "https://site.test/api/user"]], "expect": [null, "a"]},
         {"name": "each call to a URL gets its own occurrence", "responses": [{"method": "GET", "url": "https://site.test/api/user", "occurrence": 0, "status": 200, "headers": {}, "body": "a"}, {"method": "GET", "url": "https://site.test/api/user", "occurrence": 1, "status": 200, "headers": {}, "body": "b"}], "steps": [["start"], ["request", "GET", "https://site.test/api/user"], ["request", "GET", "https://site.test/api/user"], ["request", "GET", "https://site.test/api/user"]], "expect": ["a", "b", null]},
         {"name": "an occurrence the recording did not serve is let through, and later ones still match", "responses": [{"method": "GET", "url": "https://site.test/api/user", "occurrence": 1, "status": 200, "headers": {}, "body": "b"}], "steps": [["start"], ["request", "GET", "https://site.test/api/user"], ["request", "GET", "https://site.test/api/user"]], "expect": [null, "b"]},
@@ -1790,6 +1792,7 @@
         {"name": "an empty reason phrase is left out", "fn": "provideResponseParams", "input": {"request": "r1", "response": {"method": "GET", "url": "https://site.test/api/user", "occurrence": 0, "status": 200, "statusText": "", "headers": {}, "body": ""}}, "expect": {"request": "r1", "statusCode": 200, "headers": [], "body": {"type": "string", "value": ""}}},
         {"name": "a held request", "fn": "blockedRequestOf", "input": {"isBlocked": true, "intercepts": ["i1"], "request": {"request": "r1", "method": "POST", "url": "https://site.test/api/user"}}, "expect": {"request": "r1", "method": "POST", "url": "https://site.test/api/user", "intercepts": ["i1"], "rowId": "r1"}},
         {"name": "a held redirect hop lands on that hop's row", "fn": "blockedRequestOf", "input": {"isBlocked": true, "intercepts": ["i1"], "redirectCount": 2, "request": {"request": "r1", "method": "GET", "url": "https://site.test/landing"}}, "expect": {"request": "r1", "method": "GET", "url": "https://site.test/landing", "intercepts": ["i1"], "rowId": "r1#2"}},
+        {"name": "a held page load is marked a navigation", "fn": "blockedRequestOf", "input": {"isBlocked": true, "intercepts": ["i1"], "navigation": "n1", "request": {"request": "r1", "method": "GET", "url": "https://site.test/login"}}, "expect": {"request": "r1", "method": "GET", "url": "https://site.test/login", "intercepts": ["i1"], "rowId": "r1", "navigation": true}},
         {"name": "a held request with no method reads as GET", "fn": "blockedRequestOf", "input": {"isBlocked": true, "request": {"request": "r1", "method": "", "url": "https://site.test/api/user"}}, "expect": {"request": "r1", "method": "GET", "url": "https://site.test/api/user", "intercepts": [], "rowId": "r1"}},
         {"name": "a request no intercept holds", "fn": "blockedRequestOf", "input": {"isBlocked": false, "request": {"request": "r1", "method": "GET", "url": "https://site.test/api/user"}}, "expect": null},
         {"name": "an event without a request id", "fn": "blockedRequestOf", "input": {"isBlocked": true, "request": {}}, "expect": null}
@@ -2036,6 +2039,1531 @@
         {"name": "base64 with multi-byte UTF-8", "bytes": {"type": "base64", "value": "PHA+Y2Fmw6kg4pyTPC9wPg=="}, "expect": "<p>caf\u00e9 \u2713</p>"},
         {"name": "an empty body", "bytes": {"type": "string", "value": ""}, "expect": ""},
         {"name": "no bytes", "bytes": null, "expect": null}
+      ]
+    },
+    "orderScripts": {
+      "mirrors": {
+        "ts": "shared/order-events.ts orderRecordingPrelude + orderReplayPreload",
+        "py": "order_recording.py order_recording_prelude + ordered_replay.py order_replay_preload"
+      },
+      "notes": "The declaration a record-order run puts ahead of the collector source, and the preload an ordered replay registers ahead of the collector's. The bundle reads both globals, so each adapter writes them byte for byte.",
+      "cases": [
+        {
+          "name": "the recording prelude",
+          "fn": "orderRecordingPrelude",
+          "expect": "var __wdioRecordOrder = true;\n"
+        },
+        {
+          "name": "the replay preload",
+          "fn": "orderReplayPreload",
+          "expect": "() => { if (window === window.top) { window.__wdioReplayOrder = true } }"
+        },
+        {
+          "name": "the collector source with the order recorder switched on",
+          "fn": "withOrderRecording",
+          "recording": true,
+          "input": "collector();",
+          "expect": "var __wdioRecordOrder = true;\ncollector();"
+        },
+        {
+          "name": "the collector source untouched when the run records no order",
+          "fn": "withOrderRecording",
+          "recording": false,
+          "input": "collector();",
+          "expect": "collector();"
+        }
+      ]
+    },
+    "orderPlaces": {
+      "mirrors": {
+        "ts": "shared/order-events.ts isPageSeq + replaysInOrder",
+        "py": "order_recording.py is_page_seq + ordered_replay.py replays_in_order"
+      },
+      "notes": "Whether a page's answer to the order mark is a place (the page is untrusted input), and whether a preserved run recorded an order a replay can follow: page events and at least one placed command.",
+      "cases": [
+        {
+          "name": "a place",
+          "fn": "isPageSeq",
+          "input": {
+            "doc": 1796907283229,
+            "seq": 3
+          },
+          "expect": true
+        },
+        {
+          "name": "before any event",
+          "fn": "isPageSeq",
+          "input": {
+            "doc": 1000,
+            "seq": 0
+          },
+          "expect": true
+        },
+        {
+          "name": "a fractional seq",
+          "fn": "isPageSeq",
+          "input": {
+            "doc": 1000,
+            "seq": 1.5
+          },
+          "expect": false
+        },
+        {
+          "name": "a negative seq",
+          "fn": "isPageSeq",
+          "input": {
+            "doc": 1000,
+            "seq": -1
+          },
+          "expect": false
+        },
+        {
+          "name": "a string doc",
+          "fn": "isPageSeq",
+          "input": {
+            "doc": "1000",
+            "seq": 1
+          },
+          "expect": false
+        },
+        {
+          "name": "null, no collector",
+          "fn": "isPageSeq",
+          "input": null,
+          "expect": false
+        },
+        {
+          "name": "events and a placed command",
+          "fn": "replaysInOrder",
+          "input": {
+            "orderEvents": [
+              {
+                "doc": 1000,
+                "seq": 1,
+                "t": 10,
+                "kind": "answer",
+                "method": "GET",
+                "url": "http://127.0.0.1:4570/settings",
+                "call": 0
+              },
+              {
+                "doc": 1000,
+                "seq": 2,
+                "t": 20,
+                "kind": "timer",
+                "timer": 3,
+                "delay": 150,
+                "made": 0
+              },
+              {
+                "doc": 1000,
+                "seq": 3,
+                "t": 30,
+                "kind": "answer",
+                "method": "GET",
+                "url": "http://127.0.0.1:4570/user",
+                "call": 0
+              },
+              {
+                "doc": 1000,
+                "seq": 4,
+                "t": 40,
+                "kind": "input",
+                "input": "click",
+                "target": "button#continue"
+              }
+            ],
+            "commands": [
+              {
+                "command": "get"
+              },
+              {
+                "command": "findElement",
+                "pageSeq": {
+                  "doc": 1000,
+                  "seq": 0
+                }
+              }
+            ]
+          },
+          "expect": true
+        },
+        {
+          "name": "events but no placed command",
+          "fn": "replaysInOrder",
+          "input": {
+            "orderEvents": [
+              {
+                "doc": 1000,
+                "seq": 1,
+                "t": 10,
+                "kind": "answer",
+                "method": "GET",
+                "url": "http://127.0.0.1:4570/settings",
+                "call": 0
+              },
+              {
+                "doc": 1000,
+                "seq": 2,
+                "t": 20,
+                "kind": "timer",
+                "timer": 3,
+                "delay": 150,
+                "made": 0
+              },
+              {
+                "doc": 1000,
+                "seq": 3,
+                "t": 30,
+                "kind": "answer",
+                "method": "GET",
+                "url": "http://127.0.0.1:4570/user",
+                "call": 0
+              },
+              {
+                "doc": 1000,
+                "seq": 4,
+                "t": 40,
+                "kind": "input",
+                "input": "click",
+                "target": "button#continue"
+              }
+            ],
+            "commands": [
+              {
+                "command": "get"
+              }
+            ]
+          },
+          "expect": false
+        },
+        {
+          "name": "placed commands but no events",
+          "fn": "replaysInOrder",
+          "input": {
+            "orderEvents": [],
+            "commands": [
+              {
+                "command": "findElement",
+                "pageSeq": {
+                  "doc": 1000,
+                  "seq": 0
+                }
+              },
+              {
+                "command": "clickElement",
+                "pageSeq": {
+                  "doc": 1000,
+                  "seq": 3
+                }
+              },
+              {
+                "command": "findElement",
+                "pageSeq": {
+                  "doc": 1000,
+                  "seq": 4
+                }
+              },
+              {
+                "command": "getElementText",
+                "pageSeq": {
+                  "doc": 1000,
+                  "seq": 4
+                }
+              }
+            ]
+          },
+          "expect": false
+        },
+        {
+          "name": "a null place is no place",
+          "fn": "replaysInOrder",
+          "input": {
+            "orderEvents": [
+              {
+                "doc": 1000,
+                "seq": 1,
+                "t": 10,
+                "kind": "answer",
+                "method": "GET",
+                "url": "http://127.0.0.1:4570/settings",
+                "call": 0
+              },
+              {
+                "doc": 1000,
+                "seq": 2,
+                "t": 20,
+                "kind": "timer",
+                "timer": 3,
+                "delay": 150,
+                "made": 0
+              },
+              {
+                "doc": 1000,
+                "seq": 3,
+                "t": 30,
+                "kind": "answer",
+                "method": "GET",
+                "url": "http://127.0.0.1:4570/user",
+                "call": 0
+              },
+              {
+                "doc": 1000,
+                "seq": 4,
+                "t": 40,
+                "kind": "input",
+                "input": "click",
+                "target": "button#continue"
+              }
+            ],
+            "commands": [
+              {
+                "command": "findElement",
+                "pageSeq": null
+              }
+            ]
+          },
+          "expect": false
+        },
+        {
+          "name": "a step's answer",
+          "fn": "isOrderReplayResult",
+          "input": {
+            "seen": true,
+            "settled": false,
+            "doc": 1796907283229
+          },
+          "expect": true
+        },
+        {
+          "name": "a step's answer without settled",
+          "fn": "isOrderReplayResult",
+          "input": {
+            "seen": true,
+            "doc": 1000
+          },
+          "expect": false
+        },
+        {
+          "name": "a step's answer with a string doc",
+          "fn": "isOrderReplayResult",
+          "input": {
+            "seen": true,
+            "settled": true,
+            "doc": "1000"
+          },
+          "expect": false
+        },
+        {
+          "name": "null, no replaying collector",
+          "fn": "isOrderReplayResult",
+          "input": null,
+          "expect": false
+        }
+      ]
+    },
+    "orderedReplayRelease": {
+      "mirrors": {
+        "ts": "core/ordered-replay.ts OrderedReplay",
+        "py": "ordered_replay.py OrderedReplay"
+      },
+      "notes": "What an ordered replay releases at each hook, with every recorded request held up front and a page that sees each event at once. `command` is a test's own command (beforeCommand, before_command), `waiting` a poll inside a wait (whileWaiting, while_waiting). Each step is logged as the held request or the page saw it: `answer <url>`, `fail <url>`, `settle <seq>` after an answer or an input, `fire <seq>` for a timer or frame. A replayed command is matched by name up to 5 recorded commands ahead; a poll releases up to the next recorded command's place and stops at an input. With `refusedPage`, a second session that refuses the replay's preload is armed after the first; every step still goes to the first. Before a command that dispatches input (core isInputDispatchingCommand; Selenium's clickElement, sendKeysToElement and actions in Python), when the recorded input lies in its window, what already exists is released ahead of it in recorded order: an answer whose request is held, a timer or frame the page holds; the first event that does not exist yet ends it, with nothing skipped. `notYetHeld` names timers the page reports unseen on their first `fire`, logged `fire <seq> not held yet`. A recorded command's `until` (where a command that waited on the page returned) ends its window when it comes before the next command's place. With `placed`, the callback a command is placed by logs `placed`: once its own place is reached, before what precedes its input.",
+      "cases": [
+        {
+          "name": "the racy page's failing order",
+          "order": {
+            "events": [
+              {
+                "doc": 1000,
+                "seq": 1,
+                "t": 10,
+                "kind": "answer",
+                "method": "GET",
+                "url": "http://127.0.0.1:4570/settings",
+                "call": 0
+              },
+              {
+                "doc": 1000,
+                "seq": 2,
+                "t": 20,
+                "kind": "timer",
+                "timer": 3,
+                "delay": 150,
+                "made": 0
+              },
+              {
+                "doc": 1000,
+                "seq": 3,
+                "t": 30,
+                "kind": "answer",
+                "method": "GET",
+                "url": "http://127.0.0.1:4570/user",
+                "call": 0
+              },
+              {
+                "doc": 1000,
+                "seq": 4,
+                "t": 40,
+                "kind": "input",
+                "input": "click",
+                "target": "button#continue"
+              }
+            ],
+            "commands": [
+              {
+                "command": "findElement",
+                "pageSeq": {
+                  "doc": 1000,
+                  "seq": 0
+                }
+              },
+              {
+                "command": "clickElement",
+                "pageSeq": {
+                  "doc": 1000,
+                  "seq": 3
+                }
+              },
+              {
+                "command": "findElement",
+                "pageSeq": {
+                  "doc": 1000,
+                  "seq": 4
+                }
+              },
+              {
+                "command": "getElementText",
+                "pageSeq": {
+                  "doc": 1000,
+                  "seq": 4
+                }
+              }
+            ]
+          },
+          "held": [
+            [
+              "GET",
+              "http://127.0.0.1:4570/user"
+            ],
+            [
+              "GET",
+              "http://127.0.0.1:4570/settings"
+            ]
+          ],
+          "calls": [
+            [
+              "command",
+              "get"
+            ],
+            [
+              "command",
+              "findElement"
+            ],
+            [
+              "waiting"
+            ],
+            [
+              "waiting"
+            ],
+            [
+              "command",
+              "clickElement"
+            ],
+            [
+              "command",
+              "findElement"
+            ],
+            [
+              "command",
+              "getElementText"
+            ],
+            [
+              "waiting"
+            ]
+          ],
+          "expect": [
+            [],
+            [],
+            [
+              "answer http://127.0.0.1:4570/settings",
+              "settle 1",
+              "fire 2",
+              "answer http://127.0.0.1:4570/user",
+              "settle 3"
+            ],
+            [],
+            [],
+            [
+              "settle 4"
+            ],
+            [],
+            []
+          ]
+        },
+        {
+          "name": "a click before /user answers",
+          "order": {
+            "events": [
+              {
+                "doc": 1000,
+                "seq": 1,
+                "t": 10,
+                "kind": "answer",
+                "method": "GET",
+                "url": "http://127.0.0.1:4570/settings",
+                "call": 0
+              },
+              {
+                "doc": 1000,
+                "seq": 2,
+                "t": 20,
+                "kind": "timer",
+                "timer": 3,
+                "delay": 150,
+                "made": 0
+              },
+              {
+                "doc": 1000,
+                "seq": 3,
+                "t": 30,
+                "kind": "input",
+                "input": "click",
+                "target": "button#continue"
+              },
+              {
+                "doc": 1000,
+                "seq": 4,
+                "t": 40,
+                "kind": "answer",
+                "method": "GET",
+                "url": "http://127.0.0.1:4570/user",
+                "call": 0
+              }
+            ],
+            "commands": [
+              {
+                "command": "findElement",
+                "pageSeq": {
+                  "doc": 1000,
+                  "seq": 0
+                }
+              },
+              {
+                "command": "clickElement",
+                "pageSeq": {
+                  "doc": 1000,
+                  "seq": 2
+                }
+              },
+              {
+                "command": "findElement",
+                "pageSeq": {
+                  "doc": 1000,
+                  "seq": 3
+                }
+              },
+              {
+                "command": "getElementText",
+                "pageSeq": {
+                  "doc": 1000,
+                  "seq": 3
+                }
+              }
+            ]
+          },
+          "held": [
+            [
+              "GET",
+              "http://127.0.0.1:4570/user"
+            ],
+            [
+              "GET",
+              "http://127.0.0.1:4570/settings"
+            ]
+          ],
+          "calls": [
+            [
+              "command",
+              "findElement"
+            ],
+            [
+              "waiting"
+            ],
+            [
+              "command",
+              "clickElement"
+            ],
+            [
+              "command",
+              "findElement"
+            ],
+            [
+              "command",
+              "getElementText"
+            ],
+            [
+              "waiting"
+            ]
+          ],
+          "expect": [
+            [],
+            [
+              "answer http://127.0.0.1:4570/settings",
+              "settle 1",
+              "fire 2"
+            ],
+            [],
+            [
+              "settle 3"
+            ],
+            [],
+            [
+              "answer http://127.0.0.1:4570/user",
+              "settle 4"
+            ]
+          ]
+        },
+        {
+          "name": "a command the recording does not have releases nothing and leaves no window to wait in",
+          "order": {
+            "events": [
+              {
+                "doc": 1000,
+                "seq": 1,
+                "t": 10,
+                "kind": "answer",
+                "method": "GET",
+                "url": "http://127.0.0.1:4570/settings",
+                "call": 0
+              },
+              {
+                "doc": 1000,
+                "seq": 2,
+                "t": 20,
+                "kind": "timer",
+                "timer": 3,
+                "delay": 150,
+                "made": 0
+              },
+              {
+                "doc": 1000,
+                "seq": 3,
+                "t": 30,
+                "kind": "answer",
+                "method": "GET",
+                "url": "http://127.0.0.1:4570/user",
+                "call": 0
+              },
+              {
+                "doc": 1000,
+                "seq": 4,
+                "t": 40,
+                "kind": "input",
+                "input": "click",
+                "target": "button#continue"
+              }
+            ],
+            "commands": [
+              {
+                "command": "findElement",
+                "pageSeq": {
+                  "doc": 1000,
+                  "seq": 0
+                }
+              },
+              {
+                "command": "clickElement",
+                "pageSeq": {
+                  "doc": 1000,
+                  "seq": 3
+                }
+              },
+              {
+                "command": "findElement",
+                "pageSeq": {
+                  "doc": 1000,
+                  "seq": 4
+                }
+              },
+              {
+                "command": "getElementText",
+                "pageSeq": {
+                  "doc": 1000,
+                  "seq": 4
+                }
+              }
+            ]
+          },
+          "held": [
+            [
+              "GET",
+              "http://127.0.0.1:4570/user"
+            ],
+            [
+              "GET",
+              "http://127.0.0.1:4570/settings"
+            ]
+          ],
+          "calls": [
+            [
+              "command",
+              "getTitle"
+            ],
+            [
+              "waiting"
+            ],
+            [
+              "command",
+              "clickElement"
+            ]
+          ],
+          "expect": [
+            [],
+            [],
+            [
+              "answer http://127.0.0.1:4570/settings",
+              "settle 1",
+              "fire 2",
+              "answer http://127.0.0.1:4570/user",
+              "settle 3"
+            ]
+          ]
+        },
+        {
+          "name": "repeated calls to one URL are answered as their calls, and a failed one fails",
+          "order": {
+            "events": [
+              {
+                "doc": 1000,
+                "seq": 1,
+                "t": 10,
+                "kind": "answer",
+                "method": "GET",
+                "url": "http://127.0.0.1:4570/item",
+                "call": 1
+              },
+              {
+                "doc": 1000,
+                "seq": 2,
+                "t": 20,
+                "kind": "answer-failed",
+                "method": "GET",
+                "url": "http://127.0.0.1:4570/item",
+                "call": 0
+              }
+            ],
+            "commands": [
+              {
+                "command": "clickElement",
+                "pageSeq": {
+                  "doc": 1000,
+                  "seq": 2
+                }
+              }
+            ]
+          },
+          "held": [
+            [
+              "GET",
+              "http://127.0.0.1:4570/item#first"
+            ],
+            [
+              "GET",
+              "http://127.0.0.1:4570/item#second"
+            ]
+          ],
+          "calls": [
+            [
+              "command",
+              "clickElement"
+            ]
+          ],
+          "expect": [
+            [
+              "answer http://127.0.0.1:4570/item#second",
+              "settle 1",
+              "fail http://127.0.0.1:4570/item#first",
+              "settle 2"
+            ]
+          ]
+        },
+        {
+          "name": "a session that refuses the preload does not take an armed session's place",
+          "order": {
+            "events": [
+              {
+                "doc": 1000,
+                "seq": 1,
+                "t": 10,
+                "kind": "answer",
+                "method": "GET",
+                "url": "http://127.0.0.1:4570/settings",
+                "call": 0
+              },
+              {
+                "doc": 1000,
+                "seq": 2,
+                "t": 20,
+                "kind": "timer",
+                "timer": 3,
+                "delay": 150,
+                "made": 0
+              },
+              {
+                "doc": 1000,
+                "seq": 3,
+                "t": 30,
+                "kind": "answer",
+                "method": "GET",
+                "url": "http://127.0.0.1:4570/user",
+                "call": 0
+              },
+              {
+                "doc": 1000,
+                "seq": 4,
+                "t": 40,
+                "kind": "input",
+                "input": "click",
+                "target": "button#continue"
+              }
+            ],
+            "commands": [
+              {
+                "command": "findElement",
+                "pageSeq": {
+                  "doc": 1000,
+                  "seq": 0
+                }
+              },
+              {
+                "command": "clickElement",
+                "pageSeq": {
+                  "doc": 1000,
+                  "seq": 3
+                }
+              },
+              {
+                "command": "findElement",
+                "pageSeq": {
+                  "doc": 1000,
+                  "seq": 4
+                }
+              },
+              {
+                "command": "getElementText",
+                "pageSeq": {
+                  "doc": 1000,
+                  "seq": 4
+                }
+              }
+            ]
+          },
+          "held": [
+            [
+              "GET",
+              "http://127.0.0.1:4570/user"
+            ],
+            [
+              "GET",
+              "http://127.0.0.1:4570/settings"
+            ]
+          ],
+          "calls": [
+            [
+              "command",
+              "get"
+            ],
+            [
+              "command",
+              "findElement"
+            ],
+            [
+              "waiting"
+            ],
+            [
+              "waiting"
+            ],
+            [
+              "command",
+              "clickElement"
+            ],
+            [
+              "command",
+              "findElement"
+            ],
+            [
+              "command",
+              "getElementText"
+            ],
+            [
+              "waiting"
+            ]
+          ],
+          "expect": [
+            [],
+            [],
+            [
+              "answer http://127.0.0.1:4570/settings",
+              "settle 1",
+              "fire 2",
+              "answer http://127.0.0.1:4570/user",
+              "settle 3"
+            ],
+            [],
+            [],
+            [
+              "settle 4"
+            ],
+            [],
+            []
+          ],
+          "refusedPage": true
+        },
+        {
+          "name": "an answer that reached the page between a click's place and its input is released before the click",
+          "order": {
+            "events": [
+              {
+                "doc": 1000,
+                "seq": 1,
+                "t": 10,
+                "kind": "answer",
+                "method": "GET",
+                "url": "http://127.0.0.1:4570/settings",
+                "call": 0
+              },
+              {
+                "doc": 1000,
+                "seq": 2,
+                "t": 20,
+                "kind": "timer",
+                "timer": 3,
+                "delay": 150,
+                "made": 0
+              },
+              {
+                "doc": 1000,
+                "seq": 3,
+                "t": 30,
+                "kind": "answer",
+                "method": "GET",
+                "url": "http://127.0.0.1:4570/user",
+                "call": 0
+              },
+              {
+                "doc": 1000,
+                "seq": 4,
+                "t": 40,
+                "kind": "input",
+                "input": "click",
+                "target": "button#continue"
+              }
+            ],
+            "commands": [
+              {
+                "command": "findElement",
+                "pageSeq": {
+                  "doc": 1000,
+                  "seq": 0
+                }
+              },
+              {
+                "command": "clickElement",
+                "pageSeq": {
+                  "doc": 1000,
+                  "seq": 2
+                }
+              },
+              {
+                "command": "findElement",
+                "pageSeq": {
+                  "doc": 1000,
+                  "seq": 4
+                }
+              }
+            ]
+          },
+          "held": [
+            [
+              "GET",
+              "http://127.0.0.1:4570/user"
+            ],
+            [
+              "GET",
+              "http://127.0.0.1:4570/settings"
+            ]
+          ],
+          "calls": [
+            [
+              "command",
+              "findElement"
+            ],
+            [
+              "waiting"
+            ],
+            [
+              "command",
+              "clickElement"
+            ],
+            [
+              "command",
+              "findElement"
+            ]
+          ],
+          "expect": [
+            [],
+            [
+              "answer http://127.0.0.1:4570/settings",
+              "settle 1",
+              "fire 2"
+            ],
+            [
+              "answer http://127.0.0.1:4570/user",
+              "settle 3"
+            ],
+            [
+              "settle 4"
+            ]
+          ]
+        },
+        {
+          "name": "a timer the page already holds is fired between two held answers before a click",
+          "order": {
+            "events": [
+              {
+                "doc": 1000,
+                "seq": 1,
+                "t": 10,
+                "kind": "answer",
+                "method": "GET",
+                "url": "http://127.0.0.1:4570/settings",
+                "call": 0
+              },
+              {
+                "doc": 1000,
+                "seq": 2,
+                "t": 20,
+                "kind": "timer",
+                "timer": 3,
+                "delay": 150,
+                "made": 0
+              },
+              {
+                "doc": 1000,
+                "seq": 3,
+                "t": 30,
+                "kind": "answer",
+                "method": "GET",
+                "url": "http://127.0.0.1:4570/user",
+                "call": 0
+              },
+              {
+                "doc": 1000,
+                "seq": 4,
+                "t": 40,
+                "kind": "input",
+                "input": "click",
+                "target": "button#continue"
+              }
+            ],
+            "commands": [
+              {
+                "command": "findElement",
+                "pageSeq": {
+                  "doc": 1000,
+                  "seq": 0
+                }
+              },
+              {
+                "command": "clickElement",
+                "pageSeq": {
+                  "doc": 1000,
+                  "seq": 0
+                }
+              },
+              {
+                "command": "findElement",
+                "pageSeq": {
+                  "doc": 1000,
+                  "seq": 4
+                }
+              }
+            ]
+          },
+          "held": [
+            [
+              "GET",
+              "http://127.0.0.1:4570/user"
+            ],
+            [
+              "GET",
+              "http://127.0.0.1:4570/settings"
+            ]
+          ],
+          "calls": [
+            [
+              "command",
+              "findElement"
+            ],
+            [
+              "command",
+              "clickElement"
+            ],
+            [
+              "command",
+              "findElement"
+            ]
+          ],
+          "expect": [
+            [],
+            [
+              "answer http://127.0.0.1:4570/settings",
+              "settle 1",
+              "fire 2",
+              "answer http://127.0.0.1:4570/user",
+              "settle 3"
+            ],
+            [
+              "settle 4"
+            ]
+          ]
+        },
+        {
+          "name": "a timer the page does not hold yet stops the early release and is released later, nothing skipped",
+          "order": {
+            "events": [
+              {
+                "doc": 1000,
+                "seq": 1,
+                "t": 10,
+                "kind": "answer",
+                "method": "GET",
+                "url": "http://127.0.0.1:4570/settings",
+                "call": 0
+              },
+              {
+                "doc": 1000,
+                "seq": 2,
+                "t": 20,
+                "kind": "timer",
+                "timer": 3,
+                "delay": 150,
+                "made": 0
+              },
+              {
+                "doc": 1000,
+                "seq": 3,
+                "t": 30,
+                "kind": "answer",
+                "method": "GET",
+                "url": "http://127.0.0.1:4570/user",
+                "call": 0
+              },
+              {
+                "doc": 1000,
+                "seq": 4,
+                "t": 40,
+                "kind": "input",
+                "input": "click",
+                "target": "button#continue"
+              }
+            ],
+            "commands": [
+              {
+                "command": "findElement",
+                "pageSeq": {
+                  "doc": 1000,
+                  "seq": 0
+                }
+              },
+              {
+                "command": "clickElement",
+                "pageSeq": {
+                  "doc": 1000,
+                  "seq": 0
+                }
+              },
+              {
+                "command": "findElement",
+                "pageSeq": {
+                  "doc": 1000,
+                  "seq": 4
+                }
+              }
+            ]
+          },
+          "held": [
+            [
+              "GET",
+              "http://127.0.0.1:4570/user"
+            ],
+            [
+              "GET",
+              "http://127.0.0.1:4570/settings"
+            ]
+          ],
+          "notYetHeld": [
+            2
+          ],
+          "calls": [
+            [
+              "command",
+              "findElement"
+            ],
+            [
+              "command",
+              "clickElement"
+            ],
+            [
+              "command",
+              "findElement"
+            ]
+          ],
+          "expect": [
+            [],
+            [
+              "answer http://127.0.0.1:4570/settings",
+              "settle 1",
+              "fire 2 not held yet"
+            ],
+            [
+              "fire 2",
+              "answer http://127.0.0.1:4570/user",
+              "settle 3",
+              "settle 4"
+            ]
+          ]
+        },
+        {
+          "name": "the early release stops at an answer whose request is not held yet",
+          "order": {
+            "events": [
+              {
+                "doc": 1000,
+                "seq": 1,
+                "t": 10,
+                "kind": "answer",
+                "method": "GET",
+                "url": "http://127.0.0.1:4570/settings",
+                "call": 0
+              },
+              {
+                "doc": 1000,
+                "seq": 2,
+                "t": 20,
+                "kind": "timer",
+                "timer": 3,
+                "delay": 150,
+                "made": 0
+              },
+              {
+                "doc": 1000,
+                "seq": 3,
+                "t": 30,
+                "kind": "answer",
+                "method": "GET",
+                "url": "http://127.0.0.1:4570/user",
+                "call": 0
+              },
+              {
+                "doc": 1000,
+                "seq": 4,
+                "t": 40,
+                "kind": "input",
+                "input": "click",
+                "target": "button#continue"
+              }
+            ],
+            "commands": [
+              {
+                "command": "findElement",
+                "pageSeq": {
+                  "doc": 1000,
+                  "seq": 0
+                }
+              },
+              {
+                "command": "clickElement",
+                "pageSeq": {
+                  "doc": 1000,
+                  "seq": 2
+                }
+              },
+              {
+                "command": "findElement",
+                "pageSeq": {
+                  "doc": 1000,
+                  "seq": 4
+                }
+              }
+            ]
+          },
+          "held": [
+            [
+              "GET",
+              "http://127.0.0.1:4570/settings"
+            ]
+          ],
+          "calls": [
+            [
+              "command",
+              "findElement"
+            ],
+            [
+              "waiting"
+            ],
+            [
+              "command",
+              "clickElement"
+            ],
+            [
+              "command",
+              "findElement"
+            ]
+          ],
+          "expect": [
+            [],
+            [
+              "answer http://127.0.0.1:4570/settings",
+              "settle 1",
+              "fire 2"
+            ],
+            [],
+            [
+              "settle 4"
+            ]
+          ]
+        },
+        {
+          "name": "a wait's polls release only through where the recorded wait returned",
+          "order": {
+            "events": [
+              {
+                "doc": 1000,
+                "seq": 1,
+                "t": 10,
+                "kind": "answer",
+                "method": "GET",
+                "url": "http://127.0.0.1:4570/settings",
+                "call": 0
+              },
+              {
+                "doc": 1000,
+                "seq": 2,
+                "t": 20,
+                "kind": "timer",
+                "timer": 3,
+                "delay": 150,
+                "made": 0
+              },
+              {
+                "doc": 1000,
+                "seq": 3,
+                "t": 30,
+                "kind": "answer",
+                "method": "GET",
+                "url": "http://127.0.0.1:4570/user",
+                "call": 0
+              },
+              {
+                "doc": 1000,
+                "seq": 4,
+                "t": 40,
+                "kind": "input",
+                "input": "click",
+                "target": "button#continue"
+              }
+            ],
+            "commands": [
+              {
+                "command": "findElement",
+                "pageSeq": {
+                  "doc": 1000,
+                  "seq": 0
+                }
+              },
+              {
+                "command": "wait",
+                "pageSeq": {
+                  "doc": 1000,
+                  "seq": 0
+                },
+                "until": {
+                  "doc": 1000,
+                  "seq": 1
+                }
+              },
+              {
+                "command": "clickElement",
+                "pageSeq": {
+                  "doc": 1000,
+                  "seq": 3
+                }
+              },
+              {
+                "command": "findElement",
+                "pageSeq": {
+                  "doc": 1000,
+                  "seq": 4
+                }
+              }
+            ]
+          },
+          "held": [
+            [
+              "GET",
+              "http://127.0.0.1:4570/user"
+            ],
+            [
+              "GET",
+              "http://127.0.0.1:4570/settings"
+            ]
+          ],
+          "calls": [
+            [
+              "command",
+              "findElement"
+            ],
+            [
+              "command",
+              "wait"
+            ],
+            [
+              "waiting"
+            ],
+            [
+              "command",
+              "clickElement"
+            ],
+            [
+              "command",
+              "findElement"
+            ]
+          ],
+          "expect": [
+            [],
+            [],
+            [
+              "answer http://127.0.0.1:4570/settings",
+              "settle 1"
+            ],
+            [
+              "fire 2",
+              "answer http://127.0.0.1:4570/user",
+              "settle 3"
+            ],
+            [
+              "settle 4"
+            ]
+          ]
+        },
+        {
+          "name": "a command is placed after what preceded its place and before what preceded its input",
+          "placed": true,
+          "order": {
+            "events": [
+              {
+                "doc": 1000,
+                "seq": 1,
+                "t": 10,
+                "kind": "answer",
+                "method": "GET",
+                "url": "http://127.0.0.1:4570/settings",
+                "call": 0
+              },
+              {
+                "doc": 1000,
+                "seq": 2,
+                "t": 20,
+                "kind": "timer",
+                "timer": 3,
+                "delay": 150,
+                "made": 0
+              },
+              {
+                "doc": 1000,
+                "seq": 3,
+                "t": 30,
+                "kind": "answer",
+                "method": "GET",
+                "url": "http://127.0.0.1:4570/user",
+                "call": 0
+              },
+              {
+                "doc": 1000,
+                "seq": 4,
+                "t": 40,
+                "kind": "input",
+                "input": "click",
+                "target": "button#continue"
+              }
+            ],
+            "commands": [
+              {
+                "command": "findElement",
+                "pageSeq": {
+                  "doc": 1000,
+                  "seq": 0
+                }
+              },
+              {
+                "command": "clickElement",
+                "pageSeq": {
+                  "doc": 1000,
+                  "seq": 1
+                }
+              },
+              {
+                "command": "findElement",
+                "pageSeq": {
+                  "doc": 1000,
+                  "seq": 4
+                }
+              }
+            ]
+          },
+          "held": [
+            [
+              "GET",
+              "http://127.0.0.1:4570/user"
+            ],
+            [
+              "GET",
+              "http://127.0.0.1:4570/settings"
+            ]
+          ],
+          "calls": [
+            [
+              "command",
+              "findElement"
+            ],
+            [
+              "command",
+              "clickElement"
+            ],
+            [
+              "command",
+              "findElement"
+            ]
+          ],
+          "expect": [
+            [
+              "placed"
+            ],
+            [
+              "answer http://127.0.0.1:4570/settings",
+              "settle 1",
+              "placed",
+              "fire 2",
+              "answer http://127.0.0.1:4570/user",
+              "settle 3"
+            ],
+            [
+              "settle 4",
+              "placed"
+            ]
+          ]
+        }
       ]
     }
   }

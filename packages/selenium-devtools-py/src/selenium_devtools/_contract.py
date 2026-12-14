@@ -14,6 +14,7 @@ SCOPE_SCREENCAST_FRAMES = "screencastFrames"
 SCOPE_ACTION_SNAPSHOTS = "actionSnapshots"
 SCOPE_PAGE_RESOURCES = "pageResources"
 SCOPE_RESOURCE_RE_READS = "resourceReReads"
+SCOPE_ORDER_EVENTS = "orderEvents"
 SCOPE_REPLACE_COMMAND = "replaceCommand"
 
 DATA_SCOPES = frozenset(['actionSnapshots', 'commands', 'config', 'consoleLogs', 'logs', 'metadata', 'mutations', 'networkRequests', 'orderEvents', 'pageResources', 'resourceReReads', 'screencast', 'screencastFrames', 'sources', 'suites'])
@@ -55,3 +56,9 @@ SCREENCAST_POLL_INTERVAL_MS = 200
 PAGE_BODY_MAX_BYTES = 10485760
 PAGE_BODY_TIMEOUT_S = 5.0
 MAX_TRACE_DRAIN_ROUNDS = 16
+
+RECORD_ORDER_GLOBAL = "__wdioRecordOrder"
+REPLAY_ORDER_GLOBAL = "__wdioReplayOrder"
+ORDER_MARK_EXPRESSION = "return window.wdioTraceCollector && window.wdioTraceCollector.orderMark ? window.wdioTraceCollector.orderMark() : null"
+ORDER_REPLAY_EXPRESSION = "return window.wdioTraceCollector && window.wdioTraceCollector.orderReplay ? window.wdioTraceCollector.orderReplay(arguments[0]) : null"
+ORDER_REPLAY_SETTLE_S = 2.0

@@ -14,8 +14,15 @@ export const RECORD_ORDER_GLOBAL = '__wdioRecordOrder'
  * - `frame`: a `requestAnimationFrame` callback ran.
  * - `input`: an input event (click, key, value change, submit) reached the page.
  */
-export type OrderEventKind =
-  'answer' | 'answer-failed' | 'timer' | 'frame' | 'input'
+export const ORDER_EVENT_KINDS = [
+  'answer',
+  'answer-failed',
+  'timer',
+  'frame',
+  'input'
+] as const
+
+export type OrderEventKind = (typeof ORDER_EVENT_KINDS)[number]
 
 /** One event a page saw, numbered in the order it saw them. */
 export interface OrderEvent {
@@ -80,6 +87,63 @@ export function isPageSeq(value: unknown): value is PageSeq {
   )
 }
 
+const ORDER_EVENT_KIND_SET: ReadonlySet<string> = new Set(ORDER_EVENT_KINDS)
+
+type JsonTypeOf<V> = V extends string[]
+  ? 'string[]'
+  : V extends string
+    ? 'string'
+    : V extends number
+      ? 'number'
+      : V extends boolean
+        ? 'boolean'
+        : never
+
+/** Every optional `OrderEvent` field and the `typeof` it must have: a new field fails typecheck until it is listed here. */
+const OPTIONAL_FIELD_TYPES: {
+  [
+    K in keyof OrderEvent as object extends Pick<OrderEvent, K> ? K : never
+  ]-?: JsonTypeOf<NonNullable<OrderEvent[K]>>
+} = {
+  method: 'string',
+  url: 'string',
+  call: 'number',
+  timer: 'number',
+  delay: 'number',
+  repeat: 'boolean',
+  made: 'number',
+  input: 'string',
+  target: 'string',
+  dom: 'string',
+  effects: 'string[]'
+}
+
+/** Whether a field read back from a trace has the type `OPTIONAL_FIELD_TYPES` names for it. */
+function hasFieldType(value: unknown, type: string): boolean {
+  return type === 'string[]'
+    ? Array.isArray(value) && value.every((item) => typeof item === 'string')
+    : typeof value === type
+}
+
+/** Whether a value read back from a trace is an `OrderEvent`: a trace zip is untrusted input, so each line is checked, not cast. */
+export function isOrderEvent(value: unknown): value is OrderEvent {
+  const candidate = value as Record<string, unknown> | null
+  return (
+    typeof candidate === 'object' &&
+    candidate !== null &&
+    Number.isFinite(candidate.doc) &&
+    Number.isInteger(candidate.seq) &&
+    (candidate.seq as number) >= 1 &&
+    Number.isFinite(candidate.t) &&
+    typeof candidate.kind === 'string' &&
+    ORDER_EVENT_KIND_SET.has(candidate.kind) &&
+    Object.entries(OPTIONAL_FIELD_TYPES).every(
+      ([field, type]) =>
+        candidate[field] === undefined || hasFieldType(candidate[field], type)
+    )
+  )
+}
+
 /** When an event happened on the epoch: its document's start plus its page-clock time. On the browser's machine clock,
  *  as page timestamps are, so it slices alongside mutations rather than with runner-clock commands on a skewed grid. */
 export function orderEventTime(event: Pick<OrderEvent, 'doc' | 't'>): number {
@@ -90,6 +154,9 @@ export function orderEventTime(event: Pick<OrderEvent, 'doc' | 't'>): number {
 export interface OrderedCommand {
   command: string
   pageSeq: PageSeq
+  /** Where the page was when a command that waited on it returned (`CommandLog.pageSeqEnd`): what the replay releases
+   *  while it waits ends there, rather than at the next command's place. */
+  until?: PageSeq
 }
 
 /** What an ordered replay follows: the events the preserved test's pages saw and its commands, in recorded order. */
@@ -101,15 +168,18 @@ export interface ReplayOrder {
 /** How long a replayed event's handlers may keep reading bodies before the page reports it unsettled. */
 export const ORDER_REPLAY_SETTLE_MS = 2000
 
-/** Whether a run recorded an order a replay can follow: page events, and at least one command placed among them.
+/** Whether a run recorded an order a replay can follow: page events, and at least one command placed among them (a
+ *  null place is none, as the backend's `replayOrder` reads it).
  *  Without a placed command, a replay would hold every recorded request with no turn to release it on. */
 export function replaysInOrder(run: {
   orderEvents?: readonly OrderEvent[]
-  commands: readonly { pageSeq?: PageSeq }[]
+  commands: readonly { pageSeq?: PageSeq | null }[]
 }): boolean {
   return (
     (run.orderEvents?.length ?? 0) > 0 &&
-    run.commands.some((command) => command.pageSeq !== undefined)
+    run.commands.some(
+      (command) => command.pageSeq !== undefined && command.pageSeq !== null
+    )
   )
 }
 
@@ -137,6 +207,9 @@ export interface OrderReplayStep {
   nth?: number
   /** The replay's own document the step is for (its `doc` as the page reports it); a page in another does nothing. */
   doc?: number
+  /** How long the page waits to see the event, in ms; its own bound when absent. A check for an event that may never
+   *  come (an input a pointer move did not cause) passes a short one. */
+  within?: number
 }
 
 /** The page's report of a step: whether it saw the event, whether it settled within its bound, and which document it

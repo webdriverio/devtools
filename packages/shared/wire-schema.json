@@ -335,6 +335,9 @@
         "pageSeq": {
           "$ref": "#/$defs/PageSeq"
         },
+        "pageSeqEnd": {
+          "$ref": "#/$defs/PageSeq"
+        },
         "callSource": {
           "type": "string"
         },
@@ -769,6 +772,9 @@
           "type": "string"
         },
         "pageSeq": {
+          "$ref": "#/$defs/PageSeq"
+        },
+        "until": {
           "$ref": "#/$defs/PageSeq"
         }
       },

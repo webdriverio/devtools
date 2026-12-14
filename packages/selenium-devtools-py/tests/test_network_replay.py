@@ -15,13 +15,13 @@ ENV = {ENV_REPLAY_FROM: "tests/test_a.py::test_one", ENV_REUSE_HOST: "localhost"
 class FetchTest(unittest.TestCase):
     def test_asks_nothing_outside_a_replayed_rerun(self):
         opener = mock.Mock()
-        self.assertIsNone(network_replay.fetch_replay_responses({}, opener))
+        self.assertIsNone(network_replay.fetch_replay_recording({}, opener))
         opener.assert_not_called()
 
     def test_reads_the_preserved_tests_responses_from_the_backend(self):
         opener = mock.MagicMock()
         opener.return_value.__enter__.return_value = io.BytesIO(json.dumps({"responses": [RESPONSE]}).encode())
-        self.assertEqual(network_replay.fetch_replay_responses(ENV, opener), [RESPONSE])
+        self.assertEqual(network_replay.fetch_replay_recording(ENV, opener), {"responses": [RESPONSE]})
         self.assertEqual(
             opener.call_args.args[0],
             "http://localhost:3000/api/baseline/tests%2Ftest_a.py%3A%3Atest_one/responses",
@@ -29,7 +29,7 @@ class FetchTest(unittest.TestCase):
 
     def test_lets_the_run_reach_the_server_when_the_backend_cannot_answer(self):
         opener = mock.Mock(side_effect=OSError("refused"))
-        self.assertIsNone(network_replay.fetch_replay_responses(ENV, opener))
+        self.assertIsNone(network_replay.fetch_replay_recording(ENV, opener))
 
 
 class ArmAndAnswerTest(unittest.TestCase):
@@ -44,8 +44,8 @@ class ArmAndAnswerTest(unittest.TestCase):
 
     def arm(self, responses=(RESPONSE,), test_running=False, stats=None, network=None, browser="chrome"):
         driver = mock.Mock(network=network or self.network, caps={"browserName": browser, "browserVersion": "149.0"})
-        found = None if responses is None else list(responses)
-        with mock.patch.object(network_replay, "fetch_replay_responses", return_value=found):
+        found = None if responses is None else {"responses": list(responses)}
+        with mock.patch.object(network_replay, "fetch_replay_recording", return_value=found):
             return network_replay.arm(driver, self.stats if stats is None else stats, test_running=test_running)
 
     @staticmethod

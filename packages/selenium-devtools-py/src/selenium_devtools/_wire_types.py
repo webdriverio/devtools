@@ -80,6 +80,7 @@ class CommandLog(_CommandLogRequired, total=False):
     startTime: float
     sequence: float
     pageSeq: PageSeq
+    pageSeqEnd: PageSeq
     callSource: str
     screenshot: str
     testUid: str
@@ -234,9 +235,13 @@ class OrderEvent(_OrderEventRequired, total=False):
     effects: List[str]
 
 
-class OrderedCommand(TypedDict):
+class _OrderedCommandRequired(TypedDict):
     command: str
     pageSeq: PageSeq
+
+
+class OrderedCommand(_OrderedCommandRequired, total=False):
+    until: PageSeq
 
 
 class PageResource(TypedDict):

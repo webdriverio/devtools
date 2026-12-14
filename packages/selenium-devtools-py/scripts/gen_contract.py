@@ -52,7 +52,17 @@ REQUIRED_DATA_SCOPES = {
     # whose network rows the backend's trace writer drops.
     "SCOPE_PAGE_RESOURCES": "pageResources",
     "SCOPE_RESOURCE_RE_READS": "resourceReReads",
+    # The page events a `record_order` run's collector numbered, kept with a preserved attempt for ordered replay.
+    "SCOPE_ORDER_EVENTS": "orderEvents",
 }
+
+# Ordered recording and replay: the page globals, the page calls and the settle bound, held equal to shared's.
+ORDER_STRING_CONSTANTS = (
+    "RECORD_ORDER_GLOBAL",
+    "REPLAY_ORDER_GLOBAL",
+    "ORDER_MARK_EXPRESSION",
+    "ORDER_REPLAY_EXPRESSION",
+)
 
 
 def _repo_root() -> Path:
@@ -353,6 +363,20 @@ def _wire_types(schema_path: Path) -> str:
     return _TypedDictWriter(json.loads(schema_path.read_text())["$defs"]).render()
 
 
+def _order_constants(order_ts: str) -> dict[str, str]:
+    found: dict[str, str] = {}
+    for name in ORDER_STRING_CONSTANTS:
+        m = re.search(rf"export const {name} =\s*'([^']*)'", order_ts)
+        if not m:
+            raise SystemExit(f"could not find `{name}` in shared/order-events.ts")
+        found[name] = m.group(1)
+    settle = re.search(r"export const ORDER_REPLAY_SETTLE_MS = ([0-9_]+)", order_ts)
+    if not settle:
+        raise SystemExit("could not find `ORDER_REPLAY_SETTLE_MS` in shared/order-events.ts")
+    found["ORDER_REPLAY_SETTLE_S"] = str(int(settle.group(1).replace("_", "")) / 1000)
+    return found
+
+
 def main() -> int:
     root = _repo_root()
     shared = root / "packages" / "shared"
@@ -397,6 +421,7 @@ def main() -> int:
     runner_cwd_env = _runner_cwd_env(runner_ts)
     reuse_env = _reuse_env(runner_ts)
     action_commands = _action_commands(shared / "wire-schema.json")
+    order = _order_constants((shared / "src" / "order-events.ts").read_text())
 
     # Drift-guard.
     missing = [v for v in REQUIRED_DATA_SCOPES.values() if v not in data_keys]
@@ -510,6 +535,9 @@ def main() -> int:
         f"PAGE_BODY_MAX_BYTES = {page_bodies['PAGE_BODY_MAX_BYTES']}",
         f"PAGE_BODY_TIMEOUT_S = {page_bodies['PAGE_BODY_TIMEOUT_MS'] / 1000}",
         f"MAX_TRACE_DRAIN_ROUNDS = {int(drain_rounds.group(1).replace('_', ''))}",
+        "",
+        *(f"{name} = {json.dumps(order[name])}" for name in ORDER_STRING_CONSTANTS),
+        f"ORDER_REPLAY_SETTLE_S = {order['ORDER_REPLAY_SETTLE_S']}",
         "",
     ]
     pkg = shared.parent / "selenium-devtools-py" / "src" / "selenium_devtools"
