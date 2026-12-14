@@ -105,7 +105,7 @@ These become filterable resource attributes on every span. Give each project its
 
 ## Stable attributes
 
-These names, carriers and value shapes are the 1.0 contract. A root span is named after the test's title, a group span after the group's title, and an action span after the command's title (its command name when it has none). The service name defaults to `devtools-tests`; `OTEL_SERVICE_NAME` overrides it. The span events are `console` and `http.request.failed`, plus `exception` (with `exception.message`) on a failed action span and on the root span for a request the browser gave up on.
+These names, carriers and value shapes are the stable contract. A root span is named after the test's title, a group span after the group's title, and an action span after the command's title (its command name when it has none). The service name defaults to `devtools-tests`; `OTEL_SERVICE_NAME` overrides it. The span events are `console` and `http.request.failed` on the root span, and `exception` (with `exception.message`) on a failed action span.
 
 | Key | Carrier | Type | When present |
 |---|---|---|---|
@@ -126,6 +126,8 @@ These names, carriers and value shapes are the 1.0 contract. A root span is name
 | `devtools.console.type`, `devtools.console.message` | `console` event | string | With `--trace-zips` and `--console-messages`, for warn and error lines |
 | `url.path`, `http.request.method` | `http.request.failed` event | string | With `--trace-zips`, for status 0 or 400+ |
 | `http.response.status_code` | `http.request.failed` event | number | As `url.path`, when the status is not 0 |
+| `error.type` | `http.request.failed` event | string | As `url.path`, when the browser gave a failure reason, such as `net::ERR_ABORTED` |
+| `exception.message` | `exception` event | string | On a failed action span, with `--trace-zips` |
 
 **Durations.** `devtools.duration_ms` is the framework-reported test duration on the final attempt: the manifest's `durationMs`, else its `endTime` minus `startTime`, else the attempt record's `endTime` minus `startTime`, else (with `--trace-zips`) the first action or group start to the last action or group end. An earlier attempt uses its own record's `endTime` minus `startTime`. The root span's start and end come from the same times, but under `--trace-zips` the root also covers the zip's actions, so the span's duration can differ from the attribute. A manifest that gives `durationMs` without a start or end has the attribute but no timing of its own for the root, which is zero-width at the manifest file's mtime unless `--trace-zips` gives it one. `devtools.time_source` says where the duration came from: `manifest`, `trace` or `manifest-file`.
 
@@ -155,8 +157,7 @@ With `--trace-zips`, the root span also carries these span events, each kind cap
 | Event | Attributes |
 |---|---|
 | `console` (`warn` and `error` lines, with `--console-messages`) | `devtools.console.type`, `devtools.console.message` |
-| `http.request.failed` (status 0 or 400+, or a request the browser gave up on whatever status it was answered with) | `url.path` (the pathname only, no origin, query or fragment), `http.request.method`, `http.response.status_code` (omitted when the status is 0, no response) |
-| `exception` (a request the browser gave up on) | `exception.message`, the browser's reason (such as `net::ERR_ABORTED`) |
+| `http.request.failed` (status 0 or 400+, or a request the browser gave up on whatever status it was answered with) | `url.path` (the pathname only, no origin, query or fragment), `http.request.method`, `http.response.status_code` (omitted when the status is 0, no response), `error.type` (the browser's reason, such as `net::ERR_ABORTED`, when it gave one) |
 
 What is exported is not redacted. By default and without any flag, a failed root's status description carries the test's error message, from the manifest's `error` or the final attempt record's. A failed action's message is added only with `--trace-zips`, as is each action span: its name is the action's title (its command name when it has none), and it carries `devtools.action.selector` and `devtools.action.key`, which hold the selector the command ran on. A title or selector can hold what the command was called with, such as a navigated URL. Failed requests' URL paths and the `devtools.failed_action` key are also `--trace-zips` output, and console text needs `--console-messages` on top of it.
 

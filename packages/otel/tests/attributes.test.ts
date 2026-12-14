@@ -28,9 +28,10 @@ describe('incubating semantic-convention copies', () => {
   })
 
   // Stable, not incubating: the incubating entry does not export it.
-  it('matches the installed http.response.status_code', () => {
+  it('matches the installed http.response.status_code and error.type', () => {
     expect(attr.ATTR_HTTP_RESPONSE_STATUS_CODE).toBe(
       semconv.ATTR_HTTP_RESPONSE_STATUS_CODE
     )
+    expect(attr.ATTR_ERROR_TYPE).toBe(semconv.ATTR_ERROR_TYPE)
   })
 })

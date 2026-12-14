@@ -553,14 +553,14 @@ describe('pushRun span tree', () => {
     )
     expect(failed).toHaveLength(1)
     expect(failed[0].attributes).toMatchObject({
-      [attr.ATTR_HTTP_RESPONSE_STATUS_CODE]: 200
+      [attr.ATTR_HTTP_RESPONSE_STATUS_CODE]: 200,
+      [attr.ATTR_ERROR_TYPE]: 'net::ERR_ABORTED'
     })
-    const exceptions = byName(spans, 'logs in').events.filter(
-      (event) => event.name === 'exception'
-    )
-    expect(exceptions.map((event) => event.attributes)).toEqual([
-      { 'exception.message': 'net::ERR_ABORTED' }
-    ])
+    expect(
+      byName(spans, 'logs in').events.filter(
+        (event) => event.name === 'exception'
+      )
+    ).toEqual([])
   })
 
   it('pushes a transport failure but not a request still in flight when the trace was written', async () => {
@@ -591,15 +591,14 @@ describe('pushRun span tree', () => {
     expect(failed[0].attributes).not.toHaveProperty(
       attr.ATTR_HTTP_RESPONSE_STATUS_CODE
     )
+    expect(failed[0].attributes).toMatchObject({
+      [attr.ATTR_ERROR_TYPE]: 'net::ERR_NAME_NOT_RESOLVED'
+    })
     expect(
       byName(spans, 'logs in').events.filter(
         (event) => event.name === 'exception'
       )
-    ).toEqual([
-      expect.objectContaining({
-        attributes: { 'exception.message': 'net::ERR_NAME_NOT_RESOLVED' }
-      })
-    ])
+    ).toEqual([])
   })
 
   it('pushes a request as failed exactly when its status is 0 or at least 400', async () => {

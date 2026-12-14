@@ -172,16 +172,11 @@ function addTestEvents(
           [attr.ATTR_HTTP_METHOD]: request.method,
           ...(request.status
             ? { [attr.ATTR_HTTP_RESPONSE_STATUS_CODE]: request.status }
-            : {})
+            : {}),
+          ...(request.error ? { [attr.ATTR_ERROR_TYPE]: request.error } : {})
         },
         new Date(request.startTime)
       )
-      if (request.error) {
-        span.recordException(
-          { message: request.error },
-          new Date(request.startTime)
-        )
-      }
     })
 }
 
