@@ -139,6 +139,20 @@ describe('OrderedReplay checking the page against the recording', () => {
     ])
   })
 
+  it('reads a request whose query changed this run as the recorded one, as the replay matched it by its path', async () => {
+    const { replay, divergences: reports } = await replayWith(
+      fakePage({
+        ...FAITHFUL,
+        [USER]: {
+          dom: 'empty',
+          effects: [`request GET ${USER}?t=new`, `request GET ${SETTINGS}`]
+        }
+      })
+    )
+    expect(reports).toEqual([])
+    expect(replay.divergence).toBeUndefined()
+  })
+
   it('reports the page before a command looking different, once, and stops checking', async () => {
     const { replay, divergences: reports } = await replayWith(
       fakePage(FAITHFUL, 'Hello undefined')

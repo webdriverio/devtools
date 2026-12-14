@@ -13,7 +13,8 @@ import {
   REPLAY_ORDER_GLOBAL,
   isReplayDivergence,
   orderDomHash,
-  checksPages
+  checksPages,
+  sameOrderEffect
 } from '../src/order-events.js'
 
 describe('orderRecordingPrelude', () => {
@@ -193,5 +194,33 @@ describe('checksPages', () => {
     expect(
       checksPages({ orderEvents: [{ ...event, dom: 'a:1' }], commands: [] })
     ).toBe(false)
+  })
+})
+
+describe('sameOrderEffect', () => {
+  it('takes a request whose query changed for the recorded one to its method and path, and nothing else', () => {
+    expect(sameOrderEffect('timer 100 ms', 'timer 100 ms')).toBe(true)
+    expect(
+      sameOrderEffect(
+        'request GET https://a.test/poll?t=1',
+        'request GET https://a.test/poll?t=2'
+      )
+    ).toBe(true)
+    expect(
+      sameOrderEffect(
+        'request GET https://a.test/poll',
+        'request GET https://a.test/other'
+      )
+    ).toBe(false)
+    expect(
+      sameOrderEffect(
+        'request GET https://a.test/poll',
+        'request POST https://a.test/poll'
+      )
+    ).toBe(false)
+    expect(sameOrderEffect('timer 100 ms', 'timer 200 ms')).toBe(false)
+    expect(sameOrderEffect('request GET https://a.test/poll', undefined)).toBe(
+      false
+    )
   })
 })

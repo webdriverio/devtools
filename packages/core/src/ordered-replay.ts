@@ -3,6 +3,7 @@ import {
   isInputDispatchingCommand,
   ORDER_REPLAY_SETTLE_MS,
   orderReplayPreload,
+  sameOrderEffect,
   type OrderEvent,
   type OrderReplayResult,
   type OrderReplayStep,
@@ -645,7 +646,7 @@ export class OrderedReplay {
     const replayed = result.effects
     const at = Math.max(recorded.length, replayed.length)
     for (let i = 0; i < at; i++) {
-      if (recorded[i] !== replayed[i]) {
+      if (!sameOrderEffect(recorded[i], replayed[i])) {
         this.#diverge({
           check: 'effects',
           message: `${after[0].toUpperCase()}${after.slice(1)}, the recording's page ${didWhat(recorded[i])} where the replay's page ${didWhat(replayed[i])} (before ${before})`

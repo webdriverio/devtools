@@ -1,4 +1,5 @@
 import { FNV1A_OFFSET, fnv1aStep } from './fnv1a.js'
+import { replayPathKey } from './replay-guard.js'
 
 /**
  * Ordered recording (`recordOrder`): the order in which a page saw the events that move it forward, and where each test
@@ -53,6 +54,28 @@ export interface OrderEvent {
   /** What the page did since the event before it in its document (`OrderEffect` descriptions, in order): the requests
    *  it made and the timers and frames it asked for or cleared. Absent when it did none of those. */
   effects?: string[]
+}
+
+/** A request effect as the page records it: `request METHOD url`. */
+const REQUEST_EFFECT = /^request (\S+) (.+)$/
+
+/** Whether the replay's page did what the recording's did at one place in its effects: the same effect, or a request
+ *  to the same method and path whose query changed this run (a cache buster, a session id), as the replay matched that
+ *  request to the recorded call by its path. */
+export function sameOrderEffect(
+  recorded: string | undefined,
+  replayed: string | undefined
+): boolean {
+  if (recorded === replayed) {
+    return true
+  }
+  const was = recorded === undefined ? null : REQUEST_EFFECT.exec(recorded)
+  const now = replayed === undefined ? null : REQUEST_EFFECT.exec(replayed)
+  return Boolean(
+    was &&
+    now &&
+    replayPathKey(was[1], was[2]) === replayPathKey(now[1], now[2])
+  )
 }
 
 /** Effects kept per event: a page busier than this between two events is compared on the first ones and their count. */
