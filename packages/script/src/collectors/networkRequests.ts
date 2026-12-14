@@ -46,10 +46,10 @@ export class NetworkRequestCollector implements Collector<NetworkRequest> {
     XMLHttpRequest,
     OrderedCall & { method: string }
   >()
-  /** Each XHR's method and URL as last opened, which the replay guard checks at send, whether captured or not. */
+  /** Each XHR's method, URL and mode as last opened, which the replay guard checks at send, whether captured or not. */
   readonly #xhrTargets = new WeakMap<
     XMLHttpRequest,
-    { method: string; url: string }
+    { method: string; url: string; async: boolean }
   >()
   /** XHRs already watched for DONE, so reusing one adds no second listener. */
   readonly #xhrWatched = new WeakSet<XMLHttpRequest>()
@@ -364,7 +364,11 @@ export class NetworkRequestCollector implements Collector<NetworkRequest> {
     ) {
       const urlString = typeof url === 'string' ? url : url.href
       reopenXhr(this)
-      self.#xhrTargets.set(this, { method, url: urlString })
+      self.#xhrTargets.set(this, {
+        method,
+        url: urlString,
+        async: async ?? true
+      })
       self.#watchXhrDone(this)
       if (!shouldIgnoreRequest(urlString)) {
         self.#pendingXHRRequests.set(this, {
@@ -427,7 +431,7 @@ export class NetworkRequestCollector implements Collector<NetworkRequest> {
     ) {
       const target = self.#xhrTargets.get(this)
       if (target && self.#guard.refuses(target.method, target.url)) {
-        failXhr(this)
+        failXhr(this, target.async, target.url)
         return
       }
       const requestData = self.#pendingXHRRequests.get(this)

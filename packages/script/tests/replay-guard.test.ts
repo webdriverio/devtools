@@ -99,4 +99,20 @@ describe('the page guard in a replay', () => {
       'GET https://api.test/.well-known/openid-configuration'
     ])
   })
+
+  it('fails a refused synchronous XHR within send(), as a browser does', () => {
+    guarded(['GET https://api.test/user'])
+    const xhr = new XMLHttpRequest()
+    const seen: string[] = []
+    xhr.addEventListener('error', () => seen.push('error'))
+    xhr.open('POST', 'https://api.test/user', false)
+    expect(() => xhr.send('{}')).toThrow(
+      expect.objectContaining({ name: 'NetworkError' })
+    )
+    expect([xhr.readyState, xhr.status]).toEqual([4, 0])
+    expect(seen).toEqual([])
+    expect(collector.takeReplayBlocked()).toEqual([
+      'POST https://api.test/user'
+    ])
+  })
 })

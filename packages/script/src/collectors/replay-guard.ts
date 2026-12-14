@@ -58,16 +58,33 @@ export class PageReplayGuard {
 /** Each refused XHR's pending failure, so reopening the object cancels it. */
 const failing = new WeakMap<XMLHttpRequest, object>()
 
-/** Ends a refused XHR as a network failure does: no request is sent, and the page sees status 0 and an `error`. */
-export function failXhr(xhr: XMLHttpRequest): void {
+/** A refused XHR's state once it failed, as a network failure leaves it: done, with status 0. */
+function markFailed(xhr: XMLHttpRequest): void {
+  Object.defineProperty(xhr, 'readyState', { configurable: true, value: 4 })
+  Object.defineProperty(xhr, 'status', { configurable: true, value: 0 })
+}
+
+/** Ends a refused XHR as a network failure does: no request is sent. An asynchronous one later reads status 0 and
+ *  fires `error`; a synchronous one is done when `send()` throws a `NetworkError`, as a browser's does. */
+export function failXhr(
+  xhr: XMLHttpRequest,
+  async: boolean,
+  url: string
+): void {
+  if (!async) {
+    markFailed(xhr)
+    throw new DOMException(
+      `Failed to execute 'send' on 'XMLHttpRequest': Failed to load '${url}'.`,
+      'NetworkError'
+    )
+  }
   const failure = {}
   failing.set(xhr, failure)
   ownSetTimeout(() => {
     if (failing.get(xhr) !== failure) {
       return
     }
-    Object.defineProperty(xhr, 'readyState', { configurable: true, value: 4 })
-    Object.defineProperty(xhr, 'status', { configurable: true, value: 0 })
+    markFailed(xhr)
     xhr.dispatchEvent(new Event('readystatechange'))
     xhr.dispatchEvent(new ProgressEvent('error'))
     xhr.dispatchEvent(new ProgressEvent('loadend'))
