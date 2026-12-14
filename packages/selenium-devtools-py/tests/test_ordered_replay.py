@@ -352,6 +352,49 @@ class HoldAtTheInterceptTest(unittest.TestCase):
 
 
 
+class OpenCallTest(unittest.TestCase):
+    """A call the recorded run never got an answer to stays open in an ordered replay, then is failed when the run stops."""
+
+    POLL = "https://site.test/socket.io/?t=1"
+
+    def setUp(self):
+        process = mock.patch.object(network_replay, "_process", network_replay._ProcessReplay())
+        process.start()
+        self.addCleanup(process.stop)
+        self.sent = []
+        self.network = mock.Mock()
+        self.network._conn.execute.side_effect = lambda cmd: self.sent.append(next(cmd)) or {"intercept": "i1"}
+        self.driver = mock.Mock(network=self.network, caps={"browserName": "chrome"})
+        run_script = mock.Mock(side_effect=lambda script, step: {"seen": step["step"] != "expect", "settled": True, "doc": 1000})
+        self.stats = {}
+        requests = [{"method": "GET", "url": URL, "call": True}, {"method": "GET", "url": self.POLL, "call": True, "unanswered": True}]
+        recording = {"responses": [RESPONSE], "requests": requests, "order": ORDER}
+        with mock.patch.object(network_replay, "fetch_replay_recording", return_value=recording):
+            self.ordered = network_replay.prepare_pages(self.driver, run_script)
+            network_replay.arm(self.driver, self.stats, test_running=True, ordered=self.ordered)
+        network_replay.handle_request_sent(
+            self.stats,
+            {"isBlocked": True, "intercepts": ["i1"], "request": {"request": "poll", "method": "GET", "url": self.POLL}},
+        )
+
+    def methods(self):
+        return [sent["method"] for sent in self.sent]
+
+    def test_stays_open_through_the_test_and_its_turns(self):
+        self.ordered.before_command("clickElement")
+        self.assertNotIn("poll", [sent["params"].get("request") for sent in self.sent if "params" in sent])
+
+    def test_stays_open_at_the_test_end_so_the_page_retrying_is_not_counted_there(self):
+        network_replay.end_test(self.driver)
+        self.assertNotIn("network.failRequest", self.methods())
+
+    def test_is_failed_once_when_the_run_stops(self):
+        network_replay.stop()
+        self.assertEqual(self.sent[-1], {"method": "network.failRequest", "params": {"request": "poll"}})
+        network_replay.stop()
+        self.assertEqual(self.methods().count("network.failRequest"), 1)
+
+
 class PrepareIsolatedTest(unittest.TestCase):
     def test_an_order_the_replay_cannot_read_leaves_the_responses_served(self):
         from selenium_devtools import instrumentation

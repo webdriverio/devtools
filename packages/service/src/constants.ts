@@ -120,12 +120,7 @@ export const INTERNAL_COMMANDS = [
   // Fired by the service itself; keep out of the user-facing Actions list.
   'scriptAddPreloadScript',
   'getPuppeteer',
-  'takeScreenshot',
-  // A replay's answers to held requests, and page bodies read back for the trace.
-  'networkProvideResponse',
-  'networkContinueRequest',
-  'networkFailRequest',
-  'networkGetData'
+  'takeScreenshot'
 ]
 
 export const CONTEXT_CHANGE_COMMANDS = [

@@ -142,7 +142,9 @@ def _held_or_now(
     if match["kind"] == "unrecorded":
         replay["responder"].reached_server(blocked["method"], blocked["url"])
     if match.get("unanswered"):
-        # The recorded run never got an answer to it, so it stays open, as it did then.
+        # The recorded run never got an answer to it, so it stays open, as it did then, until the run stops.
+        with _process.lock:
+            _process.open.append(lambda: _fail(replay, blocked))
         return None
     response = match.get("response")
     # The scheduler knows each call by the recorded URL it stands for, as the recording numbered it.
@@ -221,6 +223,9 @@ class _ProcessReplay:
         self.guards: List[Tuple[_DriverOrderPage, Any]] = []
         # The requests the replay kept from the server: refused in the page, or failed at the intercept (METHOD url).
         self.blocked = BlockedRequests()
+        # Calls left open as the recorded run left them, failed when the run stops so none outlives it in a kept
+        # session; not at a test's end, where the page's retry would count as blocked. As core ``NetworkReplaySession``.
+        self.open: List[Callable[[], None]] = []
 
     def recording(self) -> Optional[Dict[str, Any]]:
         with self.lock:
@@ -353,14 +358,17 @@ def take_report() -> Optional[ReplayReport]:
 
 
 def stop() -> None:
-    """At the run's end: the ordered replay reports what it released and removes its preloads, the guards' preloads go,
-    and what the replay blocked is noted."""
+    """At the run's end: the ordered replay reports what it released and removes its preloads, the calls left open are
+    failed, the guards' preloads go, and what the replay blocked is noted."""
     with _process.lock:
         ordered, _process.ordered = _process.ordered, None
         guards, _process.guards = _process.guards, []
         blocked = _process.blocked.all()
+        open_calls, _process.open = _process.open, []
     if ordered is not None:
         ordered.stop()
+    for release in open_calls:
+        release()
     for page, script_id in guards:
         try:
             page.remove_preload_script(script_id)

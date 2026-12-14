@@ -22,6 +22,7 @@ import { fetchReplayRecording } from '../src/replay-recording.js'
 import { seleniumInterceptTransport } from '../src/network-replay-selenium.js'
 
 const URL_USER = 'https://site.test/api/user'
+const URL_POLL = 'https://site.test/socket.io/?t=1'
 const response = (
   occurrence: number,
   body: string,
@@ -445,19 +446,81 @@ describe('armNetworkReplay', () => {
     expect(blocked).toEqual([`GET ${URL_USER}`])
   })
 
-  it('leaves a call the recorded run never got an answer to open, neither answered, failed nor let through', async () => {
+  it('leaves a call the recorded run never got an answer to open through the test, then fails it when released', async () => {
     const { transport, block } = fakeTransport()
     const responder = new ReplayResponder(
       [],
       [{ method: 'GET', url: URL_USER, call: true, unanswered: true }]
     )
     responder.startTest()
-    await armNetworkReplay(transport, responder, log)
+    const open: (() => Promise<void>)[] = []
+    await armNetworkReplay(
+      transport,
+      responder,
+      log,
+      true,
+      undefined,
+      undefined,
+      undefined,
+      (release) => open.push(release)
+    )
     block('r1')
     expect(transport.provideResponse).not.toHaveBeenCalled()
     expect(transport.continueRequest).not.toHaveBeenCalled()
     expect(transport.failRequest).not.toHaveBeenCalled()
     expect(responder.takeCounts()).toEqual({ served: 0, unserved: [] })
+    await Promise.all(open.map((release) => release()))
+    expect(transport.failRequest).toHaveBeenCalledWith('r1')
+  })
+
+  it('in an ordered replay, keeps a call left open out of the turns, so releasing what is held does not answer it', async () => {
+    const { transport, block } = fakeTransport()
+    const responder = new ReplayResponder(
+      [response(0, 'ada')],
+      [
+        { method: 'GET', url: URL_USER, call: true },
+        { method: 'GET', url: URL_POLL, call: true, unanswered: true }
+      ]
+    )
+    responder.startTest()
+    const ordered = new OrderedReplay(
+      {
+        events: [
+          {
+            doc: 1,
+            seq: 1,
+            t: 1,
+            kind: 'answer',
+            method: 'GET',
+            url: URL_USER,
+            call: 0
+          }
+        ],
+        commands: [{ command: 'getText', pageSeq: { doc: 1, seq: 1 } }]
+      },
+      log
+    )
+    await ordered.armPage({
+      step: async () => ({ seen: true, settled: true, doc: 7 }),
+      addPreloadScript: async () => 'p',
+      removePreloadScript: async () => undefined
+    })
+    const open: (() => Promise<void>)[] = []
+    await armNetworkReplay(
+      transport,
+      responder,
+      log,
+      true,
+      undefined,
+      ordered,
+      undefined,
+      (release) => open.push(release)
+    )
+    block('r-poll', URL_POLL)
+    await ordered.releaseHeld()
+    expect(transport.provideResponse).not.toHaveBeenCalled()
+    expect(transport.continueRequest).not.toHaveBeenCalled()
+    expect(open).toHaveLength(1)
   })
 
   it('answers a request whose query changes each run with the recorded call to its path', async () => {

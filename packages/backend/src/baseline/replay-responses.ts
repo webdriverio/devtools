@@ -6,6 +6,7 @@ import {
   type RecordedRequest,
   type ReplayResponse
 } from '@wdio/devtools-shared'
+import { headerValue } from '@wdio/devtools-trace/content-type'
 
 /** The body is served decoded and whole, and over no proxy, so these would describe a different payload. */
 const UNSERVABLE_HEADERS = new Set([
@@ -62,9 +63,7 @@ function servedBody(row: DriverRow): string | undefined {
   if (row.responseBody !== undefined) {
     return row.responseBody
   }
-  const length = Object.entries(row.responseHeaders ?? {}).find(
-    ([name]) => name.toLowerCase() === 'content-length'
-  )?.[1]
+  const length = headerValue(row.responseHeaders, 'content-length')
   return NO_CONTENT_STATUSES.has(row.status ?? 0) || length?.trim() === '0'
     ? ''
     : undefined
@@ -130,14 +129,17 @@ export function replayRequests(
     .filter(isDriverRow)
     .filter((row) => SERVABLE_SCHEMES.has(schemeOf(row.url) ?? ''))
     .sort((a, b) => a.wallTime - b.wallTime)
-    .map((row) => ({
-      method: row.method,
-      url: row.url,
-      ...(row.wallTime < from ? { beforeTest: true as const } : {}),
-      ...(loadsPage(row) ? { pageLoad: true as const } : {}),
-      ...(row.destination === '' ? { call: true as const } : {}),
-      ...(row.destination === '' && !row.status && !row.error
-        ? { unanswered: true as const }
-        : {})
-    }))
+    .map((row) => {
+      const call = row.destination === ''
+      return {
+        method: row.method,
+        url: row.url,
+        ...(row.wallTime < from ? { beforeTest: true as const } : {}),
+        ...(loadsPage(row) ? { pageLoad: true as const } : {}),
+        ...(call ? { call: true as const } : {}),
+        ...(call && !row.status && !row.error
+          ? { unanswered: true as const }
+          : {})
+      }
+    })
 }
