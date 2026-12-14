@@ -7,10 +7,15 @@ import {
   placeCommand
 } from '../src/ordered-replay-commands.js'
 import { configureOrderRecording } from '../src/order-recording.js'
-import { orderedReplay, takeReplayReport } from '../src/network-replay.js'
+import {
+  isReplaying,
+  orderedReplay,
+  takeReplayReport
+} from '../src/network-replay.js'
 import type { OrderedReplay } from '../src/ordered-replay.js'
 
 vi.mock('../src/network-replay.js', () => ({
+  isReplaying: vi.fn(async () => false),
   orderedReplay: vi.fn(),
   takeReplayReport: vi.fn(async () => undefined)
 }))
@@ -85,10 +90,29 @@ describe('beforeOrderedCommand', () => {
     expect(capturer.sendUpstream).toHaveBeenCalledWith('replayReport', report)
   })
 
-  it('sends nothing outside a replayed rerun', async () => {
+  it('drains the page after answering what is held, so what it refused since counts for this test', async () => {
+    const { calls } = replay()
+    vi.mocked(isReplaying).mockResolvedValueOnce(true)
+    vi.mocked(takeReplayReport).mockImplementationOnce(async () => {
+      calls.push('report taken')
+      return { served: 1, unserved: [], blocked: ['GET http://x/late'] }
+    })
+    const drain = vi.fn(async () => calls.push('drain'))
+    await endReplayedTest({ sendUpstream: vi.fn() }, drain)
+    expect(calls).toEqual([
+      'passThrough false',
+      'release held',
+      'drain',
+      'report taken'
+    ])
+  })
+
+  it('sends nothing and drains nothing outside a replayed rerun', async () => {
     const capturer = { sendUpstream: vi.fn() }
-    await endReplayedTest(capturer)
+    const drain = vi.fn(async () => undefined)
+    await endReplayedTest(capturer, drain)
     expect(capturer.sendUpstream).not.toHaveBeenCalled()
+    expect(drain).not.toHaveBeenCalled()
   })
 })
 

@@ -78,12 +78,13 @@ export class OrderedReplayHooks {
     this.#inAssertion = false
   }
 
-  /** At a test's end: what the replay still holds is answered, and the dashboard told how far it followed (`endReplayedTest`). */
+  /** At a test's end: what the replay holds is answered, the page drained, and the report sent (`endReplayedTest`). */
   async endTest(
-    capturer: Parameters<typeof endReplayedTest>[0]
+    capturer: Parameters<typeof endReplayedTest>[0],
+    drain?: () => Promise<unknown>
   ): Promise<void> {
     this.#inAssertion = false
     this.#script = undefined
-    await endReplayedTest(capturer)
+    await endReplayedTest(capturer, drain)
   }
 }

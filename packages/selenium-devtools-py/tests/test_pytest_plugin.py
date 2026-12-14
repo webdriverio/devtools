@@ -593,3 +593,29 @@ class TestTheFinalFrameIsTakenAtTheCallReport(unittest.TestCase):
     def test_the_setup_and_teardown_reports_do_not(self):
         self._log("setup").assert_not_called()
         self._log("teardown").assert_not_called()
+
+
+class TestTheReplayReportComesAfterTheLastDrain(unittest.TestCase):
+    """A request the page refuses after the test's last command reaches the replay only with a drain, so the report
+    is taken after the settle drain, or it would count for the next test."""
+
+    def test_answers_held_requests_then_drains_then_reports(self):
+        order = []
+        report = _Report("call", "passed")
+        report.nodeid = "tests/t.py::test_a"
+        report.location = ("tests/t.py", 1, "test_a")
+        capturer = mock.Mock()
+        capturer.send_replay_report.side_effect = lambda _r: order.append("sent")
+        with mock.patch.object(plugin, "_opted_in", return_value=True), mock.patch.object(
+            plugin.devtools, "get_capturer", return_value=capturer
+        ), mock.patch.object(plugin, "_publish"), mock.patch.object(plugin, "_registry"), mock.patch.object(
+            instrumentation, "drain_native_network"
+        ), mock.patch.object(instrumentation, "capture_final_frame"), mock.patch.object(
+            plugin.network_replay, "end_test", side_effect=lambda: order.append("end")
+        ), mock.patch.object(
+            instrumentation, "settle_page_resources", side_effect=lambda _c: order.append("drain")
+        ), mock.patch.object(
+            plugin.network_replay, "take_report", side_effect=lambda: order.append("report") or {"served": 0}
+        ):
+            plugin.pytest_runtest_logreport(report)
+        self.assertEqual(order, ["end", "drain", "report", "sent"])

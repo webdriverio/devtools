@@ -227,7 +227,10 @@ describe('DevtoolsService - Internal Command Filtering', () => {
     expect(vi.mocked(prepareReplayPages).mock.calls.at(-1)).toHaveLength(2)
     vi.mocked(endReplayedTest).mockClear()
     await service.afterTest({ file: '/specs/a.ts', title: 't' } as any)
-    expect(endReplayedTest).toHaveBeenCalledWith(mockSessionCapturerInstance)
+    expect(endReplayedTest).toHaveBeenCalledWith(
+      mockSessionCapturerInstance,
+      expect.any(Function)
+    )
   })
 
   describe('getSnapshot command', () => {
