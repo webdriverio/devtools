@@ -150,6 +150,7 @@ def network_request(
     request_body: Optional[str] = None,
     response_body: Optional[str] = None,
     navigation: Optional[str] = None,
+    destination: Optional[str] = None,
     replayed: bool = False,
 ) -> NetworkRequest:
     entry: NetworkRequest = {
@@ -186,6 +187,8 @@ def network_request(
         entry["responseBody"] = response_body
     if navigation is not None:
         entry["navigation"] = navigation
+    if destination is not None:
+        entry["destination"] = destination
     if replayed:
         entry["replayed"] = True
     return entry

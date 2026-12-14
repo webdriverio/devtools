@@ -28,6 +28,9 @@ export interface RecordedRequest {
   beforeTest?: true
   /** Loaded a page (a navigation): known whether or not its body was kept, since holding a page load can stall it. */
   pageLoad?: true
+  /** A fetch or XHR: a replay holds it, kept body or not, so a call beyond the recorded ones is failed. A page's own
+   *  resources are never held for this, since a held one can stall the page load a classic command waits on. */
+  call?: true
 }
 
 /** A URL as a browser sends it: without its fragment. */

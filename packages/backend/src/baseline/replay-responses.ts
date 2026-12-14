@@ -45,6 +45,15 @@ function servableHeaders(
   )
 }
 
+/** Whether a row loaded a page: one whose HTML was kept carries its navigation, and any carries its destination. */
+function loadsPage(row: DriverRow): boolean {
+  return (
+    row.navigation !== undefined ||
+    row.destination === 'document' ||
+    row.destination === 'iframe'
+  )
+}
+
 // The driver lists every request the browser made, so its rows number calls as an intercepting rerun does.
 function isDriverRow(row: NetworkRequest): row is DriverRow {
   return row.wallTime !== undefined
@@ -87,14 +96,15 @@ export function replayResponses(
         ...(row.statusText === undefined ? {} : { statusText: row.statusText }),
         headers: servableHeaders(row.responseHeaders),
         body: row.responseBody,
-        ...(row.navigation === undefined ? {} : { pageLoad: true })
+        ...(loadsPage(row) ? { pageLoad: true } : {})
       }
     ]
   })
 }
 
 /** Every request the preserved run made, in start order: the ones before its first test are marked, since a replay
- *  counts calls from there; the page's guard knows them all, so a hook's own requests are not blocked. */
+ *  counts calls from there; the page's guard knows them all, so a hook's own requests are not blocked. Page loads and
+ *  fetch/XHR calls are marked by their destination, whether or not a body was kept. */
 export function replayRequests(
   attempt: Pick<PreservedAttempt, 'networkRequests' | 'window' | 'steps'>
 ): RecordedRequest[] {
@@ -107,6 +117,7 @@ export function replayRequests(
       method: row.method,
       url: row.url,
       ...(row.wallTime < from ? { beforeTest: true as const } : {}),
-      ...(row.navigation === undefined ? {} : { pageLoad: true as const })
+      ...(loadsPage(row) ? { pageLoad: true as const } : {}),
+      ...(row.destination === '' ? { call: true as const } : {})
     }))
 }

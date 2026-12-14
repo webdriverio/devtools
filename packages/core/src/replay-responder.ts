@@ -54,8 +54,8 @@ export class ReplayResponder {
   #counting = false
   #pageLoadUrls = new Set<string>()
   #pageLoadPaths = new Set<string>()
-  /** Every URL the recording requested, in recorded order: the ones it kept no body for and its hooks' too, so a call
-   *  beyond the recorded ones is held and failed rather than let through. */
+  /** The URLs to hold, in recorded order: every one with a kept body, and every fetch or XHR the recording made, hooks'
+   *  and body-less ones included, so a call beyond the recorded ones is failed rather than let through. */
   #urls = new Set<string>()
 
   constructor(
@@ -63,8 +63,12 @@ export class ReplayResponder {
     /** Every request the recording made (`BaselineResponsesResponse.requests`); the responses stand for it when absent. */
     requests?: readonly RecordedRequest[]
   ) {
-    for (const request of [...(requests ?? []), ...responses]) {
+    // A page's own resources are left alone: held, one can stall a page load a classic command waits on.
+    const held = [...(requests ?? []).filter((r) => r.call), ...responses]
+    for (const request of held) {
       this.#urls.add(withoutFragment(request.url))
+    }
+    for (const request of [...(requests ?? []), ...responses]) {
       if (request.pageLoad) {
         this.#pageLoadUrls.add(withoutFragment(request.url))
         this.#pageLoadPaths.add(replayPathKey('GET', request.url))

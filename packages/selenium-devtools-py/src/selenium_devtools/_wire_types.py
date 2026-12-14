@@ -195,6 +195,7 @@ class NetworkRequest(_NetworkRequestRequired, total=False):
     timings: NetworkTimings
     source: Literal['resource-timing']
     wallTime: float
+    destination: str
     replayed: Literal[True]
 
 
@@ -361,6 +362,7 @@ class _RecordedRequestRequired(TypedDict):
 class RecordedRequest(_RecordedRequestRequired, total=False):
     beforeTest: Literal[True]
     pageLoad: Literal[True]
+    call: Literal[True]
 
 
 class ReplaceCommandWsPayload(TypedDict):

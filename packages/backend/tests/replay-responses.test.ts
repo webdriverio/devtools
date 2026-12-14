@@ -150,23 +150,33 @@ describe('replayRequests', () => {
     ])
   })
 
-  it('marks a page load whether or not its body was kept, so a replay never holds it by a path it shares', () => {
+  it('marks page loads and fetch/XHR calls by their destination, whether or not a body was kept', () => {
     expect(
       replayRequests(
         attempt([
           driver('page', 100, {
             url: 'https://site.test/report?format=html',
-            navigation: 'nav-1',
+            destination: 'document',
             responseBody: undefined
-          })
+          }),
+          driver('frame', 110, {
+            destination: 'iframe',
+            responseBody: undefined
+          }),
+          driver('call', 120, { destination: '', responseBody: undefined }),
+          driver('script', 130, {
+            destination: 'script',
+            responseBody: undefined
+          }),
+          driver('old', 140, { responseBody: undefined })
         ])
-      )
+      ).map(({ pageLoad, call }) => ({ pageLoad, call }))
     ).toEqual([
-      {
-        method: 'GET',
-        url: 'https://site.test/report?format=html',
-        pageLoad: true
-      }
+      { pageLoad: true, call: undefined },
+      { pageLoad: true, call: undefined },
+      { pageLoad: undefined, call: true },
+      { pageLoad: undefined, call: undefined },
+      { pageLoad: undefined, call: undefined }
     ])
   })
 })

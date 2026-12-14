@@ -729,6 +729,9 @@
         "wallTime": {
           "type": "number"
         },
+        "destination": {
+          "type": "string"
+        },
         "replayed": {
           "const": true
         }
@@ -1205,6 +1208,9 @@
           "const": true
         },
         "pageLoad": {
+          "const": true
+        },
+        "call": {
           "const": true
         }
       },

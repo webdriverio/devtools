@@ -36,10 +36,12 @@ class ReplayResponder:
         self._counting = False
         # Selenium runs each event callback on a thread of its own.
         self._lock = threading.Lock()
-        # Every URL the recording requested, in recorded order, hooks' and body-less ones included; page loads by
-        # either list, kept body or not.
+        # The URLs to hold, in recorded order: every one with a kept body, and every fetch or XHR the recording made,
+        # hooks' and body-less ones included; a page's own resources are left alone, as a held one can stall a page
+        # load a classic command waits on. Page loads come from either list, kept body or not.
         requested = [*(requests or []), *responses]
-        self._urls = list(dict.fromkeys(without_fragment(r["url"]) for r in requested))
+        held = [*(r for r in requests or [] if r.get("call")), *responses]
+        self._urls = list(dict.fromkeys(without_fragment(r["url"]) for r in held))
         self._page_load_urls = {without_fragment(r["url"]) for r in requested if r.get("pageLoad")}
         self._page_load_paths = {replay_path_key("GET", r["url"]) for r in requested if r.get("pageLoad")}
         for response in responses:

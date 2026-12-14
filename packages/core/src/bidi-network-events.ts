@@ -27,6 +27,7 @@ interface BeforeRequestSentEvent {
     method?: string
     headers?: unknown
     timings?: FetchTimings
+    destination?: unknown
   }
   id?: string
   timestamp?: number
@@ -106,6 +107,9 @@ export function handleBidiRequestSent(
       timestamp: sameHop?.timestamp ?? Date.now(),
       startTime: sameHop?.startTime ?? Number(event?.timestamp ?? Date.now()),
       ...wallTimeOf(sameHop?.wallTime ?? event?.timestamp),
+      ...(typeof event?.request?.destination === 'string'
+        ? { destination: event.request.destination }
+        : {}),
       type: getRequestType(event?.request?.url ?? '')
     }
     remember(rows, rowId, entry)
