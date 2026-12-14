@@ -7,6 +7,7 @@ import {
   isPageResource,
   isResourceReRead,
   networkRequestOverlaps,
+  WS_SCOPE,
   replaceCommandIndex,
   type ActionSnapshot,
   type Metadata
@@ -24,7 +25,9 @@ import type {
 } from './baseline/types.js'
 import {
   browserNameOf,
+  deriveState,
   freshRun,
+  orderEventsWithin,
   toMs,
   pickMin,
   pickMax,
@@ -34,6 +37,7 @@ import {
   commandsForNode,
   previousAttemptCommands
 } from './baseline/command-attribution.js'
+import { RerunTracker, withReplayKind } from './baseline/rerun-outcome.js'
 
 export type { PreservedAttempt, PreservedStep } from './baseline/types.js'
 
@@ -50,16 +54,31 @@ function appendArray<T>(target: T[], data: unknown): void {
 class BaselineStore {
   #activeRun: ActiveRun = freshRun()
   #baselines = new Map<string, PreservedAttempt>()
+  #reruns = new RerunTracker()
 
   resetActiveRun() {
     log.debug('resetting activeRun')
     this.#activeRun = freshRun()
   }
 
-  recordEvent(scope: string, data: unknown) {
+  /** Returns the baseline whose rerun outcome this event recorded, for the dashboards to be told. */
+  recordEvent(scope: string, data: unknown): PreservedAttempt | undefined {
     if (!data) {
-      return
+      return undefined
     }
+    if (scope === 'suites') {
+      this.#ingestSuites(data)
+      return this.#recordRerunOutcome()
+    }
+    if (scope === WS_SCOPE.replayStrict) {
+      this.#reruns.reported(data, this.#activeRun.nodes)
+      return undefined
+    }
+    this.#recordStream(scope, data)
+    return undefined
+  }
+
+  #recordStream(scope: string, data: unknown) {
     switch (scope) {
       case 'commands':
         appendArray(this.#activeRun.commands, data)
@@ -88,6 +107,9 @@ class BaselineStore {
       case 'mutations':
         appendArray(this.#activeRun.mutations, data)
         return
+      case 'orderEvents':
+        appendArray(this.#activeRun.orderEvents, data)
+        return
       case 'sources':
         Object.assign(this.#activeRun.sources, data as Record<string, string>)
         return
@@ -104,9 +126,6 @@ class BaselineStore {
       case 'pageResources':
       case 'resourceReReads':
         this.#recordTraceStream(scope, data)
-        return
-      case 'suites':
-        this.#ingestSuites(data)
         return
     }
   }
@@ -355,42 +374,6 @@ class BaselineStore {
     return { start, end }
   }
 
-  /** Worst-case rollup so a suite snapshot doesn't show "unknown". */
-  #deriveState(node: TimeWindowNode): NodeState | undefined {
-    if (node.state) {
-      return node.state
-    }
-    let hasFailed = false
-    let hasRunning = false
-    let hasPassed = false
-    const visit = (n: TimeWindowNode) => {
-      if (n.state === 'failed') {
-        hasFailed = true
-      } else if (n.state === 'running' || n.state === 'pending') {
-        hasRunning = true
-      } else if (n.state === 'passed') {
-        hasPassed = true
-      }
-      for (const childUid of n.childUids) {
-        const child = this.#activeRun.nodes.get(childUid)
-        if (child) {
-          visit(child)
-        }
-      }
-    }
-    visit(node)
-    if (hasFailed) {
-      return 'failed'
-    }
-    if (hasRunning) {
-      return 'running'
-    }
-    if (hasPassed) {
-      return 'passed'
-    }
-    return undefined
-  }
-
   /** Falls back to the first failing descendant's error so suite snapshots
    *  carry the assertion text. */
   #deriveError(node: TimeWindowNode): NodeError | undefined {
@@ -442,7 +425,7 @@ class BaselineStore {
         node.start !== undefined && node.end !== undefined
           ? node.end - node.start
           : undefined,
-      state: this.#deriveState(node),
+      state: deriveState(node, this.#activeRun.nodes),
       error: this.#deriveError(node)
     }
   }
@@ -499,6 +482,7 @@ class BaselineStore {
         networkRequestOverlaps(r, window)
       ),
       mutations: this.#activeRun.mutations.filter((m) => inWindow(m.timestamp)),
+      ...orderEventsWithin(this.#activeRun.orderEvents, inWindow),
       sources: { ...this.#activeRun.sources },
       browserName: node.browserName
     }
@@ -539,6 +523,7 @@ class BaselineStore {
       return undefined
     }
     this.#baselines.set(uid, attempt)
+    this.#reruns.forget(uid)
     log.info(
       `preserve: stored baseline for uid=${uid} (${attempt.commands.length} commands)`
     )
@@ -552,6 +537,7 @@ class BaselineStore {
   clearAll(): string[] {
     const uids = Array.from(this.#baselines.keys())
     this.#baselines.clear()
+    this.#reruns.forget()
     return uids
   }
 
@@ -559,18 +545,37 @@ class BaselineStore {
     return this.#baselines.get(uid)
   }
 
-  /** Records whether the rerun compared with this baseline replayed its network; undefined when none is preserved or nothing changed. A fresh baseline has no kind yet, so its first rerun, live or replayed, is recorded: Preserve & Rerun reads it. */
+  /** Records whether the rerun compared with this baseline replayed its network, and strictly (`networkReplayStrict`); undefined when none is preserved or nothing changed. A fresh baseline has no kind yet, so its first rerun, live or replayed, is recorded: Preserve & Rerun reads it. */
   setNetworkReplayed(
     uid: string,
-    replayed: boolean
+    replayed: boolean,
+    strict = false
   ): PreservedAttempt | undefined {
     const baseline = this.#baselines.get(uid)
-    if (!baseline || baseline.networkReplayed === replayed) {
-      return undefined
+    const marked = baseline && withReplayKind(baseline, replayed, strict)
+    if (marked) {
+      this.#baselines.set(uid, marked)
     }
-    const marked = { ...baseline, networkReplayed: replayed }
-    this.#baselines.set(uid, marked)
     return marked
+  }
+
+  /** Tracks the run being launched, so its end is recorded as an outcome of its kind (`RerunTracker.track`). */
+  trackRerun(uid: string, replayed: boolean | undefined, strict = false) {
+    const node = this.#activeRun.nodes.get(uid)
+    this.#reruns.track(uid, replayed, node, this.#baselines.has(uid), strict)
+  }
+
+  /** A run the dashboard did not launch: none of its endings is a rerun's. */
+  untrackRerun(): void {
+    this.#reruns.forget()
+  }
+
+  #recordRerunOutcome(): PreservedAttempt | undefined {
+    const updated = this.#reruns.record(this.#baselines, this.#activeRun.nodes)
+    if (updated) {
+      this.#baselines.set(updated.testUid, updated)
+    }
+    return updated
   }
 
   getPair(uid: string, scope: 'test' | 'suite' = 'test') {

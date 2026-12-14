@@ -13,6 +13,7 @@ import {
   resolveAdapterOutputDir,
   TestAttemptTracker,
   configureInputMasking,
+  configureOrderRecording,
   configureSecretRedaction,
   type SpecRange,
   type TraceArtifact,
@@ -164,6 +165,7 @@ class NightwatchDevToolsPlugin {
       screencast: screencast.options,
       bidi: options.bidi ?? false,
       captureAssertions: options.captureAssertions ?? true,
+      recordOrder: options.recordOrder ?? false,
       mode,
       traceFormat: options.traceFormat ?? 'zip',
       traceGranularity: options.traceGranularity ?? 'session',
@@ -180,6 +182,7 @@ class NightwatchDevToolsPlugin {
       secrets: options.secrets ?? []
     }
     configureInputMasking(this.options)
+    configureOrderRecording(this.options.recordOrder)
     for (const warning of configureSecretRedaction(
       this.options,
       process.env,

@@ -117,6 +117,11 @@ class TestRunner {
     } else {
       delete childEnv[REUSE_ENV.REPLAY_FROM]
     }
+    if (payload.replayStrict) {
+      childEnv[REUSE_ENV.REPLAY_STRICT] = '1'
+    } else {
+      delete childEnv[REUSE_ENV.REPLAY_STRICT]
+    }
     return childEnv
   }
 

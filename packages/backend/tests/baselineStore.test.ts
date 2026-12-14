@@ -483,6 +483,40 @@ describe('baselineStore', () => {
     ).toEqual([250])
   })
 
+  it('filters order events to the test time window, on their document clock', () => {
+    baselineStore.recordEvent('orderEvents', [
+      { doc: 100, seq: 1, t: 0, kind: 'timer' },
+      {
+        doc: 100,
+        seq: 2,
+        t: 150,
+        kind: 'answer',
+        method: 'GET',
+        url: '/user',
+        call: 0
+      },
+      { doc: 100, seq: 3, t: 800, kind: 'timer' }
+    ])
+    baselineStore.recordEvent('commands', [
+      { timestamp: 250, command: 'click', args: [] }
+    ])
+    baselineStore.recordEvent('suites', suite({ start: 200, end: 300 }))
+
+    const snap = baselineStore.snapshot(TEST_UID, 'test')!
+    expect(snap.orderEvents?.map((e) => e.seq)).toEqual([2])
+  })
+
+  it('leaves order events out of a run that recorded none', () => {
+    baselineStore.recordEvent('commands', [
+      { timestamp: 250, command: 'click', args: [] }
+    ])
+    baselineStore.recordEvent('suites', suite({ start: 200, end: 300 }))
+
+    expect(baselineStore.snapshot(TEST_UID, 'test')).not.toHaveProperty(
+      'orderEvents'
+    )
+  })
+
   it('filters networkRequests by span overlap with the window', () => {
     baselineStore.recordEvent('networkRequests', [
       // ends before window

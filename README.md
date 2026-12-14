@@ -61,10 +61,12 @@ Want a portable artifact instead of a live UI (CI / agent diffing)? Switch to **
 | Preserve & Rerun (compare a failed run with its rerun) | ✓ | ✓ | ✓ | ✓ |
 | Reruns reuse an open browser session | ◐ ⁴ | ✕ ⁵ | ✕ ⁵ | ✕ ⁵ |
 | Replay a failed run with its recorded network responses (WebDriver BiDi) | ✓ | ✓ | ✓ | ✓ |
-| Dashboard window opens by itself in live mode, and can be turned off | ◐ ⁶ | ✓ ⁷ | ◐ ⁸ | ✓ ⁹ |
-| Turn off per-command screenshots (`captureScreenshots`) | ✕ ¹⁰ | ✓ | ✕ ¹¹ | ✕ ¹² |
-| Force the test browser headless (`headless`) | ✕ ¹³ | ◐ ¹⁴ | ✕ ¹³ | ✕ ¹³ |
-| Safari kept frontmost so input lands (live mode) | ◐ ¹⁵ | ✓ ¹⁶ | ◐ ¹⁵ | ◐ ¹⁵ |
+| Record the order of page events and test commands (`recordOrder`) | ✓ | ✓ | ✓ | ✕ ⁶ |
+| Replay network in the recorded order (`recordOrder`) | ✓ | ✕ ⁷ | ✕ ⁷ | ✕ ⁶ |
+| Dashboard window opens by itself in live mode, and can be turned off | ◐ ⁸ | ✓ ⁹ | ◐ ¹⁰ | ✓ ¹¹ |
+| Turn off per-command screenshots (`captureScreenshots`) | ✕ ¹² | ✓ | ✕ ¹³ | ✕ ¹⁴ |
+| Force the test browser headless (`headless`) | ✕ ¹⁵ | ◐ ¹⁶ | ✕ ¹⁵ | ✕ ¹⁵ |
+| Safari kept frontmost so input lands (live mode) | ◐ ¹⁷ | ✓ ¹⁸ | ◐ ¹⁷ | ◐ ¹⁷ |
 
 ✓ supported. ◐ partial. ✕ not supported. A number points to its note below the table. Each supported cell is backed by the cross-adapter conformance suite, a named test or a manual check, listed in [the feature list](https://github.com/webdriverio/devtools/blob/main/packages/conformance/src/features.ts).
 
@@ -78,27 +80,31 @@ Want a portable artifact instead of a live UI (CI / agent diffing)? Switch to **
 
 ⁵ Every rerun starts the test command, its driver and a new browser.
 
-⁶ The service always opens the dashboard in live mode; `devtoolsCapabilities` picks its browser but cannot skip it.
+⁶ Not recorded: the Python collector source carries no `recordOrder` switch.
 
-⁷ Turn it off with `openUi: false`.
+⁷ Replays the recorded responses, not their order: this adapter places its commands in the page order but does not hold them for an ordered replay yet.
 
-⁸ Nightwatch always opens the dashboard in live mode.
+⁸ The service always opens the dashboard in live mode; `devtoolsCapabilities` picks its browser but cannot skip it.
 
-⁹ Turn it off with `DEVTOOLS_OPEN=0`.
+⁹ Turn it off with `openUi: false`.
 
-¹⁰ No option: every command row takes a screenshot, except on Appium, where only native sessions in live mode do.
+¹⁰ Nightwatch always opens the dashboard in live mode.
 
-¹¹ No option: every command row takes a screenshot.
+¹¹ Turn it off with `DEVTOOLS_OPEN=0`.
 
-¹² No option: in live mode every command row takes a screenshot; in trace mode every row of a page-changing command does.
+¹² No option: every command row takes a screenshot, except on Appium, where only native sessions in live mode do.
 
-¹³ No option: set headless in the browser capabilities, as for any run.
+¹³ No option: every command row takes a screenshot.
 
-¹⁴ The option adds `--headless=old` to `goog:chromeOptions` only, so other browsers stay headed; set their own headless capability.
+¹⁴ No option: in live mode every command row takes a screenshot; in trace mode every row of a page-changing command does.
 
-¹⁵ Brings Safari to the front once after the session starts (live mode, local macOS), so a click issued after another window took the front can still land nowhere.
+¹⁵ No option: set headless in the browser capabilities, as for any run.
 
-¹⁶ Brings Safari to the front before each element click, type, clear and submit.
+¹⁶ The option adds `--headless=old` to `goog:chromeOptions` only, so other browsers stay headed; set their own headless capability.
+
+¹⁷ Brings Safari to the front once after the session starts (live mode, local macOS), so a click issued after another window took the front can still land nowhere.
+
+¹⁸ Brings Safari to the front before each element click, type, clear and submit.
 
 <!-- capability-matrix:readme-dashboard:end -->
 
@@ -114,7 +120,7 @@ Want a portable artifact instead of a live UI (CI / agent diffing)? Switch to **
 - **Screenshot Capture**: Automatic screenshots after each command for visual debugging
 - **Source Code Mapping**: View the exact line of code that triggered each command
 - **Console Logs**: Capture and display application console output with timestamps and log levels
-- **Network Logs**: Monitor and inspect HTTP requests/responses including headers, payloads, timing, and status codes. Where the driver exposes no BiDi (Safari, Appium), the page's own Resource Timing still lists every request with its timing and size
+- **Network Logs**: Monitor and inspect HTTP requests/responses including headers, payloads, timing, and status codes. Where the driver exposes no BiDi (Safari, Appium), the page's own Resource Timing still lists every request with its timing and size. A request still waiting for its answer when the test ends, such as a slow API the test timed out on, is listed with no status, in the dashboard and in the trace; where only Resource Timing fills the tab, a request appears once it finishes
 - **Error Tracking**: Full error messages and stack traces for failed tests
 
 ### 🎮 Execution Controls
@@ -138,9 +144,10 @@ Want a portable artifact instead of a live UI (CI / agent diffing)? Switch to **
 - **When the bug icon appears**: Only on test/suite rows in a `failed` state and the icon sits next to ▶ on hover, available wherever a plain rerun is supported (e.g. Cucumber scenarios at the scenario row, Mocha tests at the test or suite row)
 - **Side-by-side diff**: Click the bug-play icon on a failed test to snapshot the failing run and rerun in one action and the Compare tab shows the two runs aligned by command, with the failure point and assertion error (Expected vs Received) called out
 - **Diagnose flaky tests**: See exactly which command differed between a pass and a fail without re-reading logs
-- **Network differences**: Below the commands, the Compare tab lists both runs' requests and marks each one whose order, status, response body or presence differs between them; with **Differences only** on, it lists only those. Each request shows the command it finished before, so a response that arrived before a click in one run and after it in the other is marked `order`; click its position to open that command. Requests are matched by method, path and call count, so changing hosts, ports and query strings do not count as differences
+- **Network differences**: Below the commands, the Compare tab lists both runs' requests and marks each one whose order, status, response body or presence differs between them; with **Differences only** on, it lists only those. Each request shows the command it finished before, so a response that arrived before a click in one run and after it in the other is marked `order`; click its position to open that command. Each `fetch` or XHR answered in both runs shows its place among that run's answers ("answered 1st"), red where it moved. One answered before another in one run and after it in the other is marked `answer order`, its title naming the other request; for a test that fails on the same responses, these are the candidates for its race. With `recordOrder`, the line under the verdict also says the order the failed run's page saw its answers, timers and input in ("Failed run's page saw: answer /settings › timer › answer /user › click"), so a replay that kept that order, and so matches it on every row, still names it. Other sites' requests and failed ones are left out, and a replayed rerun answers in the order the page asked, which its titles say. Requests are matched by method, path and call count, so changing hosts, ports and query strings do not count as differences. Each request shows its host; requests to other sites than the page's (ads, analytics, fonts) are folded under **Other sites**. Click a request to open both response bodies side by side, with the lines that differ marked. When the preserved run failed on a received value, a response holding that value is marked `has "<value>"` and listed first, even with **Differences only** on
 - **Pop out**: Open the comparison in a separate, themed window for a roomier view
-- **Replays the recorded network by default**: Preserve & Rerun reruns the failure with the network it recorded: each `fetch` / `XMLHttpRequest` call is answered from the baseline's recording, matched by method, URL and how many times the test had called it (in Firefox page loads too). The Compare tab then reruns the test against that same baseline as often as needed, with **Replay network** or **Rerun live** (the server answers), and highlights the one the latest run came from; Preserve & Rerun on that test then reruns the same way, so after Rerun live it reruns live. Read the two together: fails only when replayed, the recorded data caused it; fails only live, it was not the data; passes both ways, a timing race; fails both ways, the test or app is broken. Replay needs WebDriver BiDi (Chrome, Edge or Firefox); in Chrome and Edge page loads always reach the server. When the baseline recorded nothing the browser can be served, Preserve & Rerun reruns live instead and Replay network does not rerun, each with a notice saying why
+- **Replays the recorded network by default**: Preserve & Rerun reruns the failure with the network it recorded: each `fetch` / `XMLHttpRequest` call is answered from the baseline's recording, matched by method, URL and how many times the test had called it (in Firefox page loads too). The Compare tab then reruns the test against that same baseline as often as needed, with **Replay network** or **Rerun live** (the server answers), and highlights the one the latest run came from; Preserve & Rerun on that test then reruns the same way, so after Rerun live it reruns live. Read the two together: fails only when replayed, the recorded data caused it; fails only live, it was not the data; passes both ways, a timing race; fails both ways, the test or app is broken. Once a replayed and a live rerun have both finished, Compare states that reading under **Latest run**; after only one, it names the rerun to try next. Replay needs WebDriver BiDi (Chrome, Edge or Firefox); in Chrome and Edge page loads always reach the server. Compare's network section marks each request answered from the recording as **replayed**; an unmarked request reached the server. Nightwatch marks them only with its `bidi: true` option, since without it its network rows do not come from WebDriver BiDi. When the baseline recorded nothing the browser can be served, Preserve & Rerun reruns live instead and Replay network does not rerun, each with a notice saying why
+- **Replays in the recorded order** (WebdriverIO, with `recordOrder: true`): when the preserved run recorded its order, Replay network replays that too. Each `fetch` / `XMLHttpRequest` answer, timer and animation frame is held, then released one at a time in the order the failed run's page saw it, before the test command that came after it in that run; the page's clock moves only to each released event's recorded time, and `Math.random` is seeded. A failure caused by the order things happened in, such as one answer arriving before another or after a click, then fails on every replay instead of one run in two. What the replay cannot follow (a request the page never makes, a timer it never sets) is skipped and logged, and the test's own assertions decide the result; only the top frame is ordered, and a held timer the replay has not released 5 s after it was due runs on its own, so a script waiting on it cannot hang. Compare's reading under **Latest run** then names the order beside the data. Selenium, Nightwatch and Python replay the recorded responses without their order. Try it with `pnpm demo:wdio:race`.
 
 > Available across **WebdriverIO, Selenium WebDriver, and Nightwatch.js**. The rerun mechanism differs per framework (WDIO uses `--spec` + grep, Selenium substitutes a runner-specific filter flag like `--grep`/`--testNamePattern`, Nightwatch reads `DEVTOOLS_RERUN_LABEL`); the dashboard contract is identical.
 
@@ -248,16 +255,17 @@ The Python adapter (`selenium-devtools-py`) writes the same archive through the 
 | Retry-aware retention (`tracePolicy`) | ✓ | ✓ | ◐ ¹⁰ | ◐ ¹¹ |
 | Per-test `screenshot` / `video`, attached to Allure | ✓ | ✓ | ◐ ¹² | ✕ ¹³ |
 | Cucumber Feature→Scenario→Step nesting | ◐ ¹⁴ | ✓ | ◐ ¹⁵ | ✕ ¹⁶ |
-| Assertion capture (`captureAssertions`) | ✓ | ◐ ¹⁷ | ◐ ¹⁸ | ✓ |
-| BiDi console / network capture | ✓ ¹⁹ | ✓ ¹⁹ | ◐ ²⁰ | ✓ ¹⁹ |
-| Page loads' and form submits' HTML in the Network tab (WebDriver BiDi) | ✓ | ✓ | ◐ ²⁰ | ✓ |
+| Assertion capture (`captureAssertions`) | ✓ | ✓ | ◐ ¹⁷ | ✓ |
+| BiDi console / network capture | ✓ ¹⁸ | ✓ ¹⁸ | ◐ ¹⁹ | ✓ ¹⁸ |
+| Page loads' and form submits' HTML in the Network tab (WebDriver BiDi) | ✓ | ✓ | ◐ ¹⁹ | ✓ |
 | A11y tab + pick-locator overlay (trace player) | ✓ | ✓ | ✓ | ✓ |
 | Transcript + Copy-for-LLM (trace player) | ✓ | ✓ | ✓ | ✓ |
+| Trace queries for coding agents (`@wdio/mcp` trace tools, `@wdio/devtools-trace-query`) | ✓ | ✓ | ✓ | ✓ |
 | Typed passwords and credential headers masked and redacted (`maskInputs`, `maskSelectors`, `secrets`) | ✓ | ✓ | ✓ | ✓ |
-| Unpacked trace output (`traceFormat: 'ndjson-directory'`) | ✓ | ✓ | ✓ | ✕ ²¹ |
-| Artifacts manifest for CI and reporters (`emitArtifactsManifest`) | ✓ | ✓ | ◐ ²² | ✕ ²³ |
-| Prints where each kept trace was written | ✓ ²⁴ | ◐ ²⁵ | ◐ ²⁵ | ◐ ²⁶ |
-| Network without BiDi (Safari, Appium mobile browsers) | ◐ ²⁷ | ◐ ²⁷ | ◐ ²⁷ | ◐ ²⁷ |
+| Unpacked trace output (`traceFormat: 'ndjson-directory'`) | ✓ | ✓ | ✓ | ✕ ²⁰ |
+| Artifacts manifest for CI and reporters (`emitArtifactsManifest`) | ✓ | ✓ | ◐ ²¹ | ✕ ²² |
+| Prints where each kept trace was written | ✓ ²³ | ◐ ²⁴ | ◐ ²⁴ | ◐ ²⁵ |
+| Network without BiDi (Safari, Appium mobile browsers) | ◐ ²⁶ | ◐ ²⁶ | ◐ ²⁶ | ◐ ²⁶ |
 
 ✓ supported. ◐ partial. ✕ not supported. A number points to its note below the table. Each supported cell is backed by the cross-adapter conformance suite, a named test or a manual check, listed in [the feature list](https://github.com/webdriverio/devtools/blob/main/packages/conformance/src/features.ts).
 
@@ -293,27 +301,25 @@ The Python adapter (`selenium-devtools-py`) writes the same archive through the 
 
 ¹⁶ The Python adapter stamps no Feature or Step groups, so a pytest-bdd scenario is one flat test group with no Feature parent and no Step children.
 
-¹⁷ `node:assert` rows pass and fail; jest-style `expect()` and chai produce no rows at all, and a failing matcher only marks its test failed.
+¹⁷ `assert.*`, `verify.*` and `node:assert` rows pass and fail; Nightwatch's `expect` API produces no rows.
 
-¹⁸ `assert.*`, `verify.*` and `node:assert` rows pass and fail; Nightwatch's `expect` API produces no rows.
+¹⁸ Attached by itself when the session supports BiDi.
 
-¹⁹ Attached by itself when the session supports BiDi.
+¹⁹ Nightwatch turns it on with `bidi: true` plus `webSocketUrl: true` in the capabilities.
 
-²⁰ Nightwatch turns it on with `bidi: true` plus `webSocketUrl: true` in the capabilities.
+²⁰ The Python adapter has no option for it and sends no format in its export request, so the backend writes a zip.
 
-²¹ The Python adapter has no option for it and sends no format in its export request, so the backend writes a zip.
+²¹ Nightwatch has no live Allure signal to turn the manifest on by itself, so it stays opt-in.
 
-²² Nightwatch has no live Allure signal to turn the manifest on by itself, so it stays opt-in.
+²² The Python adapter writes no artifacts manifest.
 
-²³ The Python adapter writes no artifacts manifest.
+²³ Printed to stdout whatever the `logLevel`.
 
-²⁴ Printed to stdout whatever the `logLevel`.
+²⁴ Logs the path at info level through the adapter's logger rather than printing it, so a run that hides info messages does not show it.
 
-²⁵ Logs the path at info level through the adapter's logger rather than printing it, so a run that hides info messages does not show it.
+²⁵ Logs the path (the folder, for per-test traces) at info level through Python's `logging`, which hides info messages unless the run enables them (`--log-cli-level=INFO` under pytest).
 
-²⁶ Logs the path (the folder, for per-test traces) at info level through Python's `logging`, which hides info messages unless the run enables them (`--log-cli-level=INFO` under pytest).
-
-²⁷ Fetch and XHR calls carry headers and bodies; every other load comes from the page's Resource Timing buffer, with timing and size but no headers or body, and no status on Safari.
+²⁶ Fetch and XHR calls carry headers and bodies; every other load comes from the page's Resource Timing buffer, with timing and size but no headers or body, and no status on Safari.
 
 <!-- capability-matrix:readme-trace:end -->
 
@@ -333,6 +339,7 @@ The trace artifact contains:
 - `resources/page@<id>-<ts>-elements.json` — flat interactable element list extracted by the page-injected scripts in `@wdio/devtools-core/element-scripts`
 - `resources/page@<id>-<ts>-snapshot.txt` — depth-indented accessibility-tree snapshot (AI-friendly)
 - `transcript.md` — human/LLM-readable Markdown transcript of the captured actions, with timing, selectors, and value annotations
+- `trace.order`, with `recordOrder`: NDJSON, one line per page event (`{doc, seq, t, kind, ...}`) in the order each page saw it. Each `before` event that was placed in that order carries `pageSeq: {doc, seq}`, the last page event before the command started. Absent when nothing was recorded.
 
 What counts as a user-facing action is filtered through the `ACTION_MAP` allow-list in [`packages/shared/src/trace-actions.ts`](packages/shared/src/trace-actions.ts) (`url`, `click`, `setValue`, `sendKeys`, `get`, explicit waits such as `waitUntil`, element reads, page reads such as `getTitle`, `execute`, etc.). Locator resolution (`$`, `$$`, `findElement(s)`), Selenium's `executeScript` polling and the `clearValue` that `setValue` fires internally don't produce trace entries.
 
@@ -374,7 +381,7 @@ pnpm show-trace test-results/                        # every zip under the folde
 pnpm show-trace a/trace.zip b/trace.zip              # several zips
 ```
 
-Each zip is read once, as the list fills in, and kept for when it is picked. Anything in the folder that is not a `.zip` (screenshots, videos, the artifacts manifest) is skipped; a zip that cannot be opened stays in the list with the reason, and the rest open normally. A zip records no test state, so the outcome is read from the trace itself: **failed** when an action or step in it failed, **passed** when it holds actions and none failed, **unknown** when it holds none. An assertion library that records no row (a jest `expect`, chai) can fail a test whose trace still reads as passed. One zip opens exactly as before, with no list.
+Each zip is read once, as the list fills in, and kept for when it is picked. Anything in the folder that is not a `.zip` (screenshots, videos, the artifacts manifest) is skipped; a zip that cannot be opened stays in the list with the reason, and the rest open normally. A zip records no test state, so the outcome is read from the trace itself: **failed** when an action or step in it failed, **passed** when it holds actions and none failed, **unknown** when it holds none. An assertion that records no row (Nightwatch's `expect` API, or an `expect` a spec imports from `@jest/globals` instead of using jest's global one) can fail a test whose trace still reads as passed. One zip opens exactly as before, with no list.
 
 **Hosted player: [trace.webdriver.io](https://trace.webdriver.io).** The same player as a web page, for opening a trace without installing anything: pick one or several `.zip` files, or drop them or a folder of them on the page. The archive is parsed in the browser tab and never uploaded, which matters because a trace records everything the run showed or typed. Run controls are absent, as in `show-trace`. A trace from someone else is treated as untrusted: its replayed page runs no script, in the hosted player, `show-trace` and the live dashboard alike. A replayed page takes its stylesheets and fonts from the archive (see `traceResources` below) and loads its images from the site under test, as it does in `show-trace`; from an `https` page the browser blocks `http` images, and any stylesheet the trace did not store, so a trace of an `http` site written with `traceResources: 'none'` can render unstyled there and fully in `show-trace`. To try the hosted build locally:
 
@@ -392,6 +399,8 @@ The URL must be `https` (or a path on the player's own origin), and its host mus
 
 The hash names a position in the trace, for a `?trace=` URL, a picked file and `show-trace` alike: `action=<callId>` opens on that action, by its `callId` in the zip (`call@12` from this writer, stable for the life of the zip), and `tab=<tab>` opens that bottom tab (`source`, `log`, `console`, `network`, `errors`, `a11y`, `transcript`). The player rewrites the hash as you pick actions and tabs, without adding history entries, so the address bar always links to what you are looking at. A link is applied once, to the trace the page opened with (and again whenever you edit the hash yourself); opening another trace by hand clears the hash and the `?trace=` URL, since the address no longer names what is on screen. An action or tab the trace does not have is ignored. When several traces are open as a run, the hash names no run entry, so it carries the tab only.
 
+**Debugging with a coding agent.** The trace tools of [`@wdio/mcp`](https://github.com/webdriverio/mcp) let an agent such as Claude Code or Cursor read a trace a piece at a time: the summary and errors, one failed action with the test source around it, the console and requests around it, and the page as it was then. Each result is capped in size (8000 characters unless the agent asks for more) and redacted of typed passwords and credential headers. The agent opens a zip, a run's output folder or an `https` URL such as an OpenTelemetry span's `devtools.artifact.url`. Enable the tools with `enable_tools({ groups: ['traces'] })` or by setting `WDIO_MCP_TRACING_TOOLS=1`; setup is in [Debug with a Coding Agent](https://webdriver.io/docs/devtools/debug-with-an-agent). The tools are built on [`@wdio/devtools-trace-query`](packages/trace-query/README.md), which any other tool can use to read traces the same way. Whatever a tool returns is sent to the agent's model provider.
+
 **Other viewers.** The trace uses a portable NDJSON schema, so the same `.zip` also opens in other compatible standalone trace viewers that read the format, and — because it shares that on-disk format — is what an Allure report's **embedded trace viewer** (Allure ≥ 2.35) reads. See the [backend README](./packages/backend/README.md#trace-serving--show-trace) for the reader details.
 
 #### Options
@@ -402,7 +411,8 @@ The hash names a position in the trace, for a `?trace=` URL, a picked file and `
 | `traceFormat` | `'zip'` \| `'ndjson-directory'` | `'zip'` | Output layout. `'zip'` writes a single archive; `'ndjson-directory'` unpacks into `trace-<id>/`. |
 | `traceGranularity` | `'session'` \| `'spec'` \| `'test'` | `'session'` | `'session'` writes one trace per worker; `'spec'` one per spec file; `'test'` one per test into its own `<spec>-<title>-<browser>[-retryN]/trace.zip` folder — the smallest, most navigable artifacts, and the best pairing for a retention policy. |
 | `tracePolicy` | `'on'` \| `'retain-on-failure'` \| `'retain-on-first-failure'` \| `'on-first-retry'` \| `'on-all-retries'` \| `'retain-on-failure-and-retries'` | `'on'` | Which traces to keep. `'on'` keeps every trace; the rest keep only failing/retried tests — pairs well with `traceGranularity: 'test'`. |
-| `captureAssertions` | `boolean` | `true` | Capture assertions as action rows: `node:assert` (all adapters), WebdriverIO `expect(...)` matchers (a failing `expect` on a plain value too, such as `expect(text).toContain('x')`), and Nightwatch `browser.assert`/`verify`. Set `false` to opt out. |
+| `captureAssertions` | `boolean` | `true` | Capture assertions as action rows: `node:assert` (all adapters), WebdriverIO `expect(...)` matchers on elements and on plain values (`expect(text).toContain('x')`), passing and failing, jest's global `expect` and chai's `expect`/`should`/`assert` (Selenium), and Nightwatch `browser.assert`/`verify`. Set `false` to opt out. |
+| `recordOrder` | `boolean` | `false` | Record the order in which each page saw its `fetch`/XHR answers, timers, animation frames and input events, kept with a preserved test and in the trace zip (`trace.order`) for ordered replay, with a hash of the page's DOM before each and what the page did between them. Each test command is placed in that order too (one extra page call per command), and the WebdriverIO service's Replay network then replays in that order. Not in the Python adapter. |
 | `filmstrip` | `boolean` | `true` | Record a dense, continuous screencast *into* the trace for smooth scrubbing in the player (not just one frame per action). Dense frames sit alongside the per-action frames; thinned + content-addressed at export. Runs the screencast recorder (CDP push on Chrome, polling elsewhere). The polling recorder skips a tick while a command or a per-action capture holds the driver (once the newest frame is three intervals old it polls anyway, so the longest gap is about three intervals plus one screenshot; never during a click, typing or a capture), and keeps each per-action capture's screenshot as a frame, so its polls do not queue in front of the test. |
 | `maskInputs` | `boolean` | `true` | Mask password fields in the replayed page, and redact what was typed into them and credential header values from rows, network, console and the trace, live and trace mode alike; `false` turns both off. See [Password masking](#-password-masking) and [Secret redaction](#-secret-redaction). |
 | `maskSelectors` | `string[]` | `[]` | Also mask the text and value of every element these CSS selectors match in the replayed page. |
@@ -654,6 +664,7 @@ Common options (all optional):
 | `video` | `'off'` \| `<tracePolicy>` | `'off'` | Per-test; needs `traceGranularity: 'test'` |
 | `warmReruns` | `boolean` | `true` | WebdriverIO, live mode: run the dashboard's reruns in a browser session kept open for each spec file |
 | `captureAssertions` | `boolean` | `true` | Capture assertions as action rows |
+| `recordOrder` | `boolean` | `false` | Record the page's event order for ordered replay |
 | `maskInputs` | `boolean` | `true` | Mask password fields in the replayed page and redact typed passwords, credential headers and cookies from what is sent and written; `false` turns both off |
 | `maskSelectors` | `string[]` | `[]` | Also mask text and value under these selectors in the replayed page |
 | `secrets` | `Array<string \| { env: string }>` | `[]` | Values redacted from the dashboard and the trace |
@@ -760,6 +771,9 @@ packages/
 ├── backend/               # Fastify server, WS gateway, baseline store, rerun spawner
 ├── script/                # Browser-injected trace collection script (runs in the page under test)
 ├── elements/              # Element-detection scripts — getSnapshot, a11y tree, element list (@wdio/elements)
+├── trace/                 # Trace-zip writer and reader, shared by the adapters, backend and player
+├── trace-query/           # Size-bounded trace queries for coding agents (@wdio/devtools-trace-query)
+├── otel/                  # wdio-otel CLI: pushes artifacts manifests to OpenTelemetry (@wdio/opentelemetry)
 ├── service/               # WebdriverIO adapter (@wdio/devtools-service)
 ├── nightwatch-devtools/   # Nightwatch adapter (@wdio/nightwatch-devtools)
 ├── selenium-devtools/     # Selenium WebDriver adapter (@wdio/selenium-devtools)

@@ -739,6 +739,8 @@ def _attach_network(
                     stats["early_dropped"] += 1
             return
         pending.pop(kwargs["request_id"], None)
+        if network_replay.replayed(stats, kwargs["request_id"]):
+            kwargs["replayed"] = True
         moved = network_twins.pass_response_body(stats, kwargs)
         for row in [kwargs, *moved[1:]]:
             capturer.capture_network(**row)

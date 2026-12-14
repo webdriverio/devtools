@@ -23,6 +23,7 @@ const capturer = vi.hoisted(() => ({
   captureTrace: vi.fn().mockResolvedValue(undefined),
   sendUpstream: vi.fn(),
   mergeMetadata: vi.fn(),
+  removePreload: vi.fn().mockResolvedValue(undefined),
   cleanup: vi.fn(),
   resetLastSelector: vi.fn(),
   resetRetryTracker: vi.fn(),
@@ -442,6 +443,7 @@ describe('AssertionTracker — a plain-value failure after the session was repla
         ({ ...mockBrowser, takeScreenshot }) as unknown as WebdriverIO.Browser,
       getTestUid: () => 'test-1',
       getStepUid: () => undefined,
+      waitConditionId: () => undefined,
       sessionReplaced: () => true,
       options: { mode: 'trace' },
       actionSnapshots: []

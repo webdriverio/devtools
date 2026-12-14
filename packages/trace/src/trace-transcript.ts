@@ -4,6 +4,7 @@
 import type { CommandLog } from '@wdio/devtools-shared'
 import {
   formatActionTitle,
+  mapAssertCommand,
   mapCommandToAction,
   retriedRows,
   FILL_METHODS,
@@ -79,7 +80,13 @@ export function generateTranscript(
 
   capturedSteps(commands).forEach(({ entry, action }, idx) => {
     const rawArgs = entry.args as unknown[]
-    const parts: string[] = [stripAnsi(formatActionTitle(action, rawArgs))]
+    // An assertion's title names the call as written (`expect.not.toBe`), as the trace's action title does.
+    const assertCommand = mapAssertCommand(entry.command)
+      ? entry.command
+      : undefined
+    const parts: string[] = [
+      stripAnsi(formatActionTitle(action, rawArgs, undefined, assertCommand))
+    ]
 
     if (FILL_METHODS.has(action.method) && rawArgs) {
       const valueIdx = rawArgs.length >= 2 ? 1 : 0

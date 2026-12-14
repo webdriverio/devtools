@@ -13,6 +13,11 @@ export const AUTH_HEADER_NAMES: readonly string[] = [
   'set-cookie'
 ]
 
+/** Whether a header carries a credential, by `AUTH_HEADER_NAMES`. */
+export function isCredentialHeader(name: string): boolean {
+  return AUTH_HEADER_NAMES.includes(name.toLowerCase())
+}
+
 /** Keys a captured header map is stored under: the shared `NetworkRequest`, its `response`, and the BiDi, interceptor and page sources. */
 export const HEADER_KEYS: readonly string[] = [
   'headers',
@@ -175,7 +180,7 @@ function redactRecord(
   for (const key of Object.keys(record)) {
     const item = record[key]
     const redacted =
-      isHeaders && AUTH_HEADER_NAMES.includes(key.toLowerCase())
+      isHeaders && isCredentialHeader(key)
         ? redactCredential(item)
         : typeof item === 'string'
           ? redactStringEntry(record, key, item, w)

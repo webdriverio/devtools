@@ -34,6 +34,7 @@ const mockSessionCapturerInstance = {
   failLastAction: vi.fn(),
   resetLastSelector: vi.fn(),
   resetRetryTracker: vi.fn(),
+  removePreload: vi.fn().mockResolvedValue(undefined),
   cleanup: vi.fn(),
   commandsLog: [] as unknown[],
   sources: new Map(),

@@ -31,6 +31,7 @@ export type TestRunDetail = Pick<
   | 'suiteType'
   | 'preserveBaseline'
   | 'replayFrom'
+  | 'replayStrict'
 >
 
 import type { TestStatus } from '@wdio/devtools-shared'

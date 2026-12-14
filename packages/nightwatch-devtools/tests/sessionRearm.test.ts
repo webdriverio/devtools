@@ -7,13 +7,22 @@ import {
 } from '../src/session-init.js'
 import type { SessionInitCtx } from '../src/session-init.js'
 import type { NightwatchBrowser } from '../src/types.js'
+import { PerfLogRequests } from '../src/helpers/perf-log-requests.js'
 
 const registerCollectorPreload = vi.hoisted(() =>
   vi.fn(async () => true as boolean)
 )
 
 const startNetworkReplay = vi.hoisted(() =>
-  vi.fn(async (_transportOf: () => Promise<unknown>) => undefined as unknown)
+  vi.fn(
+    async (
+      _transportOf: () => Promise<unknown>,
+      _log?: unknown,
+      _testRunning?: boolean,
+      _pageLoads?: boolean,
+      _replayed?: unknown
+    ) => undefined as unknown
+  )
 )
 const seleniumInterceptTransport = vi.hoisted(() =>
   vi.fn(async (driver: unknown) => ({ driver }))
@@ -54,10 +63,12 @@ interface FakeCapturer {
   preloadRegistered: boolean
   bidiActive: boolean
   loadsListedByLog: unknown[]
+  perfLogRequests: PerfLogRequests
   commandsLog: unknown[]
   consoleLogs: unknown[]
   networkRequests: unknown[]
   networkReplay?: unknown
+  replayedRequests: object
 }
 
 function makeCtx(
@@ -68,9 +79,11 @@ function makeCtx(
     preloadRegistered: true,
     bidiActive: true,
     loadsListedByLog: ['load-1'],
+    perfLogRequests: new PerfLogRequests(),
     commandsLog: ['cmd-1', 'cmd-2'],
     consoleLogs: ['log-1'],
-    networkRequests: ['req-1']
+    networkRequests: ['req-1'],
+    replayedRequests: {}
   }
   const ctx: RearmCtx = {
     armedSessionId: overrides.armedSessionId ?? 'session-1',
@@ -187,6 +200,8 @@ describe('rearmCaptureForSession', () => {
       attachBidiHandlers.mock.invocationCallOrder[0]
     )
     expect(capturer.networkReplay).toBe(responder)
+    // The session's capturer marks the rows of what the replay answered.
+    expect(startNetworkReplay.mock.calls[0][4]).toBe(capturer.replayedRequests)
     const transportOf = startNetworkReplay.mock.calls[0][0]
     await expect(transportOf()).resolves.toEqual({
       driver: { id: 'session-2' }
@@ -258,12 +273,29 @@ describe('rearmCaptureForSession', () => {
     // session's log listed went with its document, and kept it would take the
     // new session's row for the same url.
     const { ctx, capturer } = makeCtx()
+    capturer.perfLogRequests.read([
+      {
+        level: 'INFO',
+        timestamp: 1_000,
+        message: JSON.stringify({
+          message: {
+            method: 'Network.requestWillBeSent',
+            params: {
+              requestId: 'R1',
+              request: { url: 'https://site.test/api', method: 'GET' },
+              timestamp: 1
+            }
+          }
+        })
+      }
+    ])
 
     rearm(ctx, fakeBrowser('session-2'))
 
     expect(capturer.preloadRegistered).toBe(false)
     expect(capturer.bidiActive).toBe(false)
     expect(capturer.loadsListedByLog).toEqual([])
+    expect(capturer.perfLogRequests.openLoads()).toEqual([])
   })
 
   it('leaves the perf-log network path open when BiDi cannot be re-attached', async () => {

@@ -985,6 +985,48 @@ class TestTheEventManagerPath(unittest.TestCase):
         answer.assert_called_once_with(stats, held)
         self.assertEqual(capturer._tx.sent, [])
 
+    def test_a_hop_the_replay_answered_closes_marked_replayed_whichever_event_is_handled_first(self):
+        """Each event runs on its own thread, so a response can be handled before its request."""
+        module = fake_network_module()
+        network = module.Network()
+        capturer = SessionCapturer(RecordingTransport())
+        stats = {}
+        with mock.patch.dict(
+            sys.modules, {"selenium.webdriver.common.bidi.network": module}
+        ):
+            bidi._attach_network(NewSeleniumDriver(network, []), capturer, stats)
+        stats["replay"] = {"answered": {"SERVED", "EARLY", "HOP#1"}}
+
+        def request(request_id, redirect_count=0):
+            self._dispatch(network, "network.beforeRequestSent", {
+                "request": {"request": request_id, "url": "https://x/api", "method": "GET"},
+                "redirectCount": redirect_count, "timestamp": 1000,
+            })
+
+        def completed(request_id, redirect_count=0):
+            self._dispatch(network, "network.responseCompleted", {
+                "request": {"request": request_id}, "redirectCount": redirect_count,
+                "timestamp": 1100, "response": {"status": 200},
+            })
+
+        request("SERVED")
+        completed("SERVED")
+        request("LIVE")
+        completed("LIVE")
+        completed("EARLY")
+        request("EARLY")
+        request("HOP", 1)
+        completed("HOP", 1)
+
+        closed = [
+            batch[0] for scope, batch in capturer._tx.sent
+            if scope == "networkRequests" and batch[0].get("status") == 200
+        ]
+        self.assertEqual(
+            [(row["id"], row.get("replayed", False)) for row in closed],
+            [("SERVED", True), ("LIVE", False), ("EARLY", True), ("HOP#1", True)],
+        )
+
     def test_a_request_the_browser_gave_up_on_is_closed_as_failed(self):
         """A blocked beacon never completes; without fetchError it sat in the
         Network tab as pending for the rest of the session."""

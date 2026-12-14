@@ -19,6 +19,7 @@ import {
   observesPage
 } from '@wdio/devtools-shared'
 import { registerProcessHooks } from './helpers/processHooks.js'
+import { readPageOrder } from './order-mark.js'
 import { patchSelenium } from './driverPatcher.js'
 import { ensureBidiCapability, ensureHeadlessChrome } from './bidi.js'
 import type { SessionCapturer } from './session.js'
@@ -65,6 +66,7 @@ import {
 import { noteTypedIntoElement } from './helpers/typed-input.js'
 import {
   configureInputMasking,
+  configureOrderRecording,
   configureSecretRedaction,
   RetryTracker,
   errorMessage,
@@ -72,7 +74,8 @@ import {
 } from '@wdio/devtools-core'
 import { SeleniumTestArtifacts } from './test-artifacts.js'
 import { claimMochaRootHooks, tryRegisterRunnerHooks } from './runnerHooks.js'
-import { patchNodeAssert } from './assertPatcher.js'
+import { patchNodeAssert, toCapturedCommand } from './assertPatcher.js'
+import { captureAssertionLibraries } from './assertion-libraries.js'
 import { REUSE_ENV, TEST_STATE, NAVIGATION_COMMANDS } from './constants.js'
 import {
   type ActionSnapshot,
@@ -174,6 +177,7 @@ class SeleniumDevToolsPlugin {
       openUi: options.openUi ?? true,
       captureScreenshots: options.captureScreenshots ?? true,
       captureAssertions: options.captureAssertions ?? true,
+      recordOrder: options.recordOrder ?? false,
       rerunCommand: options.rerunCommand,
       headless: options.headless ?? false,
       mode: options.mode ?? 'live',
@@ -305,6 +309,7 @@ class SeleniumDevToolsPlugin {
   // Secrets are read only when they changed, so a later configure() call never repeats their warnings.
   #applyCapturePolicy(secretsChanged = true): void {
     configureInputMasking(this.#options)
+    configureOrderRecording(this.#options.recordOrder)
     if (secretsChanged) {
       for (const warning of configureSecretRedaction(
         this.#options,
@@ -728,6 +733,8 @@ const patched = patchSelenium({
         )
       : Promise.resolve(),
   afterActions: (driver) => plugin.onActionsPerformed(driver),
+  orderMark: (driver) =>
+    readPageOrder(plugin.sessionCapturer, driver, plugin.options.mode),
   // Per-scenario cleanup ONLY here (finalizes that driver's screencast,
   // clears per-driver state). The session-wide teardown — set-finalized,
   // session summary, capturer cleanup, interactive shutdown — lives in
@@ -755,16 +762,33 @@ patchNodeAssert(
   () => observesPage(plugin.options.mode)
 )
 
+// Never rewrites the libraries' own errors, so off means unwrapped, unlike node:assert's gate.
+const assertionLibraries = captureAssertionLibraries({
+  record: (cmd) => void plugin.onCommand(toCapturedCommand(cmd)),
+  isActive: () =>
+    observesPage(plugin.options.mode) && plugin.options.captureAssertions
+})
+
 const runnerHookCallbacks: RunnerHookCallbacks = {
-  onTestStart: (name, file, callSource, suiteName, suiteCallSource, attempt) =>
-    plugin.startTest(
+  onTestStart: (
+    name,
+    file,
+    callSource,
+    suiteName,
+    suiteCallSource,
+    attempt
+  ) => {
+    assertionLibraries.forSpecFile(file)
+    return plugin.startTest(
       name,
       buildStartTestMeta(file, callSource, suiteName, suiteCallSource, attempt)
-    ),
+    )
+  },
   // Return the promise so the runner hook awaits the full attach chain.
   onTestEnd: (state, error) =>
     plugin.endTest(state === 'pending' ? 'skipped' : state, error),
   onScenarioStart: (name, file, callSource, featureName, featureCallSource) => {
+    assertionLibraries.forSpecFile(file)
     plugin.startScenario(name, {
       file,
       callSource,

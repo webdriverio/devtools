@@ -36,11 +36,12 @@ export const TRACKED_ASSERT_METHODS = [
   'doesNotMatch'
 ] as const
 
-// assert.<m> (node:assert), verify.<m> (nightwatch soft variants), and
-// expect.<m> (synthesized failing-matcher entries) all render as Assert.
-// Only FAILING expect-webdriverio matchers reach the command log today (via the
-// reporter); recording passing matchers needs a per-adapter capture change.
-const ASSERT_COMMAND_RE = /^(?:assert|verify|expect)\.(\w+)$/
+// assert.<m> (node:assert, chai's assert), verify.<m> (nightwatch soft variants)
+// and expect.<m> (matchers) all render as Assert. An expect row keeps the
+// modifiers it was called through (`expect.not.toBe`, `expect.resolves.toBe`),
+// so a negated assertion never reads as its opposite; the method is the last part.
+const ASSERT_COMMAND_RE =
+  /^(?:(?:assert|verify)\.|expect\.(?:(?:resolves|rejects)\.)?(?:not\.)?)(\w+)$/
 
 export function mapAssertCommand(command: string): TraceAction | null {
   const match = ASSERT_COMMAND_RE.exec(command)
@@ -237,6 +238,20 @@ const KEYBOARD_COMMANDS: ReadonlySet<string> = new Set([
 
 export function isKeyboardCommand(command: string): boolean {
   return KEYBOARD_COMMANDS.has(command)
+}
+
+/** Where a command that types text types it, as its trace method says: into the element it names (`fill`), or wherever focus is (`press`); undefined for one that types nothing. A trace's rows carry these names, since the reader names each action by the first command mapped to it. */
+export function typingTargetOf(
+  command: string
+): 'element' | 'focus' | undefined {
+  const method = Object.prototype.hasOwnProperty.call(ACTION_MAP, command)
+    ? ACTION_MAP[command]!.method
+    : undefined
+  return method === 'fill'
+    ? 'element'
+    : method === 'press'
+      ? 'focus'
+      : undefined
 }
 
 /** Input commands the trace vocabulary deliberately doesn't name: Nightwatch's

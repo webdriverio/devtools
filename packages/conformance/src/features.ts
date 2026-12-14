@@ -183,10 +183,7 @@ export const FEATURES = [
     tables: ['readme-trace', 'cross-framework'],
     cells: {
       'devtools-service': covered(`${WDIO}assert-capture.test.ts`),
-      'selenium-devtools': partial(
-        '`node:assert` rows pass and fail; jest-style `expect()` and chai produce no rows at all, and a failing matcher only marks its test failed.',
-        '`node:assert` only'
-      ),
+      'selenium-devtools': covered(`${SELENIUM}expect-capture.test.ts`),
       'nightwatch-devtools': partial(
         "`assert.*`, `verify.*` and `node:assert` rows pass and fail; Nightwatch's `expect` API produces no rows.",
         'no `expect`'
@@ -243,6 +240,12 @@ export const FEATURES = [
     name: 'Transcript + Copy-for-LLM (trace player)',
     tables: ['readme-trace', 'cross-framework'],
     cells: allCovered('packages/trace/tests/trace-transcript.test.ts')
+  },
+  {
+    id: 'agent-trace-queries',
+    name: 'Trace queries for coding agents (`@wdio/mcp` trace tools, `@wdio/devtools-trace-query`)',
+    tables: ['readme-trace', 'cross-framework'],
+    cells: allCovered('packages/trace-query/tests/fixture-queries.test.ts')
   },
   {
     id: 'input-masking',
@@ -371,6 +374,28 @@ export const FEATURES = [
       'selenium-devtools': covered(`${SELENIUM}network-replay.test.ts`),
       'nightwatch-devtools': covered(`${NIGHTWATCH}sessionRearm.test.ts`),
       'selenium-devtools-py': covered(`${PYTHON}test_network_replay.py`)
+    }
+  },
+  {
+    id: 'record-order',
+    name: 'Record the order of page events and test commands (`recordOrder`)',
+    tables: ['readme-dashboard', 'cross-framework'],
+    cells: {
+      'devtools-service': covered(`${WDIO}order-mark.test.ts`),
+      'selenium-devtools': covered(`${SELENIUM}order-mark.test.ts`),
+      'nightwatch-devtools': covered(`${NIGHTWATCH}order-mark.test.ts`),
+      'selenium-devtools-py': unsupported(REASONS.PYTHON_NO_ORDER)
+    }
+  },
+  {
+    id: 'ordered-replay',
+    name: 'Replay network in the recorded order (`recordOrder`)',
+    tables: ['readme-dashboard', 'cross-framework'],
+    cells: {
+      'devtools-service': covered(`${WDIO}ordered-replay.test.ts`),
+      'selenium-devtools': unsupported(REASONS.ORDER_REPLAY_NEEDS_PLACEMENT),
+      'nightwatch-devtools': unsupported(REASONS.ORDER_REPLAY_NEEDS_PLACEMENT),
+      'selenium-devtools-py': unsupported(REASONS.PYTHON_NO_ORDER)
     }
   },
   {

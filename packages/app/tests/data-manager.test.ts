@@ -897,6 +897,44 @@ describe('DataManagerController', () => {
       expect(manager.selectedTestUidContextProvider.value).toBe('login-test')
     })
 
+    it('keeps the selection when a rerun updates the same baseline', async () => {
+      // A rerun ending records its outcome on the baseline; the user may have moved on to another test.
+      const { manager, deliver } = await boot()
+      deliver(BASELINE_WS_SCOPE.saved, {
+        testUid: 'login-test',
+        attempt: attempt()
+      })
+      manager.setSelectedTestUid('checkout-test')
+
+      deliver(BASELINE_WS_SCOPE.saved, {
+        testUid: 'login-test',
+        attempt: attempt({
+          rerunOutcomes: { live: { status: 'passed', finishedAt: RUN_START } }
+        })
+      })
+
+      expect(manager.selectedTestUidContextProvider.value).toBe('checkout-test')
+      expect(
+        manager.baselineContextProvider.value?.get('login-test')?.rerunOutcomes
+      ).toBeDefined()
+    })
+
+    it('selects the test again when its baseline is preserved anew', async () => {
+      const { manager, deliver } = await boot()
+      deliver(BASELINE_WS_SCOPE.saved, {
+        testUid: 'login-test',
+        attempt: attempt()
+      })
+      manager.setSelectedTestUid('checkout-test')
+
+      deliver(BASELINE_WS_SCOPE.saved, {
+        testUid: 'login-test',
+        attempt: attempt({ capturedAt: RUN_START + 9000 })
+      })
+
+      expect(manager.selectedTestUidContextProvider.value).toBe('login-test')
+    })
+
     it('keeps earlier baselines when another test is preserved', async () => {
       const { manager, deliver } = await boot()
 

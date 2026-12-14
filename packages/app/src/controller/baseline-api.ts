@@ -17,6 +17,8 @@ export interface BaselineRerunDetail {
   testUid: string
   /** Serve the baseline's recorded responses instead of the live server. */
   replay: boolean
+  /** With `replay`, of a baseline that recorded its order: check each step against it (strict mode). */
+  strict?: boolean
 }
 
 export function requestBaselineRerun(detail: BaselineRerunDetail): void {

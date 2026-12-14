@@ -1,8 +1,13 @@
 import logger from '@wdio/logger'
-import { WS_SCOPE, type TraceScope } from '@wdio/devtools-shared'
+import {
+  WS_SCOPE,
+  type PreservedAttempt,
+  type TraceScope
+} from '@wdio/devtools-shared'
 import type { baselineStore as BaselineStore } from './baselineStore.js'
 import type { testRunner as TestRunner } from './runner.js'
 import { tryHandleTraceExportMessage } from './trace-export-message.js'
+import { baselineSavedMessage } from './baseline/saved-message.js'
 
 /** Scopes the backend keeps for the trace writer and never forwards to dashboard clients. */
 const ARCHIVE_ONLY_SCOPES: ReadonlySet<string> = new Set<TraceScope>([
@@ -95,6 +100,7 @@ export function createWorkerMessageHandler(
     log.debug(
       `received ${message.length} byte message from worker to ${count} client${count > 1 ? 's' : ''}`
     )
+    let rerunEnded: PreservedAttempt | undefined
     try {
       const parsed = JSON.parse(message.toString())
       if (tryHandleControlMessage(parsed, ctx)) {
@@ -111,7 +117,7 @@ export function createWorkerMessageHandler(
       // Tee the event into the baseline accumulator for time-window
       // partitioning at preserve time. After special-case handling so we
       // don't accumulate control frames (clearCommands, screencast).
-      ctx.baselineStore.recordEvent(parsed.scope, parsed.data)
+      rerunEnded = ctx.baselineStore.recordEvent(parsed.scope, parsed.data)
       // Bodies only the trace writer reads: a dashboard client has no use for them, and the replay buffer would hold them for the run.
       if (ARCHIVE_ONLY_SCOPES.has(parsed.scope)) {
         return
@@ -120,5 +126,9 @@ export function createWorkerMessageHandler(
       // Not JSON or parsing failed — forward as-is.
     }
     ctx.broadcastToClients(message.toString())
+    // After the frame that ended the rerun, so a dashboard has the test's state when Compare reads the outcome.
+    if (rerunEnded) {
+      ctx.broadcastToClients(baselineSavedMessage(rerunEnded))
+    }
   }
 }
