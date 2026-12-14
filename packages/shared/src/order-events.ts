@@ -1,5 +1,5 @@
 import { FNV1A_OFFSET, fnv1aStep } from './fnv1a.js'
-import { replayPathKey } from './replay-guard.js'
+import { replayRequestKey } from './replay-guard.js'
 
 /**
  * Ordered recording (`recordOrder`): the order in which a page saw the events that move it forward, and where each test
@@ -60,11 +60,12 @@ export interface OrderEvent {
 const REQUEST_EFFECT = /^request (\S+) (.+)$/
 
 /** Whether the replay's page did what the recording's did at one place in its effects: the same effect, or a request
- *  to the same method and path whose query changed this run (a cache buster, a session id), as the replay matched that
- *  request to the recorded call by its path. */
+ *  the replay matched to the recorded one (`standsFor`, by `replayRequestKey`s), as it does a request whose query
+ *  changed this run (a cache buster, a session id). Two recorded requests made in another order are not the same. */
 export function sameOrderEffect(
   recorded: string | undefined,
-  replayed: string | undefined
+  replayed: string | undefined,
+  standsFor: (replayed: string, recorded: string) => boolean
 ): boolean {
   if (recorded === replayed) {
     return true
@@ -74,7 +75,10 @@ export function sameOrderEffect(
   return Boolean(
     was &&
     now &&
-    replayPathKey(was[1], was[2]) === replayPathKey(now[1], now[2])
+    standsFor(
+      replayRequestKey(now[1], now[2]),
+      replayRequestKey(was[1], was[2])
+    )
   )
 }
 

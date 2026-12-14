@@ -321,6 +321,50 @@ describe('armNetworkReplay', () => {
     )
   })
 
+  it('holds a request whose query changed as the recorded call it stands for, telling the scheduler what it asked for', async () => {
+    const { transport, block } = fakeTransport()
+    const recorded = `${URL_USER}?t=old`
+    const responder = new ReplayResponder([
+      response(0, 'ada', { url: recorded })
+    ])
+    responder.startTest()
+    const ordered = new OrderedReplay(
+      {
+        events: [
+          {
+            doc: 1,
+            seq: 1,
+            t: 5,
+            kind: 'answer',
+            method: 'GET',
+            url: recorded,
+            call: 0
+          }
+        ],
+        commands: [{ command: 'getText', pageSeq: { doc: 1, seq: 1 } }]
+      },
+      log
+    )
+    await ordered.armPage({
+      step: async () => ({ seen: true, settled: true, doc: 7 }),
+      addPreloadScript: async () => 'p',
+      removePreloadScript: async () => undefined
+    })
+    const hold = vi.spyOn(ordered, 'hold')
+    await armNetworkReplay(transport, responder, log, true, undefined, ordered)
+    block('r-user', `${URL_USER}?t=new`)
+    expect(hold).toHaveBeenCalledWith(
+      expect.objectContaining({ url: recorded, requested: `${URL_USER}?t=new` })
+    )
+    await ordered.beforeCommand('getText')
+    expect(transport.provideResponse).toHaveBeenCalledWith(
+      expect.objectContaining({
+        request: 'r-user',
+        body: { type: 'string', value: 'ada' }
+      })
+    )
+  })
+
   it('in an ordered replay, holds a request the recording answered in order until its turn', async () => {
     const { transport, block } = fakeTransport()
     const responder = new ReplayResponder([

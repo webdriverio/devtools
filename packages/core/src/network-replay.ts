@@ -188,6 +188,7 @@ function answerOrHold(
     ordered.hold({
       method: blocked.method,
       url,
+      ...(url === blocked.url ? {} : { requested: blocked.url }),
       answer,
       fail: () => failHeld(transport, blocked, log)
     })

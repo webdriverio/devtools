@@ -198,29 +198,41 @@ describe('checksPages', () => {
 })
 
 describe('sameOrderEffect', () => {
-  it('takes a request whose query changed for the recorded one to its method and path, and nothing else', () => {
-    expect(sameOrderEffect('timer 100 ms', 'timer 100 ms')).toBe(true)
+  const stood = new Set([
+    'GET https://a.test/poll?t=2 GET https://a.test/poll?t=1'
+  ])
+  const standsFor = (now: string, was: string) => stood.has(`${now} ${was}`)
+
+  it('takes a request for the recorded one only where the replay matched it to that recorded call', () => {
+    expect(sameOrderEffect('timer 100 ms', 'timer 100 ms', standsFor)).toBe(
+      true
+    )
     expect(
       sameOrderEffect(
         'request GET https://a.test/poll?t=1',
-        'request GET https://a.test/poll?t=2'
+        'request GET https://a.test/poll?t=2#x',
+        standsFor
       )
     ).toBe(true)
     expect(
       sameOrderEffect(
-        'request GET https://a.test/poll',
-        'request GET https://a.test/other'
+        'request GET https://a.test/poll?t=1',
+        'request GET https://a.test/poll?t=3',
+        standsFor
       )
     ).toBe(false)
     expect(
       sameOrderEffect(
-        'request GET https://a.test/poll',
-        'request POST https://a.test/poll'
+        'request GET https://a.test/poll?t=2',
+        'request GET https://a.test/poll?t=1',
+        standsFor
       )
     ).toBe(false)
-    expect(sameOrderEffect('timer 100 ms', 'timer 200 ms')).toBe(false)
-    expect(sameOrderEffect('request GET https://a.test/poll', undefined)).toBe(
+    expect(sameOrderEffect('timer 100 ms', 'timer 200 ms', standsFor)).toBe(
       false
     )
+    expect(
+      sameOrderEffect('request GET https://a.test/poll', undefined, standsFor)
+    ).toBe(false)
   })
 })

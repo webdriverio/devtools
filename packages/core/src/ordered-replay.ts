@@ -35,7 +35,10 @@ export interface OrderPage {
 /** A request held at the intercept, and how to let it go. */
 export interface HeldRequest {
   method: string
+  /** The recorded call's URL it stands for. */
   url: string
+  /** The URL the page asked for, when it differs (the replay matched it to the recorded call by its path). */
+  requested?: string
   /** Answers it from the recording (or lets it through when the recording has no answer for it); settles once sent. */
   answer(): Promise<void>
   /** Fails it, as the recorded run's request failed. */
@@ -224,10 +227,19 @@ export class OrderedReplay {
     this.#passThrough = on
   }
 
+  /** Each request the page asked for by another URL than the recorded call it stands for (`requested recorded`, as
+   *  `replayRequestKey`s), so the page checks take one for the other. */
+  #standsFor = new Set<string>()
+
   /** Holds a request for its turn. While a test script runs in the page it may wait on its own request, and no command
    *  comes to release it until it ends: it is answered at once, and keeps its place so later calls still match. */
   hold(request: HeldRequest): void {
     const key = replayRequestKey(request.method, request.url)
+    if (request.requested !== undefined) {
+      this.#standsFor.add(
+        `${replayRequestKey(request.method, request.requested)} ${key}`
+      )
+    }
     const queue = this.#held.get(key) ?? []
     if (this.#passThrough) {
       void request.answer()
@@ -646,7 +658,11 @@ export class OrderedReplay {
     const replayed = result.effects
     const at = Math.max(recorded.length, replayed.length)
     for (let i = 0; i < at; i++) {
-      if (!sameOrderEffect(recorded[i], replayed[i])) {
+      if (
+        !sameOrderEffect(recorded[i], replayed[i], (now, was) =>
+          this.#standsFor.has(`${now} ${was}`)
+        )
+      ) {
         this.#diverge({
           check: 'effects',
           message: `${after[0].toUpperCase()}${after.slice(1)}, the recording's page ${didWhat(recorded[i])} where the replay's page ${didWhat(replayed[i])} (before ${before})`
