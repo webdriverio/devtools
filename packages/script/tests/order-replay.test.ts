@@ -357,6 +357,7 @@ describe('a strict replay’s footprint', () => {
   })
 
   it('gives up on an input it was not shown within the bound the step names', async () => {
+    const replay = new OrderReplay()
     const started = Date.now()
     const result = await replay.run({
       step: 'settle',

@@ -320,7 +320,7 @@ describe('OrderedReplay', () => {
     const { page } = fakePage()
     const step = page.step.getMockImplementation()!
     page.step.mockImplementation(async (s: OrderReplayStep) =>
-      s.event.kind === 'input' && !clicked
+      s.event?.kind === 'input' && !clicked
         ? { seen: false, settled: false, doc: PAGE_DOC }
         : step(s)
     )
