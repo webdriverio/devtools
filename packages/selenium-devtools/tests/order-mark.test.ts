@@ -12,6 +12,7 @@ import { makeWrappedMethod } from '../src/driverPatcher.js'
 import {
   inOrderSlot,
   newOrderSlot,
+  noteSessionImplicitWait,
   patchExecuteForOrder,
   prepareReplaySession,
   readPageOrder
@@ -180,6 +181,29 @@ describe('patchExecuteForOrder in an ordered replay', () => {
     )
     expect(ordered.whileWaiting).toHaveBeenCalledTimes(1)
     await setImplicit(0)
+    await find()
+    expect(ordered.whileWaiting).toHaveBeenCalledTimes(1)
+  })
+
+  it('counts an implicit wait set in the session capabilities until a setTimeouts overrides it', async () => {
+    const ordered = replaying()
+    const { driver } = orderedDriver()
+    ;(driver as { getCapabilities?: () => Promise<unknown> }).getCapabilities =
+      async () => ({
+        get: (name: string) =>
+          name === 'timeouts' ? { implicit: 3000, script: 30000 } : undefined
+      })
+    const find = () =>
+      inOrderSlot(newOrderSlot('findElement'), () =>
+        driver.execute(named('findElement'))
+      )
+    await noteSessionImplicitWait(driver as never)
+    await find()
+    expect(ordered.whileWaiting).toHaveBeenCalledTimes(1)
+    await driver.execute({
+      ...named('setTimeout'),
+      getParameters: () => ({ implicit: 0 })
+    })
     await find()
     expect(ordered.whileWaiting).toHaveBeenCalledTimes(1)
   })

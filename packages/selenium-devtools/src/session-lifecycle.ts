@@ -37,7 +37,7 @@ import { ScreencastRecorder } from './screencast.js'
 import { buildDriverMetadata } from './helpers/driverMetadata.js'
 import { attachBidiHandlers, buildBidiSinks } from './bidi.js'
 import { getDriverOriginals } from './driverPatcher.js'
-import { prepareReplaySession } from './order-mark.js'
+import { noteSessionImplicitWait, prepareReplaySession } from './order-mark.js'
 import { gracefulShutdown } from './helpers/processHooks.js'
 import { isRunnerless } from './helpers/runtime.js'
 import {
@@ -240,6 +240,8 @@ async function initPerDriverCapture(
       })()
     : Promise.resolve()
 
+  // Before the test's first command: a find under an implicit wait set in the capabilities waits on the page too.
+  await noteSessionImplicitWait(driver)
   // Ahead of the collector's preload, which reads the replay's guard and switch at document start.
   await prepareReplaySession(ctx.sessionCapturer, driver, ctx.options.mode)
   await Promise.all([
