@@ -1,7 +1,12 @@
 import type { SimplifiedVNode } from '../types.ts'
 
 import { log } from './logger.js'
-import { ownFrame, ownSetTimeout } from './own-clock.js'
+import {
+  ownCancelFrame,
+  ownClearTimeout,
+  ownFrame,
+  ownSetTimeout
+} from './own-clock.js'
 import { pageMask } from './masking.js'
 
 /** Build the wire node the replay reads.
@@ -185,8 +190,8 @@ export async function waitForBody() {
   try {
     await waitForPromise
   } finally {
-    cancelAnimationFrame(raf)
-    clearTimeout(slowNotice)
+    ownCancelFrame(raf)
+    ownClearTimeout(slowNotice)
     document.removeEventListener('DOMContentLoaded', run)
   }
 }
