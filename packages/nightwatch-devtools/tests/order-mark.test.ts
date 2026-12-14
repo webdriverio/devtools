@@ -37,6 +37,7 @@ import { BrowserProxy } from '../src/helpers/browserProxy.js'
 import {
   isPageScript,
   markBeforeCommand,
+  markWhereReturned,
   prepareReplaySession,
   runPageScript
 } from '../src/helpers/order-mark.js'
@@ -199,6 +200,48 @@ describe('markBeforeCommand in an ordered replay', () => {
       expect.any(Function)
     )
     expect(steps).toEqual(['release', 'mark', 'release while waiting'])
+  })
+
+  it("gives an element read what the page saw while Nightwatch's lookup retried, since nothing else releases it", async () => {
+    const ordered = replaying()
+    const steps: string[] = []
+    ordered.beforeCommand.mockImplementation(async () => {
+      steps.push('release')
+    })
+    ordered.whileWaiting.mockImplementation(async () => {
+      steps.push('release while waiting')
+    })
+    const { browser, run } = queuedBrowser()
+    markBeforeCommand(
+      browser,
+      pending({ methodName: 'getText', logArgs: ['#late'] }),
+      PAGE
+    )
+    await run(() => steps.push('getText'))
+    expect(steps).toEqual(['release', 'release while waiting', 'getText'])
+  })
+
+  it('notes where the page was when an element read returned, recording, and nothing for other commands', async () => {
+    configureOrderRecording(true)
+    const end = { doc: MARK.doc, seq: 5 }
+    webdriverExecute.mockResolvedValue(end)
+    const browser = {} as NightwatchBrowser
+    const read = pending({ methodName: 'getText', pageSeq: MARK })
+    await markWhereReturned(browser, read)
+    expect(read.pageSeqEnd).toEqual(end)
+    expect(
+      markWhereReturned(browser, pending({ pageSeq: MARK }))
+    ).toBeUndefined()
+    expect(
+      markWhereReturned(browser, pending({ methodName: 'getText' }))
+    ).toBeUndefined()
+    configureOrderRecording(false)
+    expect(
+      markWhereReturned(
+        browser,
+        pending({ methodName: 'getText', pageSeq: MARK })
+      )
+    ).toBeUndefined()
   })
 
   it('leaves what a waitUntil waited on to its polls, each placed at its own release and then given what it waited on', async () => {

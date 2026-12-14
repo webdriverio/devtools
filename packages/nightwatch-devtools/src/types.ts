@@ -88,6 +88,8 @@ export interface PendingCommand extends CommandInvocation {
   /** When the command's place was taken in the queue (the mark read, or an ordered replay's release done): its row
    *  starts there rather than at enqueue, so the events placed before it end before its row in both runs. */
   placedAt?: number
+  /** With recordOrder, for an element read: the page's mark when it returned (`CommandLog.pageSeqEnd`). */
+  pageSeqEnd?: PageSeq
 }
 
 /** Everything a captured row carries beyond the call itself. Named rather than
@@ -109,6 +111,8 @@ export interface CommandCaptureMeta {
   parentId?: number
   /** With recordOrder: where the page was in its event order just before the command ran. */
   pageSeq?: PageSeq
+  /** With recordOrder, for a command that waited on the page: where it was when the command returned. */
+  pageSeqEnd?: PageSeq
 }
 
 /** How a native assertion's own returned promise settled. */

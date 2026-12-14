@@ -306,7 +306,9 @@ export class SessionCapturer extends SessionCapturerBase {
         startTime: foldedStartTime(previous?.startTime, meta.startTime),
         // The first attempt's place, as its start is: what the page saw after it came in while the row polled. A first
         // attempt the page gave no mark for takes a later one's.
-        pageSeq: previous?.pageSeq ?? meta.pageSeq
+        pageSeq: previous?.pageSeq ?? meta.pageSeq,
+        // The last attempt's end, where the poll the row folds returned.
+        pageSeqEnd: meta.pageSeqEnd ?? previous?.pageSeqEnd
       },
       previous?.id
     )
@@ -338,7 +340,8 @@ export class SessionCapturer extends SessionCapturerBase {
       testUid: meta.testUid,
       selector: meta.selector,
       parentId: meta.parentId,
-      ...(meta.pageSeq ? { pageSeq: meta.pageSeq } : {})
+      ...(meta.pageSeq ? { pageSeq: meta.pageSeq } : {}),
+      ...(meta.pageSeqEnd ? { pageSeqEnd: meta.pageSeqEnd } : {})
     }
   }
 
