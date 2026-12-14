@@ -59,9 +59,10 @@ export interface OrderEvent {
 /** A request effect as the page records it: `request METHOD url`. */
 const REQUEST_EFFECT = /^request (\S+) (.+)$/
 
-/** Whether the replay's page did what the recording's did at one place in its effects: the same effect, or a request
- *  the replay matched to the recorded one (`standsFor`, by `replayRequestKey`s), as it does a request whose query
- *  changed this run (a cache buster, a session id). Two recorded requests made in another order are not the same. */
+/** Whether the replay's page did what the recording's did at one place in its effects: the same effect, the same
+ *  request (method and URL without its fragment, which a browser never sends), or a request the replay matched to the
+ *  recorded one (`standsFor`, by `replayRequestKey`s), as it does a request whose query changed this run (a cache
+ *  buster, a session id). Two recorded requests made in another order are not the same. */
 export function sameOrderEffect(
   recorded: string | undefined,
   replayed: string | undefined,
@@ -72,14 +73,12 @@ export function sameOrderEffect(
   }
   const was = recorded === undefined ? null : REQUEST_EFFECT.exec(recorded)
   const now = replayed === undefined ? null : REQUEST_EFFECT.exec(replayed)
-  return Boolean(
-    was &&
-    now &&
-    standsFor(
-      replayRequestKey(now[1], now[2]),
-      replayRequestKey(was[1], was[2])
-    )
-  )
+  if (!was || !now) {
+    return false
+  }
+  const recordedKey = replayRequestKey(was[1], was[2])
+  const replayedKey = replayRequestKey(now[1], now[2])
+  return replayedKey === recordedKey || standsFor(replayedKey, recordedKey)
 }
 
 /** Effects kept per event: a page busier than this between two events is compared on the first ones and their count. */

@@ -221,6 +221,14 @@ describe('sameOrderEffect', () => {
         standsFor
       )
     ).toBe(false)
+    // Only the fragment differs: the same request, which the browser sends without it, so no pairing is needed.
+    expect(
+      sameOrderEffect(
+        'request GET https://a.test/user#old',
+        'request GET https://a.test/user#new',
+        standsFor
+      )
+    ).toBe(true)
     expect(
       sameOrderEffect(
         'request GET https://a.test/poll?t=2',
