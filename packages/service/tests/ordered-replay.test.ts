@@ -68,28 +68,26 @@ describe('OrderedReplayHooks', () => {
     running = undefined
     const hooks = new OrderedReplayHooks()
     await hooks.beforeCommand('click', true)
-    hooks.endTest()
+    await hooks.endTest(undefined)
     expect(ordered.beforeCommand).not.toHaveBeenCalled()
     expect(ordered.releaseHeld).not.toHaveBeenCalled()
   })
 
-  it('answers what is still held when a test ends', () => {
-    new OrderedReplayHooks().endTest()
+  it('answers what is still held when a test ends', async () => {
+    await new OrderedReplayHooks().endTest(undefined)
     expect(ordered.releaseHeld).toHaveBeenCalled()
   })
 })
 
 describe('prepareReplaySession', () => {
-  it('prepares a BiDi session only, handing on where a strict replay reports leaving its recording', async () => {
-    const report = vi.fn()
-    await prepareReplaySession({ isBidi: false } as never, report)
+  it('prepares a BiDi session only', async () => {
+    await prepareReplaySession({ isBidi: false } as never)
     expect(prepareReplayPages).not.toHaveBeenCalled()
-    await prepareReplaySession({ isBidi: true } as never, report)
+    await prepareReplaySession({ isBidi: true } as never)
     expect(prepareReplayPages).toHaveBeenCalledTimes(1)
     expect(prepareReplayPages).toHaveBeenCalledWith(
       expect.anything(),
-      expect.any(Function),
-      report
+      expect.any(Function)
     )
   })
 })

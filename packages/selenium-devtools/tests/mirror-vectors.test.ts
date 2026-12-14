@@ -786,6 +786,7 @@ describe('replayAnswers', () => {
       requests?: ConstructorParameters<typeof ReplayResponder>[1]
       steps: Step[]
       expect: (string | null)[]
+      counts?: { served: number; unserved: string[] }
     }
   >('replayAnswers').cases) {
     it(c.name, () => {
@@ -805,6 +806,9 @@ describe('replayAnswers', () => {
         ]
       })
       expect(served).toEqual(c.expect)
+      if (c.counts) {
+        expect(responder.takeCounts()).toEqual(c.counts)
+      }
     })
   }
 })
@@ -1057,6 +1061,7 @@ describe('orderedReplayRelease', () => {
       placed?: boolean
       calls: Call[]
       expect: string[][]
+      report?: ReturnType<OrderedReplay['takeReport']>
     }
   >('orderedReplayRelease').cases) {
     it(c.name, async () => {
@@ -1109,6 +1114,9 @@ describe('orderedReplayRelease', () => {
         released.push(seen.splice(0))
       }
       expect(released).toEqual(c.expect)
+      if (c.report) {
+        expect(ordered.takeReport()).toEqual(c.report)
+      }
     })
   }
 })

@@ -415,6 +415,20 @@ export const FEATURES = [
     }
   },
   {
+    id: 'replay-report',
+    name: 'Replay network says whether it followed the recording',
+    tables: ['readme-dashboard', 'cross-framework'],
+    cells: {
+      'devtools-service': covered(`${WDIO}index.test.ts`),
+      'selenium-devtools': byHand(REASONS.REPLAY_REPORT_SMOKE),
+      'nightwatch-devtools': byHand(REASONS.REPLAY_REPORT_SMOKE),
+      'selenium-devtools-py': partial(
+        REASONS.PYTHON_REPLAY_REPORT_NO_PAGES,
+        'no page checks'
+      )
+    }
+  },
+  {
     id: 'dashboard-window',
     name: 'Dashboard window opens by itself in live mode, and can be turned off',
     tables: ['readme-dashboard', 'cross-framework'],

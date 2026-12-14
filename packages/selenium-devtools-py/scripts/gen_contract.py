@@ -31,6 +31,7 @@ REQUIRED_RUNNER_ID = "selenium-webdriver"
 # delivered and dropped, so a command row simply never updates.
 REQUIRED_CONTROL_SCOPES = {
     "SCOPE_REPLACE_COMMAND": "replaceCommand",
+    "SCOPE_REPLAY_REPORT": "replayReport",
 }
 
 # Data scopes the Python adapter emits — each must exist as a TraceLog key.

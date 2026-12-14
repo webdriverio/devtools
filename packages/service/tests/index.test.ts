@@ -8,6 +8,7 @@ import {
   isDriverBusy,
   isInputDispatchInFlight,
   prepareReplayPages,
+  endReplayedTest,
   rememberReadValue,
   secretRedactor,
   selectorForReadValue
@@ -124,6 +125,7 @@ vi.mock('@wdio/devtools-core', async (importOriginal) => {
     orderedReplay: orderedReplayMock,
     stopNetworkReplay: vi.fn().mockResolvedValue(undefined),
     prepareReplayPages: vi.fn().mockResolvedValue(undefined),
+    endReplayedTest: vi.fn().mockResolvedValue(undefined),
     encodeToVideo: vi.fn().mockResolvedValue(undefined),
     finalizeScreencast: vi.fn(async (opts: any) => {
       await opts.recorder.stop()
@@ -220,15 +222,12 @@ describe('DevtoolsService - Internal Command Filtering', () => {
     })
   })
 
-  it('sends a strict replay’s reports to the dashboard', async () => {
+  it("sends a replayed test's report through its capturer at the test's end, before its outcome", async () => {
     await service.before({} as any, [], mockBrowser)
-    const report = vi.mocked(prepareReplayPages).mock.calls.at(-1)?.[2]
-    const sent = { divergence: { check: 'dom' as const, message: 'differs' } }
-    report?.(sent)
-    expect(mockSessionCapturerInstance.sendUpstream).toHaveBeenCalledWith(
-      'replayStrict',
-      sent
-    )
+    expect(vi.mocked(prepareReplayPages).mock.calls.at(-1)).toHaveLength(2)
+    vi.mocked(endReplayedTest).mockClear()
+    await service.afterTest({ file: '/specs/a.ts', title: 't' } as any)
+    expect(endReplayedTest).toHaveBeenCalledWith(mockSessionCapturerInstance)
   })
 
   describe('getSnapshot command', () => {

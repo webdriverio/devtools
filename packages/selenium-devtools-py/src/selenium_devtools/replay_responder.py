@@ -5,6 +5,7 @@ from __future__ import annotations
 import threading
 from typing import Any, Dict, List, Optional
 
+from ._wire_types import ReplayReport
 from .replay_guard import replay_path_key, replay_request_key, without_fragment
 
 
@@ -34,6 +35,11 @@ class ReplayResponder:
         self._by_path: Dict[str, List[Dict[str, Any]]] = {}
         self._calls: Dict[str, int] = {}
         self._counting = False
+        # Since the last report (``take_counts``): calls answered from the recording, and calls that reached the server.
+        self._served = 0
+        self._unserved: List[str] = []
+        # Why a session of this replay intercepts nothing, so its requests reach the server; kept, as it stays so.
+        self._not_intercepted: Optional[str] = None
         # Selenium runs each event callback on a thread of its own.
         self._lock = threading.Lock()
         # The URLs to hold, in recorded order: every one with a kept body, and every fetch or XHR the recording made,
@@ -106,4 +112,32 @@ class ReplayResponder:
             response = self._responses.get(recorded["key"], {}).get(recorded["occurrence"])
             if response is not None:
                 matched["response"] = response
+                self._served += 1
+            else:
+                self._unserved.append(f"{method} {url}")
             return matched
+
+    def reached_server(self, method: str, url: str, why: Optional[str] = None) -> None:
+        """A held call reached the server after all: a page load the recording does not have, or one whose recorded
+        response the browser refused (then ``why``, and it no longer counts as served). Mirrors core
+        ``ReplayResponder.reachedServer``."""
+        with self._lock:
+            if why:
+                self._served -= 1
+            self._unserved.append(f"{method} {url}" + (f" ({why})" if why else ""))
+
+    def not_intercepting(self, why: str) -> None:
+        """A session of this replay could not intercept its requests: why, for every report from now on."""
+        with self._lock:
+            if self._not_intercepted is None:
+                self._not_intercepted = why
+
+    def take_counts(self) -> ReplayReport:
+        """What was served since the last call, for the test's report; mirrors core ``ReplayResponder.takeCounts``."""
+        with self._lock:
+            counts: ReplayReport = {"served": self._served, "unserved": self._unserved}
+            if self._not_intercepted is not None:
+                counts["notIntercepted"] = self._not_intercepted
+            self._served = 0
+            self._unserved = []
+            return counts

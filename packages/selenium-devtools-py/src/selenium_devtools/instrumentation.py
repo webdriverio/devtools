@@ -1091,7 +1091,9 @@ def _ensure_session_setup(driver: Any, capturer: SessionCapturer) -> Optional[di
         entry["network"] = {}
         if bidi.attach(driver, capturer, entry["network"]):
             _log.info("BiDi attached — capturing console + network")
-        if entry["network"].get("attached"):
+        if not entry["network"].get("attached"):
+            network_replay.not_intercepting("the browser session offers no WebDriver BiDi")
+        else:
             # Before the intercept and the collector's preload: a replay guards the pages and follows a recorded order.
             ordered = _prepare_replay_pages(driver)
             # Held requests are answered by the network handler; a plain script counts from here, pytest from its test start.

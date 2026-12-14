@@ -43,9 +43,13 @@ class ArmAndAnswerTest(unittest.TestCase):
         self.sent = []
         self.stats = {}
 
-    def arm(self, responses=(RESPONSE,), test_running=False, stats=None, network=None, browser="chrome"):
+    def arm(
+        self, responses=(RESPONSE,), test_running=False, stats=None, network=None, browser="chrome", requests=None
+    ):
         driver = mock.Mock(network=network or self.network, caps={"browserName": browser, "browserVersion": "149.0"})
         found = None if responses is None else {"responses": list(responses)}
+        if found is not None and requests is not None:
+            found["requests"] = requests
         with mock.patch.object(network_replay, "fetch_replay_recording", return_value=found):
             return network_replay.arm(driver, self.stats if stats is None else stats, test_running=test_running)
 
@@ -77,6 +81,39 @@ class ArmAndAnswerTest(unittest.TestCase):
         network_replay.start_test()
         network_replay.handle_request_sent(self.stats, self.held("r1"))
         self.assertEqual([c["method"] for c in self.sent[1:]], ["network.continueRequest", "network.provideResponse"])
+
+    def test_reports_the_calls_it_served_and_those_the_recording_had_no_response_for(self):
+        # The recording made a second call it kept no body for: it reaches the server. A third is blocked, counted by neither.
+        self.arm(test_running=True, requests=[{"method": "GET", "url": URL, "call": True}] * 2)
+        network_replay.handle_request_sent(self.stats, self.held("r1"))
+        network_replay.handle_request_sent(self.stats, self.held("r2"))
+        network_replay.handle_request_sent(self.stats, self.held("r3"))
+        self.assertEqual(network_replay.take_report(), {"served": 1, "unserved": [f"GET {URL}"]})
+        self.assertEqual(network_replay.take_report(), {"served": 0, "unserved": []})
+
+    def test_reports_a_recorded_response_the_browser_refused_as_reaching_the_server(self):
+        self.arm(test_running=True)
+
+        def refuse_provide(cmd):
+            command = next(cmd)
+            self.sent.append(command)
+            if command["method"] == "network.provideResponse":
+                raise RuntimeError("invalid argument")
+            return {}
+
+        self.network._conn.execute.side_effect = refuse_provide
+        network_replay.handle_request_sent(self.stats, self.held("r1"))
+        self.assertEqual(
+            network_replay.take_report(),
+            {"served": 0, "unserved": [f"GET {URL} (the browser refused its recorded response)"]},
+        )
+
+    def test_reports_a_session_that_could_not_intercept(self):
+        self.arm(test_running=True)
+        network_replay.not_intercepting("the browser session offers no WebDriver BiDi")
+        self.assertEqual(
+            network_replay.take_report()["notIntercepted"], "the browser session offers no WebDriver BiDi"
+        )
 
     def test_lets_a_request_through_when_the_browser_refuses_its_recorded_response(self):
         self.arm(test_running=True)

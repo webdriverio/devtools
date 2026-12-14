@@ -19,6 +19,7 @@ from ._contract import (
     ENV_REUSE_PORT,
     ORDER_REPLAY_EXPRESSION,
 )
+from ._wire_types import ReplayReport
 from .capture_calls import BIDI_SETUP_TIMEOUT_S, call_with_timeout
 from .constants import LOGGER_NAME
 from .ordered_replay import (
@@ -111,6 +112,9 @@ def _send(replay: Dict[str, Any], blocked: Dict[str, Any], response: Optional[Di
                 return
             except Exception as exc:  # noqa: BLE001 — a held request must be released, so it goes to the server
                 replay["answered"].discard(blocked["rowId"])
+                replay["responder"].reached_server(
+                    blocked["method"], blocked["url"], "the browser refused its recorded response"
+                )
                 _log.warning("replay: %s %s was not answered (%s)", blocked["method"], blocked["url"], exc)
         _execute(network, "network.continueRequest", {"request": blocked["request"]})
     except Exception as exc:  # noqa: BLE001 — a request the browser no longer holds needs nothing more
@@ -135,6 +139,8 @@ def _held_or_now(
     if match["kind"] == "unrecorded" and not blocked.get("navigation"):
         note_blocked([replay_request_label(blocked["method"], blocked["url"])])
         return lambda: _fail(replay, blocked)
+    if match["kind"] == "unrecorded":
+        replay["responder"].reached_server(blocked["method"], blocked["url"])
     response = match.get("response")
     # The scheduler knows each call by the recorded URL it stands for, as the recording numbered it.
     url = match.get("url") or blocked["url"]
@@ -229,6 +235,11 @@ class _ProcessReplay:
                     self._responder.start_test()
             return self._responder
 
+    def existing_responder(self) -> Optional[ReplayResponder]:
+        """The responder, when a session of this replayed rerun made one; never fetches the recording."""
+        with self.lock:
+            return self._responder
+
     def start_test(self) -> None:
         self.test_started = True
         if self._responder is not None:
@@ -315,6 +326,27 @@ def end_test(driver: Any = None) -> None:
     ordered = _process.ordered
     if ordered is not None and (driver is None or ordered.follows(driver)):
         ordered.release_held()
+
+
+def not_intercepting(why: str) -> None:
+    """In a replayed rerun, a session that cannot intercept (no WebDriver BiDi): its requests reach the server, and
+    every report says why. Nothing outside a replay."""
+    responder = _process.responder()
+    if responder is not None:
+        responder.not_intercepting(why)
+
+
+def take_report() -> Optional[ReplayReport]:
+    """At a replayed test's end: how far it followed its recording (``ReplayReport``), for the dashboard; None outside a
+    replay. Mirrors core ``NetworkReplaySession.takeReport``. The Python scheduler compares no pages: ``checked`` is
+    False."""
+    responder = _process.existing_responder()
+    if responder is None:
+        return None
+    report = responder.take_counts()
+    if _process.ordered is not None:
+        report["ordered"] = _process.ordered.take_report()
+    return report
 
 
 def stop() -> None:
@@ -417,6 +449,7 @@ def arm(driver: Any, stats: Dict[str, Any], test_running: bool, ordered: Optiona
         result = None
     intercept = (result or {}).get("intercept")
     if not intercept:
+        responder.not_intercepting("the browser did not set up the intercept")
         _log.warning("replay: network.addIntercept gave no intercept id; requests go to the server")
         return False
     # Numbered under the lock, so a request arriving now cannot take a buffered earlier one's response.

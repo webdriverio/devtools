@@ -1,8 +1,8 @@
 // Where an ordered replay meets a framework's command hook: the part every adapter shares.
 
-import type { PageSeq } from '@wdio/devtools-shared'
+import { type PageSeq, WS_SCOPE } from '@wdio/devtools-shared'
 
-import { orderedReplay } from './network-replay.js'
+import { orderedReplay, takeReplayReport } from './network-replay.js'
 import { recordsOrder } from './order-recording.js'
 
 /** Commands that run the test's own script in the page, which may wait on a request no later command can release. */
@@ -94,9 +94,19 @@ export function afterOrderedCommand(command: string): void {
   }
 }
 
-/** At a test's end: whatever the replay still holds is answered, so nothing waits on a turn that will not come. */
-export function endOrderedTest(): void {
+/**
+ * At a replayed test's end, before the test's outcome is sent: whatever the ordered replay still holds is answered, so
+ * nothing waits on a turn that will not come, then the dashboard is told how far the test followed its recording
+ * (`WS_SCOPE.replayReport`). Nothing outside a replay.
+ */
+export async function endReplayedTest(
+  capturer: { sendUpstream(event: string, data: unknown): void } | undefined
+): Promise<void> {
   const ordered = orderedReplay()
   ordered?.passThrough(false)
   ordered?.releaseHeld()
+  const report = await takeReplayReport()
+  if (report && capturer) {
+    capturer.sendUpstream(WS_SCOPE.replayReport, report)
+  }
 }

@@ -62,7 +62,7 @@ export const MAX_ORDER_EFFECTS = 32
 export interface PageSeq {
   doc: number
   seq: number
-  /** What the page looked like when the command was placed (`orderDomHash`); a strict replay compares it. */
+  /** What the page looked like when the command was placed (`orderDomHash`); a replay compares it. */
   dom?: string
 }
 
@@ -157,6 +157,9 @@ export interface OrderedCommand {
   /** Where the page was when a command that waited on it returned (`CommandLog.pageSeqEnd`): what the replay releases
    *  while it waits ends there, rather than at the next command's place. */
   until?: PageSeq
+  /** The test that ran it (`CommandLog.testUid`): a preserved suite holds several tests' commands, and a test's report
+   *  covers only its own. */
+  test?: string
 }
 
 /** What an ordered replay follows: the events the preserved test's pages saw and its commands, in recorded order. */
@@ -197,7 +200,7 @@ export function orderReplayPreload(): string {
  * - `expect`: an answer is about to be released; the page's clock moves to the event's time.
  * - `fire`: run the held timer or frame callback the event names, then wait for the page to settle.
  * - `settle`: wait until the page has seen the event (an answer, an input) and no handler is still reading a body.
- * - `state`: report what the page looks like now (`dom`), for a strict replay to compare before a command.
+ * - `state`: report what the page looks like now (`dom`), for a replay to compare before a command.
  */
 export interface OrderReplayStep {
   step: 'expect' | 'fire' | 'settle' | 'state'
@@ -251,7 +254,7 @@ export function compareOrderPlace(a: PageSeq, b: PageSeq): number {
 }
 
 /**
- * A hash of what a page shows, for a strict replay to compare with its recording: FNV-1a over the document's markup,
+ * A hash of what a page shows, for a replay to compare with its recording: FNV-1a over the document's markup,
  * without the ref attribute (`refAttr`) the collector stamps, whose numbers depend on when it ran. Over UTF-16 code
  * units rather than UTF-8 bytes: only equality between two runs matters, and a large page skips an encoding pass.
  */
@@ -269,26 +272,20 @@ export function orderDomHash(markup: string, refAttr: string): string {
   return `${hash.toString(16).padStart(8, '0')}:${text.length}`
 }
 
-/** Which check a strict replay stopped at: what the page looked like, what it did, or an event it never saw. */
+/** Which check found a replay off its recording: what the page looked like, what it did, or an event it never saw. */
 export const REPLAY_DIVERGENCE_CHECKS = ['dom', 'effects', 'event'] as const
 export type ReplayDivergenceCheck = (typeof REPLAY_DIVERGENCE_CHECKS)[number]
 
-/** Where a strict replay left its recording. */
+/** Where a replay left its recording. */
 export interface ReplayDivergence {
   check: ReplayDivergenceCheck
   /** What differed and where, in a sentence: "The page after answer GET /user differs from the recording". */
   message: string
 }
 
-/** What a strict replay tells the dashboard (`WS_SCOPE.replayStrict`): that it compared a step with the recording, once
- *  its first check ran, and where it first left the recording, if it did. Absent, no check ran. */
-export interface StrictReplayReport {
-  divergence?: ReplayDivergence
-}
-
-/** Whether a run recorded what its pages looked like, which a strict replay compares: an order to replay, with page
- *  footprints (`OrderEvent.dom`). A recording made before strict mode has none. */
-export function replaysStrictly(run: {
+/** Whether a run recorded what its pages looked like, which an ordered replay compares with the replay's: an order to
+ *  replay, with page footprints (`OrderEvent.dom`). A recording made before those were recorded has none. */
+export function checksPages(run: {
   orderEvents?: readonly OrderEvent[]
   commands: readonly { pageSeq?: PageSeq }[]
 }): boolean {
@@ -309,18 +306,5 @@ export function isReplayDivergence(value: unknown): value is ReplayDivergence {
     typeof candidate.message === 'string' &&
     typeof candidate.check === 'string' &&
     DIVERGENCE_CHECKS.has(candidate.check)
-  )
-}
-
-/** Whether a worker's message is a `StrictReplayReport`. */
-export function isStrictReplayReport(
-  value: unknown
-): value is StrictReplayReport {
-  const candidate = value as Partial<StrictReplayReport> | null
-  return (
-    typeof candidate === 'object' &&
-    candidate !== null &&
-    (candidate.divergence === undefined ||
-      isReplayDivergence(candidate.divergence))
   )
 }

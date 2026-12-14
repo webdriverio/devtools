@@ -45,3 +45,4 @@ Owns the framework-agnostic capture, reporting and transport logic that the thre
 Caps are eslint `warn`, not a CI gate.
 
 - `packages/core/src/session-capturer.ts` is over the cap (564 lines by eslint's max-lines, 64 over 500). The drain ingestion (`processTracePayload` with `#tagBrowserConsoleLogs`, `#acceptedNetworkRequests`, `#listNetworkRows` and `#ingestMutations`) is the next extraction.
+- `packages/core/src/ordered-replay.ts` is over the cap (586 lines by eslint's max-lines, 86 over 500). The page checks (`#checkEvent`, `#checkBeforeCommand`, `#diverge` and the per-test report fields) are the next extraction, into a checker the scheduler calls.

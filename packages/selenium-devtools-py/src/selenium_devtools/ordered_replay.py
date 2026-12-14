@@ -20,6 +20,7 @@ import time
 from typing import Any, Callable, Dict, List, NamedTuple, Optional, Protocol, Set, Tuple, Union
 
 from ._contract import ORDER_REPLAY_SETTLE_S, REPLAY_ORDER_GLOBAL
+from ._wire_types import OrderedReplayReport
 from .constants import INPUT_COMMANDS, LOGGER_NAME
 from .replay_guard import replay_request_key, without_fragment  # noqa: F401, also read from here by older imports
 
@@ -119,6 +120,11 @@ class OrderedReplay:
         self._lock = threading.Lock()
         self.released = 0
         self.skipped: List[str] = []
+        # What the running test released and skipped, for its report (``take_report``).
+        self._test_released = 0
+        self._test_skipped: List[str] = []
+        # Whether the running test matched a recorded command, which tells whose recorded commands it is running.
+        self._test_matched = False
         self._preloads: List[Tuple[OrderPage, Any]] = []
         self._docs: Dict[float, float] = {}
         self._page_docs: Set[float] = set()
@@ -215,6 +221,7 @@ class OrderedReplay:
             return
         index = self._command_at + at
         self._command_at = index + 1
+        self._test_matched = True
         place = self._commands[index]["pageSeq"]
         until = self._commands[index].get("until")
         following = self._commands[index + 1]["pageSeq"] if index + 1 < len(self._commands) else None
@@ -246,6 +253,7 @@ class OrderedReplay:
             elif self._fired_if_held(event):
                 self._next += 1
                 self.released += 1
+                self._test_released += 1
             else:
                 return
 
@@ -300,6 +308,37 @@ class OrderedReplay:
         with self._releasing:
             if self._window_end is not None:
                 self._release_through(self._window_end, stop_at_input=True)
+
+    def _take_unreached(self) -> List[str]:
+        """The ending test's recorded commands it never reached, which the replay then moves past; only the test's own, as a
+        preserved suite's later tests keep theirs. Whose they are is told by the last command the test matched, so a test
+        that matched none, or a recording that names no test for its commands, counts none. Mirrors core
+        ``OrderedReplay.#takeUnreached``."""
+        commands = self._commands
+        matched, self._test_matched = self._test_matched, False
+        test = commands[self._command_at - 1].get("test") if matched and self._command_at > 0 else None
+        if test is None:
+            return []
+        unreached: List[str] = []
+        while self._command_at < len(commands) and commands[self._command_at].get("test") == test:
+            unreached.append(commands[self._command_at]["command"])
+            self._command_at += 1
+        return unreached
+
+    def take_report(self) -> OrderedReplayReport:
+        """What the replay did since the last report: the running test's part of it. Mirrors core
+        ``OrderedReplay.takeReport``; this scheduler compares no pages, so ``checked`` is False."""
+        with self._lock:
+            unreached = self._take_unreached()
+            report: OrderedReplayReport = {
+                "released": self._test_released,
+                "skipped": self._test_skipped,
+                "unreached": unreached,
+                "checked": False,
+            }
+            self._test_released = 0
+            self._test_skipped = []
+            return report
 
     def release_held(self) -> None:
         """At a test's end: answers every request still held, so none waits on a turn that will not come. Each is
@@ -373,6 +412,7 @@ class OrderedReplay:
                 outcome = str(exc)
         if outcome == _RELEASED:
             self.released += 1
+            self._test_released += 1
             return
         # An answer the replay could not place still has to reach the page, or its request waits until the test ends.
         if _is_answer(event):
@@ -462,4 +502,5 @@ class OrderedReplay:
 
     def _skip(self, event: Dict[str, Any], why: str) -> None:
         self.skipped.append(describe_event(event))
+        self._test_skipped.append(describe_event(event))
         self._log.warning("ordered replay: skipped %s: %s", describe_event(event), why)

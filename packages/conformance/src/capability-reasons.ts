@@ -55,3 +55,7 @@ export const WARM_RERUNS_SCOPE =
   'In live mode with one capability, a rerun of a Mocha or Jasmine test or suite runs in a browser session kept open for its spec file; Run all, Cucumber and multiremote reruns start a new browser. Turn it off with `warmReruns: false`.'
 export const COLD_RERUNS =
   'Every rerun starts the test command, its driver and a new browser.'
+export const PYTHON_REPLAY_REPORT_NO_PAGES =
+  'Reports the recorded responses it served and the recorded events and commands it followed, but compares no pages with the recording: its scheduler has no page checks.'
+export const REPLAY_REPORT_SMOKE =
+  'Checked in a real browser by the examples-smoke job: `pnpm smoke:ordered-replay` fails unless every replay of the race example reports that it followed the recording.'

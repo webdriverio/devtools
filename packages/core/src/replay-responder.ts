@@ -1,6 +1,7 @@
 import {
   replayPathKey,
   type RecordedRequest,
+  type ReplayReport,
   type ReplayResponse
 } from '@wdio/devtools-shared'
 
@@ -57,6 +58,11 @@ export class ReplayResponder {
   /** The URLs to hold, in recorded order: every one with a kept body, and every fetch or XHR the recording made, hooks'
    *  and body-less ones included, so a call beyond the recorded ones is failed rather than let through. */
   #urls = new Set<string>()
+  /** Since the last report (`takeCounts`): calls answered from the recording, and calls that reached the server. */
+  #served = 0
+  #unserved: string[] = []
+  /** Why a session of this replay intercepts nothing, so its requests reach the server; kept, as that session stays so. */
+  #notIntercepted: string | undefined
 
   constructor(
     responses: readonly ReplayResponse[],
@@ -155,10 +161,41 @@ export class ReplayResponder {
     }
     recorded.taken = true
     const response = this.#responses.get(recorded.key)?.get(recorded.occurrence)
+    if (response) {
+      this.#served++
+    } else {
+      this.#unserved.push(`${method} ${url}`)
+    }
     return {
       kind: 'recorded',
       url: recorded.url,
       ...(response ? { response } : {})
     }
+  }
+
+  /** A held call reached the server after all: a page load the recording does not have, or one whose recorded
+   *  response the browser refused (then `why`, and it no longer counts as served). */
+  reachedServer(method: string, url: string, why?: string): void {
+    if (why) {
+      this.#served--
+    }
+    this.#unserved.push(`${method} ${url}${why ? ` (${why})` : ''}`)
+  }
+
+  /** A session of this replay could not intercept its requests: why, for every report from now on. */
+  notIntercepting(why: string): void {
+    this.#notIntercepted ??= why
+  }
+
+  /** What was served since the last call, for the test's report. */
+  takeCounts(): Pick<ReplayReport, 'served' | 'unserved' | 'notIntercepted'> {
+    const counts = {
+      served: this.#served,
+      unserved: this.#unserved,
+      ...(this.#notIntercepted ? { notIntercepted: this.#notIntercepted } : {})
+    }
+    this.#served = 0
+    this.#unserved = []
+    return counts
   }
 }
