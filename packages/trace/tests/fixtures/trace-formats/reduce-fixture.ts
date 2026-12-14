@@ -481,6 +481,15 @@ function writeZip(entries: Entries, path: string): Promise<void> {
   })
 }
 
+/** The entry as text when it is valid UTF-8, else undefined. */
+function utf8Text(bytes: Uint8Array): string | undefined {
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+  } catch {
+    return undefined
+  }
+}
+
 function sha1Hex(text: string): string {
   return createHash('sha1').update(text).digest('hex')
 }
@@ -496,7 +505,13 @@ export function rewritePaths(
   const hashes = new Map<string, string>()
   const rewritten: Entries = {}
   for (const [name, bytes] of Object.entries(entries)) {
-    const text = imageFormat(bytes) ? undefined : strFromU8(bytes)
+    const text = imageFormat(bytes) ? undefined : utf8Text(bytes)
+    if (text === undefined && Buffer.from(bytes).includes(from)) {
+      // Decoding and re-encoding a binary entry would corrupt it; leaving it would keep the path in the fixture.
+      throw new Error(
+        `${name} holds ${from} but is not text: leave it out of the zip or edit it by hand`
+      )
+    }
     if (!text?.includes(from)) {
       rewritten[name] = bytes
       continue
