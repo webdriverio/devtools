@@ -47,4 +47,14 @@ describe('memoizedCompareNetwork', () => {
       )
     ).not.toBe(grown)
   })
+
+  it('compares again when the latest run turns out to be a data-only replay', () => {
+    const compare = memoizedCompareNetwork()
+    const runs = [
+      { commands: [], requests: [row] },
+      { commands: [], requests: [row] }
+    ] as const
+    const live = compare(...runs)
+    expect(compare(...runs, undefined, true)).not.toBe(live)
+  })
 })

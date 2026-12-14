@@ -437,6 +437,11 @@ export class NetworkReplaySession {
     return this.#ordered
   }
 
+  /** Whether this process replays: its recording was found. */
+  async replaying(): Promise<boolean> {
+    return (await this.#responder) !== undefined
+  }
+
   /** How far the replay followed its recording since the last report; undefined outside a replay. */
   async takeReport(): Promise<ReplayReport | undefined> {
     const responder = await this.#responder
@@ -514,6 +519,11 @@ export function prepareReplayPages(
  *  replay. */
 export function takeReplayReport(): Promise<ReplayReport | undefined> {
   return processReplay.takeReport()
+}
+
+/** Whether this process replays a preserved run. */
+export function isReplaying(): Promise<boolean> {
+  return processReplay.replaying()
 }
 
 /** The process's ordered replay, when one is running. */

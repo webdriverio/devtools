@@ -227,7 +227,10 @@ describe('DevtoolsService - Internal Command Filtering', () => {
     expect(vi.mocked(prepareReplayPages).mock.calls.at(-1)).toHaveLength(2)
     vi.mocked(endReplayedTest).mockClear()
     await service.afterTest({ file: '/specs/a.ts', title: 't' } as any)
-    expect(endReplayedTest).toHaveBeenCalledWith(mockSessionCapturerInstance)
+    expect(endReplayedTest).toHaveBeenCalledWith(
+      mockSessionCapturerInstance,
+      expect.any(Function)
+    )
   })
 
   describe('getSnapshot command', () => {
@@ -428,6 +431,36 @@ describe('DevtoolsService - Internal Command Filtering', () => {
           (call) => call[1] === 'click'
         )
         expect(row?.[10]).toEqual({ doc: 1_796_000_000_000, seq: 3 })
+      } finally {
+        configureOrderRecording(false)
+      }
+    })
+
+    it("starts a command's row after its order mark is read when recording order", async () => {
+      const { configureOrderRecording } = await import('@wdio/devtools-core')
+      const recording = new DevToolsHookService({ recordOrder: true })
+      let markRead = 0
+      const browser = {
+        ...mockBrowser,
+        execute: vi.fn(async (script: unknown) => {
+          if (!String(script).includes('orderMark')) {
+            return { width: 1200, height: 800, offsetLeft: 0, offsetTop: 0 }
+          }
+          await new Promise((resolve) => setTimeout(resolve, 40))
+          markRead = Date.now()
+          return { doc: 1_796_000_000_000, seq: 3 }
+        })
+      }
+      try {
+        await recording.before({} as any, [], browser)
+        mockSessionCapturerInstance.afterCommand.mockClear()
+        await recording.beforeCommand('getText' as any, ['#greeting'])
+        await recording.afterCommand('getText' as any, ['#greeting'], 'Hi')
+        const row = mockSessionCapturerInstance.afterCommand.mock.calls.find(
+          (call) => call[1] === 'getText'
+        )
+        expect(markRead).toBeGreaterThan(0)
+        expect(row?.[6]).toBeGreaterThanOrEqual(markRead)
       } finally {
         configureOrderRecording(false)
       }

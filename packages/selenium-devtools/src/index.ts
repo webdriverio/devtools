@@ -493,11 +493,16 @@ class SeleniumDevToolsPlugin {
     recordTraceBoundary(this.#getInternals(), meta.file)
   }
 
+  /** One drain of the current page, when a session is open. */
+  async #drainPage(): Promise<void> {
+    await this.#sessionCapturer?.captureTrace()
+  }
+
   // Async + awaited by the runner's afterEach so the per-test artifact emit
   // (trace slice + screenshot + video attach) completes while the test is still
   // open; otherwise allure closes the test before attachment() runs.
   async endTest(state: TestStats['state'] = 'passed', error?: string) {
-    await endReplayedTest(this.#sessionCapturer)
+    await endReplayedTest(this.#sessionCapturer, () => this.#drainPage())
     const ended = this.#testManager?.getCurrentTest() ?? null
     tmEndTest(this.#getInternals(), state, error)
     await settlePageResources(this.#getInternals())
@@ -514,7 +519,7 @@ class SeleniumDevToolsPlugin {
   }
 
   async endScenario(state: TestStats['state'] = 'passed', error?: string) {
-    await endReplayedTest(this.#sessionCapturer)
+    await endReplayedTest(this.#sessionCapturer, () => this.#drainPage())
     const ended = this.#testManager?.getCurrentTest() ?? null
     tmEndScenario(this.#getInternals(), state, error)
     await settlePageResources(this.#getInternals())

@@ -95,6 +95,25 @@ function noteImplicitWait(driver: object, command: unknown): void {
   }
 }
 
+/** Seeds a driver's implicit wait from its session's capabilities (`timeouts.implicit`); a later `setTimeouts`
+ *  overrides it. A driver whose capabilities cannot be read keeps its finds treated as not waiting. */
+export async function noteSessionImplicitWait(
+  driver: SeleniumDriverLike
+): Promise<void> {
+  try {
+    const capabilities = (await driver.getCapabilities?.()) as
+      { get?: (name: string) => unknown } | undefined
+    const implicit = (
+      capabilities?.get?.('timeouts') as { implicit?: unknown } | undefined
+    )?.implicit
+    if (typeof implicit === 'number' && !implicitWaits.has(driver)) {
+      implicitWaits.set(driver, implicit)
+    }
+  } catch (error) {
+    log.debug(`session timeouts not read: ${errorMessage(error)}`)
+  }
+}
+
 /** Whether a command waits on the page while it runs: a `driver.wait` poll, or a lookup under an implicit wait. Either
  *  is given, after its start, what the recording's page saw while it ran, since nothing else can release it then. */
 function waitsOnPage(driver: object, command: unknown): boolean {

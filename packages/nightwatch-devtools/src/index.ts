@@ -580,7 +580,11 @@ class NightwatchDevToolsPlugin {
   }
 
   async afterEach(browser: NightwatchBrowser) {
-    await endReplayedTest(this.sessionCapturer)
+    await endReplayedTest(this.sessionCapturer, async () => {
+      if (browser) {
+        await this.sessionCapturer?.captureTrace(browser)
+      }
+    })
     // Cucumber runner manages its own lifecycle via cucumberHooks.cjs
     if (this.#isCucumberRunner) {
       return

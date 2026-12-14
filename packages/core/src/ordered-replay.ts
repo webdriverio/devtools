@@ -102,6 +102,8 @@ export class OrderedReplay {
    *  is given while it waits ends there; the window, for what no row places (action sequences), still runs to the next
    *  command. */
   #waitEnd: PageSeq | undefined
+  /** Whether the running command's recording noted where it returned (`OrderedCommand.until`). */
+  #recordedReturn = false
   #held = new Map<string, HeldRequest[]>()
   #queue: Promise<void> = Promise.resolve()
   #released = 0
@@ -263,6 +265,7 @@ export class OrderedReplay {
     if (at < 0) {
       this.#windowEnd = undefined
       this.#waitEnd = undefined
+      this.#recordedReturn = false
       return Promise.resolve()
     }
     const index = this.#commandAt + at
@@ -274,6 +277,7 @@ export class OrderedReplay {
       seq: Number.POSITIVE_INFINITY
     }
     this.#windowEnd = next
+    this.#recordedReturn = until !== undefined
     // A command that waited on the page recorded where it returned: what came after that is not its to wait for.
     this.#waitEnd =
       until && compareOrderPlace(until, next) < 0 ? until : undefined
@@ -367,6 +371,12 @@ export class OrderedReplay {
     return false
   }
 
+  /** Whether the running command's recording noted where it returned: a command that only may wait on the page is
+   *  given what it waited for only then, since without that mark the window runs past what it read. */
+  recordedWhereItReturned(): boolean {
+    return this.#recordedReturn
+  }
+
   /** While a command waits on the page: releases what the recording's page saw while it ran, up to the next input,
    *  which only the command after it can cause. */
   whileWaiting(): Promise<void> {
@@ -429,16 +439,22 @@ export class OrderedReplay {
     return result?.seen === true
   }
 
-  /** At a test's end: answers every request still held, so none is left waiting on a turn that will not come. */
-  releaseHeld(): void {
-    for (const queue of this.#held.values()) {
-      queue.splice(0).forEach((held) => void held.answer())
-    }
+  /** At a test's end: answers every request still held, so none is left waiting on a turn that will not come; resolves
+   *  once those answers are sent, or after `BIDI_SETUP_TIMEOUT_MS`. */
+  releaseHeld(): Promise<void> {
+    const answers = [...this.#held.values()].flatMap((queue) =>
+      queue.splice(0).map((held) => held.answer())
+    )
+    return withTimeout(
+      Promise.allSettled(answers).then(() => undefined),
+      BIDI_SETUP_TIMEOUT_MS,
+      undefined
+    )
   }
 
   /** At the run's end: logs what the replay released and skipped, and removes its preload from every session. */
   async stop(): Promise<void> {
-    this.releaseHeld()
+    void this.releaseHeld()
     const skipped = this.#skipped.length
     const left = this.#divergence
       ? `; left the recording: ${this.#divergence.message}`

@@ -379,12 +379,14 @@ describe('OrderedReplay', () => {
     replay.hold(held(SETTINGS, []))
 
     await replay.beforeCommand('findElement')
+    expect(replay.recordedWhereItReturned()).toBe(true)
     await replay.whileWaiting()
     expect(steps).toEqual([
       'expect answer /settings',
       'settle answer /settings'
     ])
     await replay.beforeCommand('getText')
+    expect(replay.recordedWhereItReturned()).toBe(false)
     expect(steps.slice(2)).toEqual(['fire timer'])
   })
 
@@ -569,6 +571,23 @@ describe('OrderedReplay', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('resolves releaseHeld once the answers it started are sent', async () => {
+    const replay = new OrderedReplay(RACE, log)
+    let sent = false
+    replay.hold({
+      ...held(USER, []),
+      answer: () =>
+        new Promise<void>((resolve) =>
+          setTimeout(() => {
+            sent = true
+            resolve()
+          }, 20)
+        )
+    })
+    await replay.releaseHeld()
+    expect(sent).toBe(true)
   })
 
   it('fails a request the recording saw fail', async () => {

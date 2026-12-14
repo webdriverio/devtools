@@ -333,6 +333,11 @@ def not_intercepting(why: str) -> None:
         responder.not_intercepting(why)
 
 
+def replaying() -> bool:
+    """Whether this run replays a preserved run: a session made its responder. Mirrors core ``isReplaying``."""
+    return _process.existing_responder() is not None
+
+
 def take_report() -> Optional[ReplayReport]:
     """At a replayed test's end: how far it followed its recording (``ReplayReport``), for the dashboard; None outside a
     replay. Mirrors core ``NetworkReplaySession.takeReport``. The Python scheduler compares no pages: ``checked`` is

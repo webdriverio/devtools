@@ -17,7 +17,11 @@ import { WaitRows } from './waitRows.js'
 import { beginCommandWindow } from './commandWindow.js'
 import { wrapNavigation } from './navigationWrap.js'
 import { observeTyping } from './typed-input.js'
-import { markBeforeCommand, wrapPageScript } from './order-mark.js'
+import {
+  markBeforeCommand,
+  markWhereReturned,
+  wrapPageScript
+} from './order-mark.js'
 import {
   RetryTracker,
   afterOrderedCommand,
@@ -500,7 +504,8 @@ export class BrowserProxy {
             sequence: cmd.sequence,
             selector: commandRowSelector(methodName, logArgs),
             parentId: cmd.parent?.row.id,
-            pageSeq: cmd.pageSeq
+            pageSeq: cmd.pageSeq,
+            pageSeqEnd: cmd.pageSeqEnd
           },
           serializedResult,
           commandError
@@ -585,7 +590,11 @@ export class BrowserProxy {
       closeCommandWindow()
       // A test script ended: in an ordered replay, its page's requests wait for their turn again.
       afterOrderedCommand(methodName)
-      return captureCallback(callbackResult)
+      // Nightwatch awaits an element command's callback, so its end mark is read before the next command runs.
+      const returned = markWhereReturned(browser, cmd)
+      return returned
+        ? returned.then(() => captureCallback(callbackResult))
+        : captureCallback(callbackResult)
     }
     const modifiedArgs = [...this.waits.args(cmd), gatedCallback]
     observeTyping(browser, cmd, this.sessionCapturer)

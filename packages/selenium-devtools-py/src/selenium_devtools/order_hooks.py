@@ -36,14 +36,24 @@ def note_timeouts(driver: Any, command: str, params: Any) -> None:
 ASYNC_SCRIPT_COMMAND = "w3cExecuteScriptAsync"
 
 
+def _implicit_wait_ms(driver: Any) -> float:
+    """The driver's implicit wait: the last ``setTimeouts`` one, else its session capabilities' ``timeouts.implicit``."""
+    try:
+        if driver in _implicit_ms:
+            return _implicit_ms[driver]
+    except TypeError:
+        pass
+    capabilities = getattr(driver, "capabilities", None)
+    timeouts = capabilities.get("timeouts") if isinstance(capabilities, dict) else None
+    implicit = timeouts.get("implicit") if isinstance(timeouts, dict) else None
+    return implicit if isinstance(implicit, (int, float)) else 0
+
+
 def _blocks_in_browser(driver: Any, command: str) -> bool:
     """A command that waits inside the browser for something the replay would release only after it."""
     if command == ASYNC_SCRIPT_COMMAND:
         return True
-    try:
-        return command in FIND_COMMANDS and _implicit_ms.get(driver, 0) > 0
-    except TypeError:
-        return False
+    return command in FIND_COMMANDS and _implicit_wait_ms(driver) > 0
 
 
 class Place(NamedTuple):

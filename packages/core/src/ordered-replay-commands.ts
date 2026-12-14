@@ -2,7 +2,11 @@
 
 import { type PageSeq, WS_SCOPE } from '@wdio/devtools-shared'
 
-import { orderedReplay, takeReplayReport } from './network-replay.js'
+import {
+  isReplaying,
+  orderedReplay,
+  takeReplayReport
+} from './network-replay.js'
 import { recordsOrder } from './order-recording.js'
 
 /** Commands that run the test's own script in the page, which may wait on a request no later command can release. */
@@ -13,6 +17,10 @@ export const PAGE_SCRIPT_COMMANDS: ReadonlySet<string> = new Set([
   'executeAsyncScript'
 ])
 
+/** Whether a command waits on the page: `true` always, `'when-recorded'` only when its recording noted where it
+ *  returned (a lookup that may or may not have waited), `false` never. */
+export type CommandWaits = boolean | 'when-recorded'
+
 /**
  * Before a test command, in an ordered replay: releases what the recording's page saw before the command, and for a
  * command that waits on the page (`waits`), what it saw while the command ran. A test script's own requests are then
@@ -20,7 +28,7 @@ export const PAGE_SCRIPT_COMMANDS: ReadonlySet<string> = new Set([
  */
 export async function beforeOrderedCommand(
   command: string,
-  waits = false,
+  waits: CommandWaits = false,
   /** Called once the command's own place is reached; see `OrderedReplay.beforeCommand`. */
   onPlaced?: () => Promise<void>
 ): Promise<void> {
@@ -33,7 +41,10 @@ export async function beforeOrderedCommand(
   await (onPlaced
     ? ordered.beforeCommand(command, onPlaced)
     : ordered.beforeCommand(command))
-  if (waits) {
+  if (
+    waits === true ||
+    (waits === 'when-recorded' && ordered.recordedWhereItReturned())
+  ) {
     await ordered.whileWaiting()
   }
   if (PAGE_SCRIPT_COMMANDS.has(command)) {
@@ -57,7 +68,7 @@ export interface CommandPlace {
  */
 export async function placeCommand(
   command: string,
-  waits: boolean,
+  waits: CommandWaits,
   readMark: () => Promise<PageSeq | undefined>
 ): Promise<CommandPlace> {
   let place: CommandPlace | undefined
@@ -96,15 +107,21 @@ export function afterOrderedCommand(command: string): void {
 
 /**
  * At a replayed test's end, before the test's outcome is sent: whatever the ordered replay still holds is answered, so
- * nothing waits on a turn that will not come, then the dashboard is told how far the test followed its recording
+ * nothing waits on a turn that will not come, the page is drained (`drain`) so the requests it refused since the last
+ * drain count for this test, then the dashboard is told how far the test followed its recording
  * (`WS_SCOPE.replayReport`). Nothing outside a replay.
  */
 export async function endReplayedTest(
-  capturer: { sendUpstream(event: string, data: unknown): void } | undefined
+  capturer: { sendUpstream(event: string, data: unknown): void } | undefined,
+  drain?: () => Promise<unknown>
 ): Promise<void> {
   const ordered = orderedReplay()
   ordered?.passThrough(false)
-  ordered?.releaseHeld()
+  // Answered before the drain, so a request an answer's handler makes is refused before the page is read.
+  await ordered?.releaseHeld()
+  if (drain && (await isReplaying())) {
+    await drain()
+  }
   const report = await takeReplayReport()
   if (report && capturer) {
     capturer.sendUpstream(WS_SCOPE.replayReport, report)
