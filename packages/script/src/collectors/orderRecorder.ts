@@ -175,12 +175,12 @@ export class OrderRecorder {
         if (typeof handler !== 'function') {
           return real.call(window, handler, delay, ...args)
         }
+        const recordedDelay = timerDelay(delay)
         self.#footprint.did(
-          `${repeat ? 'interval' : 'timer'} ${Number(delay) || 0} ms`
+          `${repeat ? 'interval' : 'timer'} ${recordedDelay} ms`
         )
         const made = self.#timersMade++
         let id = 0
-        const recordedDelay = timerDelay(delay)
         const fired = function (this: unknown, ...callArgs: unknown[]) {
           self.#record('timer', {
             timer: id,
