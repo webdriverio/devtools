@@ -7,11 +7,13 @@ import {
   handleBidiConsoleEntry,
   handleBidiJsException,
   attachNetworkInspector,
-  handleBidiFetchError,
-  handleBidiRequestSent,
-  handleBidiResponseCompleted,
   type BidiHandlerSinks
 } from '../src/bidi.js'
+import {
+  handleBidiFetchError,
+  handleBidiRequestSent,
+  handleBidiResponseCompleted
+} from '../src/bidi-network-events.js'
 import { attachBidiHandlers } from '../src/bidi-attach.js'
 import type { NetworkRequest } from '@wdio/devtools-shared'
 import { CaptureCallGuard } from '../src/capture-call-guard.js'

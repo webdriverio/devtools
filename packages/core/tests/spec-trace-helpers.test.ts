@@ -55,6 +55,7 @@ const range = (over: Partial<SpecRange> = {}): SpecRange => ({
   networkStartIdx: 0,
   mutationStartIdx: 0,
   traceLogStartIdx: 0,
+  orderStartIdx: 0,
   ...over
 })
 
@@ -90,6 +91,27 @@ describe('buildSpecCapturer', () => {
     )
     expect(sliced.commandsLog.map((c) => c.args[0])).toEqual(['1', '2'])
     expect(sliced.consoleLogs).toHaveLength(1)
+  })
+
+  it('slices the recorded order events by their own index, like the other streams', () => {
+    const event = (seq: number) => ({
+      doc: 1,
+      seq,
+      t: seq,
+      kind: 'timer' as const
+    })
+    const sliced = buildSpecCapturer(
+      { ...capturer(), orderEvents: [event(1), event(2), event(3)] },
+      range({ orderStartIdx: 1 }),
+      range({ commandStartIdx: 3, orderStartIdx: 2 })
+    )
+    expect(sliced.orderEvents?.map((e) => e.seq)).toEqual([2])
+  })
+
+  it('carries no order events for a capturer that keeps none', () => {
+    expect(buildSpecCapturer(capturer(), range())).not.toHaveProperty(
+      'orderEvents'
+    )
   })
 
   it('clones the source map so later parent mutations do not leak in', () => {
@@ -252,11 +274,27 @@ describe('recordSliceBoundary (test granularity)', () => {
     expect(ctx.specRanges[0]!.key).toBe('u1')
     expect(ctx.specRanges[0]!.testUid).toBe('u1')
     expect(ctx.specRanges[0]!.commandStartIdx).toBe(2)
+    expect(ctx.specRanges[0]!.orderStartIdx).toBe(0)
 
     const prev = recordSliceBoundary(ctx, 'test', '/a.js', 'u2')
     expect(prev?.key).toBe('u1')
     expect(ctx.specRanges).toHaveLength(2)
     expect(ctx.specRanges[1]!.key).toBe('u2')
+  })
+
+  it('stamps where the order events stood when the test started', () => {
+    const ctx = boundaryCtx({
+      capturer: {
+        commandsLog: [],
+        consoleLogs: [],
+        networkRequests: [],
+        mutations: [],
+        traceLogs: [],
+        orderEvents: [1, 2, 3]
+      }
+    })
+    recordSliceBoundary(ctx, 'test', '/a.js', 'u1')
+    expect(ctx.specRanges[0]!.orderStartIdx).toBe(3)
   })
 
   it('keys each retry of the same uid as its own slice', () => {
@@ -559,7 +597,8 @@ describe('findFlushableRange', () => {
     consoleStartIdx: 0,
     networkStartIdx: 0,
     mutationStartIdx: 0,
-    traceLogStartIdx: 0
+    traceLogStartIdx: 0,
+    orderStartIdx: 0
   })
 
   it('reverse-scans for the given testUid (latest retry attempt wins)', () => {
