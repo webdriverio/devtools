@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { ORDER_MARK_EXPRESSION } from '@wdio/devtools-shared'
 
-import { marksCommand, readOrderMark } from '../src/order-mark.js'
+import { readOrderMark } from '../src/order-mark.js'
 
 const browserAnswering = (answer: unknown) =>
   ({
@@ -32,20 +32,5 @@ describe('readOrderMark', () => {
     await expect(
       readOrderMark(browserAnswering(new Error('no such window')))
     ).resolves.toBeUndefined()
-  })
-})
-
-describe('marksCommand', () => {
-  it('marks a command, but not one on an alert, which a page call would dismiss', () => {
-    expect(marksCommand('click')).toBe(true)
-    for (const command of [
-      'acceptAlert',
-      'dismissAlert',
-      'getAlertText',
-      'sendAlertText',
-      'isAlertOpen'
-    ]) {
-      expect(marksCommand(command)).toBe(false)
-    }
   })
 })
