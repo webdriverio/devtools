@@ -20,6 +20,9 @@ import {
   recordSpecBoundary as coreRecordSpecBoundary,
   registerCollectorPreload,
   resolveAdapterOutputDir,
+  seleniumInterceptTransport,
+  startNetworkReplay,
+  stopNetworkReplay,
   type SpecBoundaryContext,
   type SpecRange,
   type TraceArtifact,
@@ -34,10 +37,12 @@ import { ScreencastRecorder } from './screencast.js'
 import { buildDriverMetadata } from './helpers/driverMetadata.js'
 import { attachBidiHandlers, buildBidiSinks } from './bidi.js'
 import { getDriverOriginals } from './driverPatcher.js'
+import { noteSessionImplicitWait, prepareReplaySession } from './order-mark.js'
 import { gracefulShutdown } from './helpers/processHooks.js'
 import { isRunnerless } from './helpers/runtime.js'
 import {
   capturesTrace,
+  replaysPageLoads,
   startsBackend,
   observesPage
 } from '@wdio/devtools-shared'
@@ -235,12 +240,24 @@ async function initPerDriverCapture(
       })()
     : Promise.resolve()
 
+  // Before the test's first command: a find under an implicit wait set in the capabilities waits on the page too.
+  await noteSessionImplicitWait(driver)
+  // Ahead of the collector's preload, which reads the replay's guard and switch at document start.
+  await prepareReplaySession(ctx.sessionCapturer, driver, ctx.options.mode)
   await Promise.all([
     screencastPromise,
     attachBidi(ctx, driver),
     registerPreload(ctx, driver),
     startNativeNetwork(ctx, ctx.sessionCapturer!, driver)
   ])
+  // Sequential after the attach: racing selenium-webdriver's getBidi() cache opens a second websocket.
+  ctx.sessionCapturer!.networkReplay = await startNetworkReplay(
+    () => seleniumInterceptTransport(driver),
+    (level, message) => log[level](message),
+    Boolean(ctx.testManager?.getCurrentTest()),
+    replaysPageLoads(ctx.sessionCapturer!.metadata?.capabilities),
+    ctx.sessionCapturer!.replayedRequests
+  )
 }
 
 /** Through the unpatched `executeScript`, so the plugin's commands never render as action rows. */
@@ -324,6 +341,8 @@ export async function onDriverEnd(ctx: SessionLifecycleCtx): Promise<void> {
   // live mode, before the dashboard loses the session).
   // Gated on ctx.driver so the post-quit onDriverEnd call skips a dead session.
   if (ctx.driver && ctx.sessionCapturer) {
+    // A replayed run's intercepts and ordered-replay preload end with it; the ordered replay logs what it released.
+    await stopNetworkReplay((level, message) => log[level](message))
     await ctx.sessionCapturer.settleBeforeQuit()
     await ctx.sessionCapturer.nativeNetwork.forward()
     // Anchored: a run ending on a navigation (logout → /login as the last

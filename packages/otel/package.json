@@ -1,6 +1,7 @@
 {
   "name": "@wdio/opentelemetry",
   "version": "0.0.0",
+  "private": true,
   "description": "Push devtools test results and retained traces to an OpenTelemetry collector (OTLP traces)",
   "license": "MIT",
   "repository": {

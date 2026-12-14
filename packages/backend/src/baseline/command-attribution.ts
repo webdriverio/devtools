@@ -170,3 +170,22 @@ export function commandsForNode(
     return inWindow(c.timestamp)
   })
 }
+
+/** A test's previous attempt's commands that its tag missed: run inside that attempt's window, with an (effective) call site in the test's own source lines. */
+export function previousAttemptCommands(
+  node: TimeWindowNode,
+  nodes: NodeMap,
+  commands: CommandLogLike[],
+  attempt: TimeWindow
+): Set<CommandLogLike> {
+  const ranges = rangesForSubtree(node, nodes)
+  const locations = effectiveLocations(commands)
+  return new Set(
+    commands.filter(
+      (c, i) =>
+        c.timestamp >= attempt.start &&
+        c.timestamp <= attempt.end &&
+        inRanges(locations[i], ranges)
+    )
+  )
+}

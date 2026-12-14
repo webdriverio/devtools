@@ -1,7 +1,11 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { basename } from 'node:path'
 import { beforeAll, describe, it, expect } from 'vitest'
-import { nearestFrame, type TracePlayerData } from '@wdio/devtools-shared'
+import {
+  nearestFrame,
+  type NetworkRequest,
+  type TracePlayerData
+} from '@wdio/devtools-shared'
 
 import {
   openTraceArchive,
@@ -38,6 +42,15 @@ function entryStem(entry: string): string {
   return basename(entry).replace(/\.(?:jpe?g|png)$/, '')
 }
 
+function requestUrls(
+  requests: NetworkRequest[],
+  matches: (request: NetworkRequest) => boolean
+): string[] {
+  return [
+    ...new Set(requests.filter(matches).map((request) => request.url))
+  ].sort()
+}
+
 // Frames as resources (#508) and stored stylesheets and fonts (#533).
 function isCurrentFormat(manifest: TraceFormatManifest): boolean {
   return (
@@ -65,6 +78,16 @@ describe('trace zips written by an older writer', () => {
       ).toBe(true)
     }
   )
+
+  it('has a fixture holding a request still in flight and a transport failure', () => {
+    expect(
+      fixtures.some(
+        ({ manifest }) =>
+          manifest.networkRequests.inFlight.length > 0 &&
+          manifest.networkRequests.failedInTransport.length > 0
+      )
+    ).toBe(true)
+  })
 
   describe.each(fixtures)('$name', ({ zipName, manifest }) => {
     let parsed: TracePlayerData
@@ -122,6 +145,23 @@ describe('trace zips written by an older writer', () => {
       ).toHaveLength(manifest.mutations.documentAnchors)
     })
 
+    it('reads an unanswered request as in flight and a transport failure as status 0', () => {
+      const requests = parsed.trace.networkRequests
+      expect(
+        requestUrls(
+          requests,
+          (request) =>
+            request.status === undefined &&
+            request.time === undefined &&
+            request.endTime === undefined &&
+            !request.error
+        )
+      ).toEqual(manifest.networkRequests.inFlight)
+      expect(requestUrls(requests, (request) => request.status === 0)).toEqual(
+        manifest.networkRequests.failedInTransport
+      )
+    })
+
     it('pairs each screencast frame with its own image', async () => {
       const images = await Promise.all(
         parsed.frames.map((frame) => archive.read(frame.entry))
@@ -167,10 +207,23 @@ describe('trace zips written by an older writer', () => {
       )
     })
 
+    it('keeps the recorded page order and where each action was placed in it', () => {
+      expect(parsed.trace.orderEvents?.map((event) => event.kind)).toEqual(
+        manifest.order?.kinds
+      )
+      expect(
+        parsed.trace.commands.filter((command) => command.pageSeq)
+      ).toHaveLength(manifest.order?.placedActions ?? 0)
+    })
+
     it('keeps the test sources and the transcript', () => {
       expect(Object.keys(parsed.trace.sources).sort()).toEqual(
         manifest.sourceFiles
       )
+      // A fixture whose actions name a call site holds that file's source.
+      if (manifest.commands.withCallSource > 0) {
+        expect(manifest.sourceFiles.length).toBeGreaterThan(0)
+      }
       expect(Boolean(parsed.transcript)).toBe(manifest.transcript)
     })
   })

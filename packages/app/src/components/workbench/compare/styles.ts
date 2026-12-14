@@ -112,10 +112,69 @@ export const compareStyles = css`
     width: 1em;
     height: 1em;
   }
+  /* The rerun that produced the latest run. */
+  button.action.rerun.active {
+    background: var(--vscode-button-background);
+    border-color: var(--vscode-button-background);
+    color: var(--vscode-button-foreground);
+  }
+  button.action.rerun.active:hover {
+    background: var(--vscode-button-hoverBackground);
+    color: var(--vscode-button-foreground);
+  }
+
+  /* ── Rerun bar: what the latest run met, and the reruns against this baseline ── */
+  .rerun-bar {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 14px;
+    border-bottom: 1px solid var(--vscode-panel-border);
+  }
+  .rerun-label {
+    font-size: 11px;
+    color: var(--vscode-editorLineNumber-foreground);
+    white-space: nowrap;
+  }
+  .network-badge {
+    font-size: 11px;
+    font-weight: 600;
+    padding: 2px 9px;
+    border-radius: 999px;
+    white-space: nowrap;
+    color: var(--vscode-descriptionForeground);
+    border: 1px solid var(--vscode-panel-border);
+  }
+  .network-badge.replayed {
+    color: var(--vscode-charts-blue);
+    border-color: color-mix(
+      in srgb,
+      var(--vscode-charts-blue) 45%,
+      transparent
+    );
+    background: color-mix(in srgb, var(--vscode-charts-blue) 12%, transparent);
+  }
+  .rerun-actions {
+    display: flex;
+    gap: 8px;
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+  .rerun-verdict {
+    flex: 0 0 auto;
+    padding: 6px 14px;
+    font-size: 11px;
+    color: var(--vscode-descriptionForeground);
+    border-bottom: 1px solid var(--vscode-panel-border);
+  }
 
   /* ── Error banner ── */
+  /* Capped so a long assertion message cannot take the steps' height; it scrolls in its own box. */
   .error-banner {
     flex: none;
+    max-height: 40%;
+    overflow: auto;
     margin: 12px 14px 0;
     padding: 10px 14px;
     border-radius: 10px;
@@ -282,6 +341,175 @@ export const compareStyles = css`
     color: var(--vscode-descriptionForeground);
     background: var(--vscode-editor-background);
     border: 1px solid var(--vscode-panel-border);
+  }
+
+  /* ── Network differences ── */
+  .net-section {
+    margin-top: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .net-head {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--vscode-panel-border);
+  }
+  .net-title {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.4px;
+    color: var(--vscode-foreground);
+  }
+  .net-summary {
+    font-size: 11px;
+    color: var(--vscode-descriptionForeground);
+  }
+  .net-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px 12px;
+  }
+  .net-key {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    padding: 0;
+    border: none;
+    background: none;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+    font-family: var(--vscode-editor-font-family, monospace);
+    font-size: 12px;
+  }
+  .net-key:hover code {
+    color: var(--vscode-textLink-foreground);
+  }
+  .net-host {
+    font-size: 11px;
+    color: var(--vscode-descriptionForeground);
+  }
+  .net-row.carries .net-cell {
+    border-color: var(--vscode-errorForeground);
+  }
+  .net-bodies {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+  }
+  .net-body {
+    margin: 0;
+    max-height: 320px;
+    overflow: auto;
+    padding: 8px 12px;
+    border-radius: 8px;
+    font-family: var(--vscode-editor-font-family, monospace);
+    font-size: 11px;
+    white-space: pre-wrap;
+    word-break: break-all;
+    background: var(--vscode-editor-background);
+    border: 1px solid var(--vscode-panel-border);
+  }
+  .net-body.empty {
+    font-style: italic;
+    color: var(--vscode-descriptionForeground);
+  }
+  .net-line {
+    display: block;
+  }
+  .net-line.changed {
+    background: var(
+      --vscode-diffEditor-removedTextBackground,
+      rgba(255, 0, 0, 0.15)
+    );
+  }
+  .net-line.carries {
+    outline: 1px solid var(--vscode-errorForeground);
+  }
+  .net-line.more {
+    font-style: italic;
+    color: var(--vscode-descriptionForeground);
+  }
+  .net-third-party {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .net-third-party summary {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    padding: 8px 0 6px;
+    cursor: pointer;
+    border-bottom: 1px solid var(--vscode-panel-border);
+  }
+  .net-third-party[open] {
+    gap: 6px;
+  }
+  .net-key code {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .net-key .marker {
+    margin-left: 0;
+  }
+  .net-occurrence {
+    font-size: 10px;
+    color: var(--vscode-descriptionForeground);
+  }
+  .net-cell {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 12px;
+    border-radius: 8px;
+    font-family: var(--vscode-editor-font-family, monospace);
+    font-size: 12px;
+    background: var(--vscode-editorWidget-background);
+    border: 1px solid var(--vscode-panel-border);
+  }
+  .net-answer-rank {
+    font-size: 11px;
+    color: var(--vscode-descriptionForeground);
+  }
+  .net-answer-rank.moved {
+    color: var(--vscode-errorForeground);
+  }
+  .net-cell.missing {
+    justify-content: center;
+    font-style: italic;
+    color: var(--vscode-editorLineNumber-foreground);
+    background: transparent;
+    border-style: dashed;
+  }
+  .net-status {
+    font-weight: 700;
+  }
+  .net-cell .marker.replayed {
+    margin-left: 0;
+    color: var(--vscode-charts-blue);
+    background: color-mix(in srgb, var(--vscode-charts-blue) 16%, transparent);
+  }
+  .net-position {
+    color: var(--vscode-descriptionForeground);
+  }
+  .net-position.link {
+    padding: 0;
+    border: none;
+    background: none;
+    font: inherit;
+    cursor: pointer;
+    text-decoration: underline dotted;
+  }
+  .net-position.link:hover {
+    color: var(--vscode-textLink-foreground);
   }
 
   .empty-state {

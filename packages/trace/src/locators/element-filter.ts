@@ -72,8 +72,9 @@ function matchesAttributeFilters(
   }
 
   if (element.attributes && minAttributeCount > 0) {
-    const attrCount = Object.values(element.attributes).filter(
-      (v) => v !== undefined && v !== null && v !== ''
+    const attrCount = Object.entries(element.attributes).filter(
+      ([key, v]) =>
+        !key.startsWith('_') && v !== undefined && v !== null && v !== ''
     ).length
     if (attrCount < minAttributeCount) {
       return false

@@ -13,6 +13,7 @@ import {
   getDefaultFilters,
   type ElementWithLocators
 } from './locators/index.js'
+import type { JSONElement } from './locators/types.js'
 import { xmlToJSON } from './locators/xml-parsing.js'
 import { serializeMobileSnapshot } from './mobile-snapshot.js'
 
@@ -30,13 +31,39 @@ function describeError(err: unknown): string {
   return err instanceof Error ? err.message : String(err)
 }
 
-function serializeSource(pageSource: string, platform: NativePlatform): string {
-  const jsonTree = xmlToJSON(pageSource)
+function serializeTree(
+  jsonTree: JSONElement | null,
+  pageSource: string,
+  platform: NativePlatform
+): string {
   if (!jsonTree) {
     return `[${platform}]`
   }
   jsonTree.attributes._sourceXML = pageSource
   return serializeMobileSnapshot(jsonTree, { platform, sourceXML: pageSource })
+}
+
+/** Runs before serialization: it stamps each node's `_selector`, which the serializer reuses. */
+function locateElements(
+  pageSource: string,
+  platform: NativePlatform,
+  jsonTree: JSONElement
+): ElementWithLocators[] {
+  try {
+    return generateAllElementLocators(pageSource, {
+      platform,
+      viewportSize: UNBOUNDED_VIEWPORT,
+      filters: getDefaultFilters(platform, false),
+      inViewportOnly: false,
+      tree: jsonTree
+    })
+  } catch (err) {
+    // The text is the primary deliverable; a locator failure costs the element list alone.
+    console.warn(
+      `[devtools] native element locators failed: ${describeError(err)}`
+    )
+    return []
+  }
 }
 
 /** Undefined for a webview's HTML source, which carries no native tree, or one that cannot be serialized. A session that names no platform is read as Android. */
@@ -47,30 +74,27 @@ export function nativeSnapshotFromPageSource(
   if (isHtmlSource(pageSource)) {
     return undefined
   }
-  let snapshotText: string
+  let jsonTree: JSONElement | null
   try {
-    snapshotText = serializeSource(pageSource, platform)
+    jsonTree = xmlToJSON(pageSource)
   } catch (err) {
     console.warn(
       `[devtools] native page source could not be serialized: ${describeError(err)}`
     )
     return undefined
   }
+  const elements = jsonTree
+    ? locateElements(pageSource, platform, jsonTree)
+    : []
   try {
     return {
-      snapshotText,
-      elements: generateAllElementLocators(pageSource, {
-        platform,
-        viewportSize: UNBOUNDED_VIEWPORT,
-        filters: getDefaultFilters(platform, false),
-        inViewportOnly: false
-      })
+      snapshotText: serializeTree(jsonTree, pageSource, platform),
+      elements
     }
   } catch (err) {
-    // The text is the primary deliverable; a locator failure costs the element list alone.
     console.warn(
-      `[devtools] native element locators failed: ${describeError(err)}`
+      `[devtools] native page source could not be serialized: ${describeError(err)}`
     )
-    return { snapshotText, elements: [] }
+    return undefined
   }
 }

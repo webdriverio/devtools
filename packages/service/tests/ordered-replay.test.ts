@@ -1,0 +1,93 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+
+const ordered = {
+  beforeCommand: vi.fn(async (_command: string) => {}),
+  whileWaiting: vi.fn(async () => {}),
+  releaseHeld: vi.fn(),
+  passThrough: vi.fn()
+}
+let running: typeof ordered | undefined
+const prepareReplayPages = vi.fn(async (..._args: unknown[]) => undefined)
+
+// Mocked where core keeps its process's replay, so core's own command helpers run against it.
+vi.mock('../../core/src/network-replay.js', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  orderedReplay: () => running,
+  prepareReplayPages: (...args: unknown[]) => prepareReplayPages(...args)
+}))
+
+const { OrderedReplayHooks, prepareReplaySession } =
+  await import('../src/ordered-replay.js')
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  running = ordered
+})
+
+describe('OrderedReplayHooks', () => {
+  it('releases before each top-level command, and while a top-level wait polls', async () => {
+    const hooks = new OrderedReplayHooks()
+    await hooks.beforeCommand('waitForEnabled', true)
+    await hooks.beforeCommand('isElementEnabled', false)
+    expect(ordered.beforeCommand).toHaveBeenCalledWith('waitForEnabled')
+    expect(ordered.whileWaiting).toHaveBeenCalledTimes(1)
+  })
+
+  it('releases inside an action only while its own implicit wait polls', async () => {
+    const hooks = new OrderedReplayHooks()
+    await hooks.beforeCommand('click', true)
+    await hooks.beforeCommand('elementClick', false)
+    expect(ordered.whileWaiting).not.toHaveBeenCalled()
+    await hooks.beforeCommand('waitForExist', false)
+    expect(ordered.whileWaiting).toHaveBeenCalledTimes(1)
+  })
+
+  it('places an expect matcher by its row, and treats its polling reads as the matcher waiting', async () => {
+    const hooks = new OrderedReplayHooks()
+    await hooks.beginAssertion('toHaveText')
+    await hooks.beforeCommand('getText', true)
+    await hooks.beforeCommand('getText', true)
+    expect(ordered.beforeCommand.mock.calls).toEqual([['expect.toHaveText']])
+    expect(ordered.whileWaiting).toHaveBeenCalledTimes(2)
+    hooks.endAssertion()
+    await hooks.beforeCommand('click', true)
+    expect(ordered.beforeCommand).toHaveBeenLastCalledWith('click')
+  })
+
+  it("answers a test script's requests at once while it runs in the page", async () => {
+    const hooks = new OrderedReplayHooks()
+    await hooks.beforeCommand('executeAsync', true)
+    expect(ordered.passThrough).toHaveBeenLastCalledWith(true)
+    hooks.afterCommand('getTitle')
+    expect(ordered.passThrough).toHaveBeenCalledTimes(2)
+    hooks.afterCommand('executeAsync')
+    expect(ordered.passThrough).toHaveBeenLastCalledWith(false)
+  })
+
+  it('does nothing outside an ordered replay', async () => {
+    running = undefined
+    const hooks = new OrderedReplayHooks()
+    await hooks.beforeCommand('click', true)
+    await hooks.endTest(undefined)
+    expect(ordered.beforeCommand).not.toHaveBeenCalled()
+    expect(ordered.releaseHeld).not.toHaveBeenCalled()
+  })
+
+  it('answers what is still held when a test ends', async () => {
+    await new OrderedReplayHooks().endTest(undefined)
+    expect(ordered.releaseHeld).toHaveBeenCalled()
+  })
+})
+
+describe('prepareReplaySession', () => {
+  it('prepares a BiDi session only', async () => {
+    await prepareReplaySession({ isBidi: false } as never)
+    expect(prepareReplayPages).not.toHaveBeenCalled()
+    await prepareReplaySession({ isBidi: true } as never)
+    expect(prepareReplayPages).toHaveBeenCalledTimes(1)
+    expect(prepareReplayPages).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.any(Function)
+    )
+  })
+})

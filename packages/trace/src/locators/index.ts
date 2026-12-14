@@ -252,7 +252,7 @@ export function generateAllElementLocators(
   sourceXML: string,
   options: GenerateLocatorsOptions
 ): ElementWithLocators[] {
-  const sourceJSON = xmlToJSON(sourceXML)
+  const sourceJSON = options.tree ?? xmlToJSON(sourceXML)
 
   if (!sourceJSON) {
     // trace is logger-free; console.error is the only signal that XML

@@ -302,8 +302,7 @@ emulator:
 
 2. **`appium:chromedriverAutodownload` does not exist.** The driver reads only
    `chromedriverExecutable` and `chromedriverExecutableDir`. The other spelling
-   is widely copied — this repo had it in `examples/wdio/cucumber/wdio.mobile.conf.ts`
-   too — and it is silently ignored.
+   is widely copied and it is silently ignored.
    On UiAutomator2 10.x and later the binary those name is also checked against
    the driver's SHA-256 allowlist; `--allow-insecure=uiautomator2:chromedriver_allow_any_executable`
    lifts that check.

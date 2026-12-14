@@ -25,6 +25,7 @@ export const SHARED_OPTIONS: Record<keyof BaseDevToolsOptions, OptionTarget> = {
   hostname: WHERE_THE_BACKEND_LISTENS,
   screencast: { feature: 'filmstrip' },
   captureAssertions: { feature: 'assertion-capture' },
+  recordOrder: { feature: 'record-order' },
   mode: { feature: 'trace-mode' },
   traceFormat: { feature: 'trace-format' },
   traceGranularity: { feature: 'per-test-granularity' },
@@ -40,7 +41,8 @@ export const SHARED_OPTIONS: Record<keyof BaseDevToolsOptions, OptionTarget> = {
 export const SERVICE_OPTIONS: Record<OwnKeys<ServiceOptions>, OptionTarget> = {
   screenshot: { feature: 'per-test-artifacts' },
   video: { feature: 'per-test-artifacts' },
-  devtoolsCapabilities: { feature: 'dashboard-window' }
+  devtoolsCapabilities: { feature: 'dashboard-window' },
+  warmReruns: { feature: 'warm-reruns' }
 }
 
 export const SELENIUM_OPTIONS: Record<
@@ -86,6 +88,7 @@ export const PYTHON_OPTIONS: Record<string, OptionTarget> = {
   mask_selectors: { feature: 'input-masking' },
   secrets: { feature: 'input-masking' },
   trace_resources: { feature: 'page-resources' },
+  record_order: { feature: 'record-order' },
   '--devtools': TURNS_THE_ADAPTER_ON,
   '--devtools-trace': { feature: 'trace-mode' },
   '--devtools-trace-granularity': { feature: 'per-test-granularity' },
@@ -95,6 +98,7 @@ export const PYTHON_OPTIONS: Record<string, OptionTarget> = {
   '--devtools-secret': { feature: 'input-masking' },
   '--devtools-secret-env': { feature: 'input-masking' },
   '--devtools-trace-resources': { feature: 'page-resources' },
+  '--devtools-record-order': { feature: 'record-order' },
   devtools: TURNS_THE_ADAPTER_ON,
   devtools_trace: { feature: 'trace-mode' },
   devtools_trace_granularity: { feature: 'per-test-granularity' },
@@ -103,6 +107,7 @@ export const PYTHON_OPTIONS: Record<string, OptionTarget> = {
   devtools_mask_selectors: { feature: 'input-masking' },
   devtools_secret_envs: { feature: 'input-masking' },
   devtools_trace_resources: { feature: 'page-resources' },
+  devtools_record_order: { feature: 'record-order' },
   DEVTOOLS_HOST: WHERE_THE_BACKEND_LISTENS,
   DEVTOOLS_PORT: WHERE_THE_BACKEND_LISTENS,
   DEVTOOLS_BACKEND_CMD: {
@@ -117,6 +122,7 @@ export const PYTHON_OPTIONS: Record<string, OptionTarget> = {
   DEVTOOLS_TRACE_POLICY: { feature: 'retry-retention' },
   DEVTOOLS_TRACE_GRANULARITY: { feature: 'per-test-granularity' },
   DEVTOOLS_MASK_INPUTS: { feature: 'input-masking' },
+  DEVTOOLS_RECORD_ORDER: { feature: 'record-order' },
   DEVTOOLS_MASK_SELECTORS: { feature: 'input-masking' },
   DEVTOOLS_SECRET_ENVS: { feature: 'input-masking' },
   DEVTOOLS_TRACE_RESOURCES: { feature: 'page-resources' },

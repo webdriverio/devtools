@@ -19,16 +19,26 @@ from selenium.webdriver.support import expected_conditions as EC
 
 from selenium_devtools import (
     _contract,
+    bidi,
     capture_calls,
     capture_timing,
     capturer,
     device,
+    drain_rounds,
+    frames,
     input_masking,
     instrumentation,
+    network_replay,
+    network_twins,
+    order_recording,
+    ordered_replay,
     output_dir,
+    page_bodies,
     page_resources,
     performance,
     read_value_locators,
+    replay_blocked,
+    replay_guard,
     run_id,
     secret_redaction,
     wait_tracking,
@@ -65,6 +75,27 @@ RUNNERS = {
     "secretRedaction",
     "typedSecret",
     "popupBidiHang",
+    "replayAnswers",
+    "replaysPageLoads",
+    "replayUrls",
+    "baselineResponsesPath",
+    "replayBidiParams",
+    "replayGuard",
+    "replayBlocked",
+    "networkTwin",
+    "networkTwinPairing",
+    "redirectTarget",
+    "redirectHop",
+    "redirectKeepsBody",
+    "keepsPageBody",
+    "pageBodyText",
+    "pageLoadNavigation",
+    "networkRowId",
+    "failedAfterResponse",
+    "drainRounds",
+    "orderScripts",
+    "orderPlaces",
+    "orderedReplayRelease",
 }
 
 UUID4 = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
@@ -123,6 +154,76 @@ class TestAssertionTarget(unittest.TestCase):
                             read_value_locators.assertion_target(*operands), step["expect"], step
                         )
         read_value_locators.reset()
+
+
+class TestNetworkRowId(unittest.TestCase):
+    def test_cases(self):
+        for case in _cases("networkRowId"):
+            with self.subTest(case["name"]):
+                self.assertEqual(
+                    frames.network_row_id(case["requestId"], case["redirectCount"]),
+                    case["expect"],
+                )
+
+
+class TestFailedAfterResponse(unittest.TestCase):
+    def test_cases(self):
+        for case in _cases("failedAfterResponse"):
+            with self.subTest(case["name"]):
+                sent = bidi.request_sent_kwargs({
+                    "request": {"request": "S1", "url": "https://x/app.v2.js", "method": "GET"},
+                    "timestamp": 1,
+                })
+                pending = {sent["request_id"]: sent}
+                started, finished = {}, {}
+                if case["started"]:
+                    bidi.keep_started_response(case["started"], started, finished)
+                if case.get("completed"):
+                    bidi.forget_started_response(case["completed"], started, finished)
+                closed = bidi.fetch_error_kwargs(case["failure"], pending, started)
+                self.assertEqual(
+                    {
+                        "status": closed["status"],
+                        "statusText": closed["status_text"],
+                        "error": closed["error"],
+                        "responseHeaders": closed.get("response_headers"),
+                    },
+                    case["expect"],
+                )
+
+
+class TestDrainRounds(unittest.TestCase):
+    def test_cases(self):
+        for case in _cases("drainRounds"):
+            with self.subTest(case["name"]):
+                if "merge" in case:
+                    self.assertEqual(drain_rounds.merge_drain_payloads(*case["merge"]), case["expect"])
+                    continue
+                if "rounds" not in case:
+                    self.assertEqual(drain_rounds.held_trace_items(case["held"]), case["expect"])
+                    continue
+                rounds = case["rounds"]
+                replies = list(rounds.get("replies", []))
+                repeat = rounds.get("repeatReply")
+                calls = []
+
+                def drain():
+                    calls.append(1)
+                    if repeat is not None:
+                        return repeat
+                    return replies[len(calls) - 1] if len(calls) <= len(replies) else None
+
+                merged = drain_rounds.drain_held(rounds["first"], drain)
+                if repeat is not None:
+                    expect = dict(case["expect"])
+                    count = expect.pop("mutationCount")
+                    self.assertEqual(len(merged["mutations"]), count)
+                    for key, value in expect.items():
+                        self.assertEqual(merged[key], value)
+                    self.assertEqual(len(calls), case["drains"])
+                    continue
+                self.assertEqual(merged, case["expect"])
+                self.assertEqual(len(calls), case["drains"])
 
 
 class TestPopupBidiHang(unittest.TestCase):
@@ -227,6 +328,15 @@ class _Transport:
 
     def close(self) -> None:
         pass
+
+
+class _RecordingSink(_Transport):
+    def __init__(self) -> None:
+        self.sent: List[Any] = []
+
+    def send_json(self, scope: str, data: Any) -> bool:
+        self.sent.append((scope, data))
+        return True
 
 
 class TestCommandRowId(unittest.TestCase):
@@ -458,6 +568,175 @@ class TestResourceUrlKey(unittest.TestCase):
                 self.assertEqual(page_resources.url_key(case["url"]), case["expect"])
 
 
+class TestReplaysPageLoads(unittest.TestCase):
+    def test_cases(self):
+        for case in _cases("replaysPageLoads"):
+            with self.subTest(case["name"]):
+                self.assertEqual(network_replay.replays_page_loads(case["capabilities"]), case["expect"])
+
+
+class TestReplayUrls(unittest.TestCase):
+    def test_cases(self):
+        for case in _cases("replayUrls"):
+            with self.subTest(case["name"]):
+                self.assertEqual(network_replay.ReplayResponder(case["responses"], case.get("requests")).urls(case["pageLoads"]), case["expect"])
+
+
+class TestReplayAnswers(unittest.TestCase):
+    def test_cases(self):
+        for case in _cases("replayAnswers"):
+            with self.subTest(case["name"]):
+                responder = network_replay.ReplayResponder(case["responses"], case.get("requests"))
+                served = []
+                for step in case["steps"]:
+                    if step[0] == "start":
+                        responder.start_test()
+                    else:
+                        match = responder.match(step[1], step[2])
+                        if match["kind"] == "unrecorded":
+                            served.append("blocked")
+                        else:
+                            served.append((match.get("response") or {}).get("body"))
+                self.assertEqual(served, case["expect"])
+                if "counts" in case:
+                    self.assertEqual(responder.take_counts(), case["counts"])
+
+
+class TestReplayBidiParams(unittest.TestCase):
+    def test_cases(self):
+        for case in _cases("replayBidiParams"):
+            with self.subTest(case["name"]):
+                if case["fn"] == "addInterceptParams":
+                    got = network_replay.add_intercept_params(case["input"])
+                elif case["fn"] == "interceptParams":
+                    responder = network_replay.ReplayResponder(case["input"]["responses"], case["input"].get("requests"))
+                    got = network_replay.intercept_params(responder, case["input"]["urls"], case["input"]["pageLoads"])
+                elif case["fn"] == "addInterceptParamsByPath":
+                    whole = case["input"]["whole"]
+                    got = network_replay.add_intercept_params(case["input"]["urls"], lambda url: url in whole)
+                elif case["fn"] == "provideResponseParams":
+                    got = network_replay.provide_response_params(case["input"]["request"], case["input"]["response"])
+                else:
+                    got = network_replay.blocked_request_of(case["input"])
+                self.assertEqual(got, case["expect"])
+
+
+class TestReplayBlocked(unittest.TestCase):
+    def test_cases(self):
+        for case in _cases("replayBlocked"):
+            with self.subTest(case["name"]):
+                blocked = replay_blocked.BlockedRequests()
+                taken = []
+                for step in case["steps"]:
+                    if step[0] == "note":
+                        blocked.note(step[1])
+                    else:
+                        taken.append(blocked.take())
+                self.assertEqual(taken, case["expect"])
+                self.assertEqual(blocked.all(), case["all"])
+
+
+class TestReplayGuard(unittest.TestCase):
+    def test_cases(self):
+        for case in _cases("replayGuard"):
+            with self.subTest(case["name"]):
+                if case["fn"] == "replayPathKey":
+                    got = replay_guard.replay_path_key(*case["input"])
+                elif case["fn"] == "replayGuardOf":
+                    got = replay_guard.replay_guard_of(case["input"])
+                else:
+                    got = replay_guard.replay_guard_preload(case["input"])
+                self.assertEqual(got, case["expect"])
+
+
+class TestBaselineResponsesPath(unittest.TestCase):
+    def test_cases(self):
+        for case in _cases("baselineResponsesPath"):
+            with self.subTest(case["name"]):
+                self.assertEqual(network_replay.responses_path(case["testUid"]), case["expect"])
+class TestNetworkTwin(unittest.TestCase):
+    def test_cases(self):
+        for case in _cases("networkTwin"):
+            with self.subTest(case["name"]):
+                self.assertEqual(network_twins.is_network_twin(case["page"], case["driver"]), case["expect"])
+
+
+class TestNetworkTwinPairing(unittest.TestCase):
+    def test_cases(self):
+        for case in _cases("networkTwinPairing"):
+            with self.subTest(case["name"]):
+                stats: Dict[str, Any] = {"pending": {}}
+                for d in case["drivers"]:
+                    network_twins.remember_finalized(
+                        stats,
+                        {
+                            "request_id": d["id"],
+                            "url": d["url"],
+                            "method": d["method"],
+                            "timestamp": d["wallTime"],
+                            "start_time": d["wallTime"],
+                            "wall_time": d["wallTime"],
+                            "request_type": "fetch",
+                            "end_time": d.get("endTime"),
+                            "status": d.get("status"),
+                            "response_headers": d.get("responseHeaders"),
+                        },
+                    )
+                transport = _RecordingSink()
+                network_twins.fold_page_bodies(stats, capturer.SessionCapturer(transport), case["pages"])
+                folds = [
+                    [row["id"], row.get("requestBody"), row.get("responseBody")]
+                    for _, rows in transport.sent
+                    for row in rows
+                ]
+                self.assertEqual(folds, case["expect"])
+
+
+class TestRedirectHop(unittest.TestCase):
+    def test_cases(self):
+        for case in _cases("redirectHop"):
+            with self.subTest(case["name"]):
+                self.assertEqual(network_twins.is_redirect_hop(case["from"], case["next"]), case["expect"])
+
+
+class TestKeepsPageBody(unittest.TestCase):
+    def test_cases(self):
+        for case in _cases("keepsPageBody"):
+            with self.subTest(case["name"]):
+                self.assertEqual(page_bodies.keeps_page_body(case["navigation"], case["row"]), case["expect"])
+
+
+class TestPageLoadNavigation(unittest.TestCase):
+    def test_cases(self):
+        for case in _cases("pageLoadNavigation"):
+            with self.subTest(case["name"]):
+                navigation = case["navigation"]
+                if isinstance(navigation, dict):
+                    navigation = type("Wrapper", (), navigation)()
+                self.assertEqual(page_bodies.navigation_id_of(navigation), case["expect"])
+
+
+class TestPageBodyText(unittest.TestCase):
+    def test_cases(self):
+        for case in _cases("pageBodyText"):
+            with self.subTest(case["name"]):
+                self.assertEqual(page_bodies.bytes_text(case["bytes"]), case["expect"])
+
+
+class TestRedirectKeepsBody(unittest.TestCase):
+    def test_cases(self):
+        for case in _cases("redirectKeepsBody"):
+            with self.subTest(case["name"]):
+                self.assertEqual(network_twins.redirect_keeps_body(case["row"]), case["expect"])
+
+
+class TestRedirectTarget(unittest.TestCase):
+    def test_cases(self):
+        for case in _cases("redirectTarget"):
+            with self.subTest(case["name"]):
+                self.assertEqual(network_twins.redirect_target(case["row"]), case["expect"])
+
+
 class TestCaptureGate(unittest.TestCase):
     def test_cases(self):
         for case in _cases("captureGate"):
@@ -473,6 +752,92 @@ class TestCaptureGate(unittest.TestCase):
                     },
                     case["expect"],
                 )
+
+
+
+class TestOrderScripts(unittest.TestCase):
+    def test_cases(self):
+        fns = {
+            "orderRecordingPrelude": order_recording.order_recording_prelude,
+            "orderReplayPreload": ordered_replay.order_replay_preload,
+        }
+        for case in _cases("orderScripts"):
+            with self.subTest(case["name"]):
+                if case["fn"] == "withOrderRecording":
+                    order_recording.configure(case["recording"])
+                    try:
+                        self.assertEqual(order_recording.with_order_recording(case["input"]), case["expect"])
+                    finally:
+                        order_recording.configure(False)
+                    continue
+                self.assertEqual(fns[case["fn"]](), case["expect"])
+
+
+class TestOrderPlaces(unittest.TestCase):
+    def test_cases(self):
+        for case in _cases("orderPlaces"):
+            with self.subTest(case["name"]):
+                if case["fn"] == "isPageSeq":
+                    got = order_recording.is_page_seq(case["input"])
+                elif case["fn"] == "isOrderReplayResult":
+                    got = ordered_replay.is_order_replay_result(case["input"])
+                else:
+                    got = ordered_replay.replays_in_order(case["input"]["orderEvents"], case["input"]["commands"])
+                self.assertEqual(got, case["expect"])
+
+
+class TestOrderedReplayRelease(unittest.TestCase):
+    def test_cases(self):
+        for case in _cases("orderedReplayRelease"):
+            with self.subTest(case["name"]):
+                seen: List[str] = []
+                # A timer the page does not hold yet: its first `fire` reports it unseen.
+                not_yet_held = set(case.get("notYetHeld", []))
+
+                class Page:
+                    def step(self, step):
+                        if step["step"] == "expect":
+                            return {"seen": False, "settled": True, "doc": step["event"]["doc"]}
+                        unseen = step["step"] == "fire" and step["event"]["seq"] in not_yet_held
+                        not_yet_held.discard(step["event"]["seq"])
+                        seen.append(f"{step['step']} {step['event']['seq']}{' not held yet' if unseen else ''}")
+                        return {"seen": not unseen, "settled": True, "doc": step["event"]["doc"]}
+
+                    def add_preload_script(self, _declaration):
+                        return "preload"
+
+                    def remove_preload_script(self, _script_id):
+                        return None
+
+                ordered = ordered_replay.OrderedReplay(case["order"])
+                ordered.arm_page(Page())
+                if case.get("refusedPage"):
+                    refusing = mock.Mock()
+                    refusing.add_preload_script.side_effect = RuntimeError("no BiDi")
+                    refusing.step.side_effect = lambda step: seen.append(f"refused {step['step']}")
+                    ordered.arm_page(refusing)
+                for method, url in case["held"]:
+                    ordered.hold(
+                        ordered_replay.HeldRequest(
+                            method,
+                            url,
+                            lambda url=url: seen.append(f"answer {url}"),
+                            lambda url=url: seen.append(f"fail {url}"),
+                        )
+                    )
+                released = []
+                for call in case["calls"]:
+                    if call[0] == "command":
+                        ordered.before_command(
+                            call[1], (lambda: seen.append("placed")) if case.get("placed") else None
+                        )
+                    else:
+                        ordered.while_waiting()
+                    released.append(seen[:])
+                    seen.clear()
+                self.assertEqual(released, case["expect"])
+                if "report" in case:
+                    self.assertEqual(ordered.take_report(), case["report"])
 
 
 if __name__ == "__main__":

@@ -35,8 +35,9 @@ import type { WsMessageScope, WsPayloadFor } from './ws.js'
 import type { TraceExportPayloadFor } from './trace-export.js'
 import type { ElementScriptsResponse } from './element-scripts.js'
 import type { PageScriptsResponse } from './page-scripts.js'
+import type { BaselineResponsesResponse } from './baseline.js'
 export type Scopes = { [S in WsMessageScope]: WsPayloadFor<S> } & TraceExportPayloadFor
-export type Named = { ElementScriptsResponse: ElementScriptsResponse; PageScriptsResponse: PageScriptsResponse }
+export type Named = { ElementScriptsResponse: ElementScriptsResponse; PageScriptsResponse: PageScriptsResponse; BaselineResponsesResponse: BaselineResponsesResponse }
 `
 
 class SchemaBuilder {

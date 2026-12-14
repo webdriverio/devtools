@@ -1,0 +1,67 @@
+import type {
+  AddDataCollectorParams,
+  BytesValue,
+  GetDataParams,
+  PageBodyCommands
+} from './page-bodies.js'
+
+/** One BiDi command over a client's connection, its result or a rejection carrying the browser's error. */
+export type BidiSend = (
+  method: string,
+  params: unknown
+) => Promise<Record<string, unknown>>
+
+/** selenium-webdriver's BiDi connection (`driver.getBidi()`), cast at this boundary: the module ships no types. */
+interface SeleniumBidi {
+  send(command: { method: string; params: unknown }): Promise<unknown>
+}
+
+function isSeleniumBidi(value: unknown): value is SeleniumBidi {
+  return (
+    typeof (value as Partial<SeleniumBidi> | undefined)?.send === 'function'
+  )
+}
+
+/**
+ * Sends raw BiDi commands over a selenium-webdriver driver's connection, or undefined when it has none. selenium
+ * resolves an error reply rather than rejecting it, and older versions resolve the whole reply, so both are unwrapped.
+ * Call it after the inspectors attach: racing `getBidi()`'s cache opens a second websocket.
+ */
+export async function seleniumBidiSend(
+  driver: unknown
+): Promise<BidiSend | undefined> {
+  const getBidi = (driver as { getBidi?: () => Promise<unknown> })?.getBidi
+  if (typeof getBidi !== 'function') {
+    return undefined
+  }
+  const bidi = await getBidi.call(driver)
+  if (!isSeleniumBidi(bidi)) {
+    return undefined
+  }
+  return async (method, params) => {
+    const reply = (await bidi.send({ method, params })) as {
+      type?: string
+      error?: string
+      message?: string
+      result?: Record<string, unknown>
+    } & Record<string, unknown>
+    if (reply?.type === 'error' || typeof reply?.error === 'string') {
+      throw new Error(`${method}: ${reply.error} ${reply.message ?? ''}`.trim())
+    }
+    return reply?.result ?? reply ?? {}
+  }
+}
+
+/** The page-body commands over any raw BiDi sender. */
+export function pageBodyCommands(send: BidiSend): PageBodyCommands {
+  return {
+    async addDataCollector(params: AddDataCollectorParams) {
+      const { collector } = await send('network.addDataCollector', params)
+      return typeof collector === 'string' ? collector : undefined
+    },
+    async getData(params: GetDataParams) {
+      const { bytes } = await send('network.getData', params)
+      return bytes as BytesValue | undefined
+    }
+  }
+}

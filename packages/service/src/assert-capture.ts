@@ -1,16 +1,27 @@
-// Assertion capture wiring for the WDIO worker: node:assert patching plus
-// marking the failing action when an expect-webdriverio matcher throws.
+// Assertion capture wiring for the WDIO worker: node:assert patching, the jest
+// `expect` a spec reaches, the row of a failed `expect` on a plain value that
+// wrapper did not see, and marking the failing action otherwise.
 
 import logger from '@wdio/logger'
 import {
+  captureExpect,
+  captureGlobalExpect,
   capturedAssertToCommandLog,
+  getCallSourceFromStack,
   matcherAssertionToCommandLog,
   patchNodeAssert,
   resolveAssertTargetFromArgs,
-  stripAnsi
+  stripAnsi,
+  type AssertionSink,
+  type CapturedAssert
 } from '@wdio/devtools-core'
-import type { CommandLog, SerializedError } from '@wdio/devtools-shared'
+import {
+  observesPage,
+  type CommandLog,
+  type SerializedError
+} from '@wdio/devtools-shared'
 import type { SessionCapturer } from './session.js'
+import type { ServiceOptions } from './types.js'
 
 const log = logger('@wdio/devtools-service:assert-capture')
 
@@ -69,6 +80,51 @@ export function wireAssertCapture(
     (level, message) => log[level](message),
     (args) => resolveAssertTargetFromArgs(args)
   )
+}
+
+/** Where `@wdio/globals` keeps what the runner registered; its `expect` export reads `expect` from here on every call. */
+interface WdioGlobalsHost {
+  expect?: unknown
+  _wdioGlobals?: Map<string, unknown>
+}
+
+/** The selector a spec's element (`$('#a')`, or the element it resolves to) was found by; undefined for any other value. */
+export function specElementSelector(value: unknown): string | undefined {
+  if ((typeof value !== 'object' && typeof value !== 'function') || !value) {
+    return undefined
+  }
+  const element = value as { selector?: unknown; waitForExist?: unknown }
+  return typeof element.selector === 'string' &&
+    typeof element.waitForExist === 'function'
+    ? element.selector
+    : undefined
+}
+
+/**
+ * Records each matcher call on the `expect` a spec reaches: the runner's global
+ * and the one `import { expect } from '@wdio/globals'` resolves per call from
+ * the `_wdioGlobals` registry (also its only home under `injectGlobals: false`).
+ * Both are expect-webdriverio's, which is jest's `expect`. An element matcher's
+ * row stays the assertion hooks' (`claimMatcherCall`); Jasmine's hybrid `expect`
+ * is not jest's and stays as it is. Idempotent, so it is re-run per test in case
+ * the runner registered `expect` again.
+ */
+export function captureSpecExpect(sink: AssertionSink): void {
+  // The runner's globals are not on globalThis's type.
+  const host = globalThis as unknown as WdioGlobalsHost
+  const resolveTarget = (args: unknown[]) =>
+    resolveAssertTargetFromArgs(args, specElementSelector)
+  const registered = host._wdioGlobals?.get('expect')
+  if (registered !== undefined) {
+    const captured = captureExpect(registered, sink, resolveTarget)
+    host._wdioGlobals?.set('expect', captured)
+    // One wrapper for both, so a call is never recorded twice.
+    if (host.expect === registered) {
+      host.expect = captured
+      return
+    }
+  }
+  captureGlobalExpect(sink, resolveTarget)
 }
 
 /**
@@ -240,4 +296,100 @@ export function expectAssertionToCommandLog(
     },
     testUid
   )
+}
+
+/** The hint line a Jest-style matcher message starts with: `expect(received).not.toBe(expected)`. */
+const MATCHER_HINT =
+  /^expect\([^)]*\)((?:\.(?:not|resolves|rejects))*)\.(\w+)\(/
+
+/** The matcher a failed `expect` names in its message, its `.not` included (`not.toBe`), or the one its result carries. */
+export function matcherNameOf(
+  message: string,
+  resultName: unknown
+): string | undefined {
+  const hint = MATCHER_HINT.exec(stripAnsi(message).trimStart())
+  if (hint) {
+    return `${hint[1].slice(1)}${hint[1] ? '.' : ''}${hint[2]}`
+  }
+  return typeof resultName === 'string' ? resultName : undefined
+}
+
+/**
+ * A failure's message without its stack: an Error's `message`, or the message
+ * part of the string Cucumber hands a failed step (`Error: <message>` followed
+ * by the stack frames). Undefined when there is none.
+ */
+export function failureMessageOf(error: unknown): string | undefined {
+  if (typeof error === 'string') {
+    const text = stripAnsi(error).replace(/^\w*Error:\s*/, '')
+    const frames = text.search(/\n\s+at\s/)
+    return (frames === -1 ? text : text.slice(0, frames)).trim() || undefined
+  }
+  const message = (error as { message?: unknown } | null | undefined)?.message
+  return typeof message === 'string'
+    ? stripAnsi(message).trim() || undefined
+    : undefined
+}
+
+/**
+ * The failing `expect.<matcher>` row for an `expect` on a plain value
+ * (`expect(text).toContain('x')`) that `captureSpecExpect` did not see: one a
+ * spec imports from `expect-webdriverio` or `expect` directly. Such a matcher
+ * is the bundled Jest one, not an expect-webdriverio matcher, so no assertion
+ * hook fires either. Its row is placed at the `expect` call, read from the error's
+ * stack. Mocha and Jasmine hand the error, carrying `matcherResult`; Cucumber
+ * hands it formatted as a string, which counts only when its message starts
+ * with the matcher's `expect(received).<matcher>(` hint. Undefined for an error
+ * that is not a matcher's.
+ */
+export function plainMatcherFailureToCommandLog(
+  error: unknown,
+  testUid: string | undefined
+): CommandLog | undefined {
+  const message = failureMessageOf(error)
+  if (typeof error === 'string') {
+    const method = message && matcherNameOf(message, undefined)
+    return method
+      ? matcherAssertionToCommandLog(
+          {
+            method,
+            args: [],
+            passed: false,
+            message,
+            callSource: getCallSourceFromStack(error).callSource
+          },
+          testUid
+        )
+      : undefined
+  }
+  const { matcherResult, stack } = (error ?? {}) as {
+    matcherResult?: { expected?: unknown; name?: unknown }
+    stack?: string
+  }
+  if (!matcherResult || typeof matcherResult !== 'object') {
+    return undefined
+  }
+  const text = message ?? ''
+  return matcherAssertionToCommandLog(
+    {
+      method: matcherNameOf(text, matcherResult.name) ?? 'assertion',
+      args: 'expected' in matcherResult ? [matcherResult.expected] : [],
+      passed: false,
+      message: text,
+      callSource: getCallSourceFromStack(stack).callSource
+    },
+    testUid
+  )
+}
+
+/** Rows for jest matchers on plain values; off with `captureAssertions: false` or a mode that observes no page. */
+export function wireSpecExpect(
+  options: Pick<ServiceOptions, 'captureAssertions' | 'mode'>,
+  record: (cmd: CapturedAssert) => void
+): void {
+  const capturing = () =>
+    options.captureAssertions !== false && observesPage(options.mode)
+  if (capturing()) {
+    captureSpecExpect({ record, isActive: capturing })
+  }
 }

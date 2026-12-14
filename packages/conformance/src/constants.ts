@@ -32,6 +32,8 @@ export const RULES = {
   requestListed: 'every-browser-request-listed',
   requestListedOnce: 'one-row-per-browser-request',
   requestSourceServed: 'request-row-carries-what-the-browser-served',
+  requestBodyKept: 'fetch-row-carries-its-body',
+  pageHtmlKept: 'page-row-carries-its-html',
   agreeOnRequests: 'adapters-agree-on-requests',
   completionStamp: 'row-stamped-at-completion',
   anchorBirthTime: 'anchor-carries-birth-time',
@@ -122,6 +124,13 @@ export const SUBRESOURCES: Record<string, string> = {
   '/app.js': 'text/javascript',
   '/app.css': 'text/css'
 }
+
+/** The fetch every page makes once loaded, which the collector's patch records with its body. */
+export const PAGE_FETCH = {
+  path: '/api/data',
+  mime: 'application/json',
+  body: '{"ok":true}'
+} as const
 
 /** Every scenario reads these and nothing else, so each language drives the
  *  same pages in the same order. Each spec repeats the names. */

@@ -13,6 +13,9 @@ import {
   resolveAdapterOutputDir,
   TestAttemptTracker,
   configureInputMasking,
+  configureOrderRecording,
+  endReplayedTest,
+  stopNetworkReplay,
   configureSecretRedaction,
   type SpecRange,
   type TraceArtifact,
@@ -164,6 +167,7 @@ class NightwatchDevToolsPlugin {
       screencast: screencast.options,
       bidi: options.bidi ?? false,
       captureAssertions: options.captureAssertions ?? true,
+      recordOrder: options.recordOrder ?? false,
       mode,
       traceFormat: options.traceFormat ?? 'zip',
       traceGranularity: options.traceGranularity ?? 'session',
@@ -180,6 +184,7 @@ class NightwatchDevToolsPlugin {
       secrets: options.secrets ?? []
     }
     configureInputMasking(this.options)
+    configureOrderRecording(this.options.recordOrder)
     for (const warning of configureSecretRedaction(
       this.options,
       process.env,
@@ -437,6 +442,7 @@ class NightwatchDevToolsPlugin {
   async cucumberBefore(browser: NightwatchBrowser, pickle: CucumberPickle) {
     this.#currentTestStartWallTime = Date.now()
     await cucumberLifecycleBefore(this.#getInternals(), browser, pickle)
+    this.sessionCapturer?.networkReplay?.startTest()
   }
 
   async cucumberBeforeQuit(browser: NightwatchBrowser, result: CucumberResult) {
@@ -529,6 +535,7 @@ class NightwatchDevToolsPlugin {
     }
     this.#currentTestStartWallTime = Date.now()
     await this.#ensureSessionInitialized(browser)
+    this.sessionCapturer?.networkReplay?.startTest()
 
     const currentTest = browser.currentTest as NightwatchCurrentTest | undefined
     if (!currentTest) {
@@ -573,6 +580,11 @@ class NightwatchDevToolsPlugin {
   }
 
   async afterEach(browser: NightwatchBrowser) {
+    await endReplayedTest(this.sessionCapturer, async () => {
+      if (browser) {
+        await this.sessionCapturer?.captureTrace(browser)
+      }
+    })
     // Cucumber runner manages its own lifecycle via cucumberHooks.cjs
     if (this.#isCucumberRunner) {
       return
@@ -649,6 +661,8 @@ class NightwatchDevToolsPlugin {
   async after(browser?: NightwatchBrowser) {
     // The session is over, so a late drain must not reach it.
     this.sessionCapturer?.nativeNetwork.stop()
+    // A replayed run's intercepts and ordered-replay preload end with it; the ordered replay logs what it released.
+    await stopNetworkReplay((level, message) => log[level](message))
     this.browserProxy?.closeUnrunWaits()
     // Drain first: a rotation still in flight would otherwise start its new
     // recorder after this finalize and strand the poll interval.

@@ -259,14 +259,13 @@ export function checkXPathUniqueness(
 
     // Not unique - find index of target node if provided
     if (targetNode) {
-      for (let i = 0; i < nodes.length; i++) {
-        if (nodes[i] === targetNode || isSameElement(nodes[i], targetNode)) {
-          return {
-            isUnique: false,
-            index: i + 1, // 1-based index for XPath
-            totalMatches
-          }
-        }
+      // Identity first: two same-tag nodes with equal bounds would otherwise share the first one's index.
+      let i = nodes.indexOf(targetNode)
+      if (i === -1) {
+        i = nodes.findIndex((node) => isSameElement(node, targetNode))
+      }
+      if (i !== -1) {
+        return { isUnique: false, index: i + 1, totalMatches }
       }
     }
 
@@ -363,6 +362,27 @@ export function flattenElementTree(root: JSONElement): JSONElement[] {
   return result
 }
 
+// Appium escapes & < " (&amp; &lt; &quot;), but WebView sources carry bare & and a literal > or ' may appear, so both forms match.
+const XML_ATTRIBUTE_CHAR_PATTERNS: Record<string, string> = {
+  '&': '(?:&amp;|&)',
+  '<': '(?:<|&lt;)',
+  '>': '(?:>|&gt;)',
+  '"': '(?:"|&quot;)',
+  "'": "(?:'|&apos;)",
+  '\n': '(?:\n|&#10;|&#xA;|&#xa;)',
+  '\t': '(?:\t|&#9;|&#x9;)'
+}
+
+function attributeValuePattern(value: string): string {
+  return [...value]
+    .map(
+      (char) =>
+        XML_ATTRIBUTE_CHAR_PATTERNS[char] ??
+        char.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    )
+    .join('')
+}
+
 /**
  * Count occurrences of an attribute value in the source XML
  */
@@ -371,8 +391,10 @@ export function countAttributeOccurrences(
   attribute: string,
   value: string
 ): number {
-  const escapedValue = value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  const pattern = new RegExp(`${attribute}=["']${escapedValue}["']`, 'g')
+  const pattern = new RegExp(
+    `${attribute}=["']${attributeValuePattern(value)}["']`,
+    'g'
+  )
   const matches = sourceXML.match(pattern)
   return matches ? matches.length : 0
 }

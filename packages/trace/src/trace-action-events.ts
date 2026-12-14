@@ -4,6 +4,7 @@
 import type {
   CommandLog,
   CommandNode,
+  PageSeq,
   TestMetadataMap
 } from '@wdio/devtools-shared'
 import {
@@ -42,6 +43,8 @@ export interface BeforeEvent {
   stack?: StackFrame[]
   /** Frame-snapshot name rendered as the action's before state. */
   beforeSnapshot?: string
+  /** Extension field, with `recordOrder`: where the command started in its page's `trace.order` sequence. */
+  pageSeq?: PageSeq
 }
 
 export interface AfterEvent {
@@ -329,6 +332,9 @@ function pushBefore(
   const beforeName = snapshotIndex?.beforeName()
   if (beforeName) {
     beforeEvent.beforeSnapshot = beforeName
+  }
+  if (cmd.pageSeq) {
+    beforeEvent.pageSeq = cmd.pageSeq
   }
   stream.events.push(beforeEvent)
   return { callId, startMs }

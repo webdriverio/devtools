@@ -53,7 +53,10 @@ export const WS_SCOPE = {
   replaceCommand: 'replaceCommand',
   /** Worker → backend: register the config file path so reruns can spawn
    *  with the same config. */
-  config: 'config'
+  config: 'config',
+  /** Worker → backend: how far a replayed rerun followed its recording, at
+   *  each test's end (`ReplayReport`). */
+  replayReport: 'replayReport'
 } as const
 
 export type WsScope = (typeof WS_SCOPE)[keyof typeof WS_SCOPE]

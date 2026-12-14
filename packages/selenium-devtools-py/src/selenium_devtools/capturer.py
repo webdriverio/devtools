@@ -18,15 +18,17 @@ from ._contract import (
     SCOPE_CONSOLE_LOGS,
     SCOPE_METADATA,
     SCOPE_MUTATIONS,
+    SCOPE_ORDER_EVENTS,
     SCOPE_NETWORK_REQUESTS,
     SCOPE_PAGE_RESOURCES,
     SCOPE_REPLACE_COMMAND,
+    SCOPE_REPLAY_REPORT,
     SCOPE_RESOURCE_RE_READS,
     SCOPE_SCREENCAST,
     SCOPE_SOURCES,
     SCOPE_SUITES,
 )
-from .types import CommandLog, SuiteStats, Viewport
+from .types import CommandLog, PageSeq, ReplayReport, SuiteStats, Viewport
 from .utils import now_ms, to_jsonable
 
 
@@ -94,6 +96,9 @@ class SessionCapturer:
         replaces: Optional[CommandLog] = None,
         parent_id: Optional[int] = None,
         timestamp: Optional[int] = None,
+        running: bool = False,
+        page_seq: Optional[PageSeq] = None,
+        page_seq_end: Optional[PageSeq] = None,
     ) -> CommandLog:
         """Report a command, or with ``replaces`` swap that row for this one,
         keeping its id, which is how a wait's repeated poll stays one row.
@@ -119,6 +124,9 @@ class SessionCapturer:
             selector=selector,
             test_uid=self.test_uid,
             parent_id=parent_id,
+            running=running,
+            page_seq=page_seq,
+            page_seq_end=page_seq_end,
         )
         if replaces is not None:
             self.send_replace_command(replaces["timestamp"], entry)
@@ -194,6 +202,15 @@ class SessionCapturer:
         (packages/script) — the UI renders them into the snapshot iframe."""
         if mutations:
             self._tx.send_json(SCOPE_MUTATIONS, mutations)
+
+    def send_replay_report(self, report: ReplayReport) -> None:
+        """Tell the dashboard how far a replayed test followed its recording (``ReplayReport``), before its outcome."""
+        self._tx.send_json(SCOPE_REPLAY_REPORT, report)
+
+    def send_order_events(self, events: List[Any]) -> None:
+        """Forward the page events a ``record_order`` run's collector numbered."""
+        if events:
+            self._tx.send_json(SCOPE_ORDER_EVENTS, events)
 
     def send_network_requests(self, requests: List[Any]) -> None:
         """Forward network entries the injected browser script captured (its

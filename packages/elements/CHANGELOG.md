@@ -1,5 +1,12 @@
 # @wdio/elements
 
+## 1.3.1
+
+### Patch Changes
+
+- 4f7e9f3: The published type declarations are now self-contained. They imported `BrowserElementInfo`, `AccessibilityNode`, `ElementWithLocators` and the other element and locator types from an internal package that is not published, so with `skipLibCheck` off a consumer got `TS2307: Cannot find module '@wdio/devtools-core/...'`, and with it on every one of those types, and the results of `getElements` and `getInteractableBrowserElements`, silently became `any`. Those types are now declared in the package itself.
+- 8f55484: Native per-action snapshots generate element locators once instead of twice: the element list reuses the locators already built for the visible elements. In a local benchmark on an 846 KB page source, a capture's locator work dropped from 3.2 s to 0.8 s. A name containing `&`, `<` or `"` is now recognised as unique again, so such an element keeps its accessibility-id locator instead of falling back to XPath. The element tree `@wdio/elements` returns now carries those locators, so a snapshot serialized from it reuses them, and two same-type elements with identical bounds no longer share one `.instance()` index. `minAttributeCount` no longer counts the internal `_`-prefixed attributes the tree carries.
+
 ## 1.3.0
 
 ### Minor Changes

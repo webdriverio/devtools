@@ -141,7 +141,17 @@ Attach to that backend, do not open a second dashboard window, and when `DEVTOOL
 
 **Trace mode.** If your adapter offers trace archives, drain the page collector with the `collectorDrainResources` page script (fall back to `collectorDrain` when an older backend serves none) and forward the drain's `pageResources` and `resourceReReads` under those scopes, so the archive stores the page's stylesheets and fonts and leaves the collector's reads of them out of the network rows; while a drain reports `pendingResources` above zero, drain again before the session ends, bounded (Python: `page_resources.py`). Send any `screencastFrames` and `actionSnapshots` first (in batches), then `traceExport` with `{requestId, outputDir, sessionId, tracePolicy?, traceGranularity?}`, and wait for `traceExported` on the reader side. Never let a failed export fail the run. Python: `trace_export.py` (`send_frames`, `send_action_snapshots`, `export`, `on_result`) driven by `__init__.py` `export_trace`.
 
-## 3. The wire contract
+## 3. Telemetry mode and the artifacts manifest
+
+`mode` is `'live' | 'trace' | 'telemetry'` (`DevToolsMode`, `packages/shared/src/types.ts`). `startsBackend(mode)` (`packages/shared/src/mode-traits.ts`) says whether a backend and window start. Telemetry starts neither and writes no zips, so the manifest is its only output.
+
+The JavaScript adapters do not write the manifest themselves. Each builds a `TraceExportContext` and awaits core's `finalizeTraceExport(ctx)` at the end of the run: the service's `#traceContext`, Nightwatch's `#traceContext` and Selenium's `buildTraceExportContext`. The call writes `devtools-artifacts-<sessionId>.json` (`artifactsManifestFilename`, `buildArtifactsManifest` and `writeArtifactsManifest` in `packages/core/src/artifacts-manifest.ts`) in every mode where the manifest is enabled, always in telemetry, and does not throw.
+
+Only the JS adapters produce telemetry mode and the manifest today. `selenium-devtools-py` has no `TraceExportContext`, no manifest writer and no telemetry mode. A non-JS adapter would write the file itself to the schema in `packages/shared/src/artifacts-manifest.ts`: `ArtifactsManifest` requires `manifestVersion`, `sessionId`, `format`, `artifacts` and `tests`, and takes `runId`, `parent`, `browserName`, `browserVersion` and `platformName` optionally. When a test carries `attempts`, exactly one record must have `final: true`, the attempt that decided the test. The shared type leaves `final` optional, but `wdio-otel` rejects the whole push when a non-empty `attempts` list has no final record or more than one. The filename `devtools-artifacts-<sessionId>.json` comes from `artifactsManifestFilename` in `packages/core/src/artifacts-manifest.ts`, not from shared.
+
+Readers check `manifestVersion` against `ARTIFACTS_MANIFEST_VERSION` (2, from `shared`) and reject any other value, as `wdio-otel` does. Field-level reference: `packages/shared/src/artifacts-manifest.ts`.
+
+## 4. The wire contract
 
 ### Frames you send
 
@@ -191,7 +201,7 @@ CI runs the generator and then `git diff --exit-code` on both outputs (`.github/
 
 Generated types document the contract but rarely enforce it at runtime. Python's `tests/wire_contract.py` validates every frame against `wire-schema.json` in unit tests: `RecordingTransport.send_json` checks each frame with `violations(scope, data)` (unknown fields, missing required fields, `null` where shared expects absence) and fails the owning test at cleanup. It collects rather than raises because the adapter's senders swallow exceptions, which would hide the violation exactly where it matters. Give your adapter a fake transport that does the same, and use it in every unit test that sends.
 
-## 4. Proving it: the conformance suite
+## 5. Proving it: the conformance suite
 
 `packages/conformance` runs each adapter, as its own process, through one fixed scenario against a fake W3C WebDriver server, records every frame it sends, and judges the stream with behavioural rules. The same rules apply to every adapter.
 
@@ -298,7 +308,7 @@ A failing test prints the `unexplained` violations, each `{rule, message, subjec
 
 `src/allowlist.ts` `KNOWN_GAPS` lists differences an adapter is allowed to show: `{adapter, bidi, rules, reason, timingDependent?, only?, lacksSteps?, lacksTargets?}`, where `bidi` names one mode. An entry is legitimate only for a documented limitation (for example, the `<script>` fallback without BiDi racing a short-lived document) or a known adapter bug with an open issue, scoped with `only` to the differences it explains (one hunk, one move, or one test's reported state), and `reason` is required: state the limitation and point at its Known debt entry (`KNOWN_DEBT` in `src/constants.ts`; a test checks every entry it names exists). `only` narrows an entry to the violations or differences whose message it matches, so a second bug under the same rule still fails; a difference names each side in its own clause, so a pattern can name its holder's side whichever adapter is the reference. `lacksSteps` (steps, as `Class.method` or `Class.method target`, the adapter never emits, such as a wait its binding runs client-side) and `lacksTargets` (steps it emits without a target) are not excuses: a lacked step on the other side is passed over only where the adapter shows nothing in its place, every other step is still compared, and the entry goes stale once the adapter shows the step, shows any other step where it stood (a rename surfaces as a difference naming both), or is compared only with adapters that never show the step either, since then nothing checks it. `against` names the adapter an entry is matched against; when that adapter did not run, the entry is not judged stale. An entry that stops matching is reported as `stale` and fails the run (the report shows a run's stale gaps in its own section and a comparison's in the agreement section), so a fixed gap forces its own removal; `timingDependent: true` exempts a race that a run can happen to win, so such an entry is never reported stale and has to be removed by hand once its bug is fixed. Do not allowlist a rule your adapter breaks because it is unfinished.
 
-## 5. Checklist
+## 6. Checklist
 
 - [ ] Commands intercepted at the binding's single chokepoint; `startTime` at invocation, `timestamp` at completion; failures produce an `error` row and rethrow.
 - [ ] Command names map through `ACTION_MAP`; optional fields omitted, never `null`.

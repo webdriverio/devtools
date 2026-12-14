@@ -1,3 +1,4 @@
+import { pageNow, wallNow } from '../own-clock.js'
 import {
   getRequestType,
   isSkippedResourceHost,
@@ -49,7 +50,7 @@ function timeOrigin(): number {
   const origin = performance?.timeOrigin
   return typeof origin === 'number' && origin > 0
     ? origin
-    : Date.now() - performance.now()
+    : wallNow() - pageNow()
 }
 
 function toBase64(bytes: Uint8Array): string {
@@ -140,8 +141,11 @@ export class PageResourceCollector {
     return true
   }
 
-  /** Called by a drain; a drain that names no mode leaves reads unstarted and returns nothing. */
-  drain(opts: TraceDrainOptions | undefined): PageResourceDrain | undefined {
+  /** Called by a drain; a drain that names no mode leaves reads unstarted and returns nothing. Without `take`, finished reads wait for the next drain. */
+  drain(
+    opts: TraceDrainOptions | undefined,
+    take = true
+  ): PageResourceDrain | undefined {
     if (opts?.resources !== 'styles') {
       return undefined
     }
@@ -152,7 +156,7 @@ export class PageResourceCollector {
     this.#pump()
     const pageResources: PageResource[] = []
     let bytes = 0
-    while (this.#done.length > 0) {
+    while (take && this.#done.length > 0) {
       const next = this.#done[0]
       if (
         pageResources.length > 0 &&
@@ -190,7 +194,7 @@ export class PageResourceCollector {
   }
 
   async #read(url: string, loadedAt: number): Promise<void> {
-    const start = performance.now()
+    const start = pageNow()
     this.#reads.push({ url, start })
     this.#reReads.push({
       url,

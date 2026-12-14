@@ -9,6 +9,7 @@ import {
 import {
   DOCUMENT_MIME,
   LOAD_MS,
+  PAGE_FETCH,
   PAGE_TITLES,
   PAGES,
   RENDERED_AFTER_MS,
@@ -118,5 +119,27 @@ export function resourceTimingRow(
     time: LOAD_MS,
     size: RESPONSE_BYTES,
     source: NETWORK_CAPTURE_SOURCE.RESOURCE_TIMING
+  }
+}
+
+/** The page's own fetch as the collector's patch records it: epoch `timestamp`, `performance.now()` times, the body. */
+export function pageFetchRow(
+  id: number,
+  url: string,
+  doc: PageDocument
+): NetworkRequest {
+  return {
+    id: `fetch-${doc.bornAt}-${id}`,
+    url,
+    method: 'GET',
+    type: 'fetch',
+    status: 200,
+    timestamp: doc.bornAt,
+    startTime: LOAD_MS,
+    endTime: 2 * LOAD_MS,
+    time: LOAD_MS,
+    responseHeaders: { 'content-type': PAGE_FETCH.mime },
+    responseBody: PAGE_FETCH.body,
+    size: PAGE_FETCH.body.length
   }
 }

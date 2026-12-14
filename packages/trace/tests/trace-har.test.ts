@@ -30,6 +30,19 @@ describe('networkRequestToHar: what every entry carries', () => {
     expect(snapshot._source).toBeUndefined()
   })
 
+  it('takes the mime type from the content-type header when the row has no response', () => {
+    const { snapshot } = networkRequestToHar(
+      entry({
+        responseHeaders: { 'Content-Type': 'application/json; charset=utf-8' },
+        responseBody: '{"items":[]}'
+      })
+    )
+    expect(snapshot.response.content).toMatchObject({
+      mimeType: 'application/json; charset=utf-8',
+      text: '{"items":[]}'
+    })
+  })
+
   it('reports an unmeasured entry as one wait phase', () => {
     const { snapshot } = networkRequestToHar(entry())
     expect(snapshot.timings).toEqual({ send: 0, wait: 50, receive: 0 })
@@ -68,5 +81,20 @@ describe('networkRequestToHar: a Resource Timing entry', () => {
       wait: 40,
       receive: 4
     })
+  })
+})
+
+describe('networkRequestToHar: a request the browser gave up on', () => {
+  it('keeps the answered status and the browser’s error beside it', () => {
+    const { snapshot } = networkRequestToHar(
+      entry({ status: 404, statusText: 'Not Found', error: 'net::ERR_ABORTED' })
+    )
+    expect(snapshot.response.status).toBe(404)
+    expect(snapshot.response._failureText).toBe('net::ERR_ABORTED')
+  })
+
+  it('writes no failure text for a request that completed', () => {
+    const { snapshot } = networkRequestToHar(entry())
+    expect('_failureText' in snapshot.response).toBe(false)
   })
 })

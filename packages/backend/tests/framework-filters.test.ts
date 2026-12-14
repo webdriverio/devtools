@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import type { RunnerRequestBody } from '@wdio/devtools-shared'
-import { getFilterBuilder, runAllFilters } from '../src/framework-filters.js'
+import {
+  buildTitleGrep,
+  getFilterBuilder,
+  runAllFilters,
+  warmFilterArgs
+} from '../src/framework-filters.js'
 
 function payload(
   overrides: Partial<RunnerRequestBody> = {}
@@ -294,5 +299,33 @@ describe('runAllFilters', () => {
       '--spec',
       '/abs/a.e2e.ts'
     ])
+  })
+})
+
+describe('warmFilterArgs', () => {
+  const payload = {
+    uid: 'u',
+    entryType: 'test' as const,
+    fullTitle: 'Login (failing).asserts the flash'
+  }
+
+  it("gives mocha and jasmine their grep as runner options, escaped as the CLI's", () => {
+    const grep = buildTitleGrep(payload.fullTitle)
+    expect(warmFilterArgs('mocha', payload)).toEqual({ mochaOpts: { grep } })
+    expect(warmFilterArgs('jasmine', payload)).toEqual({
+      jasmineOpts: { grep }
+    })
+  })
+
+  it('runs the whole spec when the rerun names no title', () => {
+    expect(warmFilterArgs('mocha', { uid: 'u', entryType: 'suite' })).toEqual(
+      {}
+    )
+  })
+
+  it('has no warm filter for any other runner', () => {
+    for (const runner of ['cucumber', 'nightwatch', 'unknown', undefined]) {
+      expect(warmFilterArgs(runner, payload)).toBeUndefined()
+    }
   })
 })

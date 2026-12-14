@@ -59,7 +59,8 @@ export function occupiesDriver(command: string): boolean {
 
 const ASSERT_TITLE_VALUE_MAX = 40
 
-function formatAssertValue(value: unknown): string {
+/** A value as an assertion's title shows it: JSON, cut to 40 characters ending in `…`. */
+export function assertTitleValue(value: unknown): string {
   let text: string
   if (typeof value === 'object' && value !== null) {
     try {
@@ -91,7 +92,7 @@ function formatAssertTitle(
     args.length > 0 ? args.slice(0, 2) : [params?.actual, params?.expected]
   const label = values
     .filter((value) => value !== undefined)
-    .map(formatAssertValue)
+    .map(assertTitleValue)
     .join(', ')
   return `${command ?? `assert.${action.method}`}(${label})`
 }

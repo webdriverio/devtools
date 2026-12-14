@@ -388,7 +388,7 @@ export class SessionCapturer extends SessionCapturerBase {
       // the page's own streams are the only capture.
       this.processTracePayload(traceData as Record<string, unknown>, {
         skipConsoleLogs: this.bidiConsoleObserved,
-        skipNetworkRequests: this.bidiNetworkObserved
+        driverServesNetwork: this.bidiNetworkObserved
       })
     } catch (err) {
       const msg = errorMessage(err)

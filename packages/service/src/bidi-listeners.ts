@@ -1,50 +1,94 @@
 import logger from '@wdio/logger'
+import {
+  BidiNetworkEvents,
+  buildBidiSinks,
+  errorMessage,
+  PageBodies
+} from '@wdio/devtools-core'
+import { startPageBodies } from './page-bodies.js'
 import type { SessionCapturer } from './session.js'
 
 const log = logger('@wdio/devtools-service:bidi-listeners')
 
+interface BidiCapture {
+  network: BidiNetworkEvents
+  pageBodies: PageBodies
+}
+
+// reloadSession keeps the browser object, so its listeners, their rows and their page-body reader outlive the session they began in.
+const captureOf = new WeakMap<WebdriverIO.Browser, BidiCapture>()
+
+/** A reloaded session starts from no tracked rows, and registers a collector of its own, for the listeners already attached. */
+export async function restartBidiCapture(
+  browser: WebdriverIO.Browser | undefined
+): Promise<void> {
+  const capture = browser && captureOf.get(browser)
+  if (browser && capture) {
+    capture.network.reset()
+    await startPageBodies(browser, capture.pageBodies)
+  }
+}
+
 /**
  * Subscribe a SessionCapturer to the BiDi event stream coming off a
- * WebdriverIO browser — network request lifecycle (3 events) + browser
+ * WebdriverIO browser — network request lifecycle (4 events) + browser
  * console (`log.entryAdded`). Idempotent only in the sense that the caller
  * should gate it (e.g. with a one-shot flag); this function will register a
  * fresh listener on each call.
  *
- * Registration only — WDIO subscribes both the network and log events itself,
- * so no session.subscribe is issued here.
+ * WDIO subscribes the log events and every network event but
+ * `network.responseStarted` itself (only `browser.mock()` adds that one), so
+ * that one is subscribed here. Without it a request the browser answers and
+ * then cancels, such as a 404 script, closes as status 0.
  */
-export function attachBidiListeners(
+export async function attachBidiListeners(
   browser: WebdriverIO.Browser,
   capturer: SessionCapturer
-): void {
+): Promise<void> {
+  const pageBodies = new PageBodies()
+  // Core makes the rows, as it does for every adapter; its handlers narrow each event themselves.
+  const network = new BidiNetworkEvents(
+    buildBidiSinks(capturer),
+    (level, message) => log[level](message),
+    pageBodies
+  )
+  captureOf.set(browser, { network, pageBodies })
   log.info('Setting up BiDi network event listeners...')
 
-  // WDIO's BiDi event types are a broader union than our handlers'
-  // narrower expected shape. The handlers do their own runtime narrowing;
-  // the cast at this seam is intentional and isolated.
-  type BidiRequestSent = Parameters<
-    typeof capturer.handleNetworkRequestStarted
-  >[0]
-  type BidiResponseCompleted = Parameters<
-    typeof capturer.handleNetworkResponseCompleted
-  >[0]
-  type BidiFetchError = Parameters<typeof capturer.handleNetworkFetchError>[0]
+  browser.on('network.beforeRequestSent', (event) => network.requestSent(event))
+  browser.on('network.responseStarted', (event) =>
+    network.responseStarted(event)
+  )
+  browser.on('network.responseCompleted', (event) =>
+    network.responseCompleted(event)
+  )
+  browser.on('network.fetchError', (event) => network.fetchError(event))
+  // WDIO's log event type is a broader union than the handler's narrower
+  // shape; the handler narrows at runtime, so the cast stays at this seam.
   type BidiLogEntry = Parameters<typeof capturer.handleLogEntryAdded>[0]
-
-  browser.on('network.beforeRequestSent', (event) => {
-    capturer.handleNetworkRequestStarted(event as unknown as BidiRequestSent)
-  })
-  browser.on('network.responseCompleted', (event) => {
-    capturer.handleNetworkResponseCompleted(
-      event as unknown as BidiResponseCompleted
-    )
-  })
-  browser.on('network.fetchError', (event) => {
-    capturer.handleNetworkFetchError(event as unknown as BidiFetchError)
-  })
   browser.on('log.entryAdded', (event) => {
     capturer.handleLogEntryAdded(event as unknown as BidiLogEntry)
   })
 
+  await subscribeResponseStarted(browser)
+
   log.info('✓ BiDi network + log event listeners registered')
+  await startPageBodies(browser, pageBodies)
+}
+
+/**
+ * Subscribe the one network event WDIO leaves unsubscribed. A subscription
+ * belongs to its session, so this runs again after `reloadSession`; WDIO then
+ * re-subscribes only its own events.
+ */
+export async function subscribeResponseStarted(
+  browser: WebdriverIO.Browser
+): Promise<void> {
+  try {
+    await browser.sessionSubscribe({ events: ['network.responseStarted'] })
+  } catch (err) {
+    log.warn(
+      `BiDi network.responseStarted unavailable; a request the browser answers and then cancels reads as status 0: ${errorMessage(err)}`
+    )
+  }
 }

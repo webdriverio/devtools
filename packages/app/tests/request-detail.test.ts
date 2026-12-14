@@ -12,15 +12,17 @@
 
 import { describe, it, expect, beforeEach } from 'vitest'
 import { render } from 'lit'
-import type { NetworkRequest } from '@wdio/devtools-shared'
+import { statusKind, type NetworkRequest } from '@wdio/devtools-shared'
 
 import { renderNetworkRequestDetail } from '../src/components/workbench/network/request-detail.js'
-import { FAILED_STATUS_LABEL } from '../src/utils/network-constants.js'
+import {
+  FAILED_STATUS_LABEL,
+  REPLAYED_ROW
+} from '../src/utils/network-constants.js'
 import {
   contentType,
   formatBytes,
-  formatTime,
-  statusKind
+  formatTime
 } from '../src/utils/network-helpers.js'
 
 function req(partial: Partial<NetworkRequest> = {}): NetworkRequest {
@@ -109,6 +111,15 @@ const preLines = (root: Element, index = 0): string[] =>
 
 describe('renderNetworkRequestDetail', () => {
   describe('General section', () => {
+    it('says a replayed request was served from the recording, and nothing for one that reached the server', () => {
+      const replayed = detail(req({ status: 200, replayed: true }))
+      expect(generalValue(replayed, REPLAYED_ROW.key)).toBe(REPLAYED_ROW.value)
+      expect(REPLAYED_ROW.key).toBe('Served from')
+      expect(generalValue(detail(req({ status: 200 })), REPLAYED_ROW.key)).toBe(
+        null
+      )
+    })
+
     it('renders the URL, method, status, type, timing and size of a finished request', () => {
       const request = req({
         url: 'https://the-internet.herokuapp.com/api/session',
@@ -280,7 +291,7 @@ describe('renderNetworkRequestDetail', () => {
       expect(generalValue(root, 'Size')).toBeNull()
     })
 
-    // `handleNetworkFetchError` in `service/src/session.ts` reports a transport
+    // `handleBidiFetchError` in `core/src/bidi-network-events.ts` reports a transport
     // failure as status 0 plus the failure text, and sets no `error` field, so a
     // truthiness read files a request that demonstrably failed under "no status
     // yet" — dashed and coloured as pending, like a request still in flight.

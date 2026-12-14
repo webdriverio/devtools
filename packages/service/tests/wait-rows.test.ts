@@ -207,7 +207,33 @@ describe('a wait is one row holding what it issued', () => {
       startTime: wait.startTime
     })
     expect(firstSend(wait.id!)?.result).toBeUndefined()
+    expect(firstSend(wait.id!)?.running).toBe(true)
+    expect(wait.running).toBeUndefined()
     expect(wait.timestamp).toBeGreaterThanOrEqual(issued.at(-1)!.timestamp)
+  })
+
+  it('sends a page load as a running row the moment it starts, replaced by its finished row', async () => {
+    await before('url', ['https://example.com'])
+    const [running] = rows()
+    expect(running).toMatchObject({
+      command: 'url',
+      args: ['https://example.com'],
+      running: true
+    })
+
+    await after('url', ['https://example.com'])
+    const [finished, ...rest] = rows()
+    expect(rest).toEqual([])
+    expect(finished).toMatchObject({ command: 'url', id: running.id })
+    expect(finished.running).toBeUndefined()
+    expect(finished.startTime).toBe(running.startTime)
+  })
+
+  it('sends a read only once it has ended', async () => {
+    await before('getTitle')
+    expect(rows()).toEqual([])
+    await after('getTitle', [], 'Home')
+    expect(rows()).toMatchObject([{ command: 'getTitle', result: 'Home' }])
   })
 
   // WDIO's element wrapper fires the first hook with no arguments and the second with the spec's; the spec frame is
@@ -604,6 +630,22 @@ describe('a wait whose afterCommand WDIO skipped is closed when its test ends (#
     expect(closes.indexOf(inner.id)).toBeLessThan(closes.lastIndexOf(outer.id))
   })
 
+  it('closes a page load still running when its test ends, with the test error, and ignores its late afterCommand', async () => {
+    await before('url', ['https://example.com'])
+    const [running] = rows()
+    expect(running.running).toBe(true)
+
+    await endTest(TIMEOUT)
+    const [ended] = rows()
+    expect(ended).toMatchObject({ command: 'url', id: running.id })
+    expect(ended.running).toBeUndefined()
+    expect(ended.error?.message).toBe(TIMEOUT.message)
+    expect(closed(running.id!)).toBe(true)
+
+    await after('url', ['https://example.com'])
+    expect(rows().filter((r) => r.command === 'url')).toEqual([ended])
+  })
+
   it('closes a wait as passed when its afterCommand was skipped and its test passed', async () => {
     const gated = wdioHookGate()
     const release = heldScreenshot()
@@ -752,6 +794,57 @@ function channel(earlier: number) {
 const logRow = (command: string, extra: Partial<CommandLog> = {}) =>
   ({ command, args: ['#flash'], timestamp: 1, ...extra }) as CommandLog
 
+describe('a command WDIO 9 and 10.0 retried after a stale element (#711)', () => {
+  beforeEach(async () => {
+    vi.clearAllMocks()
+    sent = []
+    vi.spyOn(SessionCapturer.prototype, 'sendUpstream').mockImplementation(
+      (scope: string, data: unknown) => {
+        sent.push([scope, data])
+      }
+    )
+    service = new DevToolsHookService()
+    await service.before({} as never, [], browser)
+    sent = []
+  })
+
+  const stale = () =>
+    Object.assign(
+      new Error(
+        "Cached elements 'By.accessibilityId: Sydney' do not exist in DOM anymore"
+      ),
+      { name: 'stale element reference' }
+    )
+
+  /** The element wrapper's own hooks around an attempt per outcome; the retry carries the spec frame. */
+  async function attempts(name: string, args: unknown[], outcomes: boolean[]) {
+    await before(name, [], true)
+    let error: Error | undefined
+    for (const passes of outcomes) {
+      await before(name, args, true)
+      error = passes ? undefined : stale()
+      await after(name, args, undefined, error)
+    }
+    await after(name, [], undefined, error)
+  }
+
+  it('is one passing row when the retry found the element again', async () => {
+    await attempts('click', [], [false, true])
+
+    expect(rows()).toHaveLength(1)
+    expect(rows()[0]).toMatchObject({ command: 'click' })
+    expect(rows()[0].error).toBeUndefined()
+  })
+
+  it("is one failed row with the spec's arguments when the retry failed too", async () => {
+    await attempts('setValue', ['Sydney'], [false, false])
+
+    expect(rows()).toHaveLength(1)
+    expect(rows()[0]).toMatchObject({ command: 'setValue', args: ['Sydney'] })
+    expect(rows()[0].error?.message).toContain('do not exist in DOM anymore')
+  })
+})
+
 describe('WaitRows lookups', () => {
   it("finds a poll's row without reading the rows logged before its wait", () => {
     const { waitRows, rows, reads } = channel(10_000)
@@ -769,6 +862,34 @@ describe('WaitRows lookups', () => {
       ['getText', 2],
       ['waitUntil', id]
     ])
+  })
+})
+
+describe('WaitRows restart', () => {
+  it("moves an open row's start, keeping the key its finished row replaces it by", () => {
+    const replaced: [number, CommandLog][] = []
+    const log: CommandLog[] = []
+    let next = 1
+    const waitRows = new WaitRows({
+      log: () => log,
+      nextId: () => next++,
+      sendCommand: (row) => row.id!,
+      sendReplaceCommand: (oldTimestamp, row) =>
+        void replaced.push([oldTimestamp, { ...row }])
+    })
+    const id = waitRows.send(
+      logRow('waitForEnabled', { timestamp: 100, startTime: 100 })
+    )
+    waitRows.restart(id, 140)
+    expect(replaced.at(-1)?.[0]).toBe(100)
+    expect(replaced.at(-1)?.[1].startTime).toBe(140)
+
+    waitRows.close(
+      logRow('waitForEnabled', { timestamp: 200, startTime: 100 }),
+      id
+    )
+    expect(replaced.at(-1)?.[0]).toBe(100)
+    expect(replaced.at(-1)?.[1].startTime).toBe(140)
   })
 })
 

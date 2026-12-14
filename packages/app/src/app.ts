@@ -33,6 +33,7 @@ import './components/trace-run-list.js'
 import './components/placeholder.js'
 import './components/workbench/compare.js'
 import './components/shortcuts-overlay.js'
+import './components/app-notice.js'
 
 // Bootstrap the dark-mode class on <body> before the first render so popout
 // windows (which don't render the header) still get themed consistently with
@@ -364,6 +365,7 @@ export class WebdriverIODevtoolsApplication extends Element {
           .playerMode="${this.dataManager.playerMode}"
         ></wdio-devtools-workbench>
         ${this.#traceOpenBanner()}
+        <wdio-devtools-app-notice></wdio-devtools-app-notice>
       </section>
     `
   }

@@ -1,5 +1,33 @@
 # @wdio/devtools-backend
 
+## 2.3.0
+
+### Minor Changes
+
+- 257e7fb: A trace the backend writes for the Python adapter now carries the element list and accessibility tree of each native app action. The adapter sends the page source it read for the action, and the backend parses it with the same code the JavaScript adapters run, so the A11y tab and the element locators read the same in all four adapters. The backend now depends on `@xmldom/xmldom` and `xpath` to do so.
+
+### Patch Changes
+
+- 8f55484: Native per-action snapshots generate element locators once instead of twice: the element list reuses the locators already built for the visible elements. In a local benchmark on an 846 KB page source, a capture's locator work dropped from 3.2 s to 0.8 s. A name containing `&`, `<` or `"` is now recognised as unique again, so such an element keeps its accessibility-id locator instead of falling back to XPath. The element tree `@wdio/elements` returns now carries those locators, so a snapshot serialized from it reuses them, and two same-type elements with identical bounds no longer share one `.instance()` index. `minAttributeCount` no longer counts the internal `_`-prefixed attributes the tree carries.
+- 2312829: The npm description and keywords of each adapter and the backend now say what it is for: debugging tests in that framework, with a live dashboard and replayable trace files. The repository link of the service, backend, app and script packages now points at the folder each one lives in, so npm's link to the source no longer leads to a missing page.
+- c83d10f: Typed passwords and credentials are now redacted by default. Before a test types into an `<input type="password">` (WebdriverIO `setValue` / `addValue`, Selenium `sendKeys`, Nightwatch `setValue` / `setPassword` / `sendKeys` / `updateValue`), the adapter reads the field's type, one driver round trip capped at 2 s, and for a password field replaces the typed value with `••••`, a fixed placeholder that hides its length, in the row that types it and in everything sent or written after it: command rows, results and errors, `transcript.md`, console lines and captured stdout, network URLs, headers and bodies, the DOM and its mutations, the element and accessibility captures, the test source and the suite tree. The values of `Authorization`, `Proxy-Authorization`, `Cookie` and `Set-Cookie` in every network row and the trace's HAR are replaced too, keeping the header names, as are the cookie values a navigation row records and the `value` of every cookie a command returns. All of it follows `maskInputs`: `maskInputs: false` turns it off with the page masking.
+
+  New `secrets` option for any other value, redacted from the start of the run:
+
+  ```ts
+  secrets: ["SuperSecretPassword!", { env: "LOGIN_PASSWORD" }];
+  ```
+
+  A string is the value; `{ env: 'NAME' }` reads it from that environment variable when the adapter starts. A value shorter than 4 characters, or an unset variable, is skipped, and one warning gives the count of skipped entries, never a value or a variable name. A value inside a longer string is replaced, as are its JSON-escaped, URL-encoded and form-encoded forms and a typing row with special keys such as Shift pressed between its parts; a per-spec or per-test archive written before a later test typed a password is rewritten without it at the end of the run; a prefix of a value is not, since the page already masks a password field's own keystrokes. A secret on a JavaScript runner's command line reaches the dashboard's Run-all and Rerun commands as `••••`; pass it through an environment variable. Not redacted: screenshots and the screencast (pixels), base64 data such as an image, keys sent with no target element, a value typed into a field that is not a password field unless it is listed, and frames a live dashboard received before the password was typed (the test source, the login page's text), an Allure attachment made before a later test typed it, a password written in pieces across string literals in the test source; see the README's "Secret redaction" section.
+
+- 3974efe: A console line or network request sent while the adapter is still reading whether a typed field is a password is now held until that read settles (at most 2 s) and then sent with the password redacted. Before, a frame the typing itself set off could reach the live dashboard before the password was learned. A per-test archive rewritten at the end of the run now also redacts a stored body that is only a number, such as a numeric password.
+- 68a8b2e: The published type declarations are now self-contained. They imported types from internal packages that are not published (the service through `../packages/...` paths outside the installed package, the others from `@wdio/devtools-shared`), so a consumer got `TS2307` with `skipLibCheck` off, and with it on the options inherited from the shared base were missing: a typed `ServiceOptions` rejected `mode`, `traceGranularity` and the other DevTools options as unknown properties. Those types are now declared in each package. The service ships one declaration file per entry (`index`, `types`, `launcher`) instead of one per source file.
+- 488f142: Pick up `ws` 8.23.0, a security fix: a peer that floods pings can no longer make the WebSocket server or client buffer pongs without bound.
+- Updated dependencies [d2dc04c]
+- Updated dependencies [2312829]
+  - @wdio/devtools-app@1.13.1
+  - @wdio/devtools-script@1.9.1
+
 ## 2.2.0
 
 ### Minor Changes

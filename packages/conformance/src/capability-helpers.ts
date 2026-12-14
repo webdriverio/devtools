@@ -13,6 +13,7 @@ export const ADAPTER_TESTS: Record<AdapterId, string> = {
 export const SHARED_TESTS = [
   'packages/core/tests/',
   'packages/trace/tests/',
+  'packages/trace-query/tests/',
   'packages/backend/tests/'
 ]
 
@@ -31,7 +32,8 @@ export const ACTION_RULES: RuleId[] = [
 export const NETWORK_RULES: RuleId[] = [
   RULES.requestListed,
   RULES.requestListedOnce,
-  RULES.requestSourceServed
+  RULES.requestSourceServed,
+  RULES.requestBodyKept
 ]
 export const MASKING_RULES: RuleId[] = [
   RULES.passwordMaskedInPage,

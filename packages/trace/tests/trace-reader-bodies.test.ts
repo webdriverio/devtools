@@ -14,7 +14,11 @@ const PNG_BODY = 'not-really-a-png'
 const toNdjson = (events: object[]): Uint8Array =>
   strToU8(events.map((event) => JSON.stringify(event)).join('\n') + '\n')
 
-function networkEntry(url: string, content: Record<string, unknown>): object {
+function networkEntry(
+  url: string,
+  content: Record<string, unknown>,
+  headers: { name: string; value: string }[] = []
+): object {
   return {
     type: 'resource-snapshot',
     snapshot: {
@@ -35,7 +39,7 @@ function networkEntry(url: string, content: Record<string, unknown>): object {
         statusText: 'OK',
         httpVersion: 'HTTP/1.1',
         cookies: [],
-        headers: [],
+        headers,
         content,
         redirectURL: '',
         headersSize: -1,
@@ -90,6 +94,16 @@ function fixtureZip(): Uint8Array {
       text: '"inline-wins"',
       _sha1: sha1(JSON_BODY)
     }),
+    networkEntry(
+      'https://example.com/header-typed',
+      { size: JSON_BODY.length, mimeType: '', _sha1: sha1(JSON_BODY) },
+      [{ name: 'Content-Type', value: 'application/json' }]
+    ),
+    networkEntry(
+      'https://example.com/header-typed-inline',
+      { size: 4, mimeType: '', text: '"hi"' },
+      [{ name: 'content-type', value: 'application/json' }]
+    ),
     networkEntry('https://example.com/binary-inline', {
       size: 4,
       mimeType: 'application/octet-stream',
@@ -137,6 +151,11 @@ describe('trace-reader response bodies', () => {
 
   it('skips base64-encoded inline text', () => {
     expect(bodyByUrl('https://example.com/binary-inline')).toBeUndefined()
+  })
+
+  it('reads the mime type from the content-type header when the content has none', () => {
+    expect(bodyByUrl('https://example.com/header-typed')).toBe(JSON_BODY)
+    expect(bodyByUrl('https://example.com/header-typed-inline')).toBe('"hi"')
   })
 
   it('leaves the body undefined when the resource is missing', () => {

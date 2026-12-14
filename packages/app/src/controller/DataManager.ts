@@ -118,10 +118,7 @@ export class DataManagerController implements ReactiveController {
       baselineContext,
       new Map<string, PreservedAttempt>()
     )
-    this.selectedTestUidContextProvider = this.#provide(
-      selectedTestUidContext,
-      undefined
-    )
+    this.selectedTestUidContextProvider = this.#provide(selectedTestUidContext)
     this.framesContextProvider = this.#provide(framesContext, [])
     this.actionGroupsContextProvider = this.#provide(
       actionGroupsContext,
@@ -150,11 +147,14 @@ export class DataManagerController implements ReactiveController {
   }
 
   #handleBaselineSaved(testUid: string, attempt: PreservedAttempt) {
+    const previous = this.baselineContextProvider.value?.get(testUid)
     const next = new Map(this.baselineContextProvider.value || new Map())
     next.set(testUid, attempt)
     this.baselineContextProvider.setValue(next)
-    // Auto-select the preserved test so the Compare tab can find the pair.
-    this.selectedTestUidContextProvider.setValue(testUid)
+    // Select a newly preserved test so Compare finds the pair; a rerun updating the same baseline leaves the selection alone.
+    if (previous?.capturedAt !== attempt.capturedAt) {
+      this.selectedTestUidContextProvider.setValue(testUid)
+    }
   }
 
   #handleBaselineCleared(testUid: string) {

@@ -1,6 +1,7 @@
 import { Element } from '@core/element'
 import { html, css, nothing, type PropertyValues } from 'lit'
 import { customElement, property, query, state } from 'lit/decorators.js'
+import { keyed } from 'lit/directives/keyed.js'
 import { consume } from '@lit/context'
 
 import { DragController, Direction } from '../utils/DragController.js'
@@ -58,7 +59,9 @@ import {
   PLAYER_SNAPSHOT_WIDTH_RATIO,
   RERENDER_TIMEOUT,
   TRACE_TIMELINE_MIN_HEIGHT,
-  TRACE_TIMELINE_DEFAULT_HEIGHT
+  TRACE_TIMELINE_DEFAULT_HEIGHT,
+  COMPARE_TAB,
+  OPEN_DOCK_TAB_EVENT
 } from '../controller/constants.js'
 
 const COMPONENT = 'wdio-devtools-workbench'
@@ -73,6 +76,23 @@ export class DevtoolsWorkbench extends Element {
   #toolbarCollapsed = localStorage.getItem('toolbar') === 'true'
   #workbenchSidebarCollapsed =
     localStorage.getItem('workbenchSidebar') === 'true'
+
+  // A tab asked open in a collapsed dock would stay out of sight, so the dock opens with it.
+  #revealDock = () => {
+    if (this.#toolbarCollapsed) {
+      this.#toggle('toolbar')
+    }
+  }
+
+  connectedCallback(): void {
+    super.connectedCallback()
+    window.addEventListener(OPEN_DOCK_TAB_EVENT, this.#revealDock)
+  }
+
+  disconnectedCallback(): void {
+    super.disconnectedCallback()
+    window.removeEventListener(OPEN_DOCK_TAB_EVENT, this.#revealDock)
+  }
 
   // Trace-player mode: full workbench plus the timeline strip and controls bar.
   @property({ type: Boolean })
@@ -478,11 +498,18 @@ export class DevtoolsWorkbench extends Element {
     if (!this.selectedTestUid || !this.baselines?.has(this.selectedTestUid)) {
       return nothing
     }
-    return html`
-      <wdio-devtools-tab label="Compare">
-        <wdio-devtools-compare></wdio-devtools-compare>
-      </wdio-devtools-tab>
-    `
+    // Keyed: another test's comparison is a new tab, which a request to open this test's (`key`) waits for.
+    return keyed(
+      this.selectedTestUid,
+      html`
+        <wdio-devtools-tab
+          label="${COMPARE_TAB}"
+          data-key="${this.selectedTestUid}"
+        >
+          <wdio-devtools-compare></wdio-devtools-compare>
+        </wdio-devtools-tab>
+      `
+    )
   }
 
   #renderToolbarCollapseButton() {

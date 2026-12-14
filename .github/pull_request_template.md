@@ -28,6 +28,8 @@
 - [ ] `app` (UI)
 - [ ] `script` (page-injected runtime)
 - [ ] `trace` (Trace mode)
+- [ ] `otel` (`@wdio/opentelemetry`, the `wdio-otel` CLI)
+- [ ] `conformance` (cross-adapter conformance suite)
 
 ## Capability matrix
 

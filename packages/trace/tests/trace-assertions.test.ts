@@ -27,12 +27,36 @@ describe('mapAssertCommand', () => {
     })
   })
 
+  it.each([
+    ['expect.not.toBe', 'toBe'],
+    ['expect.resolves.toBe', 'toBe'],
+    ['expect.rejects.not.toThrow', 'toThrow']
+  ])(
+    'maps %s, called through its modifiers, to Assert.%s',
+    (command, method) => {
+      expect(mapAssertCommand(command)).toEqual({
+        class: ASSERT_ACTION_CLASS,
+        method
+      })
+    }
+  )
+
   it('returns null for anything else', () => {
     expect(mapAssertCommand('click')).toBeNull()
     expect(mapAssertCommand('url')).toBeNull()
     expect(mapAssertCommand('assertx.foo')).toBeNull()
+    expect(mapAssertCommand('assertequal')).toBeNull()
     expect(mapAssertCommand('assert.')).toBeNull()
     expect(mapAssertCommand('assert.deep.equal')).toBeNull()
+    expect(mapAssertCommand('assert.not.equal')).toBeNull()
+    expect(mapAssertCommand('expect.not.resolves.toBe')).toBeNull()
+  })
+
+  it('keeps the modifiers in the row title', () => {
+    const action = mapAssertCommand('expect.not.toBe')!
+    expect(formatActionTitle(action, ['Loading'], {}, 'expect.not.toBe')).toBe(
+      'expect.not.toBe("Loading")'
+    )
   })
 })
 

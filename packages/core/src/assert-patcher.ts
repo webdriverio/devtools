@@ -68,6 +68,8 @@ interface NodeAssertionError {
   actual?: unknown
   expected?: unknown
   generatedMessage?: boolean
+  /** Where jest's `expect` keeps the values a failed matcher compared. */
+  matcherResult?: { actual?: unknown; expected?: unknown }
 }
 
 /** Human-readable rendering of an assert value for the message body. */
@@ -94,20 +96,26 @@ function displayAssertValue(value: unknown): string {
  * readable values. A user-supplied message and errors without `actual`/
  * `expected` (e.g. `assert.ok`, a thrown non-assert error) pass through.
  */
-function describeAssertFailure(err: unknown): {
+function describeAssertFailure(
+  err: unknown,
+  /** False for another library's error: its runner prints that error, so the row gets a clean copy and the thrown one is left as it is. */
+  rewriteThrown = true
+): {
   result: CollapsedAssertResult | undefined
   error: Error
 } {
-  const error = toError(err)
+  const thrown = toError(err)
   const e = (typeof err === 'object' && err ? err : {}) as NodeAssertionError
-  if (!('actual' in e) && !('expected' in e)) {
+  const values = e.matcherResult ?? e
+  const error = rewriteThrown ? thrown : copyError(thrown)
+  if (!('actual' in values) && !('expected' in values)) {
     return { result: undefined, error }
   }
   const rawMessage = stripAnsi(error.message)
   const cleanMessage = e.generatedMessage
     ? `${rawMessage.split('\n')[0] ?? 'Assertion failed'}\n\n` +
-      `Expected: ${displayAssertValue(e.expected)}\n` +
-      `Received: ${displayAssertValue(e.actual)}`
+      `Expected: ${displayAssertValue(values.expected)}\n` +
+      `Received: ${displayAssertValue(values.actual)}`
     : rawMessage
   error.message = cleanMessage
   if (error.stack) {
@@ -116,30 +124,47 @@ function describeAssertFailure(err: unknown): {
   return {
     result: {
       passed: false,
-      actual: safeSerializeAssertArg(e.actual),
-      expected: safeSerializeAssertArg(e.expected)
+      actual: safeSerializeAssertArg(values.actual),
+      expected: safeSerializeAssertArg(values.expected)
     },
     error
   }
 }
 
-interface AssertEmitters {
+function copyError(error: Error): Error {
+  const copy = new Error(stripAnsi(error.message))
+  copy.name = error.name
+  copy.stack = error.stack && stripAnsi(error.stack)
+  return copy
+}
+
+export interface AssertEmitters {
   passed: () => void
   failed: (err: unknown) => void
 }
 
-function makeAssertEmitters(
-  methodName: string,
-  args: unknown[],
+export interface AssertionCall {
+  command: string
+  args: unknown[]
+  /** `new Error().stack`, taken on the wrapper's first line so frames[1] is the wrapper's caller. */
+  callerStack: string | undefined
+  /** Where the asserted element is looked for; defaults to `args`. A matcher's received value is not among its args. */
+  targetArgs?: unknown[]
+  /** False when the thrown error is another library's, which its runner prints: the row gets a clean copy. */
+  rewriteThrown?: boolean
+}
+
+/** No-ops unless user code made the call; shared with the adapters' jest and chai wrappers so every library's row has one shape. */
+export function assertionEmitters(
+  call: AssertionCall,
   onCommand: (cmd: CapturedAssert) => void,
-  callerStack: string | undefined,
   resolveAssertTarget?: (args: unknown[]) => string | undefined
 ): AssertEmitters {
+  const { callerStack } = call
   const callInfo = getCallSourceFromStack(callerStack)
   // Drop asserts the user's test didn't fire directly: either no user-code frame
   // on the stack at all, or the assert's immediate caller is a dependency (a
   // framework/library assert firing during a user operation) — both are noise.
-  // callerStack is captured in patchedAssert so the frame offsets line up.
   if (callInfo.filePath === undefined || !isAssertFromUserCode(callerStack)) {
     return NO_EMITTERS
   }
@@ -147,11 +172,16 @@ function makeAssertEmitters(
   // Resolved from the RAW args: sanitizing loses the object identity an element
   // handle is recognised by. After the user-code gate, so a dropped assert
   // doesn't pay for it.
-  const selector = resolveAssertTarget?.(args)
-  const sanitizedArgs = args.map(safeSerializeAssertArg)
+  const selector = resolveAssertTarget?.(call.targetArgs ?? call.args)
+  const sanitizedArgs = call.args.map(safeSerializeAssertArg)
+  let emitted = false
   const emit = (result: CapturedAssert['result'], error: Error | undefined) => {
+    if (emitted) {
+      return
+    }
+    emitted = true
     const cmd: CapturedAssert = {
-      command: `assert.${methodName}`,
+      command: call.command,
       args: sanitizedArgs,
       result,
       error,
@@ -166,7 +196,10 @@ function makeAssertEmitters(
   return {
     passed: () => emit('passed', undefined),
     failed: (err: unknown) => {
-      const { result, error } = describeAssertFailure(err)
+      const { result, error } = describeAssertFailure(
+        err,
+        call.rewriteThrown ?? true
+      )
       emit(result, error)
     }
   }
@@ -190,11 +223,9 @@ function makePatchedAssertMethod(
     const { passed, failed } =
       isActive?.() === false
         ? NO_EMITTERS
-        : makeAssertEmitters(
-            methodName,
-            args,
+        : assertionEmitters(
+            { command: `assert.${methodName}`, args, callerStack },
             onCommand,
-            callerStack,
             resolveAssertTarget
           )
     let result: unknown

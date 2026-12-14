@@ -191,6 +191,8 @@ describe('Nightwatch wait rows', () => {
     expect(running.timestamp).toBe(running.startTime)
     expect(running.result).toBeUndefined()
     expect(running.error).toBeUndefined()
+    expect(running.running).toBe(true)
+    expect(wait.running).toBeUndefined()
     expect(wait.startTime).toBe(running.startTime)
     expect(wait.timestamp).toBeGreaterThan(running.startTime!)
     expect(rows.filter((r) => r.id === wait.id)).toHaveLength(1)

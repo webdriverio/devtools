@@ -76,11 +76,23 @@ export class WaitRows {
     }
   }
 
+  /** Moves an open row's start to `startTime`, keeping its timestamp, which its finished row replaces it by. */
+  restart(id: number, startTime: number): void {
+    const running = this.#rows.get(id)
+    if (running) {
+      running.startTime = startTime
+      this.#channel.sendReplaceCommand(running.timestamp, running)
+    }
+  }
+
   /** Closes a wait from its running row when its own hook never ran, so it keeps its call site, selector and start. */
   closeOpen(id: number, error: CommandLog['error'], endedAt: number): void {
     const running = this.#rows.get(id)
     if (running) {
-      this.close({ ...running, error, timestamp: endedAt }, id)
+      this.close(
+        { ...running, running: undefined, error, timestamp: endedAt },
+        id
+      )
     }
   }
 

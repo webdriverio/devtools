@@ -1,5 +1,11 @@
 import { describe, it, expect } from 'vitest'
-import { xmlToJSON } from '../src/locators/xml-parsing.js'
+import {
+  checkXPathUniqueness,
+  countAttributeOccurrences,
+  evaluateXPath,
+  xmlToDOM,
+  xmlToJSON
+} from '../src/locators/xml-parsing.js'
 
 describe('xmlToJSON', () => {
   it('parses valid Android XML', () => {
@@ -101,5 +107,59 @@ describe('xmlToJSON', () => {
     // <container> should have 4 element children
     const container = result!.children[0]
     expect(container!.children).toHaveLength(4)
+  })
+})
+
+describe('countAttributeOccurrences', () => {
+  it('matches a value whose XML escapes appear in the source', () => {
+    const xml = '<A name="Tom &amp; Jerry"/><B name="a &lt; b &quot;c&quot;"/>'
+    expect(countAttributeOccurrences(xml, 'name', 'Tom & Jerry')).toBe(1)
+    expect(countAttributeOccurrences(xml, 'name', 'a < b "c"')).toBe(1)
+  })
+
+  it('matches a literal > or quote the source leaves unescaped', () => {
+    const xml = '<A name="x > y"/><B name=\'It&apos;s\'/><C name="It\'s"/>'
+    expect(countAttributeOccurrences(xml, 'name', 'x > y')).toBe(1)
+    expect(countAttributeOccurrences(xml, 'name', "It's")).toBe(2)
+  })
+
+  it('matches a bare ampersand a WebView source leaves unescaped', () => {
+    const xml = '<A href="?a=1&b=2"/>'
+    expect(countAttributeOccurrences(xml, 'href', '?a=1&b=2')).toBe(1)
+  })
+
+  it('matches a name with a < whether the source leaves it raw or escapes it', () => {
+    expect(countAttributeOccurrences('<A name="a<b"/>', 'name', 'a<b')).toBe(1)
+    expect(countAttributeOccurrences('<A name="a&lt;b"/>', 'name', 'a<b')).toBe(
+      1
+    )
+  })
+
+  it('matches a newline or tab the source writes as a character reference', () => {
+    expect(
+      countAttributeOccurrences('<A name="Sign&#10;in"/>', 'name', 'Sign\nin')
+    ).toBe(1)
+    expect(
+      countAttributeOccurrences('<A name="Sign&#xA;in"/>', 'name', 'Sign\nin')
+    ).toBe(1)
+    expect(
+      countAttributeOccurrences('<A name="a&#9;b"/>', 'name', 'a\tb')
+    ).toBe(1)
+  })
+})
+
+describe('checkXPathUniqueness', () => {
+  it('indexes the target itself when an earlier match shares its bounds', () => {
+    const row =
+      '<android.widget.LinearLayout resource-id="app:id/row" bounds="[0,200][1080,320]"/>'
+    const doc = xmlToDOM(`<hierarchy>${row}${row}</hierarchy>`)!
+    const xpath = '//android.widget.LinearLayout[@resource-id="app:id/row"]'
+    const second = evaluateXPath(doc, xpath)[1]
+
+    expect(checkXPathUniqueness(doc, xpath, second)).toEqual({
+      isUnique: false,
+      index: 2,
+      totalMatches: 2
+    })
   })
 })

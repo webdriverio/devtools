@@ -1,12 +1,15 @@
 // Convert the existing NetworkRequest shape into trace format
 // `resource-snapshot` NDJSON entries (HAR-flavoured) for trace.zip.
 
-import type {
-  NetworkCaptureSource,
-  NetworkRequest,
-  NetworkTimings,
-  RequestType
+import {
+  NETWORK_CAPTURE_SOURCE,
+  type NetworkCaptureSource,
+  type NetworkRequest,
+  type NetworkTimings,
+  type RequestType
 } from '@wdio/devtools-shared'
+
+import { headerContentType } from './content-type.js'
 
 /** Bodies below this inline as plain `text`; larger ones rely on `_sha1` only. */
 const INLINE_BODY_TEXT_MAX_BYTES = 8 * 1024
@@ -58,6 +61,10 @@ export interface ResourceSnapshotEntry {
       redirectURL: string
       headersSize: number
       bodySize: number
+      /** Why the browser gave up on the request, beside any status it was
+       *  answered with: a 404 script Chrome stops loading reads 404 here and
+       *  `net::ERR_ABORTED` in this field. */
+      _failureText?: string
     }
     cache: Record<string, never>
     timings: HarTimings
@@ -65,6 +72,10 @@ export interface ResourceSnapshotEntry {
      *  carry for a source that saw no response headers. */
     _resourceType: RequestType
     _source?: NetworkCaptureSource
+    /** A replayed rerun answered it from the baseline's recording. */
+    _replayed?: true
+    /** Sent and not yet answered when the trace was written; its `status` 0 is HAR's placeholder, not a failure. */
+    _inFlight?: true
   }
 }
 
@@ -134,9 +145,15 @@ export function networkRequestToHar(
   const startedDateTime = new Date(entry.timestamp).toISOString()
   const duration =
     entry.time ?? (entry.endTime ?? entry.startTime) - entry.startTime
-  const status = entry.response?.status ?? entry.status ?? 0
-  const mimeType = entry.response?.mimeType ?? ''
+  const answeredStatus = entry.response?.status ?? entry.status
+  const status = answeredStatus ?? 0
+  const inFlight =
+    answeredStatus === undefined &&
+    !entry.error &&
+    entry.source !== NETWORK_CAPTURE_SOURCE.RESOURCE_TIMING
   const responseHeaders = entry.response?.headers ?? entry.responseHeaders
+  const mimeType =
+    entry.response?.mimeType || headerContentType(responseHeaders)
   return {
     type: 'resource-snapshot',
     snapshot: {
@@ -161,12 +178,15 @@ export function networkRequestToHar(
         content: toHarContent(entry, mimeType, opts.bodySha1),
         redirectURL: '',
         headersSize: -1,
-        bodySize: entry.size ?? -1
+        bodySize: entry.size ?? -1,
+        ...(entry.error ? { _failureText: entry.error } : {})
       },
       cache: {},
       timings: toHarTimings(entry.timings, duration),
       _resourceType: entry.type,
-      ...(entry.source ? { _source: entry.source } : {})
+      ...(entry.source ? { _source: entry.source } : {}),
+      ...(entry.replayed ? { _replayed: true as const } : {}),
+      ...(inFlight ? { _inFlight: true as const } : {})
     }
   }
 }

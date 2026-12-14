@@ -48,6 +48,10 @@ export interface BrowserRequest {
   /** The document that loaded it. */
   document: string
   at: number
+  /** The response body the page's own fetch read, which its row must carry whichever source lists it. */
+  body?: string
+  /** The HTML a page load was answered with, when BiDi is live: a data collector can read it, so its row must carry it. */
+  html?: string
 }
 
 /** Text an element received through Element Send Keys. */
