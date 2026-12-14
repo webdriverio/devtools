@@ -75,6 +75,9 @@
     "replaceCommand": {
       "$ref": "#/$defs/ReplaceCommandWsPayload"
     },
+    "replayStrict": {
+      "$ref": "#/$defs/StrictReplayReport"
+    },
     "resourceReReads": {
       "type": "array",
       "items": {
@@ -823,6 +826,15 @@
         },
         "target": {
           "type": "string"
+        },
+        "dom": {
+          "type": "string"
+        },
+        "effects": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       },
       "required": [
@@ -900,6 +912,9 @@
         },
         "seq": {
           "type": "number"
+        },
+        "dom": {
+          "type": "string"
         }
       },
       "required": [
@@ -1107,6 +1122,9 @@
         "networkReplayed": {
           "type": "boolean"
         },
+        "networkReplayStrict": {
+          "type": "boolean"
+        },
         "rerunOutcomes": {
           "$ref": "#/$defs/RerunOutcomes"
         }
@@ -1175,6 +1193,27 @@
       "required": [
         "oldTimestamp",
         "command"
+      ],
+      "additionalProperties": false
+    },
+    "ReplayDivergence": {
+      "type": "object",
+      "properties": {
+        "check": {
+          "type": "string",
+          "enum": [
+            "dom",
+            "effects",
+            "event"
+          ]
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "check",
+        "message"
       ],
       "additionalProperties": false
     },
@@ -1253,6 +1292,12 @@
         },
         "finishedAt": {
           "type": "number"
+        },
+        "strict": {
+          "type": "boolean"
+        },
+        "divergence": {
+          "$ref": "#/$defs/ReplayDivergence"
         },
         "message": {
           "type": "string"
@@ -1355,6 +1400,16 @@
         "name",
         "message"
       ],
+      "additionalProperties": false
+    },
+    "StrictReplayReport": {
+      "type": "object",
+      "properties": {
+        "divergence": {
+          "$ref": "#/$defs/ReplayDivergence"
+        }
+      },
+      "required": [],
       "additionalProperties": false
     },
     "SuiteStats": {

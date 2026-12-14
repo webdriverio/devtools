@@ -63,7 +63,7 @@ function fakePage(pageDoc = () => PAGE_DOC) {
       // The document probe a replay makes before a document's first event is not one of its steps.
       if (doc !== undefined) {
         steps.push(
-          `${step} ${event.kind}${event.url ? ` ${new URL(event.url).pathname}` : ''}${nth === undefined ? '' : ` #${nth}`}`
+          `${step} ${event?.kind}${event?.url ? ` ${new URL(event.url).pathname}` : ''}${nth === undefined ? '' : ` #${nth}`}`
         )
       }
       return { seen: true, settled: true, doc: own }

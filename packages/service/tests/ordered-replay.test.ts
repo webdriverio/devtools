@@ -79,10 +79,16 @@ describe('OrderedReplayHooks', () => {
 })
 
 describe('prepareOrderedSession', () => {
-  it('prepares a BiDi session only', async () => {
-    await prepareOrderedSession({ isBidi: false } as never)
+  it('prepares a BiDi session only, handing on where a strict replay reports leaving its recording', async () => {
+    const report = vi.fn()
+    await prepareOrderedSession({ isBidi: false } as never, report)
     expect(prepareOrderedReplay).not.toHaveBeenCalled()
-    await prepareOrderedSession({ isBidi: true } as never)
+    await prepareOrderedSession({ isBidi: true } as never, report)
     expect(prepareOrderedReplay).toHaveBeenCalledTimes(1)
+    expect(prepareOrderedReplay).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.any(Function),
+      report
+    )
   })
 })
