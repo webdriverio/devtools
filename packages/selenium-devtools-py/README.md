@@ -497,6 +497,27 @@ bugs:
   the Compare tab disappears after an ordinary rerun rather than diffing
   against something you did not ask to keep.
 
+### Replaying in the recorded order
+
+A flake can come from the order a page sees its answers in, not from what they
+say. With `record_order` on, the page numbers each `fetch` or XHR answer, timer
+and input it sees, and every test command is placed in that order by one page
+call before it runs. Compare's Replay network then reruns a preserved failure
+with each request held at the intercept and released in the recorded order,
+with the page's clock and `Math.random` pinned, so a timing flake fails the same
+way each time.
+
+| Setting | `enable()` | pytest | ini | env |
+|---|---|---|---|---|
+| Record the page's event order | `record_order=True` | `--devtools-record-order` | `devtools_record_order = true` | `DEVTOOLS_RECORD_ORDER=1` |
+
+It needs WebDriver BiDi, which the adapter requests by default. A command
+polled inside a `WebDriverWait` is not placed; while it polls, the replay
+releases what the page saw while the waited-on command ran. Page loads are not
+held: they are answered at once from the recording, or reach the server in
+Chrome and Edge. `pnpm demo:python:race` runs a test that fails on its page's
+event order about half the time.
+
 ## Mobile (Appium)
 
 Appium sessions are captured in live and trace mode. A mobile-browser session is captured like a desktop one; a native app gets commands and screenshots, with no DOM; in trace mode the adapter also reads the app's page source per captured action, and the backend builds each action's element list and accessibility tree from it when it writes the trace. On iOS that read is most of a capture's cost; `DEVTOOLS_A11Y=0` turns it off. This adapter decides from the startup capabilities, so a hybrid app's webview half is captured as if it were still native (only the WebdriverIO service follows context switches).

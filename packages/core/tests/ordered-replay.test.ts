@@ -109,6 +109,20 @@ describe('OrderedReplay', () => {
     expect(page.removePreloadScript).toHaveBeenCalledWith('preload-1')
   })
 
+  it('keeps replaying in an armed session when a later one refuses the preload', async () => {
+    const replay = new OrderedReplay(RACE, log)
+    const { page, steps } = fakePage()
+    const refusing = fakePage()
+    refusing.page.addPreloadScript.mockRejectedValueOnce(new Error('no BiDi'))
+    expect(await replay.armPage(page)).toBe(true)
+    expect(await replay.armPage(refusing.page)).toBe(false)
+    replay.hold(held(SETTINGS, []))
+    await replay.beforeCommand('waitForEnabled')
+    await replay.whileWaiting()
+    expect(steps).toContain('settle answer /settings')
+    expect(refusing.page.step).not.toHaveBeenCalled()
+  })
+
   it('releases each event before the command it preceded, in recorded order, and holds what came after', async () => {
     const replay = new OrderedReplay(RACE, log)
     const { page, steps } = fakePage()

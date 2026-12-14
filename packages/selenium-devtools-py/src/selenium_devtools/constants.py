@@ -65,6 +65,7 @@ ENV_OPT_IN = "DEVTOOLS_ENABLE"
 ENV_BIDI = "DEVTOOLS_BIDI"  # "0"/"false"/"no"/"off" disables BiDi auto-enable
 ENV_OPEN = "DEVTOOLS_OPEN"  # "0"/"false"/"no"/"off" disables dashboard auto-open
 ENV_CAPTURE_TIMING = "DEVTOOLS_CAPTURE_TIMING"  # times each trace capture; see capture_timing.py
+ENV_RECORD_ORDER = "DEVTOOLS_RECORD_ORDER"  # "1"/"true"/"yes"/"on" records the page's event order (`record_order`)
 ENV_MASK_INPUTS = "DEVTOOLS_MASK_INPUTS"  # "0"/"false"/"no"/"off" leaves password fields unmasked in the replayed page
 ENV_MASK_SELECTORS = "DEVTOOLS_MASK_SELECTORS"  # comma-separated CSS selectors masked too
 ENV_SECRET_ENVS = "DEVTOOLS_SECRET_ENVS"  # comma-separated names of environment variables whose values are redacted
@@ -198,6 +199,15 @@ READ_VALUE_MAX_LENGTH = 256
 # The script commands `get_attribute`, `is_displayed` and `execute_script` reach
 # the wire as. An element passed as a script argument is what such a read is of.
 EXECUTE_SCRIPT_COMMANDS = frozenset({"w3cExecuteScript", "w3cExecuteScriptAsync"})
+
+# Selenium's commands that make the driver dispatch trusted input into the page: core's isInputDispatchingCommand
+# reads WebdriverIO's names, and these are Selenium's for the same protocol commands (clickElement and
+# sendKeysToElement are Element Click and Element Send Keys, which core also counts; actions is Perform Actions,
+# core's performActions).
+INPUT_COMMANDS = frozenset({"clickElement", "sendKeysToElement", "actions"})
+
+# Selenium's commands on an open alert: a page script run first would meet the alert instead of the page.
+ALERT_COMMANDS = frozenset({"w3cGetAlertText", "w3cAcceptAlert", "w3cDismissAlert", "w3cSetAlertValue"})
 
 # Stack-frame path fragment to skip when resolving a command's call source —
 # the adapter's own package. The selenium library dir is added at runtime by
