@@ -28,7 +28,7 @@ from .ordered_replay import (
     is_order_replay_result,
     replays_in_order,
 )
-from ._contract import REPLAY_MAX_BLOCKED
+from .replay_blocked import BlockedRequests
 from .replay_bidi import (  # noqa: F401, the module's public names, as core's network-replay re-exports them
     add_intercept_params,
     blocked_request_of,
@@ -217,7 +217,7 @@ class _ProcessReplay:
         # The pages' guard preloads, removed at the run's end.
         self.guards: List[Tuple[_DriverOrderPage, Any]] = []
         # The requests the replay kept from the server: refused in the page, or failed at the intercept (METHOD url).
-        self.blocked: List[str] = []
+        self.blocked = BlockedRequests()
 
     def recording(self) -> Optional[Dict[str, Any]]:
         with self.lock:
@@ -294,18 +294,12 @@ def _guard(driver: Any, run_script: Callable[..., Any], recording: Dict[str, Any
 
 def note_blocked(requests: Any) -> None:
     """Notes requests the replay kept from the server, as a drain (``replayBlocked``) or the intercept reports them."""
-    if not isinstance(requests, list):
-        return
-    with _process.lock:
-        for request in requests:
-            if isinstance(request, str) and len(_process.blocked) < REPLAY_MAX_BLOCKED:
-                _process.blocked.append(request)
+    _process.blocked.note(requests)
 
 
 def blocked_requests() -> List[str]:
     """The requests this run's replay kept from the server so far."""
-    with _process.lock:
-        return list(_process.blocked)
+    return _process.blocked.all()
 
 
 def ordered_replay() -> Optional[OrderedReplay]:
@@ -346,6 +340,7 @@ def take_report() -> Optional[ReplayReport]:
     report = responder.take_counts()
     if _process.ordered is not None:
         report["ordered"] = _process.ordered.take_report()
+    report.update(_process.blocked.take())
     return report
 
 
@@ -355,7 +350,7 @@ def stop() -> None:
     with _process.lock:
         ordered, _process.ordered = _process.ordered, None
         guards, _process.guards = _process.guards, []
-        blocked = list(_process.blocked)
+        blocked = _process.blocked.all()
     if ordered is not None:
         ordered.stop()
     for page, script_id in guards:

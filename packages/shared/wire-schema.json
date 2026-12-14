@@ -1329,6 +1329,12 @@
         },
         "ordered": {
           "$ref": "#/$defs/OrderedReplayReport"
+        },
+        "blocked": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       },
       "required": [

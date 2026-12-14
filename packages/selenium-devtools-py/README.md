@@ -505,8 +505,9 @@ requested before it leaves, as a network error, and a call beyond the ones the
 recording made to a URL is failed at the intercept. A request whose URL changes
 every run (a cache buster, a session id) still matches: when its exact URL
 misses, it takes the next recorded call to the same method and path. The run's
-log ends with what it blocked. Page loads, scripts, stylesheets and images
-still reach the server.
+log ends with what it blocked, and each replayed test's report lists it, so
+the dashboard's Compare reading names it too. Page loads, scripts, stylesheets
+and images still reach the server.
 
 ### Replaying in the recorded order
 

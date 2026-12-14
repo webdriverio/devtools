@@ -16,6 +16,8 @@ describe('replayFollowed', () => {
   it('follows only with every request intercepted and call served, every event released and command reached, and no difference', () => {
     expect(replayFollowed(FOLLOWED)).toBe(true)
     expect(replayFollowed({ served: 3, unserved: [] })).toBe(true)
+    // A request the recording never had, kept from the server, is not a way of leaving it.
+    expect(replayFollowed({ ...FOLLOWED, blocked: ['GET /extra'] })).toBe(true)
     expect(replayFollowed({ ...FOLLOWED, unserved: ['GET /user'] })).toBe(false)
     expect(
       replayFollowed({ ...FOLLOWED, notIntercepted: 'no WebDriver BiDi' })
@@ -55,6 +57,9 @@ describe('isReplayReport', () => {
     )
     expect(isReplayReport({ served: '2', unserved: [] })).toBe(false)
     expect(isReplayReport({ served: 2, unserved: [1] })).toBe(false)
+    expect(isReplayReport({ ...FOLLOWED, blocked: ['GET /extra'] })).toBe(true)
+    expect(isReplayReport({ ...FOLLOWED, blocked: 'GET /extra' })).toBe(false)
+    expect(isReplayReport({ ...FOLLOWED, blocked: [1] })).toBe(false)
     expect(
       isReplayReport({
         ...FOLLOWED,

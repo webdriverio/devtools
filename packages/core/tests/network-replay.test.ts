@@ -741,12 +741,14 @@ describe('NetworkReplaySession', () => {
       responder?.match('GET', URL_USER)
       responder?.match('GET', URL_USER)
       responder?.match('GET', URL_USER)
+      session.noteBlocked(['GET https://site.test/extra'])
       expect(await session.takeReport()).toEqual({
         served: 2,
         unserved: [`GET ${URL_USER}`],
         // This session was given no transport to intercept on.
         notIntercepted: 'the browser session offers no WebDriver BiDi',
-        ordered: { released: 0, skipped: [], unreached: [], checked: false }
+        ordered: { released: 0, skipped: [], unreached: [], checked: false },
+        blocked: ['GET https://site.test/extra']
       })
       expect(await session.takeReport()).toEqual({
         served: 0,

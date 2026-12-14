@@ -1,5 +1,4 @@
 import {
-  REPLAY_MAX_BLOCKED,
   replayBlockedNote,
   replayRequestLabel,
   type ReplayReport,
@@ -19,6 +18,7 @@ import {
   type ProvideResponseParams
 } from './network-replay-bidi.js'
 import { OrderedReplay, type OrderPage } from './ordered-replay.js'
+import { BlockedRequests } from './replay-blocked.js'
 import {
   fetchReplayRecording,
   type ReplayRecording
@@ -29,6 +29,7 @@ import type { ReplayedRequests } from './replayed-requests.js'
 import { withTimeout } from './with-timeout.js'
 
 export * from './network-replay-bidi.js'
+export { BlockedRequests } from './replay-blocked.js'
 export { ReplayResponder } from './replay-responder.js'
 export type { ReplayMatch } from './replay-responder.js'
 
@@ -318,7 +319,7 @@ export class NetworkReplaySession {
   /** The pages' guard preloads, removed at the end of the run. */
   #guards = new ReplayPageGuards()
   /** The requests the replay kept from the server: refused in the page, or failed at the intercept (`METHOD url`). */
-  #blocked: string[] = []
+  #blocked = new BlockedRequests()
 
   async start(
     transportOf: () => Promise<InterceptTransport | undefined>,
@@ -418,22 +419,12 @@ export class NetworkReplaySession {
 
   /** Notes requests the replay kept from the server, as a drain or the intercept reports them. */
   noteBlocked(requests: unknown): void {
-    if (!Array.isArray(requests)) {
-      return
-    }
-    for (const request of requests) {
-      if (
-        typeof request === 'string' &&
-        this.#blocked.length < REPLAY_MAX_BLOCKED
-      ) {
-        this.#blocked.push(request)
-      }
-    }
+    this.#blocked.note(requests)
   }
 
   /** The requests this run's replay kept from the server so far. */
   get blocked(): readonly string[] {
-    return this.#blocked
+    return this.#blocked.all
   }
 
   /** The ordered replay this process runs, once `preparePages` found an order. */
@@ -449,7 +440,8 @@ export class NetworkReplaySession {
     }
     return {
       ...responder.takeCounts(),
-      ...(this.#ordered ? { ordered: this.#ordered.takeReport() } : {})
+      ...(this.#ordered ? { ordered: this.#ordered.takeReport() } : {}),
+      ...this.#blocked.take()
     }
   }
 
@@ -468,8 +460,8 @@ export class NetworkReplaySession {
   async stop(log: CaptureCallLog): Promise<void> {
     await this.#ordered?.stop()
     await this.#guards.removeAll(log)
-    if (this.#blocked.length > 0) {
-      log('info', replayBlockedNote(this.#blocked))
+    if (this.#blocked.all.length > 0) {
+      log('info', replayBlockedNote(this.#blocked.all))
     }
     const intercepts = this.#intercepts.splice(0)
     await Promise.all(

@@ -399,6 +399,7 @@ class _ReplayReportRequired(TypedDict):
 class ReplayReport(_ReplayReportRequired, total=False):
     notIntercepted: str
     ordered: OrderedReplayReport
+    blocked: List[str]
 
 
 class _ReplayResponseRequired(TypedDict):

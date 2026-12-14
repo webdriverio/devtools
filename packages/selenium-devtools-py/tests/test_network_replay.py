@@ -83,12 +83,14 @@ class ArmAndAnswerTest(unittest.TestCase):
         self.assertEqual([c["method"] for c in self.sent[1:]], ["network.continueRequest", "network.provideResponse"])
 
     def test_reports_the_calls_it_served_and_those_the_recording_had_no_response_for(self):
-        # The recording made a second call it kept no body for: it reaches the server. A third is blocked, counted by neither.
+        # The recording made a second call it kept no body for: it reaches the server. A third is blocked, and listed as such.
         self.arm(test_running=True, requests=[{"method": "GET", "url": URL, "call": True}] * 2)
         network_replay.handle_request_sent(self.stats, self.held("r1"))
         network_replay.handle_request_sent(self.stats, self.held("r2"))
         network_replay.handle_request_sent(self.stats, self.held("r3"))
-        self.assertEqual(network_replay.take_report(), {"served": 1, "unserved": [f"GET {URL}"]})
+        self.assertEqual(
+            network_replay.take_report(), {"served": 1, "unserved": [f"GET {URL}"], "blocked": [f"GET {URL}"]}
+        )
         self.assertEqual(network_replay.take_report(), {"served": 0, "unserved": []})
 
     def test_reports_a_recorded_response_the_browser_refused_as_reaching_the_server(self):

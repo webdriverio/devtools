@@ -168,6 +168,44 @@ describe("rerunVerdict after a replay's report", () => {
     ).toBe('Replay followed the recording: 3 recorded responses served.')
   })
 
+  it('still reads a replay that blocked requests the recording does not have as following it, and says what it blocked', () => {
+    expect(
+      rerunVerdict(
+        {
+          replayed: {
+            ...failed,
+            report: {
+              ...followed,
+              blocked: ['GET http://127.0.0.1:4570/extra']
+            }
+          },
+          live: passed
+        },
+        'failed',
+        true
+      )
+    ).toBe(
+      'Replay followed the recording: 4 recorded events released in order, the page matched at every check. 1 request the recording does not have was blocked (first: GET http://127.0.0.1:4570/extra). Failed when replayed in order, passed live: the recorded data, or the order its page saw it in, caused it.'
+    )
+    expect(
+      rerunVerdict(
+        {
+          replayed: {
+            ...passed,
+            report: {
+              served: 3,
+              unserved: [],
+              blocked: ['GET https://a.test/x', 'POST https://a.test/y']
+            }
+          }
+        },
+        'passed'
+      )
+    ).toBe(
+      'Replay followed the recording: 3 recorded responses served. 2 requests the recording does not have were blocked (first: GET https://a.test/x).'
+    )
+  })
+
   it('says where a replay left the recording in place of a reading, for any baseline', () => {
     const divergence = {
       check: 'dom' as const,

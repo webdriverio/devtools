@@ -3650,6 +3650,109 @@
         {"name":"an empty request list is a recording that made none","fn":"replayGuardOf","input":{"responses":[{"method":"GET","url":"https://a.test/r","occurrence":0,"status":200,"headers":{},"body":"{}"}],"requests":[]},"expect":{"paths":[]}},
         {"name":"the preload writes <, >, / and the line separators as escapes, so a URL cannot end the script","fn":"replayGuardPreload","input":{"paths":["GET https://a.test/</script><b>\u2028\u2029"]},"expect":"() => { if (window === window.top) { window.__wdioReplayGuard = {\"paths\":[\"GET https:\\u002f\\u002fa.test\\u002f\\u003c\\u002fscript\\u003e\\u003cb\\u003e\\u2028\\u2029\"]} } }"}
       ]
+    },
+    "replayBlocked": {
+      "mirrors": {
+        "ts": "core/replay-blocked.ts BlockedRequests",
+        "py": "replay_blocked.py BlockedRequests"
+      },
+      "notes": "The requests a replay kept from the server, as a test's report carries them. steps run in order: [\"note\", value] notes what a drain or the intercept reports (only a list's strings are requests), [\"take\"] takes the report's part. expect lists, per take, the report fields it adds: {\"blocked\": [...]} with the requests noted since the last take, or {} when there were none. all is every request noted in the run, for its end note.",
+      "cases": [
+        {
+          "name": "a report lists what was blocked since the last one, then starts afresh",
+          "steps": [
+            [
+              "note",
+              [
+                "GET https://a.test/extra"
+              ]
+            ],
+            [
+              "take"
+            ],
+            [
+              "take"
+            ],
+            [
+              "note",
+              [
+                "POST https://a.test/x",
+                "GET https://a.test/y"
+              ]
+            ],
+            [
+              "take"
+            ]
+          ],
+          "expect": [
+            {
+              "blocked": [
+                "GET https://a.test/extra"
+              ]
+            },
+            {},
+            {
+              "blocked": [
+                "POST https://a.test/x",
+                "GET https://a.test/y"
+              ]
+            }
+          ],
+          "all": [
+            "GET https://a.test/extra",
+            "POST https://a.test/x",
+            "GET https://a.test/y"
+          ]
+        },
+        {
+          "name": "only a list's strings are requests",
+          "steps": [
+            [
+              "note",
+              "GET https://a.test/z"
+            ],
+            [
+              "note",
+              [
+                1,
+                null,
+                "GET https://a.test/z"
+              ]
+            ],
+            [
+              "note",
+              {
+                "a": 1
+              }
+            ],
+            [
+              "take"
+            ]
+          ],
+          "expect": [
+            {
+              "blocked": [
+                "GET https://a.test/z"
+              ]
+            }
+          ],
+          "all": [
+            "GET https://a.test/z"
+          ]
+        },
+        {
+          "name": "a report with nothing blocked adds nothing",
+          "steps": [
+            [
+              "take"
+            ]
+          ],
+          "expect": [
+            {}
+          ],
+          "all": []
+        }
+      ]
     }
   }
 }

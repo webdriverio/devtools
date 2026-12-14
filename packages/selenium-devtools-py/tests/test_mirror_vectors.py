@@ -37,6 +37,7 @@ from selenium_devtools import (
     page_resources,
     performance,
     read_value_locators,
+    replay_blocked,
     replay_guard,
     run_id,
     secret_redaction,
@@ -80,6 +81,7 @@ RUNNERS = {
     "baselineResponsesPath",
     "replayBidiParams",
     "replayGuard",
+    "replayBlocked",
     "networkTwin",
     "networkTwinPairing",
     "redirectTarget",
@@ -617,6 +619,21 @@ class TestReplayBidiParams(unittest.TestCase):
                 else:
                     got = network_replay.blocked_request_of(case["input"])
                 self.assertEqual(got, case["expect"])
+
+
+class TestReplayBlocked(unittest.TestCase):
+    def test_cases(self):
+        for case in _cases("replayBlocked"):
+            with self.subTest(case["name"]):
+                blocked = replay_blocked.BlockedRequests()
+                taken = []
+                for step in case["steps"]:
+                    if step[0] == "note":
+                        blocked.note(step[1])
+                    else:
+                        taken.append(blocked.take())
+                self.assertEqual(taken, case["expect"])
+                self.assertEqual(blocked.all(), case["all"])
 
 
 class TestReplayGuard(unittest.TestCase):

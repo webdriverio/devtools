@@ -65,6 +65,7 @@ import {
   blockedRequestOf,
   provideResponseParams,
   ReplayResponder,
+  BlockedRequests,
   bytesText,
   NetworkTwinLinker,
   networkRowId,
@@ -163,7 +164,8 @@ const RUNNERS = [
   'orderScripts',
   'orderPlaces',
   'orderedReplayRelease',
-  'replayGuard'
+  'replayGuard',
+  'replayBlocked'
 ]
 
 it('runs every section the vectors file declares', () => {
@@ -742,6 +744,30 @@ describe('networkTwin', () => {
   ).cases) {
     it(c.name, () => {
       expect(isNetworkTwin(c.page, c.driver)).toBe(c.expect)
+    })
+  }
+})
+
+describe('replayBlocked', () => {
+  for (const c of section<
+    Named & {
+      steps: [string, unknown?][]
+      expect: unknown[]
+      all: string[]
+    }
+  >('replayBlocked').cases) {
+    it(c.name, () => {
+      const blocked = new BlockedRequests()
+      const taken: unknown[] = []
+      for (const [step, value] of c.steps) {
+        if (step === 'note') {
+          blocked.note(value)
+        } else {
+          taken.push(blocked.take())
+        }
+      }
+      expect(taken).toEqual(c.expect)
+      expect(blocked.all).toEqual(c.all)
     })
   }
 })
