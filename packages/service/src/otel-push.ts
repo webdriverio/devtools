@@ -6,6 +6,7 @@ export const OTEL_SPECIFIER = '@wdio/opentelemetry'
 const OTEL_PUSH_TIMEOUT_MS = 30_000
 const MANIFEST_FILE = /^devtools-artifacts-.+\.json$/
 const MISSING_PACKAGE_CODES = ['ERR_MODULE_NOT_FOUND', 'MODULE_NOT_FOUND']
+const TIMED_OUT = Symbol('timed out')
 
 // Structural copies: the optional peer must never be a build-time type dependency (see allure.ts).
 interface ManifestEntry {
@@ -59,7 +60,7 @@ export async function pushRunManifests({
   log
 }: PushRunManifestsInput): Promise<void> {
   try {
-    const files = await listManifestFiles(dir)
+    const files = await listRunManifestFiles(dir, startedAtMs)
     if (files.length === 0) {
       log.info(
         'OpenTelemetry: no artifacts manifests in this run, nothing to push'
@@ -73,7 +74,7 @@ export async function pushRunManifests({
     }
     const read = otel.loadManifests(files)
     read.problems.forEach((problem) => log.warn(problem))
-    const manifests = selectRunManifests(read.loaded, runId, startedAtMs)
+    const manifests = selectRunManifests(read.loaded, runId)
     if (manifests.length === 0) {
       log.info(
         'OpenTelemetry: no manifests belong to this run, nothing to push'
@@ -81,6 +82,7 @@ export async function pushRunManifests({
       return
     }
 
+    const timeoutMs = options.pushTimeoutMs ?? OTEL_PUSH_TIMEOUT_MS
     const result = await withTimeout(
       otel.pushManifests({
         manifests,
@@ -89,8 +91,14 @@ export async function pushRunManifests({
         env: process.env,
         warn: log.warn
       }),
-      OTEL_PUSH_TIMEOUT_MS
+      timeoutMs
     )
+    if (result === TIMED_OUT) {
+      log.warn(
+        `OpenTelemetry push timed out after ${timeoutMs} ms; it may be partial or incomplete`
+      )
+      return
+    }
     log.info(result.summary)
     if (result.exitCode !== 0) {
       log.warn(
@@ -102,16 +110,21 @@ export async function pushRunManifests({
   }
 }
 
-async function listManifestFiles(dir: string): Promise<string[]> {
+async function listRunManifestFiles(
+  dir: string,
+  startedAtMs: number
+): Promise<string[]> {
   const names = await fs.readdir(dir).catch((err: NodeJS.ErrnoException) => {
     if (err.code === 'ENOENT') {
       return []
     }
     throw err
   })
-  return names
+  const candidates = names
     .filter((name) => MANIFEST_FILE.test(name))
     .map((name) => path.join(dir, name))
+  const stats = await Promise.all(candidates.map((file) => fs.stat(file)))
+  return candidates.filter((_, i) => stats[i].mtimeMs >= startedAtMs)
 }
 
 async function loadOtelModule(
@@ -148,19 +161,19 @@ async function loadOtelModule(
 
 function selectRunManifests(
   loaded: ManifestEntry[],
-  runId: string,
-  startedAtMs: number
+  runId: string
 ): ManifestEntry[] {
-  return loaded.filter(
-    (entry) => entry.manifest.runId === runId && entry.mtimeMs >= startedAtMs
-  )
+  return loaded.filter((entry) => entry.manifest.runId === runId)
 }
 
 // Stops waiting after ms; the push keeps running, bounded by the exporter's own timeout.
-async function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
+async function withTimeout<T>(
+  work: Promise<T>,
+  ms: number
+): Promise<T | typeof TIMED_OUT> {
   let timer: NodeJS.Timeout | undefined
-  const expired = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`timed out after ${ms} ms`)), ms)
+  const expired = new Promise<typeof TIMED_OUT>((resolve) => {
+    timer = setTimeout(() => resolve(TIMED_OUT), ms)
   })
   try {
     return await Promise.race([work, expired])

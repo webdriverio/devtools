@@ -123,14 +123,23 @@ describe('pushRunManifests', () => {
   })
 
   it('pushes only manifests written at or after the run started', async () => {
-    otel.loadManifests.mockReturnValue({
-      loaded: [entry('stale', RUN_ID, STARTED_AT_MS - 1)],
-      problems: []
-    })
+    await fs.utimes(path.join(dir, MANIFEST), new Date(0), new Date(0))
 
     await run()
 
+    expect(otel.loadManifests).not.toHaveBeenCalled()
     expect(otel.pushManifests).not.toHaveBeenCalled()
+  })
+
+  it('neither parses nor warns about an unreadable manifest written before the run started', async () => {
+    const old = path.join(dir, 'devtools-artifacts-old.json')
+    await fs.writeFile(old, 'not json')
+    await fs.utimes(old, new Date(0), new Date(0))
+
+    await run()
+
+    expect(otel.loadManifests).toHaveBeenCalledWith([path.join(dir, MANIFEST)])
+    expect(log.warn).not.toHaveBeenCalled()
   })
 
   it('warns each loader problem and still pushes the loaded manifests', async () => {
@@ -170,7 +179,25 @@ describe('pushRunManifests', () => {
     await pending
 
     expect(log.warn).toHaveBeenCalledWith(
-      'OpenTelemetry push failed: timed out after 30000 ms'
+      'OpenTelemetry push timed out after 30000 ms; it may be partial or incomplete'
+    )
+  })
+
+  it('waits for pushTimeoutMs instead of the default', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    otel.pushManifests.mockReturnValue(new Promise(() => {}))
+
+    const pending = run({ options: { pushTimeoutMs: 5_000 } })
+    while (otel.pushManifests.mock.calls.length === 0) {
+      await new Promise((resolve) => setImmediate(resolve))
+    }
+    await vi.advanceTimersByTimeAsync(4_999)
+    expect(log.warn).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    await pending
+
+    expect(log.warn).toHaveBeenCalledWith(
+      'OpenTelemetry push timed out after 5000 ms; it may be partial or incomplete'
     )
   })
 
