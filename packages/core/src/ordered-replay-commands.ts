@@ -2,7 +2,11 @@
 
 import { type PageSeq, WS_SCOPE } from '@wdio/devtools-shared'
 
-import { orderedReplay, takeReplayReport } from './network-replay.js'
+import {
+  isReplaying,
+  orderedReplay,
+  takeReplayReport
+} from './network-replay.js'
 import { recordsOrder } from './order-recording.js'
 
 /** Commands that run the test's own script in the page, which may wait on a request no later command can release. */
@@ -103,15 +107,21 @@ export function afterOrderedCommand(command: string): void {
 
 /**
  * At a replayed test's end, before the test's outcome is sent: whatever the ordered replay still holds is answered, so
- * nothing waits on a turn that will not come, then the dashboard is told how far the test followed its recording
+ * nothing waits on a turn that will not come, the page is drained (`drain`) so the requests it refused since the last
+ * drain count for this test, then the dashboard is told how far the test followed its recording
  * (`WS_SCOPE.replayReport`). Nothing outside a replay.
  */
 export async function endReplayedTest(
-  capturer: { sendUpstream(event: string, data: unknown): void } | undefined
+  capturer: { sendUpstream(event: string, data: unknown): void } | undefined,
+  drain?: () => Promise<unknown>
 ): Promise<void> {
   const ordered = orderedReplay()
   ordered?.passThrough(false)
-  ordered?.releaseHeld()
+  // Answered before the drain, so a request an answer's handler makes is refused before the page is read.
+  await ordered?.releaseHeld()
+  if (drain && (await isReplaying())) {
+    await drain()
+  }
   const report = await takeReplayReport()
   if (report && capturer) {
     capturer.sendUpstream(WS_SCOPE.replayReport, report)

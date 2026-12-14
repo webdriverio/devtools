@@ -702,6 +702,12 @@ def settle_page_resources(capturer: SessionCapturer) -> None:
         page_resources.settle(lambda entry=entry: _flush_page_collector(capturer, entry))
 
 
+def drain_pages(capturer: SessionCapturer) -> None:
+    """Drain every live session's page once, so what it refused since its last drain reaches the replay."""
+    for entry in list(_state["sessions"].values()):
+        _flush_page_collector(capturer, entry)
+
+
 def reset_test_capture() -> None:
     """Re-arm the initial frame, start the row ledger and start replay counting for the test about to start."""
     _state["test"].reset(now_ms())

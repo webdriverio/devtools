@@ -573,6 +573,23 @@ describe('OrderedReplay', () => {
     }
   })
 
+  it('resolves releaseHeld once the answers it started are sent', async () => {
+    const replay = new OrderedReplay(RACE, log)
+    let sent = false
+    replay.hold({
+      ...held(USER, []),
+      answer: () =>
+        new Promise<void>((resolve) =>
+          setTimeout(() => {
+            sent = true
+            resolve()
+          }, 20)
+        )
+    })
+    await replay.releaseHeld()
+    expect(sent).toBe(true)
+  })
+
   it('fails a request the recording saw fail', async () => {
     const failed: OrderEvent = { ...answer(1, USER), kind: 'answer-failed' }
     const replay = new OrderedReplay(

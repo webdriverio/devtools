@@ -640,7 +640,9 @@ export default class DevToolsHookService implements Services.ServiceInstance {
   ) {
     // Read before the hook settle below, which is the service's teardown, not the scenario's.
     const endTime = Date.now()
-    await this.#orderedReplay.endTest(this.#sessionCapturer)
+    await this.#orderedReplay.endTest(this.#sessionCapturer, () =>
+      this.#drainPage()
+    )
     await this.#closeOpenRows(result?.error, endTime)
     const { uri, name, astNodeIds } = world?.pickle ?? {}
     const uid =
@@ -664,7 +666,9 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     result?: TestOutcomeResult
   ) {
     const endTime = Date.now()
-    await this.#orderedReplay.endTest(this.#sessionCapturer)
+    await this.#orderedReplay.endTest(this.#sessionCapturer, () =>
+      this.#drainPage()
+    )
     await this.#closeOpenRows(result?.error, endTime)
     await this.#assertionTracker.handleOutcome(result?.error)
     const uid = hookTestUid(test, context)
@@ -742,6 +746,13 @@ export default class DevToolsHookService implements Services.ServiceInstance {
   afterAssertion(params: ExpectAssertion): Promise<void> {
     this.#orderedReplay.endAssertion()
     return this.#assertionTracker.afterAssertion(params)
+  }
+
+  /** One drain of the current page, when there is one. */
+  #drainPage(): Promise<void> {
+    return this.#browser
+      ? this.#sessionCapturer.captureTrace(this.#browser)
+      : Promise.resolve()
   }
 
   /** Drains until the page's resource reads finish; true when any drain since the last action anchored a new document. */

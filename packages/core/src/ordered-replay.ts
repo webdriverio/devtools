@@ -439,16 +439,22 @@ export class OrderedReplay {
     return result?.seen === true
   }
 
-  /** At a test's end: answers every request still held, so none is left waiting on a turn that will not come. */
-  releaseHeld(): void {
-    for (const queue of this.#held.values()) {
-      queue.splice(0).forEach((held) => void held.answer())
-    }
+  /** At a test's end: answers every request still held, so none is left waiting on a turn that will not come; resolves
+   *  once those answers are sent, or after `BIDI_SETUP_TIMEOUT_MS`. */
+  releaseHeld(): Promise<void> {
+    const answers = [...this.#held.values()].flatMap((queue) =>
+      queue.splice(0).map((held) => held.answer())
+    )
+    return withTimeout(
+      Promise.allSettled(answers).then(() => undefined),
+      BIDI_SETUP_TIMEOUT_MS,
+      undefined
+    )
   }
 
   /** At the run's end: logs what the replay released and skipped, and removes its preload from every session. */
   async stop(): Promise<void> {
-    this.releaseHeld()
+    void this.releaseHeld()
     const skipped = this.#skipped.length
     const left = this.#divergence
       ? `; left the recording: ${this.#divergence.message}`
