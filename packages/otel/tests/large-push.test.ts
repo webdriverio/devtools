@@ -84,21 +84,15 @@ function syntheticManifest(count: number): ParsedManifest {
 
 describe('large push', () => {
   let collector: Collector
-  let previousEndpoint: string | undefined
+  let endpoint: string
 
   beforeAll(async () => {
     collector = await startCollector()
     const { port } = collector.server.address() as AddressInfo
-    previousEndpoint = process.env.OTEL_EXPORTER_OTLP_ENDPOINT
-    process.env.OTEL_EXPORTER_OTLP_ENDPOINT = `http://127.0.0.1:${port}`
+    endpoint = `http://127.0.0.1:${port}`
   })
 
   afterAll(() => {
-    if (previousEndpoint === undefined) {
-      delete process.env.OTEL_EXPORTER_OTLP_ENDPOINT
-    } else {
-      process.env.OTEL_EXPORTER_OTLP_ENDPOINT = previousEndpoint
-    }
     collector.server.close()
   })
 
@@ -123,7 +117,7 @@ describe('large push', () => {
       const telemetry = createTelemetry({
         dryRun: false,
         ignoreParentSampling: false,
-        env: {}
+        env: { OTEL_EXPORTER_OTLP_ENDPOINT: endpoint }
       })
       try {
         await plan.emit(telemetry)
