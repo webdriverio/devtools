@@ -130,6 +130,41 @@ describe('replayResponses', () => {
   })
 })
 
+describe('replayResponses: a response with no content', () => {
+  it("serves a call's recorded response that has no content with an empty body, and leaves out one whose body was not kept or a page's own file", () => {
+    const served = replayResponses(
+      attempt([
+        driver('beacon', 100, {
+          status: 204,
+          responseBody: undefined,
+          destination: ''
+        }),
+        driver('empty', 110, {
+          responseBody: undefined,
+          responseHeaders: { 'Content-Length': '0' },
+          destination: ''
+        }),
+        driver('unkept', 120, { responseBody: undefined, destination: '' }),
+        driver('script', 130, {
+          status: 304,
+          responseBody: undefined,
+          destination: 'script'
+        })
+      ])
+    )
+    expect(
+      served.map(({ occurrence, status, body }) => ({
+        occurrence,
+        status,
+        body
+      }))
+    ).toEqual([
+      { occurrence: 0, status: 204, body: '' },
+      { occurrence: 1, status: 200, body: '' }
+    ])
+  })
+})
+
 describe('replayRequests', () => {
   it('lists every request in start order, served or not, marking those before the test', () => {
     expect(
@@ -148,6 +183,27 @@ describe('replayRequests', () => {
       },
       { method: 'GET', url: 'https://site.test/api/poll' }
     ])
+  })
+
+  it('marks a call the recorded run never got an answer to, and not one that failed or was answered', () => {
+    expect(
+      replayRequests(
+        attempt([
+          driver('open', 100, {
+            destination: '',
+            status: undefined,
+            responseBody: undefined
+          }),
+          driver('failed', 110, {
+            destination: '',
+            status: undefined,
+            error: 'net::ERR_FAILED',
+            responseBody: undefined
+          }),
+          driver('answered', 120, { destination: '' })
+        ])
+      ).map(({ unanswered }) => unanswered)
+    ).toEqual([true, undefined, undefined])
   })
 
   it('marks page loads and fetch/XHR calls by their destination, whether or not a body was kept', () => {

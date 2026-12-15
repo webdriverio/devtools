@@ -374,6 +374,7 @@ class RecordedRequest(_RecordedRequestRequired, total=False):
     beforeTest: Literal[True]
     pageLoad: Literal[True]
     call: Literal[True]
+    unanswered: Literal[True]
 
 
 class ReplaceCommandWsPayload(TypedDict):

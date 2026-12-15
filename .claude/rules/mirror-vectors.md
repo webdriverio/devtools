@@ -1,7 +1,7 @@
 ---
 paths:
   - "packages/shared/mirror-vectors.json"
-  - "packages/shared/src/{device,input-mask,network-twins,page-bodies,page-resources,redaction-walk,replay-guard,secret-redaction,trace-actions,typed-secrets}.ts"
+  - "packages/shared/src/{device,input-mask,network-twins,page-bodies,page-resources,redaction-walk,replay-guard,request-type,secret-redaction,trace-actions,typed-secrets}.ts"
   - "packages/core/src/{capture-call-guard,capture-timing,final-frame,network-replay,network-replay-bidi,network-row-id,output-dir,page-bodies,performance-capture,read-value-locators,replay-blocked,replay-responder,run-id,session-capturer}.ts"
   - "packages/selenium-devtools/src/wait-tracking.ts"
   - "packages/selenium-devtools/src/helpers/element-locators.ts"

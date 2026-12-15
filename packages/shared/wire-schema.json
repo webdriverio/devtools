@@ -1245,6 +1245,9 @@
         },
         "call": {
           "const": true
+        },
+        "unanswered": {
+          "const": true
         }
       },
       "required": [

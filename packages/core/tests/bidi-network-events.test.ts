@@ -101,4 +101,44 @@ describe('BidiNetworkEvents', () => {
     expect(closedOnly.rows.get('R1')?.status).toBe(404)
     expect(completedSinks.rows.get('R1')?.status).toBe(0)
   })
+
+  it("gives an open fetch or XHR its started answer's status, so a stream that never completes reads as answered", () => {
+    const { rows, sinks } = recordingSinks()
+    const events = new BidiNetworkEvents(sinks, () => {})
+    const call = {
+      request: {
+        request: 'R2',
+        url: 'https://site.test/stream',
+        destination: ''
+      }
+    }
+    const callStarted = {
+      request: { request: 'R2' },
+      response: { status: 200, statusText: 'OK', headers: [] }
+    }
+
+    const early = {
+      request: {
+        request: 'R3',
+        url: 'https://site.test/events',
+        destination: ''
+      }
+    }
+    const earlyStarted = {
+      request: { request: 'R3' },
+      response: { status: 200, statusText: 'OK', headers: [] }
+    }
+
+    events.requestSent(call)
+    events.responseStarted(callStarted)
+    events.requestSent(sent)
+    events.responseStarted(started)
+    // Chrome can deliver a hop's responseStarted before its request.
+    events.responseStarted(earlyStarted)
+    events.requestSent(early)
+
+    expect(rows.get('R2')).toMatchObject({ status: 200, statusText: 'OK' })
+    expect(rows.get('R3')).toMatchObject({ status: 200, statusText: 'OK' })
+    expect(rows.get('R1')?.status).toBeUndefined()
+  })
 })
