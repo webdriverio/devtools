@@ -798,6 +798,8 @@ def _attach_network(
             held = early.pop(kwargs["request_id"], None)
             stats["observed"] = True
             pending[kwargs["request_id"]] = kwargs
+            # A responseStarted handled first left its answer in ``started`` (``started_call``).
+            kwargs.update(started_call(kwargs, started.get(kwargs["request_id"])) or {})
             guarded(BIDI_NET_BEFORE_REQUEST, lambda: network_twins.send_request_sent(stats, capturer, kwargs))
             if held is not None:
                 guarded(held[2], lambda: close_request(*held))

@@ -229,10 +229,17 @@ export class BidiNetworkEvents {
 
   requestSent(event: unknown): void {
     handleBidiRequestSent(event, this.#rows, this.#sinks, this.#log)
+    // Chrome can deliver a hop's responseStarted first.
+    this.#markStarted(event)
   }
 
   responseStarted(event: unknown): void {
     handleBidiResponseStarted(event, this.#started, this.#log)
+    this.#markStarted(event)
+  }
+
+  /** Gives an open call row its started answer's status, whichever of the two events came last (`startedCall`). */
+  #markStarted(event: unknown): void {
     const rowId = hopRowId(event)
     const row = rowId
       ? startedCall(this.#rows.get(rowId), this.#started.get(rowId))

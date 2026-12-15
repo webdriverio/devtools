@@ -117,12 +117,28 @@ describe('BidiNetworkEvents', () => {
       response: { status: 200, statusText: 'OK', headers: [] }
     }
 
+    const early = {
+      request: {
+        request: 'R3',
+        url: 'https://site.test/events',
+        destination: ''
+      }
+    }
+    const earlyStarted = {
+      request: { request: 'R3' },
+      response: { status: 200, statusText: 'OK', headers: [] }
+    }
+
     events.requestSent(call)
     events.responseStarted(callStarted)
     events.requestSent(sent)
     events.responseStarted(started)
+    // Chrome can deliver a hop's responseStarted before its request.
+    events.responseStarted(earlyStarted)
+    events.requestSent(early)
 
     expect(rows.get('R2')).toMatchObject({ status: 200, statusText: 'OK' })
+    expect(rows.get('R3')).toMatchObject({ status: 200, statusText: 'OK' })
     expect(rows.get('R1')?.status).toBeUndefined()
   })
 })
