@@ -450,7 +450,7 @@ describe('AssertionTracker — a plain-value failure after the session was repla
     })
     vi.clearAllMocks()
 
-    await tracker.handleOutcome(plainMatcherError())
+    await tracker.handleOutcome(plainMatcherError(), true)
 
     const entry = capturer.captureMatcherCommand.mock.calls[0]![0]
     expect(entry.command).toBe('expect.toContain')

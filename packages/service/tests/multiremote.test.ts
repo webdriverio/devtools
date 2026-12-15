@@ -60,6 +60,7 @@ const makeCapturer = (opts: { sessionId?: string; upstream?: unknown }) => ({
   resetScriptInjection: vi.fn(),
   removePreload: vi.fn().mockResolvedValue(undefined),
   noteResolvedSelector: vi.fn(),
+  sendReplaceCommand: vi.fn(),
   resetLastSelector: vi.fn(),
   resetRetryTracker: vi.fn(),
   captureSource: vi.fn(),
@@ -272,6 +273,7 @@ describe('multiremote', () => {
     capabilities: { browserName: 'chrome' },
     requestedCapabilities: { browserName: 'chrome' },
     addCommand: vi.fn(),
+    takeScreenshot: vi.fn().mockResolvedValue('SHOT'),
     on: vi.fn(),
     options: {
       beforeCommand: sharedBeforeCommand,
@@ -592,16 +594,6 @@ describe('multiremote', () => {
     it('writes no second failed row on a at afterTest', async () => {
       const error = await failOnB()
       const [a, b] = capturers()
-      console.log(
-        'DBG',
-        typeof (globalThis as any).expect,
-        (globalThis as any).expect?.__wdio ?? '',
-        b!.captureExpectCommand.mock.calls.length,
-        b!.captureMatcherCommand.mock.calls.length,
-        a!.captureExpectCommand.mock.calls.length,
-        a!.captureMatcherCommand.mock.calls.length,
-        String((error as Error).message).slice(0, 80)
-      )
       expect(b!.captureExpectCommand).toHaveBeenCalledTimes(1)
 
       await service.afterTest(
@@ -626,6 +618,53 @@ describe('multiremote', () => {
 
       expect(a!.captureExpectCommand).not.toHaveBeenCalled()
       expect(a!.captureMatcherCommand).not.toHaveBeenCalled()
+    })
+
+    it('completes the failed row on each instance that recorded the failure', async () => {
+      globalHost.expect = jestExpect
+      await start()
+      const failOn = (name: string) => {
+        clearReadValues()
+        rememberReadValue('abc', '#label', `session-${name}`)
+        return thrown(() =>
+          (globalThis as unknown as { expect: typeof jestExpect })
+            .expect('abc')
+            .toMatch(/^.{6,}$/)
+        )
+      }
+      failOn('a')
+      const error = failOn('b')
+      const [a, b] = capturers()
+
+      await service.afterTest(
+        { file: '/specs/a.ts', title: 't' } as never,
+        {} as never,
+        { passed: false, error } as never
+      )
+
+      for (const capturer of [a!, b!]) {
+        expect(capturer.captureExpectCommand).toHaveBeenCalledTimes(1)
+        expect(capturer.captureMatcherCommand).not.toHaveBeenCalled()
+        expect(capturer.sendReplaceCommand).toHaveBeenCalledTimes(1)
+      }
+    })
+
+    it('finalizes a pending matcher on the instance that did not record the failure', async () => {
+      const error = await failOnB()
+      await service.beforeAssertion({
+        matcherName: 'toHaveText',
+        expectedValue: 'Hi'
+      })
+      const [a] = capturers()
+
+      await service.afterTest(
+        { file: '/specs/a.ts', title: 't' } as never,
+        {} as never,
+        { passed: false, error } as never
+      )
+
+      expect(a!.captureMatcherCommand).toHaveBeenCalledTimes(1)
+      expect(a!.captureExpectCommand).not.toHaveBeenCalled()
     })
   })
 

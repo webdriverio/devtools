@@ -340,7 +340,7 @@ export class AssertionTracker {
    *  `expect` on a plain value fires no hook: the row the expect wrapper wrote
    *  gets its page, and one it did not see is made from the error. Any other
    *  failure just marks the last action with the error. */
-  async handleOutcome(error: unknown): Promise<void> {
+  async handleOutcome(error: unknown, owner: boolean): Promise<void> {
     if (!this.#capturing()) {
       return
     }
@@ -362,6 +362,10 @@ export class AssertionTracker {
       if (row) {
         await this.#completeFailedRow(row)
       }
+      return
+    }
+    // The owner writes the failed row; a non-owner only settles its pending matchers above.
+    if (!owner) {
       return
     }
     const plainMatcher = plainMatcherFailureToCommandLog(

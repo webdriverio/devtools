@@ -349,8 +349,8 @@ export class SessionRecorder {
     return this.#assertionTracker.hasRecordedFailure(error)
   }
 
-  handleOutcome(error: unknown): Promise<void> {
-    return this.#assertionTracker.handleOutcome(error)
+  handleOutcome(error: unknown, owner: boolean): Promise<void> {
+    return this.#assertionTracker.handleOutcome(error, owner)
   }
 
   /** Before the outcome marks a row and the slice is flushed, so a wait or page load carries the failure rather than its last poll. */

@@ -455,16 +455,15 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     await this.#finishTest(uid, isFailedResult(result))
   }
 
-  /** Closes each recorder's open rows, then marks the failure on the one that already wrote its row, so no other session adds a second. */
+  /** Closes each recorder's open rows, then marks the failure on each recorder that already wrote its row, so no other session adds a second. */
   async #settleFailure(error: unknown, endedAt: number): Promise<void> {
-    const owner = [...this.#recorders.values()].find((recorder) =>
+    const owners = [...this.#recorders.values()].filter((recorder) =>
       recorder.hasRecordedFailure(error)
     )
+    const ownsAll = owners.length === 0
     await this.#each(async (recorder) => {
       await recorder.closeOpenRows(error, endedAt)
-      if (owner === undefined || owner === recorder) {
-        await recorder.handleOutcome(error)
-      }
+      await recorder.handleOutcome(error, ownsAll || owners.includes(recorder))
     })
   }
 
