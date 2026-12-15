@@ -106,6 +106,12 @@ export class AssertionTracker {
     return (this.#windows.get(matcherCallKey())?.depth ?? 0) > 0
   }
 
+  /** Whether this tracker already wrote the failing row of `error`. */
+  hasRecordedFailure(error: unknown): boolean {
+    const message = failureMessageOf(error)
+    return message !== undefined && this.#recordedFailures.has(message)
+  }
+
   /** Clear per-test matcher state; called from the service's resetStack. */
   reset(): void {
     this.#windows.clear()

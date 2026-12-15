@@ -345,6 +345,10 @@ export class SessionRecorder {
     this.#assertionTracker.discardAssertion()
   }
 
+  hasRecordedFailure(error: unknown): boolean {
+    return this.#assertionTracker.hasRecordedFailure(error)
+  }
+
   handleOutcome(error: unknown): Promise<void> {
     return this.#assertionTracker.handleOutcome(error)
   }

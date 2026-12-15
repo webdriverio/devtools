@@ -1,4 +1,12 @@
-import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest'
+import {
+  describe,
+  it,
+  expect,
+  vi,
+  beforeEach,
+  afterAll,
+  afterEach
+} from 'vitest'
 import assert from 'node:assert'
 import { realpathSync } from 'node:fs'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -55,6 +63,7 @@ const makeCapturer = (opts: { sessionId?: string; upstream?: unknown }) => ({
   resetLastSelector: vi.fn(),
   resetRetryTracker: vi.fn(),
   captureSource: vi.fn(),
+  ensureSourceLoaded: vi.fn(),
   cleanup: vi.fn(),
   commandsLog: [],
   sources: new Map(),
@@ -76,12 +85,18 @@ const replay = vi.hoisted(() => ({
   sends: [] as { sessionId?: string; matched: number; drained: string[] }[]
 }))
 const reporterMock = vi.hoisted(() => ({
-  report: undefined as ((data: unknown) => void) | undefined
+  report: undefined as ((data: unknown) => void) | undefined,
+  location: undefined as ((location: string) => void) | undefined
 }))
 vi.mock('../src/reporter.js', () => ({
   TestReporter: class {
-    constructor(_options: object, report: (data: unknown) => void) {
+    constructor(
+      _options: object,
+      report: (data: unknown) => void,
+      location: (location: string) => void
+    ) {
       reporterMock.report = report
+      reporterMock.location = location
     }
   }
 }))
@@ -158,6 +173,12 @@ const unpatchAssert = () => {
   }
 }
 afterAll(unpatchAssert)
+/** captureSpecExpect keeps the first service's sink on the global `expect`; each test starts from the runner's own. */
+const globalHost = globalThis as unknown as { expect: unknown }
+const runnerExpect = globalHost.expect
+afterEach(() => {
+  globalHost.expect = runnerExpect
+})
 
 /** Resolves once `parties` callers have reached it, so two matchers interleave step by step. */
 const barrier = (parties: number) => {
@@ -545,6 +566,78 @@ describe('multiremote', () => {
     expect(a!.resetScriptInjection).toHaveBeenCalledTimes(1)
     expect(b!.sessionId).toBe('session-b')
     expect(b!.resetScriptInjection).not.toHaveBeenCalled()
+  })
+
+  describe('a failure instance b already recorded', () => {
+    const thrown = (fn: () => unknown): unknown => {
+      try {
+        fn()
+      } catch (err) {
+        return err
+      }
+      throw new Error('did not throw')
+    }
+    const failOnB = async () => {
+      globalHost.expect = jestExpect
+      await start()
+      clearReadValues()
+      rememberReadValue('abc', '#label', 'session-b')
+      return thrown(() =>
+        (globalThis as unknown as { expect: typeof jestExpect })
+          .expect('abc')
+          .toMatch(/^.{6,}$/)
+      )
+    }
+
+    it('writes no second failed row on a at afterTest', async () => {
+      const error = await failOnB()
+      const [a, b] = capturers()
+      console.log(
+        'DBG',
+        typeof (globalThis as any).expect,
+        (globalThis as any).expect?.__wdio ?? '',
+        b!.captureExpectCommand.mock.calls.length,
+        b!.captureMatcherCommand.mock.calls.length,
+        a!.captureExpectCommand.mock.calls.length,
+        a!.captureMatcherCommand.mock.calls.length,
+        String((error as Error).message).slice(0, 80)
+      )
+      expect(b!.captureExpectCommand).toHaveBeenCalledTimes(1)
+
+      await service.afterTest(
+        { file: '/specs/a.ts', title: 't' } as never,
+        {} as never,
+        { passed: false, error } as never
+      )
+
+      expect(a!.captureExpectCommand).not.toHaveBeenCalled()
+      expect(a!.captureMatcherCommand).not.toHaveBeenCalled()
+    })
+
+    it('writes no second failed row on a at afterStep', async () => {
+      const error = await failOnB()
+      const [a, b] = capturers()
+      expect(b!.captureExpectCommand).toHaveBeenCalledTimes(1)
+
+      await service.afterStep({ id: 's1' }, { steps: [{ id: 's1' }] }, {
+        passed: false,
+        error
+      } as never)
+
+      expect(a!.captureExpectCommand).not.toHaveBeenCalled()
+      expect(a!.captureMatcherCommand).not.toHaveBeenCalled()
+    })
+  })
+
+  it('loads a source the reporter reports into every instance', () => {
+    const [a, b] = capturers()
+    const config = { reporters: [] as unknown[] }
+    service.beforeSession(config as never, {} as never)
+    const Reporter = config.reporters[0] as new (options: object) => unknown
+    new Reporter({})
+    reporterMock.location?.('/specs/steps.feature')
+    expect(a!.ensureSourceLoaded).toHaveBeenCalledWith('/specs/steps.feature')
+    expect(b!.ensureSourceLoaded).toHaveBeenCalledWith('/specs/steps.feature')
   })
 
   it('routes worker-level frames through the first capturer', () => {

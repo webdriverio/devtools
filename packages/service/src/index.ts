@@ -260,7 +260,9 @@ export default class DevToolsHookService implements Services.ServiceInstance {
               (upstreamData) =>
                 self.#primary.capturer.sendUpstream('suites', upstreamData),
               (location: string) => {
-                self.#primary.capturer.ensureSourceLoaded(location)
+                for (const recorder of self.#recorders.values()) {
+                  recorder.capturer.ensureSourceLoaded(location)
+                }
               },
               (test) =>
                 recordRetriedAttempt(self.#attemptTracker, self.#testMetadata, {
@@ -375,11 +377,8 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     result?: { error?: unknown; passed?: boolean }
   ) {
     const endedAt = Date.now()
-    await this.#each(async (recorder) => {
-      await recorder.closeOpenRows(result?.error, endedAt)
-      // Before the step is cleared, so a plain-value matcher's row nests in its step.
-      await recorder.handleOutcome(result?.error)
-    })
+    // Before the step is cleared, so a plain-value matcher's row nests in its step.
+    await this.#settleFailure(result?.error, endedAt)
     this.#currentStepUid = undefined
     // Cucumber runs AfterStep hooks before the user's After hooks, which can end
     // or reload the session, so the page the scenario ended on is captured here:
@@ -448,15 +447,25 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     const endTime = Date.now()
     await this.#each((recorder) => recorder.endTest())
     await this.#primary.sendReplayReport()
-    await this.#each(async (recorder) => {
-      await recorder.closeOpenRows(result?.error, endTime)
-      await recorder.handleOutcome(result?.error)
-    })
+    await this.#settleFailure(result?.error, endTime)
     const uid = hookTestUid(test, context)
     if (uid) {
       this.#stampOutcome(uid, result, endTime)
     }
     await this.#finishTest(uid, isFailedResult(result))
+  }
+
+  /** Closes each recorder's open rows, then marks the failure on the one that already wrote its row, so no other session adds a second. */
+  async #settleFailure(error: unknown, endedAt: number): Promise<void> {
+    const owner = [...this.#recorders.values()].find((recorder) =>
+      recorder.hasRecordedFailure(error)
+    )
+    await this.#each(async (recorder) => {
+      await recorder.closeOpenRows(error, endedAt)
+      if (owner === undefined || owner === recorder) {
+        await recorder.handleOutcome(error)
+      }
+    })
   }
 
   #finishTest(uid: string | undefined, failed: boolean): Promise<void> {
