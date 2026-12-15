@@ -1,4 +1,4 @@
-import type { NetworkRequest } from '@wdio/devtools-shared'
+import { requestDestination, type NetworkRequest } from '@wdio/devtools-shared'
 
 import type { BidiHandlerSinks, BidiLogger } from './bidi.js'
 import { arrayHeadersToObject } from './bidi-headers.js'
@@ -11,6 +11,7 @@ import {
   failedRowFields,
   forgetStartedResponse,
   handleBidiResponseStarted,
+  startedCall,
   type StartedResponse
 } from './bidi-started-response.js'
 import { errorMessage } from './error.js'
@@ -28,6 +29,7 @@ interface BeforeRequestSentEvent {
     headers?: unknown
     timings?: FetchTimings
     destination?: unknown
+    initiatorType?: unknown
   }
   id?: string
   timestamp?: number
@@ -99,6 +101,7 @@ export function handleBidiRequestSent(
     }
     // The same hop sent again replaces its row.
     const sameHop = rows.get(rowId)
+    const destination = requestDestination(event?.request)
     const entry: NetworkRequest = {
       id: rowId,
       url: event?.request?.url ?? '',
@@ -107,9 +110,7 @@ export function handleBidiRequestSent(
       timestamp: sameHop?.timestamp ?? Date.now(),
       startTime: sameHop?.startTime ?? Number(event?.timestamp ?? Date.now()),
       ...wallTimeOf(sameHop?.wallTime ?? event?.timestamp),
-      ...(typeof event?.request?.destination === 'string'
-        ? { destination: event.request.destination }
-        : {}),
+      ...(destination === undefined ? {} : { destination }),
       type: getRequestType(event?.request?.url ?? '')
     }
     remember(rows, rowId, entry)
@@ -228,10 +229,25 @@ export class BidiNetworkEvents {
 
   requestSent(event: unknown): void {
     handleBidiRequestSent(event, this.#rows, this.#sinks, this.#log)
+    // Chrome can deliver a hop's responseStarted first.
+    this.#markStarted(event)
   }
 
   responseStarted(event: unknown): void {
     handleBidiResponseStarted(event, this.#started, this.#log)
+    this.#markStarted(event)
+  }
+
+  /** Gives an open call row its started answer's status, whichever of the two events came last (`startedCall`). */
+  #markStarted(event: unknown): void {
+    const rowId = hopRowId(event)
+    const row = rowId
+      ? startedCall(this.#rows.get(rowId), this.#started.get(rowId))
+      : undefined
+    if (row) {
+      remember(this.#rows, row.id, row)
+      this.#sinks.replaceNetworkRequest(row.id, row)
+    }
   }
 
   /** For a client that delivers each event to its own listener. */

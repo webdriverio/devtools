@@ -5,6 +5,50 @@ README. Changesets generates the npm packages' changelogs from the pnpm
 workspace, which this package is not a member of, so it has its own mechanism
 of the same shape.
 
+## 0.6.0 — 2026-12-15
+
+- A request the browser answered and then gave up on keeps the status it was answered with. Chrome stops loading a script whose response is a 404 and reports the request as `net::ERR_ABORTED`, so a missing script was listed as status 0 with no response headers. It is now listed as 404 with its response headers, with `net::ERR_ABORTED` as the error. The same holds for a slow request, such as a long download cancelled after hundreds of other requests on a busy page have finished. A request that fails before any response, such as a blocked beacon, is still listed as status 0 with the error.
+
+- Read the page collector again while it holds trace data a full reply could not carry, so a heavy page's DOM changes and network rows all reach the trace. Takes effect with a backend whose collector caps one reply at 6 MB.
+
+- An ordered replay now treats a find as waiting on the page when the implicit wait was set in the session's capabilities (`timeouts: { implicit }`), not only through `set_timeouts` / `implicitly_wait`. A later one still overrides the capability.
+
+- In a replayed rerun, each network row whose response the adapter served from the preserved run's recording carries `replayed: true`, so the dashboard's Compare tab marks it `replayed`; a request let through to the server does not.
+
+- With BiDi serving the session, a fetch or XHR the page makes keeps its request and response bodies. The adapter used to drop the page's own network rows once BiDi delivered, so its fetch rows had none. Each page fetch/XHR row is now matched to its BiDi row and that row is re-sent with the page's bodies, so the request is still listed once. A redirected fetch gives its request body to the row it was sent as and its response body to the row of the page it landed on. A page row with no BiDi match is dropped, as before.
+
+- The generated wire types carry where a command that waited on the page returned in its page's event order (`CommandLog.pageSeqEnd`, `OrderedCommand.until`). The adapter records no order yet.
+
+- The generated wire types carry ordered recording's page events (`OrderEvent`, `PageSeq`, the `orderEvents` stream and `CommandLog.pageSeq`). The adapter does not record them yet.
+
+- The generated wire types carry ordered replay's additions: an order event's `made` place, and the order a replayed rerun's recording may include (`ReplayOrder`, `OrderedCommand`). The adapter replays responses without their order.
+
+- Record the order of page events and replay network in it. With `record_order=True` (`--devtools-record-order`, ini `devtools_record_order`, or `DEVTOOLS_RECORD_ORDER=1`), the collector numbers each `fetch` or XHR answer, timer, animation frame and input event its page sees, and every test command not polled inside a `WebDriverWait` is placed in that order by one page call before it runs. A replayed rerun of a preserved test that recorded its order holds each request the recording answered at the BiDi intercept and, before each command, releases what the recorded page saw before that command, one event at a time, waiting for the page to settle after each; a poll inside a wait releases what the page saw while the waited-on command ran. The page's clock and `Math.random` are pinned to the recording, and what the replay cannot follow is skipped and logged. Page loads are not held.
+
+- With WebDriver BiDi attached, a page load or form submit's network row now carries the HTML the browser was answered with. BiDi's network events never include a body, so the adapter registers a BiDi data collector when network capture attaches and reads each page's response with `network.getData`, up to 10 MiB per page. Only HTML pages served as UTF-8 are read: a redirect the browser followed, a PDF opened directly, a script, a stylesheet and an image are listed as before, and a browser without data collectors lists page loads without their HTML. A page whose HTML cannot be read, because the browser refuses the read or does not answer within 5 s, keeps its row without the HTML, and the first such page in a session logs why.
+
+- Pin the backend a `pip install` user runs to 2.4.0.
+
+- A replay keeps the server out of the run: a `fetch` or XHR the recording does not have never reaches it. The page refuses one whose method and path the preserved run never requested, and a call beyond the ones the recording made to a URL is failed at the intercept. A request whose URL changes every run still matches the recorded call to its method and path. The run's log ends with what it blocked. Page loads, scripts, stylesheets and images still reach the server. Driver-side network rows now carry the request's destination, which tells a fetch or XHR apart from a page's own resources whether or not its body was kept. Each replayed test's report lists what it blocked, which the dashboard's Compare reading names.
+
+- A replay no longer counts a page's fonts, recorded responses with no content, or a call the recorded run never got an answer to as calls that reached the server. Chrome reports a font a stylesheet loads with an empty request destination, so the adapter now records it as a font; a recorded call that was never answered stays open during a replay, as it did when recorded, until the run ends, when it is failed. A fetch or XHR row takes its status when its response starts, so a stream still open at a test's end is not taken for a call that was never answered.
+
+- A rerun the dashboard starts with `replayFrom` serves the preserved run's recorded responses instead of reaching the server. Once the driver's WebDriver BiDi network capture is attached, the adapter reads the responses from the backend and intercepts their URLs; from the test's start, each request to a method and URL takes the recorded response with the same occurrence, and any request with none goes to the server. A driver a test's fixture builds counts from when it is armed. Every driver in the run counts on the same recording, so a test that builds its own driver continues the suite's count. In Chrome and Edge a recorded page load or form submit is not intercepted and reaches the server, since ChromeDriver cannot answer a page load held while a click or other WebDriver command waits for it; `fetch` and `XMLHttpRequest` calls are still served.
+
+- A replayed test's report now includes the requests its page refused after the test's last command: the report is taken after the test's last drain, so such a request is listed under that test instead of the next one, or under none for a suite's last test.
+
+- A replayed test tells the dashboard how far it followed its recording: the recorded responses it served, the calls to recorded URLs that reached the server instead (no recorded response, or one the browser refused), whether its session intercepted requests at all, and with `record_order` the recorded events it released in order, any it could not, and the recorded commands the test never reached. Compare starts its reading with it. The adapter compares no pages with the recording.
+
+- The generated contract carries the backend's route for a preserved test's recorded responses (`BASELINE_RESPONSES_PATH`), the environment variable that names the preserved test a rerun replays (`ENV_REPLAY_FROM`) and the response's wire types. The adapter does not use them yet.
+
+- The wire types include a failed rerun's error message on its recorded outcome (`RerunOutcome.message`), which the dashboard uses to tell a live failure on other data from the baseline's own failure. The adapter sends nothing new.
+
+- The generated wire types carry a preserved test's rerun outcomes (`RerunOutcome`, `RerunOutcomes`, `PreservedAttempt.rerunOutcomes`), which the dashboard reads to tell a replayed rerun from a live one. The adapter does not use them.
+
+- A `WebDriverWait`'s row, sent when the wait starts, is now marked running, so the dashboard shows it as running until it settles.
+
+- The generated wire types add the page footprints a replay checks: a page event's `dom` and `effects`, a command placement's `dom`, and `ReplayDivergence`, where a replay first left its recording. The adapter compares no pages, so nothing it does changes.
+
 ## 0.5.0 — 2026-12-04
 
 - The generated wire types include the optional `attempt` field the shared contract now carries on a command row, naming the attempt of a retried test the row belongs to. The Python adapter does not set it.

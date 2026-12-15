@@ -31,6 +31,9 @@ export interface RecordedRequest {
   /** A fetch or XHR: a replay holds it, kept body or not, so a call beyond the recorded ones is failed. A page's own
    *  resources are never held for this, since a held one can stall the page load a classic command waits on. */
   call?: true
+  /** A call the recorded run never got an answer to (a long poll still open when it ended): a replay leaves it
+   *  unanswered too, rather than letting it reach the server. */
+  unanswered?: true
 }
 
 /** A URL as a browser sends it: without its fragment. */

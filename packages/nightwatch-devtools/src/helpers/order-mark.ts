@@ -54,8 +54,10 @@ function releasesWhileWaiting(cmd: PendingCommand): CommandWaits {
 /**
  * Recording, when an element read returns: the page's mark then (`pageSeqEnd`), so a replay releases while the read
  * waits only what the page saw before it returned. Undefined for any other command, or when the run records no order.
- * shortcut: the mark is read one WebDriver round trip after the element's value, so a page event in that gap is
- * released before the read in a replay; reading both in one request needs Nightwatch's element read to run the mark.
+ * shortcut: the mark is read one WebDriver round trip after the element's value, as Selenium's and Python's end marks
+ * are, so a page event in that gap is released before the read in a replay. WebDriver answers an element read and a
+ * script only in separate requests; reading both in one needs the read redone as a script, which can return another
+ * value than WebDriver's read does.
  */
 export function markWhereReturned(
   browser: NightwatchBrowser,

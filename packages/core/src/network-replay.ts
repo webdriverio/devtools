@@ -135,6 +135,7 @@ interface ReplayHooks {
   replayed?: ReplayedRequests
   ordered?: OrderedReplay
   onBlocked?: (request: string) => void
+  onOpen?: (release: () => Promise<void>) => void
 }
 
 /** The intercept's id, or undefined when BiDi refused it or did not answer within the ceiling. */
@@ -157,7 +158,7 @@ function answerOrHold(
   transport: InterceptTransport,
   responder: ReplayResponder,
   log: CaptureCallLog,
-  { replayed, ordered, onBlocked }: ReplayHooks
+  { replayed, ordered, onBlocked, onOpen }: ReplayHooks
 ): (blocked: BlockedRequest) => void {
   return (blocked) => {
     // Picked as the request starts, in start order as the recording numbered its calls, whenever it is released.
@@ -169,6 +170,11 @@ function answerOrHold(
     }
     if (match.kind === 'unrecorded') {
       responder.reachedServer(blocked.method, blocked.url)
+    }
+    if (match.kind === 'recorded' && match.unanswered) {
+      // The recorded run never got an answer to it, so it stays open, as it did then, until the run stops.
+      onOpen?.(() => failHeld(transport, blocked, log))
+      return
     }
     const recorded = match.kind === 'recorded' ? match : undefined
     const answer = () =>
@@ -269,13 +275,16 @@ export async function armNetworkReplay(
   /** In an ordered replay: holds each request the recording answered in order until its turn. */
   ordered?: OrderedReplay,
   /** Told each call the recording does not have, which the replay failed. */
-  onBlocked?: (request: string) => void
+  onBlocked?: (request: string) => void,
+  /** Handed each call left open (one the recorded run never got an answer to), to release when the run stops. */
+  onOpen?: (release: () => Promise<void>) => void
 ): Promise<boolean> {
   replayed?.clear()
   const answer = answerOrHold(transport, responder, log, {
     replayed,
     ordered,
-    onBlocked
+    onBlocked,
+    onOpen
   })
   const urls = interceptUrls(responder, pageLoads, ordered, log)
   if (urls.length === 0) {
@@ -321,6 +330,9 @@ export class NetworkReplaySession {
   #guards = new ReplayPageGuards()
   /** The requests the replay kept from the server: refused in the page, or failed at the intercept (`METHOD url`). */
   #blocked = new BlockedRequests()
+  /** Calls left open as the recorded run left them, failed when the run stops so none outlives it in a kept session; not
+   *  at a test's end, where the page's reaction to the failure (a long poll's retry) would count as blocked in its report. */
+  #open: (() => Promise<void>)[] = []
 
   async start(
     transportOf: () => Promise<InterceptTransport | undefined>,
@@ -363,7 +375,8 @@ export class NetworkReplaySession {
         pageLoads,
         replayed,
         this.#ordered,
-        (request) => this.noteBlocked([request])
+        (request) => this.noteBlocked([request]),
+        (release) => this.#open.push(release)
       )
     } else {
       responder.notIntercepting('the browser session offers no WebDriver BiDi')
@@ -465,6 +478,12 @@ export class NetworkReplaySession {
   /** Removes every intercept this process added, so a browser session that outlives it (a kept session) serves the next run from the server. */
   async stop(log: CaptureCallLog): Promise<void> {
     await this.#ordered?.stop()
+    // Failed as the page's unload would fail them, so the next run on a kept session does not inherit them.
+    await withTimeout(
+      Promise.allSettled(this.#open.splice(0).map((release) => release())),
+      BIDI_SETUP_TIMEOUT_MS,
+      undefined
+    )
     await this.#guards.removeAll(log)
     if (this.#blocked.all.length > 0) {
       log('info', replayBlockedNote(this.#blocked.all))
