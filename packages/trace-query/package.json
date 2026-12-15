@@ -1,6 +1,6 @@
 {
   "name": "@wdio/devtools-trace-query",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "description": "Query a devtools trace.zip piece by piece, within a size budget, so a coding agent can debug a failed run from its trace",
   "author": "Vishnu Vardhan",
