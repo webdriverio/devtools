@@ -82,31 +82,46 @@ export async function pushRunManifests({
       return
     }
 
-    const timeoutMs = options.pushTimeoutMs ?? OTEL_PUSH_TIMEOUT_MS
-    const result = await withTimeout(
-      otel.pushManifests({
-        manifests,
-        artifactBaseUrl: options.artifactBaseUrl,
-        traceZips: options.traceZips,
-        env: process.env,
-        warn: log.warn
-      }),
-      timeoutMs
-    )
-    if (result === TIMED_OUT) {
-      log.warn(
-        `OpenTelemetry push timed out after ${timeoutMs} ms; it may be partial or incomplete`
-      )
-      return
-    }
-    log.info(result.summary)
-    if (result.exitCode !== 0) {
-      log.warn(
-        `OpenTelemetry push incomplete; unreadable zips: ${result.unreadable.join(', ') || 'none'}`
-      )
-    }
+    await pushWithinTimeout(otel, manifests, options, log)
   } catch (err) {
     log.warn(`OpenTelemetry push failed: ${(err as Error).message}`)
+  }
+}
+
+async function pushWithinTimeout(
+  otel: OtelModule,
+  manifests: ManifestEntry[],
+  options: NonNullable<ServiceOptions['otel']>,
+  log: RunLog
+): Promise<void> {
+  const { pushTimeoutMs } = options
+  const timeoutMs =
+    pushTimeoutMs !== undefined &&
+    Number.isFinite(pushTimeoutMs) &&
+    pushTimeoutMs > 0
+      ? pushTimeoutMs
+      : OTEL_PUSH_TIMEOUT_MS
+  const result = await withTimeout(
+    otel.pushManifests({
+      manifests,
+      artifactBaseUrl: options.artifactBaseUrl,
+      traceZips: options.traceZips,
+      env: process.env,
+      warn: log.warn
+    }),
+    timeoutMs
+  )
+  if (result === TIMED_OUT) {
+    log.warn(
+      `OpenTelemetry push timed out after ${timeoutMs} ms; it may be partial or incomplete`
+    )
+    return
+  }
+  log.info(result.summary)
+  if (result.exitCode !== 0) {
+    log.warn(
+      `OpenTelemetry push incomplete; unreadable zips: ${result.unreadable.join(', ') || 'none'}`
+    )
   }
 }
 
@@ -123,8 +138,22 @@ async function listRunManifestFiles(
   const candidates = names
     .filter((name) => MANIFEST_FILE.test(name))
     .map((name) => path.join(dir, name))
-  const stats = await Promise.all(candidates.map((file) => fs.stat(file)))
-  return candidates.filter((_, i) => stats[i].mtimeMs >= startedAtMs)
+  const stats = await Promise.all(candidates.map(statIfPresent))
+  return candidates.filter((_, i) => {
+    const mtimeMs = stats[i]?.mtimeMs
+    return mtimeMs !== undefined && mtimeMs >= startedAtMs
+  })
+}
+
+async function statIfPresent(
+  file: string
+): Promise<{ mtimeMs: number } | undefined> {
+  return fs.stat(file).catch((err: NodeJS.ErrnoException) => {
+    if (err.code === 'ENOENT') {
+      return undefined
+    }
+    throw err
+  })
 }
 
 async function loadOtelModule(
