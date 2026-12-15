@@ -761,6 +761,7 @@ def pytest_runtest_logreport(report) -> None:  # noqa: ANN001
 
     if report.when == "call":
         # Test over: answer what the replay holds, drain what the page refused since, then report, before the outcome.
+        # shortcut: a request refused after this drain is listed under a later test or none, as core's endReplayedTest.
         network_replay.end_test()
         if network_replay.replaying():
             instrumentation.drain_pages(capturer)

@@ -62,7 +62,14 @@ class ReplayResponder:
                 if request.get("beforeTest"):
                     continue
                 key = replay_request_key(request["method"], request["url"])
-                calls.append({"method": request["method"], "url": request["url"], "occurrence": counted.get(key, 0)})
+                calls.append(
+                    {
+                        "method": request["method"],
+                        "url": request["url"],
+                        "occurrence": counted.get(key, 0),
+                        **({"unanswered": True} if request.get("unanswered") else {}),
+                    }
+                )
                 counted[key] = counted.get(key, 0) + 1
         for call in calls:
             recorded = {
@@ -70,6 +77,7 @@ class ReplayResponder:
                 "key": replay_request_key(call["method"], call["url"]),
                 "occurrence": call["occurrence"],
                 "taken": False,
+                **({"unanswered": True} if call.get("unanswered") else {}),
             }
             self._by_key.setdefault(recorded["key"], []).append(recorded)
             self._by_path.setdefault(replay_path_key(call["method"], call["url"]), []).append(recorded)
@@ -94,7 +102,7 @@ class ReplayResponder:
 
     def match(self, method: str, url: str) -> Dict[str, Any]:
         """The recorded call this request stands for: ``{"kind": "uncounted"}`` before the test starts,
-        ``{"kind": "recorded", "url", "response"?}``, or ``{"kind": "unrecorded"}`` for a call the recording lacks."""
+        ``{"kind": "recorded", "url", "response"?, "unanswered"?}``, or ``{"kind": "unrecorded"}`` for a call the recording lacks."""
         with self._lock:
             if not self._counting:
                 return {"kind": "uncounted"}
@@ -108,6 +116,8 @@ class ReplayResponder:
             if recorded is None:
                 return {"kind": "unrecorded"}
             recorded["taken"] = True
+            if recorded.get("unanswered"):
+                return {"kind": "recorded", "url": recorded["url"], "unanswered": True}
             matched: Dict[str, Any] = {"kind": "recorded", "url": recorded["url"]}
             response = self._responses.get(recorded["key"], {}).get(recorded["occurrence"])
             if response is not None:

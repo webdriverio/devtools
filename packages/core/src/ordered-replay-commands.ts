@@ -110,6 +110,9 @@ export function afterOrderedCommand(command: string): void {
  * nothing waits on a turn that will not come, the page is drained (`drain`) so the requests it refused since the last
  * drain count for this test, then the dashboard is told how far the test followed its recording
  * (`WS_SCOPE.replayReport`). Nothing outside a replay.
+ * shortcut: a request the page refuses after that drain (a timer's, a delayed retry's) reaches the replay with the next
+ * drain, so it is listed under a later test or under none. A page can start one at any time, and a drain repeated while
+ * refusals keep coming would wait only one drain longer, so catching it needs a fixed wait on every replayed test.
  */
 export async function endReplayedTest(
   capturer: { sendUpstream(event: string, data: unknown): void } | undefined,
