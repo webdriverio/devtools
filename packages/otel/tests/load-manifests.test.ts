@@ -39,7 +39,23 @@ describe('loadManifests', () => {
       `${newer}: manifest version 3 is newer than this @wdio/opentelemetry reads (max 2); upgrade @wdio/opentelemetry`
     ])
     expect(problems).toEqual([
-      `${old} is not an artifacts manifest: manifest version 0, this @wdio/opentelemetry reads version 2; record the run with a current devtools adapter`
+      `${old} is not an artifacts manifest: manifest version 0, expected version 2; record the run with a current devtools adapter`
     ])
+  })
+
+  it('reports a manifest with no version as a problem, naming it none', async () => {
+    const { manifestVersion: _omitted, ...versionless } = manifest(2)
+    const file = path.join(dir, 'versionless.json')
+    await writeFile(file, JSON.stringify(versionless))
+    expect(loadManifests([file]).problems).toEqual([
+      `${file} is not an artifacts manifest: manifest version none, expected version 2; record the run with a current devtools adapter`
+    ])
+  })
+
+  it('loads nothing when every manifest is newer, and skips each one', () => {
+    const { loaded, problems, skipped } = loadManifests([newer])
+    expect(loaded).toEqual([])
+    expect(problems).toEqual([])
+    expect(skipped).toHaveLength(1)
   })
 })

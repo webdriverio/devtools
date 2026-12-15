@@ -1,11 +1,26 @@
 import { readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
+import {
+  classifyManifestVersion,
+  parseArtifactsManifest,
+  READ_MANIFEST_VERSIONS
+} from '@wdio/devtools-trace/artifacts-manifest-reader'
 import { describe } from './artifact-sources.js'
 import type { ManifestInput } from './to-telemetry.js'
-import {
-  ManifestTooNewError,
-  parseArtifactsManifest
-} from '@wdio/devtools-trace/artifacts-manifest-reader'
+
+class ManifestTooNewError extends Error {}
+
+function checkVersion(json: unknown, absolute: string): void {
+  if (typeof json !== 'object' || json === null || Array.isArray(json)) {
+    return
+  }
+  const version = (json as { manifestVersion?: unknown }).manifestVersion
+  if (classifyManifestVersion(version, READ_MANIFEST_VERSIONS) === 'newer') {
+    throw new ManifestTooNewError(
+      `${absolute}: manifest version ${version} is newer than this @wdio/opentelemetry reads (max ${READ_MANIFEST_VERSIONS.max}); upgrade @wdio/opentelemetry`
+    )
+  }
+}
 
 function loadManifest(file: string): ManifestInput {
   const absolute = path.resolve(file)
@@ -21,6 +36,7 @@ function loadManifest(file: string): ManifestInput {
   } catch (error) {
     throw new Error(`${absolute} is not valid JSON: ${describe(error)}`)
   }
+  checkVersion(json, absolute)
   return {
     file: absolute,
     manifest: parseArtifactsManifest(json, absolute),

@@ -3,6 +3,7 @@ import {
   MIN_ARTIFACTS_MANIFEST_VERSION,
   isSpanId,
   isTraceId,
+  MIN_ARTIFACTS_MANIFEST_VERSION,
   type ArtifactManifestTest,
   type ArtifactsManifest,
   type TestAttemptRecord,
@@ -41,6 +42,37 @@ type TestEntry = Omit<ParsedManifestTest, 'attempt'> & { attempt?: number }
 
 interface ManifestFile extends Omit<ParsedManifest, 'tests'> {
   tests: unknown[]
+}
+
+export interface ManifestVersionRange {
+  min: number
+  max: number
+}
+
+export type ManifestVersionStatus = 'supported' | 'newer' | 'unsupported'
+
+export const READ_MANIFEST_VERSIONS: ManifestVersionRange = {
+  min: MIN_ARTIFACTS_MANIFEST_VERSION,
+  max: ARTIFACTS_MANIFEST_VERSION
+}
+
+export function classifyManifestVersion(
+  version: unknown,
+  range: ManifestVersionRange
+): ManifestVersionStatus {
+  if (typeof version !== 'number' || !Number.isInteger(version)) {
+    return 'unsupported'
+  }
+  if (version > range.max) {
+    return 'newer'
+  }
+  return version >= range.min ? 'supported' : 'unsupported'
+}
+
+export function describeManifestVersions(range: ManifestVersionRange): string {
+  return range.min === range.max
+    ? `version ${range.min}`
+    : `versions ${range.min}-${range.max}`
 }
 
 const MANIFEST_KEYS = ['sessionId', 'artifacts', 'tests'] as const
@@ -172,15 +204,6 @@ function hasManifestShape(value: unknown): value is ManifestFile {
   )
 }
 
-function isSupportedVersion(value: unknown): boolean {
-  return (
-    typeof value === 'number' &&
-    Number.isInteger(value) &&
-    value >= MIN_ARTIFACTS_MANIFEST_VERSION &&
-    value <= ARTIFACTS_MANIFEST_VERSION
-  )
-}
-
 function isNewerVersion(value: unknown): value is number {
   return (
     typeof value === 'number' &&
@@ -190,7 +213,11 @@ function isNewerVersion(value: unknown): value is number {
 }
 
 function isManifestFile(value: unknown): value is ManifestFile {
-  return hasManifestShape(value) && isSupportedVersion(value.manifestVersion)
+  return (
+    hasManifestShape(value) &&
+    classifyManifestVersion(value.manifestVersion, READ_MANIFEST_VERSIONS) ===
+      'supported'
+  )
 }
 
 function describeValue(value: unknown): string {
@@ -297,11 +324,7 @@ function specificProblem(json: Record<string, unknown>): string | undefined {
 
 function versionProblem(found: unknown): string {
   const shown = found === undefined ? 'none' : String(found)
-  const reads =
-    MIN_ARTIFACTS_MANIFEST_VERSION === ARTIFACTS_MANIFEST_VERSION
-      ? `version ${ARTIFACTS_MANIFEST_VERSION}`
-      : `versions ${MIN_ARTIFACTS_MANIFEST_VERSION}-${ARTIFACTS_MANIFEST_VERSION}`
-  return `manifest version ${shown}, this @wdio/opentelemetry reads ${reads}; record the run with a current devtools adapter`
+  return `manifest version ${shown}, expected ${describeManifestVersions(READ_MANIFEST_VERSIONS)}; record the run with a current devtools adapter`
 }
 
 function describeMalformedTest(tests: unknown[]): string | undefined {
@@ -315,7 +338,11 @@ function describeMalformedTest(tests: unknown[]): string | undefined {
 }
 
 function manifestProblem(json: unknown): string {
-  if (isRecord(json) && !isSupportedVersion(json.manifestVersion)) {
+  if (
+    isRecord(json) &&
+    classifyManifestVersion(json.manifestVersion, READ_MANIFEST_VERSIONS) !==
+      'supported'
+  ) {
     return versionProblem(json.manifestVersion)
   }
   if (isRecord(json)) {

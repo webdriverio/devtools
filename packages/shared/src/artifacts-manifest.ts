@@ -74,7 +74,7 @@ export const ARTIFACTS_MANIFEST_VERSION = 2
 export const MIN_ARTIFACTS_MANIFEST_VERSION = 2
 
 export interface ArtifactsManifest {
-  manifestVersion: typeof ARTIFACTS_MANIFEST_VERSION
+  manifestVersion: number
   sessionId: string
   format: TraceFormat
   artifacts: TraceArtifact[]
