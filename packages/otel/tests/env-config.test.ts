@@ -38,6 +38,14 @@ describe('otlpTraceExporterOptions', () => {
       }).headers
     ).toEqual({ Authorization: 'Bearer abc', 'x-team': 'b' })
   })
+
+  it('keeps a header value that is not valid percent-encoding as it was written', () => {
+    expect(
+      otlpTraceExporterOptions({
+        OTEL_EXPORTER_OTLP_HEADERS: 'x-raw=100%,x-ok=a%20b'
+      }).headers
+    ).toEqual({ 'x-raw': '100%', 'x-ok': 'a b' })
+  })
 })
 
 describe('envResourceAttributes', () => {
