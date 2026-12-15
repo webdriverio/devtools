@@ -445,8 +445,8 @@ class NightwatchDevToolsPlugin {
     this.sessionCapturer?.networkReplay?.startTest()
   }
 
-  async cucumberBeforeQuit(browser: NightwatchBrowser, result: CucumberResult) {
-    await cucumberLifecycleBeforeQuit(this.#getInternals(), browser, result)
+  async cucumberBeforeQuit(browser: NightwatchBrowser) {
+    await cucumberLifecycleBeforeQuit(this.#getInternals(), browser)
   }
 
   async cucumberAfter(
