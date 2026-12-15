@@ -3,7 +3,10 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { ARTIFACTS_MANIFEST_VERSION } from '@wdio/devtools-shared'
-import { READ_MANIFEST_VERSIONS } from '@wdio/devtools-trace/artifacts-manifest-reader'
+import {
+  READ_MANIFEST_VERSIONS,
+  describeManifestVersions
+} from '@wdio/devtools-trace/artifacts-manifest-reader'
 import { loadManifests } from '../src/load-manifests.js'
 
 const manifest = (manifestVersion: number) => ({
@@ -47,7 +50,7 @@ describe('loadManifests', () => {
       `${newer}: manifest version ${ARTIFACTS_MANIFEST_VERSION + 1} is newer than this @wdio/opentelemetry reads (max ${READ_MANIFEST_VERSIONS.max}); upgrade @wdio/opentelemetry`
     ])
     expect(problems).toEqual([
-      `${old} is not an artifacts manifest: manifest version 0, expected version ${ARTIFACTS_MANIFEST_VERSION}; record the run with a current devtools adapter`
+      `${old} is not an artifacts manifest: manifest version 0, expected ${describeManifestVersions(READ_MANIFEST_VERSIONS)}; record the run with a current devtools adapter`
     ])
   })
 
@@ -58,7 +61,7 @@ describe('loadManifests', () => {
     const file = path.join(dir, 'versionless.json')
     await writeFile(file, JSON.stringify(versionless))
     expect(loadManifests([file]).problems).toEqual([
-      `${file} is not an artifacts manifest: manifest version none, expected version ${ARTIFACTS_MANIFEST_VERSION}; record the run with a current devtools adapter`
+      `${file} is not an artifacts manifest: manifest version none, expected ${describeManifestVersions(READ_MANIFEST_VERSIONS)}; record the run with a current devtools adapter`
     ])
   })
 
