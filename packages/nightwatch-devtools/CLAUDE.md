@@ -26,7 +26,7 @@ Nightwatch adapter (`packages/nightwatch-devtools/src`): plugin hooks, the queue
   Why unfixed: no per-`it` hook is reachable from the plugin. Cucumber scenarios do get per-test slices.
 - **Cucumber capture needs three pieces.**
   - `packages/nightwatch-devtools/tsup.config.ts` must build `src/helpers/cucumberHooks.cts` as a self-contained CJS entry; without it Cucumber registers no hooks and nothing is captured. `PLUGIN_GLOBAL_KEY` stays in the leaf `plugin-global-key.ts`: importing `constants.ts` pulls core's `import.meta.url`, which throws under CJS.
-  - Capture runs in a pre-quit `After` (`order:1000`). The `order:-1` finalize runs after browser quit, when there is no `sessionId`. This requires `traceGranularity:'test'`.
+  - A single `After` hook runs before Nightwatch's earlier-registered quit hook (Cucumber executes `After` hooks in LIFO order and ignores `options.order`): live browser capture (assertions, trace drain, final frame) runs first, then finalize stamps the settled outcome and flushes the slice and per-test artifacts. This requires `traceGranularity:'test'`.
   - Cucumber's client has no reporter, so `results.*` is never populated. `helpers/nativeAssertions.ts` `observedAssertOutcome` reads the outcome from the assertion's promise. A fulfilment of `undefined` stays neutral: that is an assertion that never ran.
   - The native-assert buffer is per test unit (`resetTestTracking` at `wrapBrowserOnce`), not per step.
 - **The cucumber screencast poller logs `socket hang up` warnings.** It keeps issuing `/screenshot` into the session Nightwatch quits per scenario. Fix: stop the recorder before the quit.
