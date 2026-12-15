@@ -11,6 +11,7 @@ import {
   failedRowFields,
   forgetStartedResponse,
   handleBidiResponseStarted,
+  startedCall,
   type StartedResponse
 } from './bidi-started-response.js'
 import { errorMessage } from './error.js'
@@ -232,6 +233,14 @@ export class BidiNetworkEvents {
 
   responseStarted(event: unknown): void {
     handleBidiResponseStarted(event, this.#started, this.#log)
+    const rowId = hopRowId(event)
+    const row = rowId
+      ? startedCall(this.#rows.get(rowId), this.#started.get(rowId))
+      : undefined
+    if (row) {
+      remember(this.#rows, row.id, row)
+      this.#sinks.replaceNetworkRequest(row.id, row)
+    }
   }
 
   /** For a client that delivers each event to its own listener. */

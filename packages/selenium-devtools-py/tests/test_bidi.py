@@ -778,6 +778,24 @@ class TestTheEventManagerPath(unittest.TestCase):
         self.assertEqual([f.get("status") for f in frames], [None, 404])
         self.assertEqual(frames[1]["error"], "net::ERR_ABORTED")
 
+    def test_an_open_call_takes_its_started_status_so_a_stream_that_never_completes_reads_as_answered(self):
+        network, capturer = self._attached_capturer()
+        for request, url, destination in (("C1", "https://x/stream", ""), ("S1", "https://x/app.js", "script")):
+            self._dispatch(network, "network.beforeRequestSent", {
+                "request": {"request": request, "url": url, "method": "GET", "destination": destination},
+                "timestamp": 1000,
+            })
+            self._dispatch(network, "network.responseStarted", {
+                "request": {"request": request}, "timestamp": 1010,
+                "response": {"status": 200, "statusText": "OK", "headers": []},
+            })
+
+        frames = [b[0] for s, b in capturer._tx.sent if s == "networkRequests"]
+        self.assertEqual(
+            [(f["url"], f.get("status")) for f in frames],
+            [("https://x/stream", None), ("https://x/stream", 200), ("https://x/app.js", None)],
+        )
+
     def test_a_slow_download_keeps_its_answer_while_other_responses_finish(self):
         network, capturer = self._attached_capturer()
         self._dispatch(network, "network.beforeRequestSent", {

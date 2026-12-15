@@ -131,15 +131,25 @@ describe('replayResponses', () => {
 })
 
 describe('replayResponses: a response with no content', () => {
-  it('serves a recorded response that has no content with an empty body, and leaves out one whose body was not kept', () => {
+  it("serves a call's recorded response that has no content with an empty body, and leaves out one whose body was not kept or a page's own file", () => {
     const served = replayResponses(
       attempt([
-        driver('beacon', 100, { status: 204, responseBody: undefined }),
+        driver('beacon', 100, {
+          status: 204,
+          responseBody: undefined,
+          destination: ''
+        }),
         driver('empty', 110, {
           responseBody: undefined,
-          responseHeaders: { 'Content-Length': '0' }
+          responseHeaders: { 'Content-Length': '0' },
+          destination: ''
         }),
-        driver('unkept', 120, { responseBody: undefined })
+        driver('unkept', 120, { responseBody: undefined, destination: '' }),
+        driver('script', 130, {
+          status: 304,
+          responseBody: undefined,
+          destination: 'script'
+        })
       ])
     )
     expect(

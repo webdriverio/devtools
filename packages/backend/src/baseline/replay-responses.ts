@@ -58,10 +58,14 @@ function loadsPage(row: DriverRow): boolean {
 /** Statuses that carry no body, so a row recorded without one still has its whole response. */
 const NO_CONTENT_STATUSES = new Set([204, 205, 304])
 
-/** The body a replay serves: the kept one, or empty for a response that has no content. */
+/** The body a replay serves: the kept one, or empty for a call's response that has no content. A page's own file
+ *  (a 304 script) is not served, so it is never intercepted: Chrome would stall a page load waiting on it. */
 function servedBody(row: DriverRow): string | undefined {
   if (row.responseBody !== undefined) {
     return row.responseBody
+  }
+  if (row.destination !== '') {
+    return undefined
   }
   const length = headerValue(row.responseHeaders, 'content-length')
   return NO_CONTENT_STATUSES.has(row.status ?? 0) || length?.trim() === '0'

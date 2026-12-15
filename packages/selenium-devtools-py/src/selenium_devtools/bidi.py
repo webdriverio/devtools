@@ -306,6 +306,15 @@ def keep_started_response(
     _bounded_put(started, row_id, entry)
 
 
+def started_call(row: Optional[Dict[str, Any]], answer: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """The status fields an open fetch/XHR row takes from its started answer, or None: a stream that never completes
+    then still reads as answered, so a replay does not take it for a call the recorded run never got an answer to.
+    Mirrors core ``startedCall``."""
+    if row is None or answer is None or row.get("destination") != "" or row.get("status") is not None:
+        return None
+    return {"status": answer["status"], "status_text": answer.get("status_text")}
+
+
 def forget_started_response(
     params: Dict[str, Any],
     started: Dict[str, Dict[str, Any]],
@@ -831,6 +840,11 @@ def _attach_network(
             return
         with order:
             keep_started_response(params, started, finished)
+            row = pending.get(event_row_id(params))
+            fields = started_call(row, started.get(event_row_id(params)))
+            if row is not None and fields is not None:
+                row.update(fields)
+                guarded(BIDI_NET_RESPONSE_STARTED, lambda: capturer.capture_network(**row))
 
     # Subscribed on its own, after the pair: a driver that refuses this one
     # event should lose only the failure rows, not every network event.
