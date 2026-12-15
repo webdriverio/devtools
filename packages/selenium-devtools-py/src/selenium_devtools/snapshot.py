@@ -26,7 +26,8 @@ import logging
 import os
 from typing import Any, Callable, Dict, List, NamedTuple, Optional
 
-from . import page_resources
+from . import network_replay, page_resources
+from .order_recording import order_events_of, with_order_recording
 from .drain_rounds import drain_held
 from .collector_source import fetch_collector_source
 from .input_masking import capture_mask_prelude
@@ -107,7 +108,7 @@ def collector_source_text(
     if path is None and backend is not None:
         source = fetch_collector_source(*backend)
         if source is not None:
-            return capture_mask_prelude() + source
+            return capture_mask_prelude() + with_order_recording(source)
     resolved = path or resolve_script_path()
     if not resolved:
         _warn(
@@ -117,7 +118,7 @@ def collector_source_text(
         return None
     try:
         with open(resolved, "r", encoding="utf-8") as handle:
-            return capture_mask_prelude() + handle.read()
+            return capture_mask_prelude() + with_order_recording(handle.read())
     except OSError as exc:
         _warn(f"could not read injected script ({resolved}): {exc}")
         return None
@@ -172,6 +173,7 @@ class TracePayload(NamedTuple):
     network_requests: List[Dict[str, Any]]
     page_resources: List[Dict[str, Any]] = []
     resource_re_reads: List[Dict[str, Any]] = []
+    order_events: List[Dict[str, Any]] = []
 
 
 class SnapshotCapturer:
@@ -285,12 +287,15 @@ class SnapshotCapturer:
             if data is _UNREADABLE:
                 return TracePayload([], [])
         data = drain_held(data, self._drain)
+        # In a replay: the fetch and XHR requests the page's guard refused, for the run's end-of-run note.
+        network_replay.note_blocked(data.get("replayBlocked") if isinstance(data, dict) else None)
         resources, re_reads = page_resources.take(data)
         return TracePayload(
             normalize_mutations(data),
             normalize_network_requests(data),
             resources,
             re_reads,
+            order_events_of(data),
         )
 
 

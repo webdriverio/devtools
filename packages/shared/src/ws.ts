@@ -9,7 +9,7 @@ import type {
   BaselineClearedWsPayload,
   BaselineSavedWsPayload
 } from './baseline.js'
-import type { StrictReplayReport } from './order-events.js'
+import type { ReplayReport } from './replay-report.js'
 import type { WS_SCOPE } from './routes.js'
 import type { ReplaceCommandWsPayload, TraceLog } from './types.js'
 
@@ -23,7 +23,7 @@ export type ControlScope =
   | 'replaceCommand'
   | 'baseline:saved'
   | 'baseline:cleared'
-  | typeof WS_SCOPE.replayStrict
+  | typeof WS_SCOPE.replayReport
 
 export type WsMessageScope = TraceScope | ControlScope
 
@@ -68,8 +68,8 @@ export interface SocketMessage<T extends WsMessageScope = WsMessageScope> {
             ? BaselineClearedWsPayload
             : T extends 'testStopped'
               ? TestStoppedWsPayload
-              : T extends typeof WS_SCOPE.replayStrict
-                ? StrictReplayReport
+              : T extends typeof WS_SCOPE.replayReport
+                ? ReplayReport
                 : unknown
 }
 

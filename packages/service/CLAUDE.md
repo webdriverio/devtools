@@ -52,8 +52,7 @@ Accepted residual: a navigation that has not committed when the anchor is read s
 
 Caps are eslint `warn`, not a CI gate.
 
-- `packages/service/src/index.ts` keeps test- and worker-level state and delegates per-session work to `SessionRecorder` (`session-recorder.ts`, 537 lines by eslint's max-lines, 37 over 500). The recorder composes `ActionFrames` (`action-frames.ts`), `command-rows.ts`, `session-start.ts` and `test-artifacts.ts`.
-- `packages/service/src/session.ts` is over the cap (702 lines by eslint's max-lines, 202 over 500).
+- `packages/service/src/index.ts` keeps test- and worker-level state and delegates per-session work to `SessionRecorder` (`session-recorder.ts`, 534 lines by eslint's max-lines, 34 over 500). The recorder composes `ActionFrames` (`action-frames.ts`), `command-rows.ts`, `session-start.ts` and `test-artifacts.ts`. The command-hook family (`beforeCommand`/`afterCommand`) is the next extraction: `index.ts` is 568 lines, and `afterCommand` is over the function cap.
 
 ## Test coverage gaps
 

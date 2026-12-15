@@ -17,7 +17,7 @@ import { DEFAULT_PORT } from './constants.js'
 import { testRunner } from './runner.js'
 import { baselineStore } from './baselineStore.js'
 import { replayOrder } from './baseline/replay-order.js'
-import { replayResponses } from './baseline/replay-responses.js'
+import { replayRequests, replayResponses } from './baseline/replay-responses.js'
 import { baselineSavedMessage } from './baseline/saved-message.js'
 import { preserveRequestOf } from './baseline/utils.js'
 import { createWorkerMessageHandler } from './worker-message-handler.js'
@@ -33,7 +33,6 @@ import {
   NOTHING_TO_REPLAY,
   NOTHING_TO_REPLAY_STATUS,
   replaysPageLoads,
-  replaysStrict,
   buildElementScripts,
   buildPageScripts,
   isTestRunnerId,
@@ -174,16 +173,14 @@ function replayRefusal(
 }
 
 async function handleTestRun(
-  request: RunnerRequestBody,
+  body: RunnerRequestBody,
   host: string,
   port: number,
   reply: FastifyReply
 ): Promise<FastifyReply> {
-  if (!request?.uid || !request.entryType) {
+  if (!body?.uid || !body.entryType) {
     return reply.code(400).send({ error: 'Invalid run payload' })
   }
-  // Settled here, once: everything after reads `replayStrict` as "a strict replay".
-  const body = { ...request, replayStrict: replaysStrict(request) }
   const refusal = replayRefusal(body.replayFrom)
   if (refusal) {
     return reply.code(refusal.code).send({ error: refusal.error })
@@ -216,7 +213,7 @@ async function handleTestRun(
     }
   }
   // Tracked before the run starts, so a rerun that ends quickly still records its outcome.
-  baselineStore.trackRerun(body.uid, rerunKind(body), body.replayStrict)
+  baselineStore.trackRerun(body.uid, rerunKind(body))
   try {
     await testRunner.run({ ...body, devtoolsHost: host, devtoolsPort: port })
     markRerunKind(body)
@@ -287,11 +284,7 @@ function markRerunKind(body: RunnerRequestBody): void {
   if (replayed === undefined) {
     return
   }
-  const marked = baselineStore.setNetworkReplayed(
-    body.uid,
-    replayed,
-    body.replayStrict
-  )
+  const marked = baselineStore.setNetworkReplayed(body.uid, replayed)
   if (marked) {
     broadcastBaselineSaved(marked)
   }
@@ -365,6 +358,7 @@ function registerBaselineRoutes(s: FastifyInstance): void {
       const body: BaselineResponsesResponse = {
         testUid: attempt.testUid,
         responses: replayResponses(attempt),
+        requests: replayRequests(attempt),
         ...(order ? { order } : {})
       }
       return reply.send(body)

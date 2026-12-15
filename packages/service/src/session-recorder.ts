@@ -12,9 +12,7 @@ import {
 import {
   observesPage,
   startsBackend,
-  type StrictReplayReport,
-  type TestMetadataMap,
-  WS_SCOPE
+  type TestMetadataMap
 } from '@wdio/devtools-shared'
 import type { Capabilities } from '@wdio/types'
 import type { WebDriverCommands } from '@wdio/protocols'
@@ -28,7 +26,7 @@ import { isServiceProbe } from './action-snapshot.js'
 import { chrome150InputRegressionWarning, getBrowserObject } from './utils.js'
 import { ScreencastLifecycle } from './screencast-lifecycle.js'
 import {
-  restartPageBodies,
+  restartBidiCapture,
   subscribeResponseStarted
 } from './bidi-listeners.js'
 import type { ServiceOptions, TraceType } from './types.js'
@@ -49,7 +47,7 @@ import {
   runAsServiceWork,
   waitConditionId
 } from './command-stack.js'
-import { OrderedReplayHooks, prepareOrderedSession } from './ordered-replay.js'
+import { OrderedReplayHooks, prepareReplaySession } from './ordered-replay.js'
 import {
   armReplay,
   attachBidi,
@@ -102,10 +100,6 @@ export class SessionRecorder {
   #screencast: ScreencastLifecycle
   #slices: TraceSliceTracker
   #orderedReplay = new OrderedReplayHooks()
-  /** A strict replay's reports (its checks ran; where it left the recording), sent to the dashboard for Compare. Reads
-   *  the capturer when called: a reloaded session replaces it. */
-  #reportStrict = (report: StrictReplayReport) =>
-    this.#sessionCapturer.sendUpstream(WS_SCOPE.replayStrict, report)
   /** Which commands are rows: top-level user commands, and the commands an open wait issued. */
   #commandStack = new CommandStack()
   #hooksInFlight = new HooksInFlight()
@@ -254,11 +248,7 @@ export class SessionRecorder {
      */
     if (!isAppiumSession(browser) && observesPage(this.#options.mode)) {
       try {
-        await injectScriptSync(
-          browser,
-          this.#sessionCapturer,
-          this.#reportStrict
-        )
+        await injectScriptSync(browser, this.#sessionCapturer)
       } catch (err) {
         log.error(
           `Failed to inject script at session start: ${errorMessage(err)}`
@@ -308,8 +298,16 @@ export class SessionRecorder {
     this.#slices.recordBoundary(specFile, uid)
   }
 
-  endTest() {
-    this.#orderedReplay.endTest()
+  endTest(): Promise<void> {
+    return this.#orderedReplay.endTest(this.#sessionCapturer, () =>
+      this.#drainPage()
+    )
+  }
+
+  #drainPage(): Promise<void> {
+    return this.#browser
+      ? this.#sessionCapturer.captureTrace(this.#browser)
+      : Promise.resolve()
   }
 
   recordPlainMatcher(cmd: CapturedAssert) {
@@ -630,16 +628,14 @@ export class SessionRecorder {
     this.#frames.forgetFinalFrame()
     if (this.#browser && observesPage(this.#options.mode)) {
       const browser = this.#browser
-      await runAsServiceWork(() =>
-        prepareOrderedSession(browser, this.#reportStrict)
-      )
+      await runAsServiceWork(() => prepareReplaySession(browser))
     }
     await this.#ensureInjected('reloadSession')
     if (this.#browser?.isBidi && observesPage(this.#options.mode)) {
       await subscribeResponseStarted(this.#browser)
     }
     await this.#nativeNetwork?.start(this.#browser)
-    await restartPageBodies(this.#browser)
+    await restartBidiCapture(this.#browser)
     if (this.#browser) {
       await armReplay(this.#browser, this.#sessionCapturer)
     }

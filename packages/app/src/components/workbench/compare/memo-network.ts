@@ -20,24 +20,27 @@ export function memoizedCompareNetwork() {
         baseline: CompareRun
         latest: CompareRun
         failureValue: string | undefined
+        dataReplay: boolean
         result: NetworkComparison[]
       }
     | undefined
   return (
     baseline: CompareRun,
     latest: CompareRun,
-    failureValue?: string
+    failureValue?: string,
+    dataReplay = false
   ): NetworkComparison[] => {
     if (
       last &&
       last.failureValue === failureValue &&
+      last.dataReplay === dataReplay &&
       sameRun(last.baseline, baseline) &&
       sameRun(last.latest, latest)
     ) {
       return last.result
     }
-    const result = compareNetwork(baseline, latest, failureValue)
-    last = { baseline, latest, failureValue, result }
+    const result = compareNetwork(baseline, latest, failureValue, dataReplay)
+    last = { baseline, latest, failureValue, dataReplay, result }
     return result
   }
 }

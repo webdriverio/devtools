@@ -7,8 +7,7 @@ import {
 import {
   observesPage,
   replaysPageLoads,
-  startsBackend,
-  type StrictReplayReport
+  startsBackend
 } from '@wdio/devtools-shared'
 import { SevereServiceError } from 'webdriverio'
 import type { Capabilities } from '@wdio/types'
@@ -19,7 +18,7 @@ import type { SessionCapturerOptions } from '@wdio/devtools-core'
 import { attachBidiListeners } from './bidi-listeners.js'
 import { wdioInterceptTransport } from './network-replay.js'
 import { runAsServiceWork } from './command-stack.js'
-import { prepareOrderedSession } from './ordered-replay.js'
+import { prepareReplaySession } from './ordered-replay.js'
 import { getBrowserObject } from './utils.js'
 import { dashboardAddress } from './dashboard-address.js'
 import { resolveSessionMetadata } from './session-metadata.js'
@@ -116,8 +115,7 @@ export async function armReplay(
  */
 export async function injectScriptSync(
   browser: WebdriverIO.Browser,
-  capturer: SessionCapturer,
-  reportStrict: (report: StrictReplayReport) => void
+  capturer: SessionCapturer
 ) {
   if (!browser.isBidi) {
     throw new SevereServiceError(
@@ -126,7 +124,7 @@ export async function injectScriptSync(
   }
 
   // Ahead of the collector's preload, whose recorder reads the replay's switch at document start.
-  await runAsServiceWork(() => prepareOrderedSession(browser, reportStrict))
+  await runAsServiceWork(() => prepareReplaySession(browser))
   await capturer.injectScript(getBrowserObject(browser))
   log.info('✓ Devtools preload script active')
 }

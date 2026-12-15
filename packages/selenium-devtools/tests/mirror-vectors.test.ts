@@ -16,6 +16,7 @@ import type {
 } from '@wdio/devtools-shared'
 import {
   baselineResponsesPath,
+  requestDestination,
   replaysPageLoads,
   captureMaskPrelude,
   createSecretRedactor,
@@ -36,7 +37,17 @@ import {
   RUNNER_ENV,
   skipsCapture,
   typedText,
-  type CaptureMaskOptions
+  isOrderReplayResult,
+  isPageSeq,
+  orderRecordingPrelude,
+  orderReplayPreload,
+  replaysInOrder,
+  replayGuardOf,
+  replayGuardPreload,
+  replayPathKey,
+  type CaptureMaskOptions,
+  type OrderReplayStep,
+  type ReplayOrder
 } from '@wdio/devtools-shared'
 import {
   applyPerformanceData,
@@ -51,9 +62,11 @@ import {
   forgetStartedResponse,
   handleBidiResponseStarted,
   addInterceptParams,
+  interceptParams,
   blockedRequestOf,
   provideResponseParams,
   ReplayResponder,
+  BlockedRequests,
   bytesText,
   NetworkTwinLinker,
   networkRowId,
@@ -61,6 +74,9 @@ import {
   resolveRunId,
   SessionCapturerBase,
   summarizeCaptureTiming,
+  OrderedReplay,
+  configureOrderRecording,
+  withOrderRecording,
   type BidiHandlerSinks,
   type CapturedPerformancePayload,
   type CaptureTimingSummary,
@@ -145,7 +161,13 @@ const RUNNERS = [
   'pageLoadNavigation',
   'networkRowId',
   'failedAfterResponse',
-  'drainRounds'
+  'drainRounds',
+  'orderScripts',
+  'orderPlaces',
+  'orderedReplayRelease',
+  'replayGuard',
+  'replayBlocked',
+  'requestDestination'
 ]
 
 it('runs every section the vectors file declares', () => {
@@ -707,6 +729,19 @@ describe('resourceUrlKey', () => {
   }
 })
 
+describe('requestDestination', () => {
+  for (const c of section<
+    Named & {
+      request: { destination?: unknown; initiatorType?: unknown }
+      expect: string | null
+    }
+  >('requestDestination').cases) {
+    it(c.name, () => {
+      expect(requestDestination(c.request) ?? null).toBe(c.expect)
+    })
+  }
+})
+
 describe('replaysPageLoads', () => {
   for (const c of section<Named & { capabilities: unknown; expect: boolean }>(
     'replaysPageLoads'
@@ -728,18 +763,58 @@ describe('networkTwin', () => {
   }
 })
 
+describe('replayBlocked', () => {
+  for (const c of section<
+    Named & {
+      steps: [string, unknown?][]
+      expect: unknown[]
+      all: string[]
+    }
+  >('replayBlocked').cases) {
+    it(c.name, () => {
+      const blocked = new BlockedRequests()
+      const taken: unknown[] = []
+      for (const [step, value] of c.steps) {
+        if (step === 'note') {
+          blocked.note(value)
+        } else {
+          taken.push(blocked.take())
+        }
+      }
+      expect(taken).toEqual(c.expect)
+      expect(blocked.all).toEqual(c.all)
+    })
+  }
+})
+
+describe('replayGuard', () => {
+  type Case = Named & { fn: string; input: unknown; expect: unknown }
+  for (const c of section<Case>('replayGuard').cases) {
+    it(c.name, () => {
+      const got =
+        c.fn === 'replayPathKey'
+          ? replayPathKey(...(c.input as [string, string]))
+          : c.fn === 'replayGuardOf'
+            ? replayGuardOf(c.input as Parameters<typeof replayGuardOf>[0])
+            : replayGuardPreload(c.input as { paths: string[] })
+      expect(got).toEqual(c.expect)
+    })
+  }
+})
+
 describe('replayUrls', () => {
   for (const c of section<
     Named & {
       pageLoads: boolean
       responses: ConstructorParameters<typeof ReplayResponder>[0]
+      requests?: ConstructorParameters<typeof ReplayResponder>[1]
       expect: string[]
     }
   >('replayUrls').cases) {
     it(c.name, () => {
-      expect(new ReplayResponder(c.responses).urls(c.pageLoads)).toEqual(
-        c.expect
-      )
+      expect(
+        new ReplayResponder(c.responses, c.requests).urls(c.pageLoads)
+      ).toEqual(c.expect)
     })
   }
 })
@@ -749,20 +824,34 @@ describe('replayAnswers', () => {
   for (const c of section<
     Named & {
       responses: ConstructorParameters<typeof ReplayResponder>[0]
+      requests?: ConstructorParameters<typeof ReplayResponder>[1]
       steps: Step[]
       expect: (string | null)[]
+      counts?: { served: number; unserved: string[] }
     }
   >('replayAnswers').cases) {
     it(c.name, () => {
-      const responder = new ReplayResponder(c.responses)
+      const responder = new ReplayResponder(c.responses, c.requests)
       const served = c.steps.flatMap((step) => {
         if (step[0] === 'start') {
           responder.startTest()
           return []
         }
-        return [responder.answer(step[1], step[2])?.body ?? null]
+        const match = responder.match(step[1], step[2])
+        return [
+          match.kind === 'unrecorded'
+            ? 'blocked'
+            : match.kind === 'recorded'
+              ? match.unanswered
+                ? 'open'
+                : (match.response?.body ?? null)
+              : null
+        ]
       })
       expect(served).toEqual(c.expect)
+      if (c.counts) {
+        expect(responder.takeCounts()).toEqual(c.counts)
+      }
     })
   }
 })
@@ -773,6 +862,23 @@ describe('replayBidiParams', () => {
     switch (c.fn) {
       case 'addInterceptParams':
         return addInterceptParams(c.input as string[])
+      case 'interceptParams': {
+        const { responses, requests, urls, pageLoads } = c.input as {
+          responses: ConstructorParameters<typeof ReplayResponder>[0]
+          requests?: ConstructorParameters<typeof ReplayResponder>[1]
+          urls: string[]
+          pageLoads: boolean
+        }
+        return interceptParams(
+          new ReplayResponder(responses, requests),
+          urls,
+          pageLoads
+        )
+      }
+      case 'addInterceptParamsByPath': {
+        const { urls, whole } = c.input as { urls: string[]; whole: string[] }
+        return addInterceptParams(urls, (url) => whole.includes(url))
+      }
       case 'provideResponseParams': {
         const { request, response } = c.input as {
           request: string
@@ -945,6 +1051,115 @@ describe('captureGate', () => {
         async () => null
       )
       expect(queued !== undefined).toBe(c.expect.capture)
+    })
+  }
+})
+
+describe('orderScripts', () => {
+  const fns: Record<string, () => string> = {
+    orderRecordingPrelude,
+    orderReplayPreload
+  }
+  for (const c of section<
+    Named & { fn: string; recording?: boolean; input?: string; expect: string }
+  >('orderScripts').cases) {
+    it(c.name, () => {
+      if (c.fn === 'withOrderRecording') {
+        configureOrderRecording(c.recording)
+        try {
+          expect(withOrderRecording(c.input ?? '')).toBe(c.expect)
+        } finally {
+          configureOrderRecording(false)
+        }
+        return
+      }
+      expect(fns[c.fn]()).toBe(c.expect)
+    })
+  }
+})
+
+describe('orderPlaces', () => {
+  for (const c of section<
+    Named & { fn: string; input: never; expect: boolean }
+  >('orderPlaces').cases) {
+    it(c.name, () => {
+      const checks: Record<string, (input: never) => boolean> = {
+        isPageSeq,
+        isOrderReplayResult,
+        replaysInOrder
+      }
+      expect(checks[c.fn](c.input)).toBe(c.expect)
+    })
+  }
+})
+
+describe('orderedReplayRelease', () => {
+  type Call = ['command', string] | ['waiting']
+  for (const c of section<
+    Named & {
+      order: ReplayOrder
+      held: [string, string][]
+      refusedPage?: boolean
+      notYetHeld?: number[]
+      placed?: boolean
+      calls: Call[]
+      expect: string[][]
+      report?: ReturnType<OrderedReplay['takeReport']>
+    }
+  >('orderedReplayRelease').cases) {
+    it(c.name, async () => {
+      const seen: string[] = []
+      const ordered = new OrderedReplay(c.order, () => {})
+      // A timer the page does not hold yet: its first `fire` reports it unseen.
+      const notYetHeld = new Set(c.notYetHeld)
+      await ordered.armPage({
+        async step(step: OrderReplayStep) {
+          const doc = step.event?.doc ?? 0
+          if (step.step === 'expect') {
+            return { seen: false, settled: true, doc }
+          }
+          const seq = step.event?.seq ?? -1
+          const unseen = step.step === 'fire' && notYetHeld.delete(seq)
+          seen.push(`${step.step} ${seq}${unseen ? ' not held yet' : ''}`)
+          return { seen: !unseen, settled: true, doc }
+        },
+        addPreloadScript: async () => 'preload',
+        removePreloadScript: async () => undefined
+      })
+      if (c.refusedPage) {
+        await ordered.armPage({
+          async step(step: OrderReplayStep) {
+            seen.push(`refused ${step.step}`)
+            return undefined
+          },
+          addPreloadScript: async () => {
+            throw new Error('no BiDi')
+          },
+          removePreloadScript: async () => undefined
+        })
+      }
+      for (const [method, url] of c.held) {
+        ordered.hold({
+          method,
+          url,
+          answer: async () => void seen.push(`answer ${url}`),
+          fail: async () => void seen.push(`fail ${url}`)
+        })
+      }
+      const released: string[][] = []
+      for (const call of c.calls) {
+        await (call[0] === 'command'
+          ? ordered.beforeCommand(
+              call[1],
+              c.placed ? async () => void seen.push('placed') : undefined
+            )
+          : ordered.whileWaiting())
+        released.push(seen.splice(0))
+      }
+      expect(released).toEqual(c.expect)
+      if (c.report) {
+        expect(ordered.takeReport()).toEqual(c.report)
+      }
     })
   }
 })

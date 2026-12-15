@@ -132,10 +132,7 @@ function renderMarkers(
         class="marker command"
         title="${
           d === 'answerOrder' && comparison.answerOrder
-            ? answerOrderTitle(
-                comparison.answerOrder,
-                comparison.latest?.request.replayed === true
-              )
+            ? answerOrderTitle(comparison.answerOrder)
             : NETWORK_DIFFERENCE_TITLE[d]
         }"
         >${NETWORK_DIFFERENCE_LABEL[d]}</span

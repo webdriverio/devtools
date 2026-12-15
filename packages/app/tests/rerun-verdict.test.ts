@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { RerunOutcome } from '@wdio/devtools-shared'
+import type { ReplayReport, RerunOutcome } from '@wdio/devtools-shared'
 
 import { rerunVerdict } from '../src/components/workbench/compare/rerun-verdict.js'
 
@@ -120,38 +120,136 @@ describe('rerunVerdict after a replay in the recorded order', () => {
   })
 })
 
-describe('rerunVerdict after a strict replay', () => {
-  const divergence = {
-    check: 'dom' as const,
-    message: 'The page after answer GET /user differs from the recording'
-  }
+describe("rerunVerdict after a replay's report", () => {
+  const ordered = { released: 4, skipped: [], unreached: [], checked: true }
+  const followed = { served: 2, unserved: [], ordered }
 
-  it('says where the replay left the recording in place of a reading, for any baseline', () => {
-    const outcomes = {
-      replayed: { ...failed, strict: true, divergence },
-      live: passed
-    }
-    for (const state of ['failed', 'passed'] as const) {
-      expect(rerunVerdict(outcomes, state, true)).toBe(
-        `Left the recording when replayed strictly: ${divergence.message}. Its pass or fail is not a reading of this baseline.`
-      )
-    }
-  })
-
-  it('says a strict replay followed the recording beside its reading', () => {
+  it('leads with the replay following the recording, then reads the reruns', () => {
     expect(
       rerunVerdict(
-        { replayed: { ...failed, strict: true }, live: passed },
+        { replayed: { ...failed, report: followed }, live: passed },
         'failed',
         true
       )
-    ).toMatch(
-      /caused it\. The strict replay followed the recording at every check\.$/
+    ).toBe(
+      'Replay followed the recording: 4 recorded events released in order, the page matched at every check. Failed when replayed in order, passed live: the recorded data, or the order its page saw it in, caused it.'
     )
     expect(
-      rerunVerdict({ replayed: { ...failed, strict: true } }, 'failed', true)
+      rerunVerdict(
+        {
+          replayed: {
+            ...failed,
+            report: {
+              served: 1,
+              unserved: [],
+              ordered: {
+                released: 1,
+                skipped: [],
+                unreached: [],
+                checked: false
+              }
+            }
+          }
+        },
+        'failed',
+        true
+      )
     ).toBe(
-      'Failed when replayed. The strict replay followed the recording at every check. Rerun live to see whether the recorded data or its order caused it.'
+      'Replay followed the recording: 1 recorded event released in order. Failed when replayed. Rerun live to see whether the recorded data or its order caused it.'
     )
+  })
+
+  it('counts the responses a replay without a recorded order served, and says it for a passed baseline too', () => {
+    expect(
+      rerunVerdict(
+        { replayed: { ...passed, report: { served: 3, unserved: [] } } },
+        'passed'
+      )
+    ).toBe('Replay followed the recording: 3 recorded responses served.')
+  })
+
+  it('still reads a replay that blocked requests the recording does not have as following it, and says what it blocked', () => {
+    expect(
+      rerunVerdict(
+        {
+          replayed: {
+            ...failed,
+            report: {
+              ...followed,
+              blocked: ['GET http://127.0.0.1:4570/extra']
+            }
+          },
+          live: passed
+        },
+        'failed',
+        true
+      )
+    ).toBe(
+      'Replay followed the recording: 4 recorded events released in order, the page matched at every check. 1 request the recording does not have was blocked (first: GET http://127.0.0.1:4570/extra). Failed when replayed in order, passed live: the recorded data, or the order its page saw it in, caused it.'
+    )
+    expect(
+      rerunVerdict(
+        {
+          replayed: {
+            ...passed,
+            report: {
+              served: 3,
+              unserved: [],
+              blocked: ['GET https://a.test/x', 'POST https://a.test/y']
+            }
+          }
+        },
+        'passed'
+      )
+    ).toBe(
+      'Replay followed the recording: 3 recorded responses served. 2 requests the recording does not have were blocked (first: GET https://a.test/x).'
+    )
+  })
+
+  it('says where a replay left the recording in place of a reading, for any baseline', () => {
+    const divergence = {
+      check: 'dom' as const,
+      message: 'The page after answer GET /user differs from the recording'
+    }
+    const cases: [ReplayReport, string][] = [
+      [
+        { ...followed, ordered: { ...ordered, divergence } },
+        `Replay left the recording: ${divergence.message}. Its pass or fail is not a reading of this baseline.`
+      ],
+      [
+        {
+          ...followed,
+          ordered: { ...ordered, skipped: ['timer 0', 'answer GET /user'] }
+        },
+        'Replay left the recording: it could not release 2 recorded events (first: timer 0). Its pass or fail is not a reading of this baseline.'
+      ],
+      [
+        { ...followed, ordered: { ...ordered, unreached: ['getText'] } },
+        'Replay left the recording: the test ended before 1 recorded command (first: getText). Its pass or fail is not a reading of this baseline.'
+      ],
+      [
+        { served: 1, unserved: ['GET /user'] },
+        'Replay left the recording: 1 call to recorded URLs reached the server (first: GET /user). Its pass or fail is not a reading of this baseline.'
+      ],
+      [
+        {
+          served: 0,
+          unserved: [],
+          notIntercepted: 'the browser session offers no WebDriver BiDi'
+        },
+        'Replay left the recording: its requests were not intercepted, so they reached the server (the browser session offers no WebDriver BiDi). Its pass or fail is not a reading of this baseline.'
+      ]
+    ]
+    for (const [report, expected] of cases) {
+      for (const state of ['failed', 'passed'] as const) {
+        expect(
+          rerunVerdict(
+            { replayed: { ...failed, report }, live: passed },
+            state,
+            true
+          )
+        ).toBe(expected)
+      }
+    }
   })
 })

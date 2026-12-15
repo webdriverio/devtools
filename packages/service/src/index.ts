@@ -18,10 +18,11 @@ import {
 } from './assert-capture.js'
 import {
   cucumberScenarioUid,
+  hookTestUid,
   isFailedResult,
   recordRetriedAttempt,
   stampTestState,
-  testMetadataUid,
+  type HookTest,
   type TestOutcomeResult
 } from './test-metadata.js'
 import {
@@ -317,7 +318,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
   }
 
   /** Mocha/Jasmine hook: the beforeScenario equivalent for file-based specs. */
-  beforeTest(test?: { file?: string; title?: string; fullTitle?: string }) {
+  beforeTest(test?: HookTest, context?: unknown) {
     this.resetStack()
     this.#captureSpecExpect()
     this.#currentTestStartWallTime = Date.now()
@@ -325,13 +326,9 @@ export default class DevToolsHookService implements Services.ServiceInstance {
       recorder.beginTest()
     }
 
-    // Track test identity for command tagging. Generate a stable UID
-    // from file + title so commands can be partitioned across reruns.
-    // WDIO's Test type always provides `fullTitle`; `title` is a
-    // fallback for non-WDIO frameworks. Derived before the boundary so
-    // `test` granularity keys the slice on the metadata-map uid.
+    // Derived before the boundary so `test` granularity keys the slice on the metadata-map uid.
     const testTitle = test?.fullTitle || test?.title
-    const uid = testTitle ? testMetadataUid(test?.file, testTitle) : undefined
+    const uid = hookTestUid(test, context)
 
     this.#recordBoundary(test?.file, uid)
 
@@ -423,9 +420,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
   ) {
     // Read before the hook settle below, which is the service's teardown, not the scenario's.
     const endTime = Date.now()
-    for (const recorder of this.#recorders.values()) {
-      recorder.endTest()
-    }
+    await this.#each((recorder) => recorder.endTest())
     await this.#each((recorder) =>
       recorder.closeOpenRows(result?.error, endTime)
     )
@@ -445,20 +440,17 @@ export default class DevToolsHookService implements Services.ServiceInstance {
   }
 
   async afterTest(
-    test?: { file?: string; title?: string; fullTitle?: string },
-    _context?: unknown,
+    test?: HookTest,
+    context?: unknown,
     result?: TestOutcomeResult
   ) {
     const endTime = Date.now()
-    for (const recorder of this.#recorders.values()) {
-      recorder.endTest()
-    }
+    await this.#each((recorder) => recorder.endTest())
     await this.#each(async (recorder) => {
       await recorder.closeOpenRows(result?.error, endTime)
       await recorder.handleOutcome(result?.error)
     })
-    const testTitle = test?.fullTitle || test?.title
-    const uid = testTitle ? testMetadataUid(test?.file, testTitle) : undefined
+    const uid = hookTestUid(test, context)
     if (uid) {
       this.#stampOutcome(uid, result, endTime)
     }

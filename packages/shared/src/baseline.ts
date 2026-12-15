@@ -1,4 +1,5 @@
 import type { ReplayOrder } from './order-events.js'
+import type { RecordedRequest } from './replay-guard.js'
 import type { PreservedAttempt } from './types.js'
 
 export const BASELINE_API = {
@@ -114,6 +115,9 @@ export interface BaselineResponsesResponse {
   responses: ReplayResponse[]
   /** With `recordOrder`: the order the rerun releases answers, timers and inputs in. Absent when the run recorded none. */
   order?: ReplayOrder
+  /** Every request the preserved run made, served or not, in start order: a replay blocks a fetch or XHR it lacks.
+   *  Absent from a backend that predates it; the responses then stand for it. */
+  requests?: RecordedRequest[]
 }
 
 /** 4xx response shape from any baseline endpoint. */

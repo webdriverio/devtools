@@ -6,7 +6,7 @@ const changesPage = (record: MutationRecord) =>
   record.attributeName !== REF_ATTR
 
 /**
- * What a strict replay compares at each recorded event: what the page looks like (a hash of its DOM, taken again only
+ * What a replay compares at each recorded event: what the page looks like (a hash of its DOM, taken again only
  * once the DOM has changed) and what the page did since the event before (requests made, timers and frames asked for
  * or cleared). Kept while `recordOrder` is on, in a recorded run and in its replay alike, so both are measured the same
  * way at the same points.

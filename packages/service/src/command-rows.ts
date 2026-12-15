@@ -1,4 +1,4 @@
-import { orderedReplay, recordsOrder } from '@wdio/devtools-core'
+import { marksCommand, orderedReplay, recordsOrder } from '@wdio/devtools-core'
 import { isWaitCommand, startsBackend } from '@wdio/devtools-shared'
 
 import type { SessionCapturer } from './session.js'
@@ -11,7 +11,7 @@ import {
 } from './command-stack.js'
 import { PAGE_TRANSITION_COMMANDS } from './constants.js'
 import { inPageProbesDeadlock } from './mobile.js'
-import { marksCommand, readOrderMark } from './order-mark.js'
+import { readOrderMark } from './order-mark.js'
 import type { OrderedReplayHooks } from './ordered-replay.js'
 import type { ServiceOptions } from './types.js'
 
@@ -105,9 +105,9 @@ export function placeInOrder(
     if (marking && topFrame) {
       topFrame.pageSeq = await readOrderMark(browser)
     }
-    // What an ordered replay released is its own wait, not the command's: the command starts after it, as in the
-    // recorded run, so its row's time and the answers it follows match that run's.
-    if (releasing && topFrame) {
+    // The command starts once its place is taken: after what an ordered replay released, and after the mark read when
+    // recording, so an answer that came in before the mark ends before the row in both runs.
+    if (topFrame) {
       topFrame.startTimestamp = Date.now()
       const rowId = rows.stack.openRowOf(topFrame)
       if (rowId !== undefined) {

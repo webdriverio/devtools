@@ -37,7 +37,8 @@
     ],
     "failedInTransport": [
       "https://298279967.log.optimizely.com/event?a=298279967&d=298279967&y=false&n=https%3A%2F%2Fthe-internet.herokuapp.com%2Fslow&u=oeu1796893410538r0.42869925902634687&wxhr=true&t=1796893410539&f=298349752,318188263"
-    ]
+    ],
+    "failedByStatus": []
   },
   "mutations": {
     "count": 1,

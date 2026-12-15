@@ -69,7 +69,7 @@ Mount a component with explicit inputs, assert its shadow DOM.
 `@vitest/browser` was an unused devDependency defaulting to a Playwright
 provider; removed in Phase 0 to keep one browser stack.
 
-### Three config facts worth knowing
+### Four config facts worth knowing
 
 - `packages/app/wdio.conf.ts` hands the runner the app's **own** `vite.config.ts`
   (the `viteConfig` option takes an inline config). The components import
@@ -94,6 +94,12 @@ provider; removed in Phase 0 to keep one browser stack.
   (including `expect-webdriverio`), so no second copy is pre-bundled. A
   separately declared `expect` once let a newer `jest-message-util`, which reads
   `__dirname` at load, into the browser and failed every spec.
+- The runner's test page links its favicon to `https://webdriver.io`, and the
+  runner fails a spec on any resource the page cannot load, so a reset
+  connection to that site failed whichever spec was running (#695).
+  `component-test-favicon.ts` is a Vite plugin, added in `wdio.conf.ts`, that
+  replaces every icon link on the page with an inline PNG, so a spec makes no
+  request outside the runner's own server.
 
 ---
 
@@ -147,6 +153,7 @@ levels so the tree stays navigable.
 ```
 packages/app/
 ├─ wdio.conf.ts                      component-test runner config
+├─ component-test-favicon.ts        inlines the test page's icon (no external request)
 └─ test-ui/
    ├─ tsconfig.json                  mocha + expect globals for specs only
    ├─ support/

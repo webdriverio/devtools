@@ -341,8 +341,12 @@ describe('collapseDuplicateRows and replayed requests', () => {
 })
 
 describe('compareNetwork: the order fetch and XHR answers arrived in', () => {
-  const api = (path: string, start: number, duration: number) =>
-    driverRow(`http://127.0.0.1:4570${path}`, start, duration)
+  const api = (
+    path: string,
+    start: number,
+    duration: number,
+    extra: Partial<NetworkRequest> = {}
+  ) => driverRow(`http://127.0.0.1:4570${path}`, start, duration, extra)
   const run = (...requests: NetworkRequest[]) => ({
     commands: COMMANDS,
     requests
@@ -385,6 +389,43 @@ describe('compareNetwork: the order fetch and XHR answers arrived in', () => {
     expect(byKey.get('GET /settings')?.answerRank).toEqual({
       baseline: 2,
       latest: 2
+    })
+  })
+
+  it('flags neither order nor answer order on rows a data-only replay answered, and ranks only live rows', () => {
+    // The randomuser demo: live, /api answered last and after the click; replayed, /api and /rum at once.
+    const baseline = run(
+      api('/rum', 10, 20),
+      api('/socket', 11, 40),
+      api('/api/', 12, 400, { responseBody: '{"password":"joke"}' })
+    )
+    const replay = run(
+      api('/api/', 12, 5, {
+        replayed: true,
+        responseBody: '{"password":"1016"}'
+      }),
+      api('/rum', 10, 8, { replayed: true }),
+      api('/socket', 11, 40)
+    )
+    const live = new Map(
+      compareNetwork(baseline, replay).map((row) => [row.key, row])
+    )
+    expect(live.get('GET /api/')?.differences).toEqual(
+      expect.arrayContaining(['order', 'body', 'answerOrder'])
+    )
+
+    const rows = new Map(
+      compareNetwork(baseline, replay, undefined, true).map((row) => [
+        row.key,
+        row
+      ])
+    )
+    expect(rows.get('GET /api/')?.differences).toEqual(['body'])
+    expect(rows.get('GET /api/')?.answerRank).toBeUndefined()
+    expect(rows.get('GET /rum')?.differences).toEqual([])
+    expect(rows.get('GET /socket')).toMatchObject({
+      differences: [],
+      answerRank: { baseline: 1, latest: 1 }
     })
   })
 

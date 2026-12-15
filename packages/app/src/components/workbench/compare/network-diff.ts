@@ -188,7 +188,9 @@ function origins(
 export function compareNetwork(
   baseline: CompareRun,
   latest: CompareRun,
-  failureValue?: string
+  failureValue?: string,
+  /** The latest run replayed recorded responses without their order: they were answered as soon as asked. */
+  dataReplay = false
 ): NetworkComparison[] {
   const a = byOccurrence(baseline)
   const b = byOccurrence(latest)
@@ -208,11 +210,24 @@ export function compareNetwork(
       })
     }
   }
+  // A data-only replay answers a recorded request at once, so its timing and rank say nothing: only live rows rank.
+  const answeredLive = dataReplay
+    ? out.filter((comparison) => !comparison.latest?.request.replayed)
+    : out
+  if (dataReplay) {
+    for (const comparison of out) {
+      if (comparison.latest?.request.replayed) {
+        comparison.differences = comparison.differences.filter(
+          (difference) => difference !== 'order'
+        )
+      }
+    }
+  }
   // Every rank is shown, so a replay that kept the failed run's order still says what that order was.
-  for (const [comparison, rank] of answerRanks(out)) {
+  for (const [comparison, rank] of answerRanks(answeredLive)) {
     comparison.answerRank = rank
   }
-  for (const [comparison, changes] of answerOrderChanges(out)) {
+  for (const [comparison, changes] of answerOrderChanges(answeredLive)) {
     comparison.differences.push('answerOrder')
     comparison.answerOrder = changes
   }

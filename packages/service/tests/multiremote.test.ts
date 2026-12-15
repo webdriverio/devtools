@@ -82,7 +82,7 @@ vi.mock('../src/reporter.js', () => ({
 vi.mock('../src/bidi-listeners.js', () => ({
   attachBidiListeners: vi.fn(),
   subscribeResponseStarted: vi.fn(),
-  restartPageBodies: vi.fn()
+  restartBidiCapture: vi.fn()
 }))
 vi.mock('../src/intercepted-network.js', () => ({
   InterceptedNetwork: vi.fn(function () {

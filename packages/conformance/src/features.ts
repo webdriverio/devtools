@@ -388,14 +388,30 @@ export const FEATURES = [
     }
   },
   {
+    id: 'replay-blocks-unrecorded',
+    name: 'Replay keeps fetch and XHR requests the recording does not have from the server',
+    tables: ['readme-dashboard', 'cross-framework'],
+    cells: {
+      // The intercept's matching and failing (core, Selenium's transport included) serve every JS adapter alike.
+      'devtools-service': covered('packages/core/tests/network-replay.test.ts'),
+      'selenium-devtools': covered(
+        'packages/core/tests/network-replay.test.ts'
+      ),
+      'nightwatch-devtools': covered(
+        'packages/core/tests/network-replay.test.ts'
+      ),
+      'selenium-devtools-py': covered(`${PYTHON}test_network_replay.py`)
+    }
+  },
+  {
     id: 'record-order',
     name: 'Record the order of page events and test commands (`recordOrder`)',
     tables: ['readme-dashboard', 'cross-framework'],
     cells: {
       'devtools-service': covered(`${WDIO}order-mark.test.ts`),
-      'selenium-devtools': partial(REASONS.ORDER_EVENTS_ONLY, 'events only'),
-      'nightwatch-devtools': partial(REASONS.ORDER_EVENTS_ONLY, 'events only'),
-      'selenium-devtools-py': unsupported(REASONS.PYTHON_NO_ORDER)
+      'selenium-devtools': covered(`${SELENIUM}order-mark.test.ts`),
+      'nightwatch-devtools': covered(`${NIGHTWATCH}order-mark.test.ts`),
+      'selenium-devtools-py': covered(`${PYTHON}test_order_recording.py`)
     }
   },
   {
@@ -404,9 +420,23 @@ export const FEATURES = [
     tables: ['readme-dashboard', 'cross-framework'],
     cells: {
       'devtools-service': covered(`${WDIO}ordered-replay.test.ts`),
-      'selenium-devtools': unsupported(REASONS.ORDER_REPLAY_NEEDS_PLACEMENT),
-      'nightwatch-devtools': unsupported(REASONS.ORDER_REPLAY_NEEDS_PLACEMENT),
-      'selenium-devtools-py': unsupported(REASONS.PYTHON_NO_ORDER)
+      'selenium-devtools': covered(`${SELENIUM}order-mark.test.ts`),
+      'nightwatch-devtools': covered(`${NIGHTWATCH}order-mark.test.ts`),
+      'selenium-devtools-py': covered(`${PYTHON}test_ordered_replay.py`)
+    }
+  },
+  {
+    id: 'replay-report',
+    name: 'Replay network says whether it followed the recording',
+    tables: ['readme-dashboard', 'cross-framework'],
+    cells: {
+      'devtools-service': covered(`${WDIO}index.test.ts`),
+      'selenium-devtools': byHand(REASONS.REPLAY_REPORT_SMOKE),
+      'nightwatch-devtools': byHand(REASONS.REPLAY_REPORT_SMOKE),
+      'selenium-devtools-py': partial(
+        REASONS.PYTHON_REPLAY_REPORT_NO_PAGES,
+        'no page checks'
+      )
     }
   },
   {

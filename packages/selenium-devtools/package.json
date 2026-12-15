@@ -1,6 +1,6 @@
 {
   "name": "@wdio/selenium-devtools",
-  "version": "2.3.0",
+  "version": "2.4.0",
   "engines": {
     "node": ">=22.23.4 <23 || >=24.22.1 <25 || >=26.12.1"
   },
@@ -36,6 +36,7 @@
     "prepublishOnly": "pnpm build",
     "example": "pnpm example:cucumber",
     "example:mocha": "mocha --require @wdio/selenium-devtools --timeout 60000 ../../examples/selenium-js/mocha/example.js",
+    "example:race": "mocha --require @wdio/selenium-devtools --timeout 60000 ../../examples/selenium-js/race/racy-page.js",
     "example:mobile": "mocha --require @wdio/selenium-devtools --timeout 180000 \"../../examples/selenium-js/mobile/${DEVTOOLS_MOBILE_PLATFORM:-android}/\"*.test.js",
     "example:mocha:allure": "mocha --require @wdio/selenium-devtools --reporter allure-mocha --reporter-options resultsDir=../../examples/selenium-js/mocha/allure-results --timeout 60000 ../../examples/selenium-js/mocha/example.js",
     "example:jest": "NODE_OPTIONS=--experimental-vm-modules jest --config ../../examples/selenium-js/jest/jest.config.json",

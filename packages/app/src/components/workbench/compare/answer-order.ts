@@ -154,22 +154,13 @@ export function ordinal(n: number): string {
   return `${n}${suffix}`
 }
 
-/** The marker's title: which requests it swapped places with, and how; a replayed rerun answers in the order the page asked. */
-export function answerOrderTitle(
-  flips: AnswerOrderFlips,
-  latestReplayed = false
-): string {
+/** The marker's title: which requests it swapped places with, and how. */
+export function answerOrderTitle(flips: AnswerOrderFlips): string {
   const named = flips.examples.map(({ other, firstInBaseline }) =>
     firstInBaseline
       ? `Answered before ${other} in the baseline, after it in the latest run`
       : `Answered after ${other} in the baseline, before it in the latest run`
   )
   const more = flips.total - named.length
-  const lines = more > 0 ? [...named, `and ${more} more`] : named
-  const replayed = latestReplayed
-    ? [
-        'The latest run was replayed: it was answered in the order the page asked'
-      ]
-    : []
-  return [...lines, ...replayed].join('; ')
+  return (more > 0 ? [...named, `and ${more} more`] : named).join('; ')
 }

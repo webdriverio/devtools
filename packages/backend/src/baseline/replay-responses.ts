@@ -3,8 +3,10 @@ import {
   schemeOf,
   type NetworkRequest,
   type PreservedAttempt,
+  type RecordedRequest,
   type ReplayResponse
 } from '@wdio/devtools-shared'
+import { headerValue } from '@wdio/devtools-trace/content-type'
 
 /** The body is served decoded and whole, and over no proxy, so these would describe a different payload. */
 const UNSERVABLE_HEADERS = new Set([
@@ -44,6 +46,33 @@ function servableHeaders(
   )
 }
 
+/** Whether a row loaded a page: one whose HTML was kept carries its navigation, and any carries its destination. */
+function loadsPage(row: DriverRow): boolean {
+  return (
+    row.navigation !== undefined ||
+    row.destination === 'document' ||
+    row.destination === 'iframe'
+  )
+}
+
+/** Statuses that carry no body, so a row recorded without one still has its whole response. */
+const NO_CONTENT_STATUSES = new Set([204, 205, 304])
+
+/** The body a replay serves: the kept one, or empty for a call's response that has no content. A page's own file
+ *  (a 304 script) is not served, so it is never intercepted: Chrome would stall a page load waiting on it. */
+function servedBody(row: DriverRow): string | undefined {
+  if (row.responseBody !== undefined) {
+    return row.responseBody
+  }
+  if (row.destination !== '') {
+    return undefined
+  }
+  const length = headerValue(row.responseHeaders, 'content-length')
+  return NO_CONTENT_STATUSES.has(row.status ?? 0) || length?.trim() === '0'
+    ? ''
+    : undefined
+}
+
 // The driver lists every request the browser made, so its rows number calls as an intercepting rerun does.
 function isDriverRow(row: NetworkRequest): row is DriverRow {
   return row.wallTime !== undefined
@@ -74,7 +103,8 @@ export function replayResponses(
     const key = `${row.method} ${row.url}`
     const occurrence = seen.get(key) ?? 0
     seen.set(key, occurrence + 1)
-    if (row.responseBody === undefined || !row.status) {
+    const body = servedBody(row)
+    if (body === undefined || !row.status) {
       return []
     }
     return [
@@ -85,9 +115,35 @@ export function replayResponses(
         status: row.status,
         ...(row.statusText === undefined ? {} : { statusText: row.statusText }),
         headers: servableHeaders(row.responseHeaders),
-        body: row.responseBody,
-        ...(row.navigation === undefined ? {} : { pageLoad: true })
+        body,
+        ...(loadsPage(row) ? { pageLoad: true } : {})
       }
     ]
   })
+}
+
+/** Every request the preserved run made, in start order: the ones before its first test are marked, since a replay
+ *  counts calls from there; the page's guard knows them all, so a hook's own requests are not blocked. Page loads and
+ *  fetch/XHR calls are marked by their destination, whether or not a body was kept. */
+export function replayRequests(
+  attempt: Pick<PreservedAttempt, 'networkRequests' | 'window' | 'steps'>
+): RecordedRequest[] {
+  const from = firstTestStart(attempt)
+  return attempt.networkRequests
+    .filter(isDriverRow)
+    .filter((row) => SERVABLE_SCHEMES.has(schemeOf(row.url) ?? ''))
+    .sort((a, b) => a.wallTime - b.wallTime)
+    .map((row) => {
+      const call = row.destination === ''
+      return {
+        method: row.method,
+        url: row.url,
+        ...(row.wallTime < from ? { beforeTest: true as const } : {}),
+        ...(loadsPage(row) ? { pageLoad: true as const } : {}),
+        ...(call ? { call: true as const } : {}),
+        ...(call && !row.status && !row.error
+          ? { unanswered: true as const }
+          : {})
+      }
+    })
 }

@@ -10,17 +10,8 @@
  * forever. A run that can be started must always be stoppable.
  */
 
-import {
-  resolveRunCapabilities,
-  runnerOf,
-  type Metadata
-} from '@wdio/devtools-shared'
-import type {
-  RunCapabilities,
-  RunnerOptions,
-  TestEntry,
-  TestRunDetail
-} from './types.js'
+import { resolveRunCapabilities, type Metadata } from '@wdio/devtools-shared'
+import type { RunCapabilities, TestEntry, TestRunDetail } from './types.js'
 import {
   RUN_ALL_REFUSAL,
   RUN_ALL_UID,
@@ -32,21 +23,10 @@ export function isRunAll(detail: Pick<TestRunDetail, 'uid'>): boolean {
   return detail.uid === RUN_ALL_UID
 }
 
-export function getRunnerOptions(
-  metadata: Metadata | undefined
-): RunnerOptions | undefined {
-  return metadata?.options as RunnerOptions | undefined
-}
-
 /** The runner that recorded this stream. `Metadata.runner` is the typed carrier;
  *  the untyped `options.framework` is the same fact under an older name, kept as
  *  a fallback so a zip recorded before the field existed — or by a foreign tool
  *  that only wrote the option — still resolves. */
-export function getFramework(
-  metadata: Metadata | undefined
-): string | undefined {
-  return runnerOf(metadata)
-}
 
 export function getRunCapabilities(
   metadata: Metadata | undefined
@@ -111,23 +91,4 @@ export function getCapabilityWarning(detail: TestRunDetail): string {
     return RUN_ALL_REFUSAL
   }
   return detail.entryType === 'test' ? SINGLE_TEST_REFUSAL : SUITE_REFUSAL
-}
-
-export function getConfigPath(
-  metadata: Metadata | undefined
-): string | undefined {
-  const options = getRunnerOptions(metadata)
-  return options?.configFilePath || options?.configFile
-}
-
-export function getRerunCommand(
-  metadata: Metadata | undefined
-): string | undefined {
-  return getRunnerOptions(metadata)?.rerunCommand
-}
-
-export function getLaunchCommand(
-  metadata: Metadata | undefined
-): string | undefined {
-  return getRunnerOptions(metadata)?.launchCommand
 }

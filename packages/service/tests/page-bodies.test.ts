@@ -4,7 +4,7 @@ import type { NetworkRequest } from '@wdio/devtools-shared'
 
 import {
   attachBidiListeners,
-  restartPageBodies
+  restartBidiCapture
 } from '../src/bidi-listeners.js'
 import { startPageBodies, wdioPageBodyCommands } from '../src/page-bodies.js'
 import type { SessionCapturer } from '../src/session.js'
@@ -73,42 +73,53 @@ describe('attachBidiListeners with page bodies', () => {
         bytes: { type: 'string', value: '<h1>Login</h1>' }
       })
     })
-    const row: NetworkRequest = {
-      id: '2-R1',
-      url: 'https://site.test/login',
-      method: 'GET',
-      type: 'document',
-      status: 200,
-      responseHeaders: { 'content-type': 'text/html' },
-      timestamp: 1,
-      startTime: 1,
-      wallTime: 1
-    }
     const recorded: NetworkRequest[] = []
-    // The capturer members the listeners call; the rest of the class is never touched.
+    // The capturer members core's sinks and the log listener reach; the rest of the class is never touched.
     const capturer = {
-      handleNetworkRequestStarted: vi.fn(),
-      handleNetworkResponseCompleted: vi.fn(() => row),
-      handleNetworkFetchError: vi.fn(),
-      handleLogEntryAdded: vi.fn(),
-      networkRequests: [row],
-      recordNetworkRequests: (rows: NetworkRequest[]) => recorded.push(...rows)
+      consoleLogs: [],
+      bidiNetworkObserved: false,
+      sendUpstream: vi.fn(),
+      recordNetworkRequests: (rows: NetworkRequest[]) => recorded.push(...rows),
+      handleLogEntryAdded: vi.fn()
     } as unknown as SessionCapturer
     await attachBidiListeners(browser, capturer)
+    listeners['network.beforeRequestSent']({
+      request: {
+        request: 'R1',
+        url: 'https://site.test/login',
+        method: 'GET',
+        headers: []
+      },
+      timestamp: 1
+    })
     listeners['network.responseCompleted']({
       request: { request: 'R1' },
       navigation: 'nav-1',
-      response: { status: 200 },
+      response: {
+        status: 200,
+        mimeType: 'text/html',
+        headers: [
+          {
+            name: 'Content-Type',
+            value: { type: 'string', value: 'text/html' }
+          }
+        ]
+      },
       timestamp: 2
     })
     await new Promise((resolve) => setTimeout(resolve, 0))
-    expect(recorded).toEqual([
-      { ...row, responseBody: '<h1>Login</h1>', navigation: 'nav-1' }
-    ])
+    expect(recorded.at(-1)).toMatchObject({
+      id: 'R1',
+      url: 'https://site.test/login',
+      status: 200,
+      type: 'document',
+      responseBody: '<h1>Login</h1>',
+      navigation: 'nav-1'
+    })
   })
 })
 
-describe('restartPageBodies', () => {
+describe('restartBidiCapture', () => {
   it('registers a collector for a reloaded session only where listeners are attached', async () => {
     const networkAddDataCollector = vi.fn(async () => ({ collector: 'c2' }))
     const attached = browserWith({
@@ -117,12 +128,12 @@ describe('restartPageBodies', () => {
       networkAddDataCollector,
       networkGetData: vi.fn()
     })
-    await restartPageBodies(attached)
-    await restartPageBodies(undefined)
+    await restartBidiCapture(attached)
+    await restartBidiCapture(undefined)
     expect(networkAddDataCollector).not.toHaveBeenCalled()
     // The capturer is never reached: no event is emitted.
     await attachBidiListeners(attached, {} as unknown as SessionCapturer)
-    await restartPageBodies(attached)
+    await restartBidiCapture(attached)
     expect(networkAddDataCollector).toHaveBeenCalledTimes(2)
   })
 })
