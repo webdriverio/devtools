@@ -6,6 +6,8 @@ import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { ARTIFACTS_MANIFEST_VERSION } from '@wdio/devtools-shared'
+import { READ_MANIFEST_VERSIONS } from '@wdio/devtools-trace/artifacts-manifest-reader'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 const CLI = fileURLToPath(new URL('../dist/cli.js', import.meta.url))
@@ -129,7 +131,10 @@ describe('wdio-otel push, built binary', () => {
     newerManifest = path.join(dir, 'newer.json')
     await writeFile(
       newerManifest,
-      JSON.stringify({ ...manifestJson(), manifestVersion: 3 })
+      JSON.stringify({
+        ...manifestJson(),
+        manifestVersion: ARTIFACTS_MANIFEST_VERSION + 1
+      })
     )
   })
 
@@ -244,7 +249,7 @@ describe('wdio-otel push, built binary', () => {
 
       expect(result.code).toBe(0)
       expect(result.stderr).toContain(
-        `${newerManifest}: manifest version 3 is newer than this @wdio/opentelemetry reads (max 2); upgrade @wdio/opentelemetry`
+        `${newerManifest}: manifest version ${ARTIFACTS_MANIFEST_VERSION + 1} is newer than this @wdio/opentelemetry reads (max ${READ_MANIFEST_VERSIONS.max}); upgrade @wdio/opentelemetry`
       )
       expect(result.stdout).toContain('pushed 1 test(s) from 1 manifest(s)')
       expect(collector.bodies).toHaveLength(1)
