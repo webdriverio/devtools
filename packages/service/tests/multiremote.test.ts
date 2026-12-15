@@ -655,7 +655,7 @@ describe('multiremote', () => {
         matcherName: 'toHaveText',
         expectedValue: 'Hi'
       })
-      const [a] = capturers()
+      const [a, b] = capturers()
 
       await service.afterTest(
         { file: '/specs/a.ts', title: 't' } as never,
@@ -665,6 +665,7 @@ describe('multiremote', () => {
 
       expect(a!.captureMatcherCommand).toHaveBeenCalledTimes(1)
       expect(a!.captureExpectCommand).not.toHaveBeenCalled()
+      expect(b!.sendReplaceCommand).toHaveBeenCalledTimes(1)
     })
   })
 

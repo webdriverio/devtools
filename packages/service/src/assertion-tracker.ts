@@ -348,20 +348,24 @@ export class AssertionTracker {
       (window) => window.pending ?? []
     )
     this.#windows.clear()
-    if (pending.length > 0) {
-      for (const assertion of pending) {
-        this.#finalizePendingAssertion(assertion, error)
-      }
-      return
-    }
     const message = failureMessageOf(error)
-    if (message !== undefined && this.#recordedFailures.has(message)) {
+    const recorded =
+      message !== undefined && this.#recordedFailures.has(message)
+    if (recorded) {
       // The matcher that ended the test already has its failing row.
       const row = this.#awaitingPage.get(message)
       this.#awaitingPage.delete(message)
       if (row) {
         await this.#completeFailedRow(row)
       }
+    }
+    if (pending.length > 0) {
+      for (const assertion of pending) {
+        this.#finalizePendingAssertion(assertion, error)
+      }
+      return
+    }
+    if (recorded) {
       return
     }
     // The owner writes the failed row; a non-owner only settles its pending matchers above.
