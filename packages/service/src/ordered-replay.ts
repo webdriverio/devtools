@@ -1,10 +1,11 @@
 import {
   afterOrderedCommand,
   beforeOrderedCommand,
-  endReplayedTest,
+  drainReplayedTest,
   orderedReplay,
   PAGE_SCRIPT_COMMANDS,
-  prepareReplayPages
+  prepareReplayPages,
+  sendReplayReport
 } from '@wdio/devtools-core'
 import { isWaitCommand } from '@wdio/devtools-shared'
 import logger from '@wdio/logger'
@@ -78,13 +79,14 @@ export class OrderedReplayHooks {
     this.#inAssertion = false
   }
 
-  /** At a test's end: what the replay holds is answered, the page drained, and the report sent (`endReplayedTest`). */
-  async endTest(
-    capturer: Parameters<typeof endReplayedTest>[0],
-    drain?: () => Promise<unknown>
-  ): Promise<void> {
+  /** At a test's end: what the replay holds is answered and the page drained. The report follows once every session has. */
+  async endTest(drain?: () => Promise<unknown>): Promise<void> {
     this.#inAssertion = false
     this.#script = undefined
-    await endReplayedTest(capturer, drain)
+    await drainReplayedTest(drain)
+  }
+
+  sendReport(capturer: Parameters<typeof sendReplayReport>[0]): Promise<void> {
+    return sendReplayReport(capturer)
   }
 }

@@ -69,6 +69,12 @@ vi.mock('../src/session.js', () => ({
     return makeCapturer(opts)
   })
 }))
+/** The replay is process-wide and reset on read, as core's is: whichever session sends it takes every session's counts. */
+const replay = vi.hoisted(() => ({
+  matched: 0,
+  drained: [] as string[],
+  sends: [] as { sessionId?: string; matched: number; drained: string[] }[]
+}))
 const reporterMock = vi.hoisted(() => ({
   report: undefined as ((data: unknown) => void) | undefined
 }))
@@ -98,7 +104,18 @@ vi.mock('@wdio/devtools-core', async (importOriginal) => ({
   finalizeTraceExport: vi.fn().mockResolvedValue(undefined),
   stopNetworkReplay: vi.fn().mockResolvedValue(undefined),
   startNetworkReplay: vi.fn().mockResolvedValue(undefined),
-  prepareOrderedReplay: vi.fn().mockResolvedValue(undefined)
+  prepareOrderedReplay: vi.fn().mockResolvedValue(undefined),
+  drainReplayedTest: vi.fn(async (drain?: () => Promise<unknown>) => {
+    await drain?.()
+  }),
+  sendReplayReport: vi.fn(async (capturer?: MockCapturer) => {
+    replay.sends.push({
+      sessionId: capturer?.sessionId,
+      matched: replay.matched,
+      drained: [...replay.drained]
+    })
+    replay.matched = 0
+  })
 }))
 
 /** The capturers sessions opened with, not each recorder's placeholder. */
@@ -431,6 +448,38 @@ describe('multiremote', () => {
     expect(seen).toEqual([call])
     expect(b!.captureMatcherCommand).toHaveBeenCalledTimes(1)
     expect(a!.captureMatcherCommand).not.toHaveBeenCalled()
+  })
+
+  it('sends one replay report per test from the first instance, after both have drained', async () => {
+    const [a, b] = capturers()
+    for (const [capturer, matched] of [
+      [a!, 2],
+      [b!, 3]
+    ] as const) {
+      capturer.captureTrace.mockImplementation(
+        async (browser: { sessionId: string }) => {
+          replay.matched += matched
+          replay.drained.push(browser.sessionId)
+        }
+      )
+    }
+    replay.drained = []
+    replay.sends = []
+    replay.matched = 0
+
+    await service.afterTest(
+      { file: '/specs/a.ts', title: 't' } as never,
+      {} as never,
+      {} as never
+    )
+
+    expect(replay.sends).toEqual([
+      {
+        sessionId: 'session-a',
+        matched: 5,
+        drained: ['session-a', 'session-b']
+      }
+    ])
   })
 
   it('writes a plain-value assertion on the instance that read the value', async () => {

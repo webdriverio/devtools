@@ -107,15 +107,23 @@ export function afterOrderedCommand(command: string): void {
 
 /**
  * At a replayed test's end, before the test's outcome is sent: whatever the ordered replay still holds is answered, so
- * nothing waits on a turn that will not come, the page is drained (`drain`) so the requests it refused since the last
- * drain count for this test, then the dashboard is told how far the test followed its recording
- * (`WS_SCOPE.replayReport`). Nothing outside a replay.
+ * nothing waits on a turn that will not come, and the page is drained (`drain`) so the requests it refused since the last
+ * drain count for this test. The dashboard is then told how far the test followed its recording by
+ * `sendReplayReport`. Nothing outside a replay.
  * shortcut: a request the page refuses after that drain (a timer's, a delayed retry's) reaches the replay with the next
  * drain, so it is listed under a later test or under none. A page can start one at any time, and a drain repeated while
  * refusals keep coming would wait only one drain longer, so catching it needs a fixed wait on every replayed test.
  */
 export async function endReplayedTest(
   capturer: { sendUpstream(event: string, data: unknown): void } | undefined,
+  drain?: () => Promise<unknown>
+): Promise<void> {
+  await drainReplayedTest(drain)
+  await sendReplayReport(capturer)
+}
+
+/** The drain half of `endReplayedTest`: takes no report, so several sessions of one test can each drain before it is taken. */
+export async function drainReplayedTest(
   drain?: () => Promise<unknown>
 ): Promise<void> {
   const ordered = orderedReplay()
@@ -125,6 +133,12 @@ export async function endReplayedTest(
   if (drain && (await isReplaying())) {
     await drain()
   }
+}
+
+/** Takes the replay's report, which is process-wide and reset on read: send it once per test, after every drain. */
+export async function sendReplayReport(
+  capturer: { sendUpstream(event: string, data: unknown): void } | undefined
+): Promise<void> {
   const report = await takeReplayReport()
   if (report && capturer) {
     capturer.sendUpstream(WS_SCOPE.replayReport, report)

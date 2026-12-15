@@ -421,6 +421,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     // Read before the hook settle below, which is the service's teardown, not the scenario's.
     const endTime = Date.now()
     await this.#each((recorder) => recorder.endTest())
+    await this.#primary.sendReplayReport()
     await this.#each((recorder) =>
       recorder.closeOpenRows(result?.error, endTime)
     )
@@ -446,6 +447,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
   ) {
     const endTime = Date.now()
     await this.#each((recorder) => recorder.endTest())
+    await this.#primary.sendReplayReport()
     await this.#each(async (recorder) => {
       await recorder.closeOpenRows(result?.error, endTime)
       await recorder.handleOutcome(result?.error)

@@ -299,9 +299,11 @@ export class SessionRecorder {
   }
 
   endTest(): Promise<void> {
-    return this.#orderedReplay.endTest(this.#sessionCapturer, () =>
-      this.#drainPage()
-    )
+    return this.#orderedReplay.endTest(() => this.#drainPage())
+  }
+
+  sendReplayReport(): Promise<void> {
+    return this.#orderedReplay.sendReport(this.#sessionCapturer)
   }
 
   #drainPage(): Promise<void> {
