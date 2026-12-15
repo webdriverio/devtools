@@ -666,6 +666,9 @@ describe('multiremote', () => {
       expect(a!.captureMatcherCommand).toHaveBeenCalledTimes(1)
       expect(a!.captureExpectCommand).not.toHaveBeenCalled()
       expect(b!.sendReplaceCommand).toHaveBeenCalledTimes(1)
+      expect(b!.sendReplaceCommand.mock.calls[0]![1]).toBe(
+        b!.captureExpectCommand.mock.calls[0]![0]
+      )
       expect(b!.captureExpectCommand).toHaveBeenCalledTimes(1)
       expect(b!.captureMatcherCommand).toHaveBeenCalledTimes(1)
     })
