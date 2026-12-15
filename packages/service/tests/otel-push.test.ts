@@ -219,7 +219,7 @@ describe('pushRunManifests', () => {
     )
   })
 
-  it.each([0, -1, Number.NaN, Number.POSITIVE_INFINITY])(
+  it.each([0, -1, Number.NaN, Number.POSITIVE_INFINITY, 2 ** 31])(
     'falls back to the default timeout for pushTimeoutMs %s',
     async (pushTimeoutMs) => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })

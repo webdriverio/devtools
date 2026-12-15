@@ -4,6 +4,7 @@ import type { ServiceOptions } from './types.js'
 
 export const OTEL_SPECIFIER = '@wdio/opentelemetry'
 const OTEL_PUSH_TIMEOUT_MS = 30_000
+const MAX_TIMER_MS = 2_147_483_647
 const MANIFEST_FILE = /^devtools-artifacts-.+\.json$/
 const MISSING_PACKAGE_CODES = ['ERR_MODULE_NOT_FOUND', 'MODULE_NOT_FOUND']
 const TIMED_OUT = Symbol('timed out')
@@ -98,7 +99,8 @@ async function pushWithinTimeout(
   const timeoutMs =
     pushTimeoutMs !== undefined &&
     Number.isFinite(pushTimeoutMs) &&
-    pushTimeoutMs > 0
+    pushTimeoutMs > 0 &&
+    pushTimeoutMs <= MAX_TIMER_MS
       ? pushTimeoutMs
       : OTEL_PUSH_TIMEOUT_MS
   const result = await withTimeout(
