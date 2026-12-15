@@ -3,6 +3,7 @@
 ---
 
 Attribute names are the stable contract going forward: a rename breaks dashboards and queries that read them.
+
 Migration:
 
 - On the `http.request.failed` event, `devtools.network.status` is renamed `http.response.status_code` and is omitted when the status is unknown (no response, recorded as 0) rather than set to -1 or 0.
