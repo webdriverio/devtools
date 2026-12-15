@@ -25,8 +25,8 @@ describe.each(fixtures)('queries over $zipName', ({ zipName, manifest }) => {
   it('summarizes the runner, browser and failures the zip records', async () => {
     const summary = traceSummary(await openFixture(zipName))
     const failed = manifest.commands.failed
+    expect(summary.runner).toBe(manifest.runner)
     expect(summary).toMatchObject({
-      runner: manifest.runner,
       browser: manifest.browserName,
       outcome: failed ? 'failed' : 'passed'
     })

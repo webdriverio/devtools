@@ -13,6 +13,8 @@ export interface BeforeEvent {
   params?: Record<string, unknown>
   stack?: { file: string; line?: number; column?: number }[]
   title?: string
+  /** What the action acts on, kept apart from `title` by writers that split them (a locator); shown after it. */
+  subtitle?: string
   /** Foreign runner streams: the runner step a library call renders under. */
   stepId?: string
   /** Group/container step this event nests under. */
@@ -34,9 +36,11 @@ export interface AfterEvent {
   point?: { x: number; y: number }
 }
 
+/** A filmstrip frame: named by the hash of a `resources/` entry (`sha1`), or by its own entry name (`file`) in writers that store frames by path. */
 export interface ScreencastFrameEvent {
   type: 'screencast-frame'
-  sha1: string
+  sha1?: string
+  file?: string
   timestamp: number
 }
 
@@ -108,6 +112,8 @@ export interface HarContent {
   encoding?: string
   /** Body resource name under `resources/` — sha1 hex, in foreign zips suffixed with a mime extension. */
   _sha1?: string
+  /** The body's entry by its full name, which writers that name entries by path store in place of `_sha1`. */
+  _file?: string
 }
 
 export interface HarSnapshot {
