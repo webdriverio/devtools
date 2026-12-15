@@ -46,6 +46,7 @@ function replay() {
 
 afterEach(() => {
   vi.mocked(orderedReplay).mockReturnValue(undefined)
+  vi.mocked(takeReplayReport).mockClear()
 })
 
 describe('beforeOrderedCommand', () => {
@@ -134,8 +135,7 @@ describe('beforeOrderedCommand', () => {
 })
 
 describe('drainReplayedTest and sendReplayReport', () => {
-  it('drains a replayed page without taking the report or sending anything', async () => {
-    vi.mocked(takeReplayReport).mockClear()
+  it('drains a replayed page without taking the report', async () => {
     vi.mocked(isReplaying).mockResolvedValueOnce(true)
     const drain = vi.fn(async () => undefined)
     await drainReplayedTest(drain)
@@ -143,8 +143,7 @@ describe('drainReplayedTest and sendReplayReport', () => {
     expect(takeReplayReport).not.toHaveBeenCalled()
   })
 
-  it('takes the report without a capturer and sends nothing', async () => {
-    vi.mocked(takeReplayReport).mockClear()
+  it('takes the report even without a capturer to send it to', async () => {
     vi.mocked(takeReplayReport).mockResolvedValueOnce({
       served: 1,
       unserved: []
@@ -160,6 +159,13 @@ describe('drainReplayedTest and sendReplayReport', () => {
     await sendReplayReport(capturer)
     expect(capturer.sendUpstream).toHaveBeenCalledOnce()
     expect(capturer.sendUpstream).toHaveBeenCalledWith('replayReport', report)
+  })
+
+  it('sends nothing when there is no report to take', async () => {
+    const capturer = { sendUpstream: vi.fn() }
+    await sendReplayReport(capturer)
+    expect(takeReplayReport).toHaveBeenCalledOnce()
+    expect(capturer.sendUpstream).not.toHaveBeenCalled()
   })
 })
 
