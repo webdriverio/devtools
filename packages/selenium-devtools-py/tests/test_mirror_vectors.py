@@ -82,6 +82,7 @@ RUNNERS = {
     "replayBidiParams",
     "replayGuard",
     "replayBlocked",
+    "requestDestination",
     "networkTwin",
     "networkTwinPairing",
     "redirectTarget",
@@ -568,6 +569,13 @@ class TestResourceUrlKey(unittest.TestCase):
                 self.assertEqual(page_resources.url_key(case["url"]), case["expect"])
 
 
+class TestRequestDestination(unittest.TestCase):
+    def test_cases(self):
+        for case in _cases("requestDestination"):
+            with self.subTest(case["name"]):
+                self.assertEqual(bidi.request_destination(case["request"]), case["expect"])
+
+
 class TestReplaysPageLoads(unittest.TestCase):
     def test_cases(self):
         for case in _cases("replaysPageLoads"):
@@ -595,6 +603,8 @@ class TestReplayAnswers(unittest.TestCase):
                         match = responder.match(step[1], step[2])
                         if match["kind"] == "unrecorded":
                             served.append("blocked")
+                        elif match.get("unanswered"):
+                            served.append("open")
                         else:
                             served.append((match.get("response") or {}).get("body"))
                 self.assertEqual(served, case["expect"])

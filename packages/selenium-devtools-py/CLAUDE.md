@@ -35,7 +35,7 @@ Mirrored TypeScript logic and its vectors: `.claude/rules/mirror-vectors.md`.
 
 - `packages/selenium-devtools-py/src/selenium_devtools/instrumentation.py` is 1532 lines. The module-level `_state` bag is read by the snapshot capture, its accessors and the element-scripts handoff, so extraction moves state ownership.
   Per-test frame state already moved to `per_test_capture.py` (`PerTestCapture`); the next change that touches `_state` should split another concern the same way.
-- `packages/selenium-devtools-py/src/selenium_devtools/bidi.py` is 986 lines.
-- `packages/selenium-devtools-py/src/selenium_devtools/pytest_plugin.py` is 926 lines.
-- `packages/selenium-devtools-py/src/selenium_devtools/network_replay.py` is 502 lines.
+- `packages/selenium-devtools-py/src/selenium_devtools/bidi.py` is 1014 lines.
+- `packages/selenium-devtools-py/src/selenium_devtools/pytest_plugin.py` is 927 lines.
+- `packages/selenium-devtools-py/src/selenium_devtools/network_replay.py` is 513 lines.
 - Functions over the 50-line cap: `instrumentation.py` `install` (124 lines, with the nested `patched_execute` at 96), `pytest_plugin.py` `pytest_addoption` (122, one block per option) and `network_replay.py` `arm` (88).

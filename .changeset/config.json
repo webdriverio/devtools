@@ -7,5 +7,9 @@
   "access": "public",
   "baseBranch": "main",
   "updateInternalDependencies": "patch",
-  "ignore": ["examples", "@wdio/devtools-example-*"]
+  "ignore": ["examples", "@wdio/devtools-example-*"],
+  "privatePackages": {
+    "version": true,
+    "tag": false
+  }
 }
