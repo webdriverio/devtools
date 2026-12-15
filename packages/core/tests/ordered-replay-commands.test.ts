@@ -3,8 +3,10 @@ import { afterEach, describe, it, expect, vi } from 'vitest'
 import {
   afterOrderedCommand,
   beforeOrderedCommand,
+  drainReplayedTest,
   endReplayedTest,
-  placeCommand
+  placeCommand,
+  sendReplayReport
 } from '../src/ordered-replay-commands.js'
 import { configureOrderRecording } from '../src/order-recording.js'
 import {
@@ -128,6 +130,36 @@ describe('beforeOrderedCommand', () => {
     await endReplayedTest(capturer, drain)
     expect(capturer.sendUpstream).not.toHaveBeenCalled()
     expect(drain).not.toHaveBeenCalled()
+  })
+})
+
+describe('drainReplayedTest and sendReplayReport', () => {
+  it('drains a replayed page without taking the report or sending anything', async () => {
+    vi.mocked(takeReplayReport).mockClear()
+    vi.mocked(isReplaying).mockResolvedValueOnce(true)
+    const drain = vi.fn(async () => undefined)
+    await drainReplayedTest(drain)
+    expect(drain).toHaveBeenCalledOnce()
+    expect(takeReplayReport).not.toHaveBeenCalled()
+  })
+
+  it('takes the report without a capturer and sends nothing', async () => {
+    vi.mocked(takeReplayReport).mockClear()
+    vi.mocked(takeReplayReport).mockResolvedValueOnce({
+      served: 1,
+      unserved: []
+    })
+    await expect(sendReplayReport(undefined)).resolves.toBeUndefined()
+    expect(takeReplayReport).toHaveBeenCalledOnce()
+  })
+
+  it('sends a taken report through the capturer as replayReport', async () => {
+    const report = { served: 2, unserved: [] }
+    vi.mocked(takeReplayReport).mockResolvedValueOnce(report)
+    const capturer = { sendUpstream: vi.fn() }
+    await sendReplayReport(capturer)
+    expect(capturer.sendUpstream).toHaveBeenCalledOnce()
+    expect(capturer.sendUpstream).toHaveBeenCalledWith('replayReport', report)
   })
 })
 
