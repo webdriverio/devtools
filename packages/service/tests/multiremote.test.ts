@@ -649,7 +649,7 @@ describe('multiremote', () => {
       }
     })
 
-    it('finalizes a pending matcher on the instance that did not record the failure', async () => {
+    it("finalizes a pending matcher on every instance and completes the recorder's failed row", async () => {
       const error = await failOnB()
       await service.beforeAssertion({
         matcherName: 'toHaveText',
@@ -666,6 +666,8 @@ describe('multiremote', () => {
       expect(a!.captureMatcherCommand).toHaveBeenCalledTimes(1)
       expect(a!.captureExpectCommand).not.toHaveBeenCalled()
       expect(b!.sendReplaceCommand).toHaveBeenCalledTimes(1)
+      expect(b!.captureExpectCommand).toHaveBeenCalledTimes(1)
+      expect(b!.captureMatcherCommand).toHaveBeenCalledTimes(1)
     })
   })
 
