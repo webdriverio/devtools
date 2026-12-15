@@ -59,6 +59,18 @@ export function handleBidiResponseStarted(
   }
 }
 
+/** An open fetch/XHR row with its started answer's status, or undefined: a stream that never completes then still
+ *  reads as answered, so a replay does not take it for a call the recorded run never got an answer to. */
+export function startedCall(
+  row: NetworkRequest | undefined,
+  answer: StartedResponse | undefined
+): NetworkRequest | undefined {
+  if (!row || !answer || row.destination !== '' || row.status !== undefined) {
+    return undefined
+  }
+  return { ...row, status: answer.status, statusText: answer.statusText }
+}
+
 /** Free a hop's started response once `network.responseCompleted` closes it:
  *  a finished hop no longer needs its answer, and keeping it would push out
  *  the answer of a slow hop that can still fail. */

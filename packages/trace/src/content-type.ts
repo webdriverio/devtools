@@ -1,9 +1,18 @@
+/** A header's value, its name matched without case, or undefined. */
+export function headerValue(
+  headers: Record<string, string> | undefined,
+  name: string
+): string | undefined {
+  const lower = name.toLowerCase()
+  const key = Object.keys(headers ?? {}).find(
+    (key) => key.toLowerCase() === lower
+  )
+  return key === undefined ? undefined : headers![key]
+}
+
 /** The response's `content-type` header, matched without case, or `''`. A fetch/XHR row captured in the page states its mime type only here. */
 export function headerContentType(
   headers: Record<string, string> | undefined
 ): string {
-  const name = Object.keys(headers ?? {}).find(
-    (key) => key.toLowerCase() === 'content-type'
-  )
-  return name ? headers![name] : ''
+  return headerValue(headers, 'content-type') ?? ''
 }

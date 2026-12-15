@@ -13,10 +13,19 @@ describe('handleBidiRequestSent', () => {
       replaceNetworkRequest: () => {}
     }
     const pending = new Map<string, NetworkRequest>()
-    const sent = (request: string, destination?: unknown) =>
+    const sent = (
+      request: string,
+      destination?: unknown,
+      initiatorType?: unknown
+    ) =>
       handleBidiRequestSent(
         {
-          request: { request, url: `https://a.test/${request}`, destination },
+          request: {
+            request,
+            url: `https://a.test/${request}`,
+            destination,
+            initiatorType
+          },
           timestamp: 1
         },
         pending,
@@ -27,11 +36,14 @@ describe('handleBidiRequestSent', () => {
     sent('script', 'script')
     sent('old')
     sent('odd', 7)
+    // Chrome reports a font a stylesheet loads as '', as for a fetch or XHR.
+    sent('font', '', 'css')
     expect(rows.map((row) => row.destination)).toEqual([
       '',
       'script',
       undefined,
-      undefined
+      undefined,
+      'font'
     ])
   })
 })

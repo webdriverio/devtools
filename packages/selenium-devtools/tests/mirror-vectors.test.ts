@@ -16,6 +16,7 @@ import type {
 } from '@wdio/devtools-shared'
 import {
   baselineResponsesPath,
+  requestDestination,
   replaysPageLoads,
   captureMaskPrelude,
   createSecretRedactor,
@@ -165,7 +166,8 @@ const RUNNERS = [
   'orderPlaces',
   'orderedReplayRelease',
   'replayGuard',
-  'replayBlocked'
+  'replayBlocked',
+  'requestDestination'
 ]
 
 it('runs every section the vectors file declares', () => {
@@ -727,6 +729,19 @@ describe('resourceUrlKey', () => {
   }
 })
 
+describe('requestDestination', () => {
+  for (const c of section<
+    Named & {
+      request: { destination?: unknown; initiatorType?: unknown }
+      expect: string | null
+    }
+  >('requestDestination').cases) {
+    it(c.name, () => {
+      expect(requestDestination(c.request) ?? null).toBe(c.expect)
+    })
+  }
+})
+
 describe('replaysPageLoads', () => {
   for (const c of section<Named & { capabilities: unknown; expect: boolean }>(
     'replaysPageLoads'
@@ -827,7 +842,9 @@ describe('replayAnswers', () => {
           match.kind === 'unrecorded'
             ? 'blocked'
             : match.kind === 'recorded'
-              ? (match.response?.body ?? null)
+              ? match.unanswered
+                ? 'open'
+                : (match.response?.body ?? null)
               : null
         ]
       })
