@@ -2,15 +2,20 @@ import net from 'node:net'
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
 
+import { TIMING } from '../constants.js'
+
 const require = createRequire(import.meta.url)
 
 export async function startDetachedBackend(opts: {
   port: number
   hostname: string
   readyTimeoutMs?: number
+  idleExitMs?: number
 }): Promise<{ port: number }> {
   const backendPath = require.resolve('@wdio/devtools-backend')
-  const code = `import(${JSON.stringify(backendPath)}).then(m => m.start({ port: ${opts.port}, hostname: ${JSON.stringify(opts.hostname)} })).catch(err => { console.error(err); process.exit(1) })`
+  // Detached so it outlives the runner's tree-kill; nothing else stops it, so it exits once the dashboard and the run are gone.
+  const idleExit = `{ afterMs: ${opts.idleExitMs ?? TIMING.BACKEND_IDLE_EXIT}, onIdle: () => m.stop().finally(() => process.exit(0)) }`
+  const code = `import(${JSON.stringify(backendPath)}).then(m => m.start({ port: ${opts.port}, hostname: ${JSON.stringify(opts.hostname)}, idleExit: ${idleExit} })).catch(err => { console.error(err); process.exit(1) })`
   spawn(process.execPath, ['-e', code], {
     detached: true,
     stdio: 'ignore'

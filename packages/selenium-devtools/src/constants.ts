@@ -86,7 +86,9 @@ export const DEFAULTS = {
 export const TIMING = {
   ...TIMING_BASE,
   /** Selenium boots fast — 2s is enough for the dashboard to attach. */
-  UI_CONNECTION_WAIT: 2000
+  UI_CONNECTION_WAIT: 2000,
+  /** How long the detached backend waits, once no dashboard or run is connected, before it exits; covers a dashboard reload. */
+  BACKEND_IDLE_EXIT: 5000
 } as const
 
 export { TEST_STATE } from '@wdio/devtools-shared'
