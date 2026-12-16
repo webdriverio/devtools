@@ -6,10 +6,8 @@
  * setup). The DEFAULTS provide the canonical TestStats / SuiteStats field
  * defaults so every adapter produces the same shape on the wire.
  *
- * Adapters spread these into their local TIMING / DEFAULTS objects so they
- * can override per-framework values (Nightwatch's UI_CONNECTION_WAIT is
- * higher because its boot is slower; each adapter has its own SESSION_TITLE
- * / TEST_NAME placeholder).
+ * Adapters use or extend these (Selenium adds UI_CONNECTION_WAIT); each has
+ * its own SESSION_TITLE / TEST_NAME placeholder.
  */
 
 export const TIMING_BASE = {
