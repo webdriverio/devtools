@@ -51,25 +51,36 @@ describe('startDetachedBackend', () => {
     'exits once the dashboard has come and gone',
     async () => {
       const port = await freePort()
-      await startDetachedBackend({
+      const { pid } = await startDetachedBackend({
         port,
         hostname: 'localhost',
         idleExitMs: 200
       })
-      const dashboard = new WebSocket(
-        `ws://localhost:${port}${WS_PATHS.client}`
-      )
-      await new Promise((resolve, reject) => {
-        dashboard.once('open', resolve)
-        dashboard.once('error', reject)
-      })
-      dashboard.close()
+      try {
+        const dashboard = new WebSocket(
+          `ws://localhost:${port}${WS_PATHS.client}`
+        )
+        await new Promise((resolve, reject) => {
+          dashboard.once('open', resolve)
+          dashboard.once('error', reject)
+        })
+        dashboard.close()
 
-      const deadline = Date.now() + 8000
-      while ((await listening(port)) && Date.now() < deadline) {
-        await new Promise((resolve) => setTimeout(resolve, 100))
+        const deadline = Date.now() + 8000
+        while ((await listening(port)) && Date.now() < deadline) {
+          await new Promise((resolve) => setTimeout(resolve, 100))
+        }
+        expect(await listening(port)).toBe(false)
+      } finally {
+        // A failure above must not leave the detached process holding the port.
+        try {
+          if (pid) {
+            process.kill(pid)
+          }
+        } catch {
+          // already exited, as it should have
+        }
       }
-      expect(await listening(port)).toBe(false)
     },
     15000
   )
