@@ -61,9 +61,9 @@ const EMPTY_STATE = '.empty-state'
 
 /** The dock in live mode. Player mode appends A11y + Transcript, and a baseline
  *  preserved for the selected test appends Compare — both asserted below. */
-const LIVE_DOCK = ['Source', 'Log', 'Console', 'Network', 'Errors']
+const LIVE_DOCK = ['Source', 'Log', 'Console', 'Network', 'Errors', 'Metadata']
 
-const SIDEBAR_TABS = ['Actions', 'Metadata']
+const SIDEBAR_TABS = ['Actions']
 
 /** Rows the compare panel owes for the fixture pair, computed with the same
  *  pairing function the panel calls — a workbench that wired the panel to the
@@ -167,11 +167,12 @@ describe('wdio-devtools-workbench', () => {
         'wdio-devtools-logs',
         'wdio-devtools-console-logs',
         'wdio-devtools-network',
-        'wdio-devtools-errors'
+        'wdio-devtools-errors',
+        'wdio-devtools-metadata'
       ])
     })
 
-    it('offers the actions and metadata tabs beside the browser', async () => {
+    it('offers the action list beside the browser', async () => {
       const { sidebar } = await mountWorkbench()
 
       expect(tabLabels(sidebar)).toEqual(SIDEBAR_TABS)
@@ -227,6 +228,40 @@ describe('wdio-devtools-workbench', () => {
     })
   })
 
+  describe('with the actions in the test tree', () => {
+    it('renders no action list of its own', async () => {
+      const { workbench } = await mountWorkbench({}, { actionsInTree: true })
+
+      expect(shadowAll(workbench, 'wdio-devtools-actions')).toHaveLength(0)
+      expect(shadowAll(workbench, SIDEBAR_SECTION)).toHaveLength(0)
+      expect(shadowAll(workbench, COLLAPSE_SIDEBAR)).toHaveLength(0)
+      expect(shadowAll(workbench, RESTORE_SIDEBAR)).toHaveLength(0)
+    })
+
+    it('still docks Metadata with the live panels', async () => {
+      const { dock } = await mountWorkbench({}, { actionsInTree: true })
+
+      expect(tabLabels(dock)).toEqual(LIVE_DOCK)
+    })
+
+    it('keeps the browser pane and its split handle', async () => {
+      const { workbench } = await mountWorkbench({}, { actionsInTree: true })
+
+      expect(shadowAll(workbench, BROWSER)).toHaveLength(1)
+      expect(
+        shadowAll(workbench, 'button[data-draggable-id].cursor-row-resize')
+      ).toHaveLength(1)
+    })
+
+    it('mounts without complaining about the action list handle', async () => {
+      const warnings = await warningsWhileMounting(() =>
+        mountWorkbench({ commands: liveCommands }, { actionsInTree: true })
+      )
+
+      expect(warnings).toEqual([])
+    })
+  })
+
   describe('switching dock tabs', () => {
     it('shows the panel of the tab that is clicked', async () => {
       const harness = await mountWorkbench()
@@ -264,23 +299,13 @@ describe('wdio-devtools-workbench', () => {
       expect(openTabLabels(harness.sidebar)).toEqual(['Actions'])
     })
 
-    it('leaves the dock tab alone when the sidebar tab changes', async () => {
-      const harness = await mountWorkbench()
-
-      await clickTab(harness, harness.sidebar, 'Metadata')
-
-      expect(openTabLabels(harness.sidebar)).toEqual(['Metadata'])
-      expect(openTabLabels(harness.dock)).toEqual(['Source'])
-    })
-
-    it('remembers each bar under its own cache id', async () => {
+    it('remembers the dock tab under its own cache id', async () => {
       const harness = await mountWorkbench()
 
       await clickTab(harness, harness.dock, 'Console')
-      await clickTab(harness, harness.sidebar, 'Metadata')
 
       expect(localStorage.getItem(DOCK_CACHE_ID)).toBe('Console')
-      expect(localStorage.getItem(SIDEBAR_CACHE_ID)).toBe('Metadata')
+      expect(localStorage.getItem(SIDEBAR_CACHE_ID)).not.toBe('Console')
     })
 
     it('reopens the dock tab it remembered', async () => {
@@ -855,9 +880,19 @@ describe('wdio-devtools-workbench', () => {
       const controlsHeight = controls
         ? controls.getBoundingClientRect().height
         : 0
+      // The selected action's path heads the capture, inside the column too.
+      const pathHeight =
+        shadow(
+          paneOf(workbench)!,
+          'wdio-devtools-action-path'
+        )?.getBoundingClientRect().height ?? 0
       expect(controlsHeight).toBeGreaterThan(0)
+      expect(pathHeight).toBeGreaterThan(0)
       expect(capture.width).toBeCloseTo(pane.width, 1)
-      expect(capture.height).toBeCloseTo(pane.height - controlsHeight, 1)
+      expect(capture.height).toBeCloseTo(
+        pane.height - controlsHeight - pathHeight,
+        1
+      )
     })
 
     it('leaves a desktop capture in the stacked layout', async () => {
@@ -875,6 +910,28 @@ describe('wdio-devtools-workbench', () => {
       const { workbench } = await mountWorkbench({ metadata: IPHONE })
 
       expect(paneOf(workbench)).toBeTruthy()
+    })
+
+    it('gives the dock the whole column beside the capture when the test tree holds the actions', async () => {
+      const { workbench, dock } = await mountWorkbench(
+        { metadata: IPHONE },
+        { actionsInTree: true }
+      )
+      const host = workbench.parentElement as HTMLElement
+      host.style.width = '1400px'
+      host.style.height = '900px'
+      await workbench.updateComplete
+      await new Promise((resolve) => requestAnimationFrame(resolve))
+
+      expect(paneOf(workbench)).toBeTruthy()
+      expect(shadowAll(workbench, SIDEBAR_SECTION)).toHaveLength(0)
+      expect(shadowAll(workbench, 'wdio-devtools-actions')).toHaveLength(0)
+      // Nothing stacked over the dock: it starts at the top of the row, as the capture does.
+      const column = shadow<HTMLElement>(workbench, 'section[data-device-row]')!
+      expect(dock.getBoundingClientRect().top).toBeCloseTo(
+        column.getBoundingClientRect().top,
+        0
+      )
     })
 
     /**

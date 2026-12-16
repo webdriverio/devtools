@@ -62,7 +62,8 @@ export const DEVICE_PANE_CHROME_ALLOWANCE = 48
 /** Most of the window a device column may take, so the dock stays usable. */
 export const DEVICE_PANE_MAX_WIDTH_RATIO = 0.6
 export const RERENDER_TIMEOUT = 10
-export const SIDEBAR_DEFAULT_WIDTH = 350
+/** Wide enough for a test's actions, which the test tree lists under each test. */
+export const SIDEBAR_DEFAULT_WIDTH = 440
 export const ACTIONS_DEFAULT_WIDTH = 360
 export const BROWSER_HEIGHT_RATIO = 1.4 / 2.4
 export const TRACE_TIMELINE_MIN_HEIGHT = 80
