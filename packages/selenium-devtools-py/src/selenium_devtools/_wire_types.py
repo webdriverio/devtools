@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Literal, Optional, TypedDict, Union
 
-__all__ = ['AccessibilityNode', 'ActionSnapshot', 'BaselineClearedWsPayload', 'BaselineResponsesResponse', 'BaselineSavedWsPayload', 'ClearExecutionDataWsPayload', 'CommandLog', 'CommandLogPoint', 'ConsoleLog', 'DeviceInfo', 'DocumentInfo', 'DocumentInfoDocumentInfo', 'DocumentInfoHeaders', 'ElementScriptsResponse', 'Metadata', 'NetworkRequest', 'NetworkRequestResponse', 'NetworkTimings', 'PageResource', 'PageScriptsResponse', 'PerformanceData', 'PerformanceDataNavigation', 'PerformanceDataNavigationTiming', 'PerformanceDataResources', 'PreservedAttempt', 'PreservedAttemptTest', 'PreservedAttemptWindow', 'PreservedStep', 'ReplaceCommandWsPayload', 'ReplayResponse', 'ResourceReRead', 'ScreencastFrame', 'ScreencastInfo', 'SerializedError', 'SuiteStats', 'TestError', 'TestErrorMatcherResult', 'TestStats', 'TestStoppedWsPayload', 'TraceExportRequest', 'TraceExportResult', 'TraceMutation', 'Viewport']
+__all__ = ['AccessibilityNode', 'ActionSnapshot', 'BaselineClearedWsPayload', 'BaselineResponsesResponse', 'BaselineSavedWsPayload', 'ClearExecutionDataWsPayload', 'CommandLog', 'CommandLogPoint', 'ConsoleLog', 'DeviceInfo', 'DocumentInfo', 'DocumentInfoDocumentInfo', 'DocumentInfoHeaders', 'ElementScriptsResponse', 'Metadata', 'NetworkRequest', 'NetworkRequestResponse', 'NetworkTimings', 'OrderEvent', 'OrderedCommand', 'OrderedReplayReport', 'PageResource', 'PageScriptsResponse', 'PageSeq', 'PerformanceData', 'PerformanceDataNavigation', 'PerformanceDataNavigationTiming', 'PerformanceDataResources', 'PreservedAttempt', 'PreservedAttemptTest', 'PreservedAttemptWindow', 'PreservedStep', 'RecordedRequest', 'ReplaceCommandWsPayload', 'ReplayDivergence', 'ReplayOrder', 'ReplayReport', 'ReplayResponse', 'RerunOutcome', 'RerunOutcomes', 'ResourceReRead', 'ScreencastFrame', 'ScreencastInfo', 'SerializedError', 'SuiteStats', 'TestError', 'TestErrorMatcherResult', 'TestStats', 'TestStoppedWsPayload', 'TraceExportRequest', 'TraceExportResult', 'TraceMutation', 'Viewport']
 
 
 class _AccessibilityNodeRequired(TypedDict):
@@ -46,9 +46,14 @@ class BaselineClearedWsPayload(TypedDict):
     testUid: str
 
 
-class BaselineResponsesResponse(TypedDict):
+class _BaselineResponsesResponseRequired(TypedDict):
     testUid: str
     responses: List[ReplayResponse]
+
+
+class BaselineResponsesResponse(_BaselineResponsesResponseRequired, total=False):
+    order: ReplayOrder
+    requests: List[RecordedRequest]
 
 
 class BaselineSavedWsPayload(TypedDict):
@@ -75,6 +80,8 @@ class CommandLog(_CommandLogRequired, total=False):
     error: SerializedError
     startTime: float
     sequence: float
+    pageSeq: PageSeq
+    pageSeqEnd: PageSeq
     callSource: str
     screenshot: str
     testUid: str
@@ -188,6 +195,8 @@ class NetworkRequest(_NetworkRequestRequired, total=False):
     timings: NetworkTimings
     source: Literal['resource-timing']
     wallTime: float
+    destination: str
+    replayed: Literal[True]
 
 
 class NetworkRequestResponse(TypedDict):
@@ -207,6 +216,48 @@ class NetworkTimings(TypedDict, total=False):
     receive: float
 
 
+class _OrderEventRequired(TypedDict):
+    doc: float
+    seq: float
+    t: float
+    kind: Literal['answer', 'answer-failed', 'timer', 'frame', 'input']
+
+
+class OrderEvent(_OrderEventRequired, total=False):
+    method: str
+    url: str
+    call: float
+    timer: float
+    delay: float
+    repeat: bool
+    made: float
+    input: str
+    target: str
+    dom: str
+    effects: List[str]
+
+
+class _OrderedCommandRequired(TypedDict):
+    command: str
+    pageSeq: PageSeq
+
+
+class OrderedCommand(_OrderedCommandRequired, total=False):
+    until: PageSeq
+    test: str
+
+
+class _OrderedReplayReportRequired(TypedDict):
+    released: float
+    skipped: List[str]
+    unreached: List[str]
+    checked: bool
+
+
+class OrderedReplayReport(_OrderedReplayReportRequired, total=False):
+    divergence: ReplayDivergence
+
+
 class PageResource(TypedDict):
     url: str
     mimeType: str
@@ -224,6 +275,15 @@ class _PageScriptsResponseRequired(TypedDict):
 
 class PageScriptsResponse(_PageScriptsResponseRequired, total=False):
     collectorDrainResources: str
+
+
+class _PageSeqRequired(TypedDict):
+    doc: float
+    seq: float
+
+
+class PageSeq(_PageSeqRequired, total=False):
+    dom: str
 
 
 class PerformanceData(TypedDict, total=False):
@@ -269,8 +329,10 @@ class _PreservedAttemptRequired(TypedDict):
 
 class PreservedAttempt(_PreservedAttemptRequired, total=False):
     steps: List[PreservedStep]
+    orderEvents: List[OrderEvent]
     browserName: str
     networkReplayed: bool
+    rerunOutcomes: RerunOutcomes
 
 
 class PreservedAttemptTest(TypedDict, total=False):
@@ -303,9 +365,42 @@ class PreservedStep(_PreservedStepRequired, total=False):
     error: TestError
 
 
+class _RecordedRequestRequired(TypedDict):
+    method: str
+    url: str
+
+
+class RecordedRequest(_RecordedRequestRequired, total=False):
+    beforeTest: Literal[True]
+    pageLoad: Literal[True]
+    call: Literal[True]
+    unanswered: Literal[True]
+
+
 class ReplaceCommandWsPayload(TypedDict):
     oldTimestamp: float
     command: CommandLog
+
+
+class ReplayDivergence(TypedDict):
+    check: Literal['dom', 'effects', 'event']
+    message: str
+
+
+class ReplayOrder(TypedDict):
+    events: List[OrderEvent]
+    commands: List[OrderedCommand]
+
+
+class _ReplayReportRequired(TypedDict):
+    served: float
+    unserved: List[str]
+
+
+class ReplayReport(_ReplayReportRequired, total=False):
+    notIntercepted: str
+    ordered: OrderedReplayReport
+    blocked: List[str]
 
 
 class _ReplayResponseRequired(TypedDict):
@@ -320,6 +415,21 @@ class _ReplayResponseRequired(TypedDict):
 class ReplayResponse(_ReplayResponseRequired, total=False):
     statusText: str
     pageLoad: bool
+
+
+class _RerunOutcomeRequired(TypedDict):
+    status: Literal['passed', 'failed']
+    finishedAt: float
+
+
+class RerunOutcome(_RerunOutcomeRequired, total=False):
+    report: ReplayReport
+    message: str
+
+
+class RerunOutcomes(TypedDict, total=False):
+    replayed: RerunOutcome
+    live: RerunOutcome
 
 
 class ResourceReRead(TypedDict):

@@ -1,0 +1,81 @@
+{
+  "source": "local headless Chromium run of another test runner's trace mode, release 1.61.1, against the-internet.herokuapp.com/checkboxes",
+  "browserName": "chromium",
+  "commands": {
+    "count": 22,
+    "failed": 1,
+    "titles": [
+      "Attach \"error-context\"",
+      "Check getByRole('checkbox').first()",
+      "Close context",
+      "Create context",
+      "Create page",
+      "Evaluate",
+      "Evaluate",
+      "Expect \"not toBeChecked\"",
+      "Expect \"soft toHaveCount\"",
+      "Expect \"toBeVisible\"",
+      "Fixture \"browser\"",
+      "Fixture \"defaultBrowserType\"",
+      "Fixture \"deviceScaleFactor\"",
+      "Fixture \"hasTouch\"",
+      "Fixture \"isMobile\"",
+      "Fixture \"page\"",
+      "Fixture \"userAgent\"",
+      "Fixture \"viewport\"",
+      "Launch browser",
+      "Navigate to \"/checkboxes\"",
+      "Uncheck getByRole('checkbox').nth(1)",
+      "Wait for timeout"
+    ],
+    "withSnapshotText": 0,
+    "withCallSource": 15
+  },
+  "consoleLogs": 7,
+  "networkRequests": {
+    "count": 15,
+    "urls": [
+      "https://298279967.log.optimizely.com/event?a=298279967&d=298279967&y=false&n=engagement&g=298283957&u=oeu1797242503586r0.30352100009183447&wxhr=true&t=1797242504161&f=298349752,318188263",
+      "https://298279967.log.optimizely.com/event?a=298279967&d=298279967&y=false&n=https%3A%2F%2Fthe-internet.herokuapp.com%2Fcheckboxes&u=oeu1797242503586r0.30352100009183447&wxhr=true&t=1797242503589&f=298349752,318188263",
+      "https://the-internet.herokuapp.com/checkboxes",
+      "https://the-internet.herokuapp.com/css/app.css",
+      "https://the-internet.herokuapp.com/css/font-awesome.css",
+      "https://the-internet.herokuapp.com/css/sauce.css",
+      "https://the-internet.herokuapp.com/fonts/atkinson-hyperlegible-next.woff2",
+      "https://the-internet.herokuapp.com/fonts/fraunces.woff2",
+      "https://the-internet.herokuapp.com/img/forkme_right_sauce.svg",
+      "https://the-internet.herokuapp.com/js/foundation/foundation.alerts.js",
+      "https://the-internet.herokuapp.com/js/foundation/foundation.js",
+      "https://the-internet.herokuapp.com/js/vendor/298279967.js",
+      "https://the-internet.herokuapp.com/js/vendor/jquery-3.7.1.min.js",
+      "https://the-internet.herokuapp.com/js/vendor/jquery-ui-1.11.4/jquery-ui.js",
+      "https://the-internet.herokuapp.com/status_codes/404"
+    ],
+    "inFlight": [],
+    "failedInTransport": [
+      "https://298279967.log.optimizely.com/event?a=298279967&d=298279967&y=false&n=engagement&g=298283957&u=oeu1797242503586r0.30352100009183447&wxhr=true&t=1797242504161&f=298349752,318188263",
+      "https://298279967.log.optimizely.com/event?a=298279967&d=298279967&y=false&n=https%3A%2F%2Fthe-internet.herokuapp.com%2Fcheckboxes&u=oeu1797242503586r0.30352100009183447&wxhr=true&t=1797242503589&f=298349752,318188263"
+    ],
+    "failedByStatus": [
+      "https://the-internet.herokuapp.com/status_codes/404"
+    ]
+  },
+  "mutations": {
+    "count": 0,
+    "documentAnchors": 0
+  },
+  "frames": [
+    "page@2c3159ebd3cf5ecaf2eeb429502601a6-1797242503865",
+    "page@2c3159ebd3cf5ecaf2eeb429502601a6-1797242504114",
+    "page@2c3159ebd3cf5ecaf2eeb429502601a6-1797242504136",
+    "page@2c3159ebd3cf5ecaf2eeb429502601a6-1797242504180",
+    "page@2c3159ebd3cf5ecaf2eeb429502601a6-1797242504229"
+  ],
+  "sourceFiles": [
+    "/home/user/project/tests/showcase.spec.ts"
+  ],
+  "transcript": false,
+  "inlineScreenshots": 0,
+  "snapshotScreenshots": [],
+  "pageResources": []
+}

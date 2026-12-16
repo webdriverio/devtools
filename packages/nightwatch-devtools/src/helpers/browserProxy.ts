@@ -18,7 +18,13 @@ import { beginCommandWindow } from './commandWindow.js'
 import { wrapNavigation } from './navigationWrap.js'
 import { observeTyping } from './typed-input.js'
 import {
+  markBeforeCommand,
+  markWhereReturned,
+  wrapPageScript
+} from './order-mark.js'
+import {
   RetryTracker,
+  afterOrderedCommand,
   clearReadValues,
   rememberReadValue,
   toError
@@ -191,17 +197,17 @@ export class BrowserProxy {
     allMethods.forEach((methodName) => {
       if (
         methodName === 'constructor' ||
-        typeof browserAny[methodName] !== 'function'
+        typeof browserAny[methodName] !== 'function' ||
+        methodName.startsWith('__')
       ) {
         return
       }
 
       if (
-        (INTERNAL_COMMANDS_TO_IGNORE as readonly string[]).includes(
-          methodName
-        ) ||
-        methodName.startsWith('__')
+        (INTERNAL_COMMANDS_TO_IGNORE as readonly string[]).includes(methodName)
       ) {
+        // No row; a test script still has to reach an ordered replay.
+        wrapPageScript(browser, browserAny, methodName)
         return
       }
 
@@ -494,10 +500,12 @@ export class BrowserProxy {
             testUid: effectiveUid,
             callSource: cmd.callSource,
             timestamp: commandTimestamp,
-            startTime: cmd.invokedAt,
+            startTime: cmd.placedAt ?? cmd.invokedAt,
             sequence: cmd.sequence,
             selector: commandRowSelector(methodName, logArgs),
-            parentId: cmd.parent?.row.id
+            parentId: cmd.parent?.row.id,
+            pageSeq: cmd.pageSeq,
+            pageSeqEnd: cmd.pageSeqEnd
           },
           serializedResult,
           commandError
@@ -580,10 +588,18 @@ export class BrowserProxy {
     const closeCommandWindow = beginCommandWindow(methodName)
     const gatedCallback = (callbackResult: unknown) => {
       closeCommandWindow()
-      return captureCallback(callbackResult)
+      // A test script ended: in an ordered replay, its page's requests wait for their turn again.
+      afterOrderedCommand(methodName)
+      // Nightwatch awaits an element command's callback, so its end mark is read before the next command runs.
+      const returned = markWhereReturned(browser, cmd)
+      return returned
+        ? returned.then(() => captureCallback(callbackResult))
+        : captureCallback(callbackResult)
     }
     const modifiedArgs = [...this.waits.args(cmd), gatedCallback]
     observeTyping(browser, cmd, this.sessionCapturer)
+    // Queued last, so the mark is read the closest it can be to the command.
+    markBeforeCommand(browser, cmd, this.sessionCapturer)
     try {
       return originalMethod(...modifiedArgs)
     } catch (error) {

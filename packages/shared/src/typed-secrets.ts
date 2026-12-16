@@ -5,7 +5,6 @@ import { MIN_SECRET_LENGTH } from './redaction-walk.js'
 /** WebDriver's special keys (Enter, Tab, ...) live in the Private Use Area; they are keys pressed, not text typed. */
 export const SPECIAL_KEY_CLASS = '[\\uE000-\\uF8FF]'
 
-// eslint-disable-next-line security/detect-non-literal-regexp -- a constant character class
 const SPECIAL_KEY = new RegExp(SPECIAL_KEY_CLASS, 'g')
 
 /** The text a key-sending command typed: its string and number parts joined, special keys removed. */

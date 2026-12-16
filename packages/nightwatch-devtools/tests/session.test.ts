@@ -226,6 +226,51 @@ describe('SessionCapturer.replaceCommand', () => {
     expect(entry.result).toEqual({ ok: true })
   })
 
+  it("keeps the first attempt's order mark on a folded row, as it keeps its start, and a later one's when the first read none", async () => {
+    const cap = makeCapturer()
+    await cap.captureCommand('getText', ['#a'], 'x', undefined, {
+      pageSeq: { doc: 1, seq: 2 }
+    })
+    expect(cap.commandsLog[0].pageSeq).toEqual({ doc: 1, seq: 2 })
+    const firstId = (cap.commandsLog[0] as CommandLogWithId)._id
+    const { entry: unmarked } = cap.replaceCommand(
+      firstId,
+      'getText',
+      ['#a'],
+      'y',
+      undefined
+    )
+    expect(unmarked.pageSeq).toEqual({ doc: 1, seq: 2 })
+    const { entry: marked } = cap.replaceCommand(
+      unmarked._id!,
+      'getText',
+      ['#a'],
+      'z',
+      undefined,
+      { pageSeq: { doc: 1, seq: 5 } }
+    )
+    // What the page saw after the first attempt came in while the row polled.
+    expect(marked.pageSeq).toEqual({ doc: 1, seq: 2 })
+
+    await cap.captureCommand('isEnabled', ['#b'], false, undefined)
+    const unmarkedId = (cap.commandsLog.at(-1) as CommandLogWithId)._id
+    const { entry: laterMark } = cap.replaceCommand(
+      unmarkedId,
+      'isEnabled',
+      ['#b'],
+      true,
+      undefined,
+      { pageSeq: { doc: 1, seq: 7 } }
+    )
+    expect(laterMark.pageSeq).toEqual({ doc: 1, seq: 7 })
+  })
+
+  it('adds no order mark to a row without one', async () => {
+    const cap = makeCapturer()
+    await cap.captureCommand('click', ['#a'], undefined, undefined)
+    expect(cap.commandsLog[0]).not.toHaveProperty('pageSeq')
+  })
+
   it('returns oldTimestamp=0 when oldId not found', async () => {
     const cap = makeCapturer()
     const { oldTimestamp } = cap.replaceCommand(
@@ -353,6 +398,66 @@ describe('SessionCapturer.captureNetworkFromPerformanceLogs', () => {
         url: 'https://x/api',
         method: 'GET',
         status: 200
+      })
+    } finally {
+      await close()
+    }
+  })
+
+  // A slow API the test timed out on: the read at test end sees it start and
+  // not finish, and the log returns each event once.
+  it('lists a request still waiting at the end of a read, and completes it in place on a later one', async () => {
+    const event = (method: string, params: object, timestamp: number) => ({
+      level: 'INFO',
+      message: JSON.stringify({ message: { method, params } }),
+      timestamp
+    })
+    const reads = [
+      [
+        event(
+          'Network.requestWillBeSent',
+          {
+            requestId: 'slow',
+            request: { url: 'https://x/api/orders', method: 'GET' },
+            timestamp: 1
+          },
+          1700000000000
+        )
+      ],
+      [
+        event(
+          'Network.responseReceived',
+          {
+            requestId: 'slow',
+            response: { status: 200, statusText: 'OK', headers: {} },
+            timestamp: 26
+          },
+          1700000025000
+        ),
+        event(
+          'Network.loadingFinished',
+          { requestId: 'slow', encodedDataLength: 42, timestamp: 26 },
+          1700000025000
+        )
+      ]
+    ]
+    const { browser, close } = await perfLogDriver(() => reads.shift() ?? [])
+    const cap = makeCapturer(browser)
+    cap.perfLogsRequested = true
+    try {
+      await cap.captureNetworkFromPerformanceLogs(browser)
+      expect(cap.networkRequests).toHaveLength(1)
+      const open = cap.networkRequests[0]
+      expect(open).toMatchObject({ url: 'https://x/api/orders', method: 'GET' })
+      expect(open.status).toBeUndefined()
+
+      await cap.captureNetworkFromPerformanceLogs(browser)
+      expect(cap.networkRequests).toHaveLength(1)
+      expect(cap.networkRequests[0]).toMatchObject({
+        id: open.id,
+        url: 'https://x/api/orders',
+        status: 200,
+        time: 25_000
       })
     } finally {
       await close()

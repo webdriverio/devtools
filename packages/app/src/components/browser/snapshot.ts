@@ -1,6 +1,5 @@
 import { Element } from '@core/element'
-import scrollbarStyles from '@core/scrollbars.css?inline'
-import { html, nothing } from 'lit'
+import { html, nothing, type PropertyValues } from 'lit'
 import { consume } from '@lit/context'
 import { snapshotStyles } from './snapshot-styles.js'
 import { compactSelectStyles } from '../shared-styles.js'
@@ -16,20 +15,16 @@ import {
   resolveTestSelector
 } from './element-overlay.js'
 import { commandPageUrl } from './url-at-timestamp.js'
+import { LiveFollow, type FollowStep } from './live-follow.js'
 import { mutationForCommand } from './mutation-at-command.js'
-import { booleanAttributeOn, isBooleanAttribute } from './boolean-attribute.js'
+import {
+  documentRootIndex,
+  MutationReplay,
+  replayMutations
+} from './mutation-replay.js'
 
-import { render } from 'preact'
 import { customElement, query } from 'lit/decorators.js'
-import { replayDocument, transform } from './vnode-transform.js'
-import { archivedResources } from './archived-resources.js'
 import { PlayerFrames } from './player-frame.js'
-import { isUnsafeReplayAttribute } from './replay-safety.js'
-import type { SimplifiedVNode } from '@wdio/devtools-script/types'
-// Type-only, like the `script/types` import above: the collector owns the
-// characterData wire shape (parent ref + child index), so the replay reads it
-// from the same declaration that produces it.
-import type { TextMutation } from '@wdio/devtools-script/mutations.js'
 import {
   imageDimensions,
   imageMime,
@@ -60,22 +55,6 @@ import '~icons/mdi/cursor-default-click-outline.js'
 
 const MUTATION_SELECTOR = '__mutation-highlight__'
 
-/** A characterData mutation the collector could address. Older traces (and any
- *  producer that only sets `target`) carry no `childIndex`, and there is no
- *  child to patch without one — patching the parent instead would delete its
- *  element children. */
-function isAddressedText(mutation: TraceMutation): mutation is TextMutation {
-  return (
-    typeof mutation.target === 'string' &&
-    typeof mutation.childIndex === 'number'
-  )
-}
-
-const textChildren = (el: Node) =>
-  Array.from(el.childNodes).filter(
-    (node): node is Text => node.nodeType === Node.TEXT_NODE
-  )
-
 declare global {
   interface WindowEventMap {
     'screencast-ready': CustomEvent<{
@@ -89,12 +68,15 @@ declare global {
 const COMPONENT = 'wdio-devtools-browser'
 @customElement(COMPONENT)
 export class DevtoolsBrowser extends Element {
-  #vdom = document.createDocumentFragment()
-  /** Fields a field-state record has written the `value` PROPERTY of, which is
-   *  what separates a dirty replayed field from a pristine one. Weak, and every
-   *  replay rebuilds the document, so entries die with the elements they key. */
-  #fieldStateApplied = new WeakSet<HTMLElement>()
+  #replay = new MutationReplay({
+    document: () => this.iframe?.contentDocument ?? undefined,
+    pageUrl: () => this.#activeUrl || this.metadata?.url || 'unknown',
+    rendered: () => this.#setIframeSize()
+  })
   #activeUrl?: string
+  #liveFollow = new LiveFollow()
+  /** Follow steps and selections run one at a time: each rebuilds the replay's shared fragment. */
+  #following: Promise<void> = Promise.resolve()
   /** Base64 PNG of the screenshot for the currently selected command, or null. */
   #screenshotData: string | null = null
   /** A player trace's frame for the selected command, read from its zip. */
@@ -432,13 +414,66 @@ export class DevtoolsBrowser extends Element {
 
   #handleResize = () => this.#setIframeSize()
 
-  #handleMutationSelect = (event: Event) =>
-    this.#renderBrowserState((event as CustomEvent<TraceMutation>).detail)
+  #handleMutationSelect = (event: Event) => {
+    this.#liveFollow.stop()
+    const entry = (event as CustomEvent<TraceMutation>).detail
+    this.#queue(() => this.#renderBrowserState(entry))
+  }
 
-  #handleShowCommand = (event: Event) =>
-    this.#renderCommandScreenshot(
-      (event as CustomEvent<{ command?: CommandLog }>).detail?.command
+  #handleShowCommand = (event: Event) => {
+    this.#liveFollow.stop()
+    const command = (event as CustomEvent<{ command?: CommandLog }>).detail
+      ?.command
+    this.#queue(() => this.#renderCommandScreenshot(command))
+  }
+
+  /** Runs `task` after the steps already queued; one that fails is logged, so the steps after it still run. */
+  #queue(task: () => Promise<void>) {
+    this.#following = this.#following
+      .then(task)
+      .catch((error: unknown) =>
+        console.warn('Failed to render the preview', error)
+      )
+  }
+
+  // Before render, so a followed run's list skips the first-capture render that `render()` gives every other list.
+  willUpdate(changed: PropertyValues) {
+    super.willUpdate(changed)
+    // A trace in the player starts at its first capture and never follows.
+    const player = Boolean(this.archive) || Boolean(this.frames?.length)
+    this.#liveFollow.observe(this.mutations ?? [], !player)
+  }
+
+  #followLatest() {
+    const mutations = this.mutations ?? []
+    const step = this.#liveFollow.next(mutations, this.iframe)
+    if (step) {
+      this.#queue(() => this.#applyFollow(mutations, step))
+    }
+  }
+
+  async #applyFollow(mutations: TraceMutation[], step: FollowStep) {
+    if (!this.#liveFollow.following) {
+      return
+    }
+    if (step.rebuild) {
+      return this.#renderBrowserState(mutations[step.to])
+    }
+    const url = await replayMutations(mutations, step.from, step.to, (m) =>
+      this.#handleMutation(m)
     )
+    if (url) {
+      this.#activeUrl = url
+    }
+    this.requestUpdate()
+  }
+
+  async #handleMutation(mutation: TraceMutation) {
+    if (!this.iframe) {
+      await this.updateComplete
+    }
+    this.#replay.apply(mutation)
+  }
 
   #handleScreencastReady = (event: Event) => {
     const { sessionId, startTime, duration } = (
@@ -539,238 +574,7 @@ export class DevtoolsBrowser extends Element {
     // another rule in that sheet can win.
     this.toggleAttribute('device-frame', Boolean(this.metadata?.device))
     this.#setIframeSize()
-  }
-
-  async #renderNewDocument(doc: SimplifiedVNode, baseUrl: string) {
-    render(
-      replayDocument(doc, baseUrl, (base) =>
-        archivedResources.rewriterFor(base)
-      ),
-      this.#vdom
-    )
-  }
-
-  #renderVdom() {
-    const doc = this.iframe?.contentDocument
-    const docEl = doc?.documentElement
-    if (!doc || !docEl) {
-      return
-    }
-
-    /**
-     * remove script tags from application as we are only interested in the static
-     * representation of the page
-     */
-    ;[...this.#vdom.querySelectorAll('script')].forEach((el) => el.remove())
-
-    // importNode into the iframe's document before replaceChild so adoption
-    // happens node-by-node in one document: a cross-document graft makes
-    // Chromium silently drop body's first element child (the leading flash row).
-    const html = this.#vdom.firstElementChild
-    if (!html) {
-      return
-    }
-    doc.replaceChild(doc.importNode(html, true), docEl)
-
-    // Player chrome, not captured content: the replayed page's own scrollbars
-    // get the app's styling, so they read as part of the mock browser window.
-    const scrollbarSheet = doc.createElement('style')
-    scrollbarSheet.textContent = scrollbarStyles
-    doc.head?.appendChild(scrollbarSheet)
-
-    this.#setIframeSize()
-  }
-
-  async #handleMutation(mutation: TraceMutation) {
-    if (!this.iframe) {
-      await this.updateComplete
-    }
-
-    if (mutation.type === 'attributes') {
-      return this.#handleAttributeMutation(mutation)
-    }
-    if (mutation.type === 'childList') {
-      return this.#handleChildListMutation(mutation)
-    }
-    if (mutation.type === 'characterData') {
-      return this.#handleCharacterDataMutation(mutation)
-    }
-  }
-
-  #handleCharacterDataMutation(mutation: TraceMutation) {
-    if (!isAddressedText(mutation)) {
-      return
-    }
-    const el = this.#queryElement(mutation.target)
-    if (!el) {
-      return
-    }
-    // Patch the addressed node's data only. Assigning `textContent` on the
-    // parent would replace ALL of its children — the element ones included.
-    const node = this.#textNodeAt(el, mutation)
-    if (!node) {
-      return
-    }
-    node.data = archivedResources.textValue(el, mutation.newTextContent || '')
-  }
-
-  /** The Text node a characterData mutation addressed. `childIndex` counts the
-   *  CAPTURED parent's childNodes, and the replayed parent can hold fewer (the
-   *  player strips the page's `<script>` children), so an index that no longer
-   *  lands on a text node falls back to the parent's only one — and to nothing
-   *  when several make that ambiguous. */
-  #textNodeAt(el: HTMLElement, mutation: TextMutation): Text | undefined {
-    const addressed = el.childNodes[mutation.childIndex]
-    if (addressed?.nodeType === Node.TEXT_NODE) {
-      return addressed as Text
-    }
-    const texts = textChildren(el)
-    return texts.length === 1 ? texts[0] : undefined
-  }
-
-  #handleAttributeMutation(mutation: TraceMutation) {
-    const name = mutation.attributeName
-    if (!name) {
-      return
-    }
-
-    const el = this.#queryElement(mutation.target!)
-    if (!el) {
-      return
-    }
-
-    if (isBooleanAttribute(name)) {
-      this.#applyBooleanAttribute(
-        el,
-        name,
-        booleanAttributeOn(name, mutation.attributeValue)
-      )
-      return
-    }
-
-    // An absent value is the capture's removal signal (`mutations.ts` sends
-    // undefined where `getAttribute` read null), and `class=""` is not `class`
-    // gone: presence-based selectors and `aria-label` semantics both turn on it.
-    if (mutation.attributeValue === undefined) {
-      el.removeAttribute(name)
-      this.#clearRemovedFieldValue(el, name)
-      return
-    }
-
-    if (isUnsafeReplayAttribute(name, mutation.attributeValue)) {
-      return
-    }
-    const value = archivedResources.attributeValue(
-      el,
-      name,
-      mutation.attributeValue
-    )
-    el.setAttribute(name, value)
-    // Form-field state lives on the PROPERTY, not just the attribute — mirror it
-    // so a replayed input shows the captured value, including a field cleared
-    // back to empty.
-    if (name === 'value' && 'value' in el) {
-      ;(el as HTMLInputElement).value = value
-      this.#fieldStateApplied.add(el)
-    }
-  }
-
-  /** A pristine field's text IS its `value` attribute, so removing the attribute
-   *  empties the field — but the property stops tracking it once assigned, and
-   *  the snapshot render assigns it. Mirroring the clear restores that coupling,
-   *  EXCEPT where a field-state record already set the property: the captured
-   *  field was dirty then, and a dirty field keeps its text when the attribute
-   *  goes. Only the collector's per-edit records carry that text, so clearing
-   *  there would lose what the user actually typed. */
-  #clearRemovedFieldValue(el: HTMLElement, name: string) {
-    if (name !== 'value' || !('value' in el)) {
-      return
-    }
-    if (this.#fieldStateApplied.has(el)) {
-      return
-    }
-    ;(el as HTMLInputElement).value = ''
-  }
-
-  /** Presence IS the state of a boolean attribute, so the captured state is
-   *  toggled rather than written — the markup a re-serialization reads then says
-   *  what the replayed page shows. `checked` is mirrored onto the property as
-   *  well because checkedness stops tracking the attribute once anything sets it
-   *  (the captured page's fields arrive as preact property writes); every other
-   *  boolean attribute reflects its property, so the toggle moves both. */
-  #applyBooleanAttribute(el: HTMLElement, name: string, on: boolean) {
-    el.toggleAttribute(name, on)
-    if (name === 'checked' && 'checked' in el) {
-      ;(el as HTMLInputElement).checked = on
-    }
-  }
-
-  #handleChildListMutation(mutation: TraceMutation) {
-    if (mutation.addedNodes.length === 1 && !mutation.target) {
-      // Prefer the URL embedded in the mutation itself (set by the injected script
-      // at capture time), then fall back to the already-resolved active URL, and
-      // finally to the context metadata URL.  This avoids a race where metadata
-      // arrives after the first childList mutation fires #renderNewDocument.
-      const baseUrl =
-        mutation.url || this.#activeUrl || this.metadata?.url || 'unknown'
-      this.#renderNewDocument(
-        mutation.addedNodes[0] as SimplifiedVNode,
-        baseUrl
-      )
-      return this.#renderVdom()
-    }
-
-    const el = this.#queryElement(mutation.target!)
-    if (!el) {
-      return
-    }
-
-    // Before the insertions: a removed TEXT node is matched positionally (see
-    // #removeChildren), so a text node added here would be a candidate for it
-    // and `el.textContent = 'new'` would replay as the old text plus the new.
-    this.#removeChildren(el, mutation)
-
-    // Insert added nodes at their captured position via a detached holder.
-    // render(vnode, el) can't append — Preact treats `el` as its render root and
-    // reconciles its children, replacing el's first child instead of inserting
-    // (which would wipe a real sibling, e.g. body's flash banner).
-    const nextRef = mutation.nextSibling
-    const candidate = nextRef ? this.#queryElement(nextRef, el) : undefined
-    const before = candidate?.parentNode === el ? candidate : null
-    mutation.addedNodes.forEach((node) => {
-      if (typeof node === 'string') {
-        el.insertBefore(document.createTextNode(node), before)
-      } else {
-        const holder = el.ownerDocument.createElement('div')
-        render(transform(node, archivedResources.rewriterForNode(el)), holder)
-        while (holder.firstChild) {
-          el.insertBefore(holder.firstChild, before)
-        }
-      }
-    })
-  }
-
-  /** Drop what a childList mutation removed. An element is found by its ref; a
-   *  removed TEXT node has none — `getRef` yields null for it — so each null
-   *  entry drops one text child, in the order the collector reported them. */
-  #removeChildren(el: HTMLElement, mutation: TraceMutation) {
-    const texts = textChildren(el)
-    let next = 0
-    mutation.removedNodes.forEach((ref) => {
-      if (!ref) {
-        texts[next++]?.remove()
-        return
-      }
-      this.#queryElement(ref, el)?.remove()
-    })
-  }
-
-  #queryElement(ref: string, el?: HTMLElement) {
-    const rootElement = el || this.iframe?.contentDocument
-    if (!rootElement) {
-      return
-    }
-    return rootElement.querySelector(`*[data-wdio-ref="${ref}"]`) as HTMLElement
+    this.#followLatest()
   }
 
   #clearHighlight() {
@@ -809,7 +613,7 @@ export class DevtoolsBrowser extends Element {
       this.#clearHighlight()
       return
     }
-    const el = mutation.target ? this.#queryElement(mutation.target) : undefined
+    const el = mutation.target ? this.#replay.query(mutation.target) : undefined
     if (el) {
       this.#outline(el)
     }
@@ -903,39 +707,20 @@ export class DevtoolsBrowser extends Element {
     }
 
     const mutationIndex = mutationEntry ? mutations.indexOf(mutationEntry) : 0
-    this.#vdom = document.createDocumentFragment()
-    const rootIndex =
-      mutations
-        .map(
-          (m, i) =>
-            [
-              // is document loaded
-              m.addedNodes.length === 1 && Boolean(m.url),
-              // index
-              i
-            ] as const
-        )
-        .filter(
-          ([isDocLoaded, docLoadedIndex]) =>
-            isDocLoaded && docLoadedIndex <= mutationIndex
-        )
-        .map(([, i]) => i)
-        .pop() || 0
-
+    this.#replay.reset()
+    const rootIndex = documentRootIndex(mutations, mutationIndex)
     this.#activeUrl =
       mutations[rootIndex].url || this.metadata?.url || 'unknown'
-    for (let i = rootIndex; i <= mutationIndex; i++) {
-      await this.#handleMutation(mutations[i]).catch((err) =>
-        console.warn(`Failed to render mutation: ${err.message}`)
-      )
-    }
+    await replayMutations(mutations, rootIndex, mutationIndex, (m) =>
+      this.#handleMutation(m)
+    )
 
     /**
      * scroll changed element into view
      */
     const mutation = mutations[mutationIndex]
     if (mutation.target) {
-      const el = this.#queryElement(mutation.target)
+      const el = this.#replay.query(mutation.target)
       if (el) {
         el.scrollIntoView({ block: 'center', inline: 'center' })
       }
@@ -1092,8 +877,13 @@ export class DevtoolsBrowser extends Element {
   }
 
   render() {
-    // Render the initial browser state lazily on first mutation arrival.
-    if (this.mutations && this.mutations.length && !this.#activeUrl) {
+    // A list seen whole starts at its first capture; a live run's follows its newest one (`#followLatest`).
+    if (
+      !this.#liveFollow.following &&
+      this.mutations &&
+      this.mutations.length &&
+      !this.#activeUrl
+    ) {
       this.#setIframeSize()
       this.#renderBrowserState()
     }

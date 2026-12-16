@@ -19,6 +19,7 @@ import {
   observesPage
 } from '@wdio/devtools-shared'
 import { registerProcessHooks } from './helpers/processHooks.js'
+import { readPageOrder } from './order-mark.js'
 import { patchSelenium } from './driverPatcher.js'
 import { ensureBidiCapability, ensureHeadlessChrome } from './bidi.js'
 import type { SessionCapturer } from './session.js'
@@ -65,6 +66,8 @@ import {
 import { noteTypedIntoElement } from './helpers/typed-input.js'
 import {
   configureInputMasking,
+  configureOrderRecording,
+  endReplayedTest,
   configureSecretRedaction,
   RetryTracker,
   errorMessage,
@@ -175,6 +178,7 @@ class SeleniumDevToolsPlugin {
       openUi: options.openUi ?? true,
       captureScreenshots: options.captureScreenshots ?? true,
       captureAssertions: options.captureAssertions ?? true,
+      recordOrder: options.recordOrder ?? false,
       rerunCommand: options.rerunCommand,
       headless: options.headless ?? false,
       mode: options.mode ?? 'live',
@@ -306,6 +310,7 @@ class SeleniumDevToolsPlugin {
   // Secrets are read only when they changed, so a later configure() call never repeats their warnings.
   #applyCapturePolicy(secretsChanged = true): void {
     configureInputMasking(this.#options)
+    configureOrderRecording(this.#options.recordOrder)
     if (secretsChanged) {
       for (const warning of configureSecretRedaction(
         this.#options,
@@ -488,10 +493,16 @@ class SeleniumDevToolsPlugin {
     recordTraceBoundary(this.#getInternals(), meta.file)
   }
 
+  /** One drain of the current page, when a session is open. */
+  async #drainPage(): Promise<void> {
+    await this.#sessionCapturer?.captureTrace()
+  }
+
   // Async + awaited by the runner's afterEach so the per-test artifact emit
   // (trace slice + screenshot + video attach) completes while the test is still
   // open; otherwise allure closes the test before attachment() runs.
   async endTest(state: TestStats['state'] = 'passed', error?: string) {
+    await endReplayedTest(this.#sessionCapturer, () => this.#drainPage())
     const ended = this.#testManager?.getCurrentTest() ?? null
     tmEndTest(this.#getInternals(), state, error)
     await settlePageResources(this.#getInternals())
@@ -508,6 +519,7 @@ class SeleniumDevToolsPlugin {
   }
 
   async endScenario(state: TestStats['state'] = 'passed', error?: string) {
+    await endReplayedTest(this.#sessionCapturer, () => this.#drainPage())
     const ended = this.#testManager?.getCurrentTest() ?? null
     tmEndScenario(this.#getInternals(), state, error)
     await settlePageResources(this.#getInternals())
@@ -729,6 +741,8 @@ const patched = patchSelenium({
         )
       : Promise.resolve(),
   afterActions: (driver) => plugin.onActionsPerformed(driver),
+  orderMark: (driver) =>
+    readPageOrder(plugin.sessionCapturer, driver, plugin.options.mode),
   // Per-scenario cleanup ONLY here (finalizes that driver's screencast,
   // clears per-driver state). The session-wide teardown — set-finalized,
   // session summary, capturer cleanup, interactive shutdown — lives in

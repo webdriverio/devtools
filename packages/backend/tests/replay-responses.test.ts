@@ -1,7 +1,10 @@
 import { describe, it, expect } from 'vitest'
 import type { NetworkRequest } from '@wdio/devtools-shared'
 
-import { replayResponses } from '../src/baseline/replay-responses.js'
+import {
+  replayRequests,
+  replayResponses
+} from '../src/baseline/replay-responses.js'
 
 const T0 = 1_800_000_000_000
 
@@ -124,5 +127,112 @@ describe('replayResponses', () => {
     )
     expect(served.statusText).toBe('OK')
     expect(served.headers).toEqual({ 'content-type': 'application/json' })
+  })
+})
+
+describe('replayResponses: a response with no content', () => {
+  it("serves a call's recorded response that has no content with an empty body, and leaves out one whose body was not kept or a page's own file", () => {
+    const served = replayResponses(
+      attempt([
+        driver('beacon', 100, {
+          status: 204,
+          responseBody: undefined,
+          destination: ''
+        }),
+        driver('empty', 110, {
+          responseBody: undefined,
+          responseHeaders: { 'Content-Length': '0' },
+          destination: ''
+        }),
+        driver('unkept', 120, { responseBody: undefined, destination: '' }),
+        driver('script', 130, {
+          status: 304,
+          responseBody: undefined,
+          destination: 'script'
+        })
+      ])
+    )
+    expect(
+      served.map(({ occurrence, status, body }) => ({
+        occurrence,
+        status,
+        body
+      }))
+    ).toEqual([
+      { occurrence: 0, status: 204, body: '' },
+      { occurrence: 1, status: 200, body: '' }
+    ])
+  })
+})
+
+describe('replayRequests', () => {
+  it('lists every request in start order, served or not, marking those before the test', () => {
+    expect(
+      replayRequests(
+        attempt([
+          driver('test', 100, { responseBody: undefined }),
+          driver('setup', -50, { url: 'https://site.test/login' }),
+          driver('data', 50, { url: 'data:text/plain,x' })
+        ])
+      )
+    ).toEqual([
+      {
+        method: 'GET',
+        url: 'https://site.test/login',
+        beforeTest: true
+      },
+      { method: 'GET', url: 'https://site.test/api/poll' }
+    ])
+  })
+
+  it('marks a call the recorded run never got an answer to, and not one that failed or was answered', () => {
+    expect(
+      replayRequests(
+        attempt([
+          driver('open', 100, {
+            destination: '',
+            status: undefined,
+            responseBody: undefined
+          }),
+          driver('failed', 110, {
+            destination: '',
+            status: undefined,
+            error: 'net::ERR_FAILED',
+            responseBody: undefined
+          }),
+          driver('answered', 120, { destination: '' })
+        ])
+      ).map(({ unanswered }) => unanswered)
+    ).toEqual([true, undefined, undefined])
+  })
+
+  it('marks page loads and fetch/XHR calls by their destination, whether or not a body was kept', () => {
+    expect(
+      replayRequests(
+        attempt([
+          driver('page', 100, {
+            url: 'https://site.test/report?format=html',
+            destination: 'document',
+            responseBody: undefined
+          }),
+          driver('frame', 110, {
+            destination: 'iframe',
+            responseBody: undefined
+          }),
+          driver('call', 120, { destination: '', responseBody: undefined }),
+          driver('script', 130, {
+            destination: 'script',
+            responseBody: undefined
+          }),
+          driver('old', 140, { responseBody: undefined })
+        ])
+      ).map(({ pageLoad, call }) => ({ pageLoad, call }))
+    ).toEqual([
+      { pageLoad: true, call: undefined },
+      { pageLoad: true, call: undefined },
+      { pageLoad: undefined, call: true },
+      { pageLoad: undefined, call: undefined },
+      { pageLoad: undefined, call: undefined }
+    ])
   })
 })

@@ -47,6 +47,7 @@ const mockSessionCapturerInstance = {
   failLastAction: vi.fn(),
   resetLastSelector: vi.fn(),
   resetRetryTracker: vi.fn(),
+  removePreload: vi.fn().mockResolvedValue(undefined),
   cleanup: vi.fn(),
   commandsLog: [] as unknown[],
   sources: new Map(),
@@ -145,6 +146,21 @@ describe('DevtoolsService - trace granularity slicing', () => {
       key: uid,
       testUid: uid
     })
+    expect(flushedSlices).toEqual([{ key: uid, testUid: uid, state: 'passed' }])
+  })
+
+  // @wdio/mocha-framework hands each test hook a spread copy of mocha's Test (no fullTitle) and mocha's context.
+  it('test granularity: keys a mocha test on its dotted suite path, as the reporter does', async () => {
+    const service = await newService('test')
+    const root = { title: '', parent: undefined }
+    const suite = { title: 'Login', parent: root }
+    const live = { title: 'logs in', parent: suite, file }
+    const arg = { ...live, parent: suite.title }
+    const uid = deterministicUid(file, 'Login.logs in')
+
+    service.beforeTest(arg, { test: live })
+    await service.afterTest(arg, { test: live }, { passed: true })
+
     expect(flushedSlices).toEqual([{ key: uid, testUid: uid, state: 'passed' }])
   })
 

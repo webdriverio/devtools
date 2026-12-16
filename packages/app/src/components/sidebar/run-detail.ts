@@ -1,10 +1,3 @@
-import type { Metadata, RunnerRequestBody } from '@wdio/devtools-shared'
-import {
-  getConfigPath,
-  getFramework,
-  getLaunchCommand,
-  getRerunCommand
-} from './runnerCapabilities.js'
 import type { TestEntry, TestRunDetail } from './types.js'
 
 /** The entry with this uid anywhere in the tree, the filter notwithstanding. */
@@ -53,20 +46,4 @@ export function specFileOf(detail: TestRunDetail): string | undefined {
     }
   }
   return source?.match(/^(.*?):\d+:\d+$/)?.[1] || source
-}
-
-/** The run request for an entry, with the launch settings the run's metadata carries. */
-export function runPayload(
-  metadata: Metadata | undefined,
-  detail: TestRunDetail,
-  runAll: boolean
-): RunnerRequestBody {
-  return {
-    ...detail,
-    runAll,
-    framework: getFramework(metadata),
-    configFile: getConfigPath(metadata),
-    rerunCommand: getRerunCommand(metadata),
-    launchCommand: getLaunchCommand(metadata)
-  }
 }

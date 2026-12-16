@@ -45,6 +45,7 @@ import { TestReporter } from './reporter.js'
 import { TestManager } from './helpers/testManager.js'
 import { SuiteManager } from './helpers/suiteManager.js'
 import { BrowserProxy } from './helpers/browserProxy.js'
+import { prepareReplaySession } from './helpers/order-mark.js'
 import type { ScreencastRecorder } from './screencast.js'
 import {
   rotateScreencastForSession,
@@ -286,6 +287,8 @@ async function tryRegisterPreload(
   if (!driver) {
     return
   }
+  // Ahead of the collector's preload, which reads the replay's guard and switch at document start.
+  await prepareReplaySession(browser)
   ctx.sessionCapturer.preloadRegistered = await registerCollectorPreload(
     driver,
     (level, message) => log[level](message),
@@ -342,7 +345,8 @@ async function armReplay(
     () => seleniumInterceptTransport((browser as { driver?: unknown }).driver),
     (level, message) => log[level](message),
     false,
-    replaysPageLoads(browser.capabilities)
+    replaysPageLoads(browser.capabilities),
+    ctx.sessionCapturer.replayedRequests
   )
 }
 
@@ -391,6 +395,7 @@ async function armReplacedSession(
   ctx.sessionCapturer.bidiActive = false
   ctx.sessionCapturer.bidiNetworkObserved = false
   ctx.sessionCapturer.loadsListedByLog = []
+  ctx.sessionCapturer.perfLogRequests.reset()
   // The old listener's session is gone; the new one starts only after the BiDi handshake.
   ctx.sessionCapturer.nativeNetwork.stop()
   log.info(`Session replaced — re-arming capture for ${sessionId}`)

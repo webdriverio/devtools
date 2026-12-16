@@ -242,6 +242,12 @@ export const FEATURES = [
     cells: allCovered('packages/trace/tests/trace-transcript.test.ts')
   },
   {
+    id: 'agent-trace-queries',
+    name: 'Trace queries for coding agents (`@wdio/mcp` trace tools, `@wdio/devtools-trace-query`)',
+    tables: ['readme-trace', 'cross-framework'],
+    cells: allCovered('packages/trace-query/tests/fixture-queries.test.ts')
+  },
+  {
     id: 'input-masking',
     name: 'Typed passwords and credential headers masked and redacted (`maskInputs`, `maskSelectors`, `secrets`)',
     tables: ['readme-trace', 'cross-framework'],
@@ -368,6 +374,58 @@ export const FEATURES = [
       'selenium-devtools': covered(`${SELENIUM}network-replay.test.ts`),
       'nightwatch-devtools': covered(`${NIGHTWATCH}sessionRearm.test.ts`),
       'selenium-devtools-py': covered(`${PYTHON}test_network_replay.py`)
+    }
+  },
+  {
+    id: 'replay-blocks-unrecorded',
+    name: 'Replay keeps fetch and XHR requests the recording does not have from the server',
+    tables: ['readme-dashboard', 'cross-framework'],
+    cells: {
+      // The intercept's matching and failing (core, Selenium's transport included) serve every JS adapter alike.
+      'devtools-service': covered('packages/core/tests/network-replay.test.ts'),
+      'selenium-devtools': covered(
+        'packages/core/tests/network-replay.test.ts'
+      ),
+      'nightwatch-devtools': covered(
+        'packages/core/tests/network-replay.test.ts'
+      ),
+      'selenium-devtools-py': covered(`${PYTHON}test_network_replay.py`)
+    }
+  },
+  {
+    id: 'record-order',
+    name: 'Record the order of page events and test commands (`recordOrder`)',
+    tables: ['readme-dashboard', 'cross-framework'],
+    cells: {
+      'devtools-service': covered(`${WDIO}order-mark.test.ts`),
+      'selenium-devtools': covered(`${SELENIUM}order-mark.test.ts`),
+      'nightwatch-devtools': covered(`${NIGHTWATCH}order-mark.test.ts`),
+      'selenium-devtools-py': covered(`${PYTHON}test_order_recording.py`)
+    }
+  },
+  {
+    id: 'ordered-replay',
+    name: 'Replay network in the recorded order (`recordOrder`)',
+    tables: ['readme-dashboard', 'cross-framework'],
+    cells: {
+      'devtools-service': covered(`${WDIO}ordered-replay.test.ts`),
+      'selenium-devtools': covered(`${SELENIUM}order-mark.test.ts`),
+      'nightwatch-devtools': covered(`${NIGHTWATCH}order-mark.test.ts`),
+      'selenium-devtools-py': covered(`${PYTHON}test_ordered_replay.py`)
+    }
+  },
+  {
+    id: 'replay-report',
+    name: 'Replay network says whether it followed the recording',
+    tables: ['readme-dashboard', 'cross-framework'],
+    cells: {
+      'devtools-service': covered(`${WDIO}index.test.ts`),
+      'selenium-devtools': byHand(REASONS.REPLAY_REPORT_SMOKE),
+      'nightwatch-devtools': byHand(REASONS.REPLAY_REPORT_SMOKE),
+      'selenium-devtools-py': partial(
+        REASONS.PYTHON_REPLAY_REPORT_NO_PAGES,
+        'no page checks'
+      )
     }
   },
   {

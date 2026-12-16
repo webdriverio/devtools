@@ -13,6 +13,8 @@ export const TRACE_ZIP_ENTRIES = {
   transcript: 'transcript.md',
   /** NDJSON index of stored page resources, one `PageResourceIndexEntry` per URL. */
   pageResources: 'page-resources.ndjson',
+  /** NDJSON `OrderEvent`s, one per line, with `recordOrder`. Omitted when nothing was recorded. */
+  order: 'trace.order',
   /** Screenshots, element snapshots, network bodies and page resources live under here. */
   resourcesDir: 'resources'
 } as const

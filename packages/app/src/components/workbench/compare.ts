@@ -7,6 +7,7 @@ import '~icons/mdi/open-in-new.js'
 
 import {
   networkRequestOverlaps,
+  replaysInOrder,
   type CommandLog,
   type NetworkRequest,
   type PreservedAttempt,
@@ -40,7 +41,8 @@ import {
   isFailureSite
 } from './compare/stepResolution.js'
 import { renderDetailBlock } from './compare/renderDetailBlock.js'
-import { compareNetwork } from './compare/network-diff.js'
+import { memoizedCompareNetwork } from './compare/memo-network.js'
+import { failureValue } from './compare/failure-value.js'
 import { renderNetworkSection } from './compare/render-network.js'
 import type { CompareSide } from './compare/types.js'
 
@@ -87,15 +89,33 @@ export class DevtoolsCompare extends Element {
   @state()
   differencesOnly = false
 
+  /** Network rows whose response bodies are open. */
+  @state()
+  openNetworkBodies: ReadonlySet<string> = new Set()
+
   @state()
   expandedIndex: number | null = null
 
   #autoScrolledForUid: string | null = null
 
+  /** The baseline the open bodies belong to: another test or a new preserve closes them. */
+  #openBodiesFor: string | undefined
+
   // Hide the Pop out button when we're already in a popout.
   #isPopout =
     new URLSearchParams(window.location.search).get(POPOUT_QUERY.viewKey) ===
     POPOUT_QUERY.viewValue
+
+  willUpdate() {
+    const baseline = this.#getBaseline()
+    const shownBaseline = baseline
+      ? `${baseline.testUid}@${baseline.capturedAt}`
+      : undefined
+    if (shownBaseline !== this.#openBodiesFor) {
+      this.#openBodiesFor = shownBaseline
+      this.openNetworkBodies = new Set()
+    }
+  }
 
   updated() {
     // Autoscroll to the first divergent row when a new baseline appears.
@@ -323,23 +343,38 @@ export class DevtoolsCompare extends Element {
     `
   }
 
+  /** Reuses the last network comparison while the runs hold the same rows. */
+  #compareNetwork = memoizedCompareNetwork()
+
   #renderNetwork(
     baseline: PreservedAttempt,
     baselineCommands: CommandLog[],
     latestCommands: CommandLog[]
   ) {
+    const received = failureValue(baseline.test.error)
     return renderNetworkSection({
-      comparisons: compareNetwork(
+      comparisons: this.#compareNetwork(
         { commands: baselineCommands, requests: baseline.networkRequests },
         {
           commands: latestCommands,
           requests: this.#liveRequestsForSelectedUid()
-        }
+        },
+        received,
+        baseline.networkReplayed === true && !replaysInOrder(baseline)
       ),
       columns: this.#columns(),
       commands: { baseline: baselineCommands, latest: latestCommands },
       onSelectCommand: (index) => void this.#selectCommand(index),
-      differencesOnly: this.differencesOnly
+      differencesOnly: this.differencesOnly,
+      failureValue: received,
+      expanded: this.openNetworkBodies,
+      onToggleBodies: (id) => {
+        const open = new Set(this.openNetworkBodies)
+        if (!open.delete(id)) {
+          open.add(id)
+        }
+        this.openNetworkBodies = open
+      }
     })
   }
 
