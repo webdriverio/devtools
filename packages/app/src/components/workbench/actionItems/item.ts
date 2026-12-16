@@ -13,6 +13,9 @@ export type RowRevealKey = string | ActionEntry
 /** Icon sized to sit inside the `.ic` chip rendered by `iconChip`. */
 export const ICON_CLASS = 'w-[15px] h-[15px] block shrink-0'
 
+/** Height of every action row (chip 26px + its 4px margins); also the step between pinned group rows. */
+export const ACTION_ROW_HEIGHT = 34
+
 const HEAT_CLASS: Record<DurationHeat, string> = {
   fast: 'bg-chartsGreen/10 text-chartsGreen',
   mid: 'bg-chartsYellow/10 text-chartsYellow',
@@ -72,9 +75,8 @@ export class ActionItem extends Element {
 
       button {
         position: relative;
-        /* Same height for every row whether or not it carries an icon chip
-           (chip 26px + its 4px margins). */
-        min-height: 34px;
+        /* Same height for every row whether or not it carries an icon chip. */
+        min-height: ${ACTION_ROW_HEIGHT}px;
       }
 
       /* One line per row; clicking a row is what reflows its full text. */

@@ -31,7 +31,8 @@ const COMMAND_ROW = 'wdio-devtools-command-item'
 const MUTATION_ROW = 'wdio-devtools-mutation-item'
 const GROUP_ROW = 'wdio-devtools-group-item'
 const PLACEHOLDER = 'wdio-devtools-placeholder'
-const ROWS = '.timeline > *'
+// Every rendered row, in list order: the player tree nests a group's rows in a block of their own.
+const ROWS = `.timeline :is(${GROUP_ROW}, ${COMMAND_ROW}, ${MUTATION_ROW})`
 const ACTIVE_ROW = '[active]'
 
 type CommandRowElement = HTMLElementTagNameMap[typeof COMMAND_ROW]
@@ -152,6 +153,19 @@ const elapsedOf = (row: Element) =>
 
 const clickRow = (row: Element) =>
   (shadow(row, 'button:not(.toggle)') as HTMLButtonElement | null)?.click()
+
+/** The row showing `entry`, wherever the tree nests it. */
+const rowOf = (panel: Element, entry: TimelineEntry) => {
+  const found = shadowAll(panel, COMMAND_ROW).find(
+    (row) => entryOf(row) === entry
+  )
+  if (!found) {
+    throw new Error(
+      `no row rendered for ${String((entry as CommandLog).command)}`
+    )
+  }
+  return found
+}
 
 /** Actions of the rows currently showing their label in full. */
 const revealedOf = (panel: Element): TimelineEntry[] =>
@@ -377,38 +391,31 @@ describe('wdio-devtools-actions', () => {
       expect(shadowAll(panel, MUTATION_ROW)).toHaveLength(0)
     })
 
-    it('starts a failed group expanded and a passing group collapsed', async () => {
+    it('starts every group expanded, so the trace shows all its actions', async () => {
       const panel = await mountPanel({ groups })
 
-      const rows = shadowAll(panel, ROWS)
-      expect(tagsOf(rows)).toEqual([
+      expect(tagsOf(shadowAll(panel, ROWS))).toEqual([
         GROUP_ROW,
+        COMMAND_ROW,
         GROUP_ROW,
         COMMAND_ROW,
         COMMAND_ROW,
-        GROUP_ROW
+        GROUP_ROW,
+        COMMAND_ROW
       ])
-      expect((rows[0] as GroupRowElement).group).toEqual(
-        loginActionTree.passingStep
-      )
-      expect(rows[0].hasAttribute('expanded')).toBe(false)
-      expect((rows[1] as GroupRowElement).group).toEqual(
-        loginActionTree.failedStep
-      )
-      expect(rows[1].hasAttribute('expanded')).toBe(true)
-      // The nested group is a row of the expanded parent but stays closed itself.
-      expect((rows[4] as GroupRowElement).group).toEqual(
-        loginActionTree.nestedStep
-      )
-      expect(rows[4].hasAttribute('expanded')).toBe(false)
+      expect(
+        shadowAll(panel, GROUP_ROW).every((row) => row.hasAttribute('expanded'))
+      ).toBe(true)
     })
 
     it('renders only the commands of expanded groups', async () => {
       const panel = await mountPanel({ groups })
 
+      clickRow(shadowAll(panel, GROUP_ROW)[1])
+      await settle(panel)
+
       expect(shadowAll(panel, COMMAND_ROW).map(entryOf)).toEqual([
-        loginTimeline.findInput,
-        loginTimeline.setValue
+        loginTimeline.url
       ])
     })
 
@@ -449,11 +456,11 @@ describe('wdio-devtools-actions', () => {
     it('reflows only the row clicked last', async () => {
       const panel = await mountPanel({ groups })
 
-      clickRow(shadowAll(panel, ROWS)[2])
+      clickRow(rowOf(panel, loginTimeline.findInput))
       await settle(panel)
       expect(revealedOf(panel)).toEqual([loginTimeline.findInput])
 
-      clickRow(shadowAll(panel, ROWS)[3])
+      clickRow(rowOf(panel, loginTimeline.setValue))
       await settle(panel)
 
       expect(revealedOf(panel)).toEqual([loginTimeline.setValue])
@@ -462,9 +469,9 @@ describe('wdio-devtools-actions', () => {
     it('folds a reflowed row when it is clicked again', async () => {
       const panel = await mountPanel({ groups })
 
-      clickRow(shadowAll(panel, ROWS)[2])
+      clickRow(rowOf(panel, loginTimeline.findInput))
       await settle(panel)
-      clickRow(shadowAll(panel, ROWS)[2])
+      clickRow(rowOf(panel, loginTimeline.findInput))
       await settle(panel)
 
       expect(revealedOf(panel)).toEqual([])
@@ -474,7 +481,7 @@ describe('wdio-devtools-actions', () => {
     it('folds a reflowed action when a step row is clicked', async () => {
       const panel = await mountPanel({ groups })
 
-      clickRow(shadowAll(panel, ROWS)[2])
+      clickRow(rowOf(panel, loginTimeline.findInput))
       await settle(panel)
       clickRow(shadowAll(panel, ROWS)[0])
       await settle(panel)
@@ -483,23 +490,25 @@ describe('wdio-devtools-actions', () => {
       expect(shadowAll(panel, GROUP_ROW)[0].hasAttribute('revealed')).toBe(true)
     })
 
-    it("reveals a collapsed group's commands when the group row is clicked", async () => {
+    it("folds a group's commands away when its row is clicked, and shows them again", async () => {
       const panel = await mountPanel({ groups })
 
-      clickRow(shadowAll(panel, ROWS)[0])
+      clickRow(shadowAll(panel, GROUP_ROW)[0])
       await settle(panel)
-
       const rows = shadowAll(panel, ROWS)
-      expect(rows[0].hasAttribute('expanded')).toBe(true)
+      expect(rows[0].hasAttribute('expanded')).toBe(false)
       expect(tagsOf(rows)).toEqual([
         GROUP_ROW,
-        COMMAND_ROW,
         GROUP_ROW,
         COMMAND_ROW,
         COMMAND_ROW,
-        GROUP_ROW
+        GROUP_ROW,
+        COMMAND_ROW
       ])
-      expect(entryOf(rows[1])).toEqual(loginTimeline.url)
+
+      clickRow(shadowAll(panel, GROUP_ROW)[0])
+      await settle(panel)
+      expect(entryOf(shadowAll(panel, ROWS)[1])).toEqual(loginTimeline.url)
     })
   })
 
@@ -634,8 +643,6 @@ describe('wdio-devtools-actions', () => {
         mutations: [],
         groups
       })
-      ;(shadow(shadowAll(panel, GROUP_ROW)[0], 'button') as HTMLElement).click()
-      await settle(panel)
       toggle(shadowAll(panel, COMMAND_ROW)[0])
       await settle(panel)
 
@@ -807,6 +814,117 @@ describe('wdio-devtools-actions', () => {
           { indent: 28, inside: true }
         ])
       })
+    })
+  })
+
+  describe('pinned group rows', () => {
+    // A test holding a step holding more actions than the box shows.
+    const many = Array.from({ length: 30 }, (_, i) =>
+      commandLog({ command: `step${i}`, timestamp: RUN_START + i })
+    )
+    const tree: TraceActionChild[] = [
+      {
+        group: {
+          callId: 'suite',
+          title: 'Login',
+          startTime: RUN_START,
+          endTime: RUN_START + 30,
+          children: [
+            {
+              group: {
+                callId: 'test',
+                title: 'signs in',
+                startTime: RUN_START,
+                endTime: RUN_START + 30,
+                children: [
+                  {
+                    group: {
+                      callId: 'step',
+                      title: 'When I sign in',
+                      startTime: RUN_START,
+                      endTime: RUN_START + 30,
+                      children: many.map((_, commandIndex) => ({
+                        commandIndex
+                      }))
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ]
+    const nextFrame = () =>
+      new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+
+    /** The tree in a box of its own that scrolls, as the workbench tab and the trace list do. */
+    async function scrolledTree(props: Partial<DevtoolsActions> = {}) {
+      const panel = await mountPanel({
+        commands: many,
+        mutations: [],
+        groups: tree
+      })
+      Object.assign(panel, props)
+      const box = document.createElement('div')
+      box.style.cssText = 'height:240px; overflow-y:auto; display:flex'
+      panel.before(box)
+      box.append(panel)
+      await settle(panel)
+      box.scrollTop = box.scrollHeight
+      await nextFrame()
+      await nextFrame()
+      await settle(panel)
+      return { panel, box }
+    }
+    const pinnedTitles = (panel: Element) =>
+      shadowAll(panel, '.pinned-row .pinned-label').map((label) =>
+        label.textContent?.replace(/\s+/g, ' ').trim()
+      )
+
+    it('pins no step before the list scrolls', async () => {
+      const panel = await mountPanel({ groups: loginActionTree.groups })
+
+      expect(pinnedTitles(panel)).toEqual([])
+      expect(
+        shadowAll(panel, GROUP_ROW).map((row) => getComputedStyle(row).position)
+      ).not.toContain('sticky')
+    })
+
+    it('pins the suite, test and step holding the actions in view', async () => {
+      const { panel } = await scrolledTree()
+
+      expect(pinnedTitles(panel)).toEqual([
+        'Login',
+        'signs in',
+        'When I sign in'
+      ])
+    })
+
+    it('pins below a row pinned above the list, folding the outer steps into fewer slots', async () => {
+      const { panel } = await scrolledTree({ pinOffset: 44, pinnedRows: 2 })
+
+      expect(pinnedTitles(panel)).toEqual([
+        'Login › signs in',
+        'When I sign in'
+      ])
+      expect(shadow<HTMLElement>(panel, '.pin-anchor')?.style.top).toBe('44px')
+    })
+
+    it('scrolls back to a step when its pinned row is clicked', async () => {
+      const { panel, box } = await scrolledTree()
+      const [, test] = shadowAll<HTMLButtonElement>(panel, '.pinned-row')
+
+      test.click()
+      await nextFrame()
+
+      const row = shadowAll<GroupRowElement>(panel, GROUP_ROW).find(
+        (r) => r.group?.title === 'signs in'
+      )!
+      expect(row.getBoundingClientRect().top).toBeCloseTo(
+        box.getBoundingClientRect().top + 34,
+        0
+      )
     })
   })
 })

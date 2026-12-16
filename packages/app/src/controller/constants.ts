@@ -7,6 +7,12 @@ export const CACHE_ID = 'wdio-trace-cache'
 export const HOSTED_PLAYER = import.meta.env.MODE === 'hosted'
 export const TRACE_OPEN_EVENT = 'app-trace-open'
 export const TRACE_RUN_SELECT_EVENT = 'app-trace-run-select'
+/** Sent up the tree by an action list that just took the selected action, so a row folded over it opens. */
+export const ACTION_SHOWN_EVENT = 'app-action-shown'
+/** Sent by an action list that just showed a row's name in full, so every other list folds its own. */
+export const ROW_REVEALED_EVENT = 'app-row-revealed'
+/** Most rows pinned over a tree at once; past it the outer ones fold into the first. */
+export const PINNED_ROWS = 3
 export const TRACE_FILE_ACCEPT = '.zip,application/zip'
 /** The player's dock announces it has built its tabs, then each tab opened since (label as detail). */
 export const DOCK_TABS_READY_EVENT = 'app-dock-tabs-ready'
