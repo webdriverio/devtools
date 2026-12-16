@@ -5,7 +5,12 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { WebSocketServer } from 'ws'
 import { SessionCapturerBase } from '../src/session-capturer.js'
 
-class TestSessionCapturer extends SessionCapturerBase {}
+class TestSessionCapturer extends SessionCapturerBase {
+  dropped: string[] = []
+  protected override onUpstreamDrop(event: string): void {
+    this.dropped.push(event)
+  }
+}
 
 function freePort(): Promise<number> {
   return new Promise((resolve) => {
@@ -48,5 +53,15 @@ describe('a worker socket refused at first', () => {
     expect(await capturer.waitForConnection(5000)).toBe(true)
     await new Promise((resolve) => setTimeout(resolve, 100))
     expect(received).toEqual(['metadata', 'suites'])
+  })
+
+  // Regression: closing between retries kept the queued messages, screenshots included, for the capturer's life.
+  it('releases what it held when closed between retries', async () => {
+    const port = await freePort()
+    capturer = new TestSessionCapturer({ hostname: 'localhost', port })
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    capturer.sendUpstream('screencast', { n: 1 })
+    await capturer.closeWebSocket()
+    expect(capturer.dropped).toEqual(['screencast'])
   })
 })

@@ -724,6 +724,10 @@ export abstract class SessionCapturerBase {
    * backend sees a clean close instead of an abrupt TCP reset.
    */
   async closeWebSocket(): Promise<void> {
+    // Between retries the failed socket's close was skipped, so what it held is released here.
+    if (this.#connection?.retrying) {
+      this.#discardPending()
+    }
     this.#connection?.cancel()
     if (!this.ws || this.ws.readyState === WebSocket.CLOSED) {
       return
