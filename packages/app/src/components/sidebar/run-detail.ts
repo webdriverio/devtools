@@ -17,6 +17,22 @@ export function findEntry(
   return undefined
 }
 
+/** The deepest running entry (a running step or test), so the highlight tracks the most specific row in progress, not its suite. */
+export function findRunningUid(
+  entries: readonly TestEntry[]
+): string | undefined {
+  for (const entry of entries) {
+    const child = findRunningUid(entry.children ?? [])
+    if (child) {
+      return child
+    }
+    if (entry.state === 'running') {
+      return entry.uid
+    }
+  }
+  return undefined
+}
+
 /** What launching this entry sends, as its own row's run button would. */
 export function runDetailOf(entry: TestEntry): TestRunDetail {
   return {

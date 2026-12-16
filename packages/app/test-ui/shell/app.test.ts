@@ -278,9 +278,12 @@ describe('wdio-devtools', () => {
       await settle(app)
       await settleTree(app)
 
-      // A full rerun drops the previous run's leaf results, so the suite row is
-      // all that is left — and it is running.
-      expect(treeLabels(app)).toEqual([loginRun.suite.title])
+      // A full rerun drops the previous run's leaf results, so the suite row,
+      // under its spec file's, is all that is left, and it is running.
+      expect(treeLabels(app)).toEqual([
+        loginRun.rowLabels[0],
+        loginRun.suite.title
+      ])
       expect(rowState(app, loginRun.suite.uid)).toBe('running')
     })
 
