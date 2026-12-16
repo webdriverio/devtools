@@ -308,6 +308,8 @@ export class DevtoolsActions extends Element {
     const current = this.scope
       ? runActiveAt(this.scope.timeline, time)
       : activeSpanAt(this.#sortedEntries(), time)
+    // Playback moves the selection too, so a list rebuilt later claims what plays now.
+    lastSelected = current
     const active = this.#owns(current) ? current : undefined
     if (active === this.activeEntry) {
       return

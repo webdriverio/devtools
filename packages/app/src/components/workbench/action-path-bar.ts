@@ -92,14 +92,29 @@ export class DevtoolsActionPath extends Element {
     window.removeEventListener('app-mutation-select', this.#onSelectMutation)
   }
 
+  /** The selected command as the run holds it now: a running row is replaced by its finished one, which keeps its id. */
+  #current(): CommandLog | undefined {
+    const selected = this.selected
+    return selected
+      ? this.commands?.find(
+          (command) =>
+            command === selected ||
+            (selected.id !== undefined &&
+              command.id === selected.id &&
+              command.testUid === selected.testUid)
+        )
+      : undefined
+  }
+
   render() {
+    const selected = this.#current()
     // Always rendered, so the preview below never changes size.
-    if (!this.selected || !this.commands?.includes(this.selected)) {
+    if (!selected) {
       return html`<nav aria-label="Selected action">
         <span class="hint">Select an action to see where it ran</span>
       </nav>`
     }
-    const parts = actionPath(this.selected, {
+    const parts = actionPath(selected, {
       suites: this.suites,
       groups: this.groups,
       commands: this.commands

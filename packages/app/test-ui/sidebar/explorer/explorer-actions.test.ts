@@ -347,6 +347,46 @@ describe('wdio-devtools-sidebar-explorer actions', () => {
     lists.forEach((list) => list.remove())
   })
 
+  it("leaves a list rebuilt after playback moved on without the old selection's highlight", async () => {
+    const lists = [0, 1].map(() => {
+      const list = document.createElement(
+        'wdio-devtools-actions'
+      ) as DevtoolsActions
+      document.body.append(list)
+      return list
+    })
+    const timeline = [login, submit]
+    const scope = (commands: CommandLog[]) => ({
+      commands,
+      mutations: [],
+      gapOf: new Map(),
+      timeline
+    })
+    lists[0].scope = scope([login])
+    lists[1].scope = scope([submit])
+    await Promise.all(lists.map(settle))
+    window.dispatchEvent(
+      new CustomEvent('show-command', {
+        detail: { command: login, elapsedTime: 0 }
+      })
+    )
+    window.dispatchEvent(
+      new CustomEvent('app-screencast-progress', {
+        detail: { time: submit.timestamp }
+      })
+    )
+    await Promise.all(lists.map(settle))
+
+    // A filter drops the first test and brings it back: its list gets a new scope.
+    lists[0].scope = scope([login])
+    await Promise.all(lists.map(settle))
+
+    expect(lists.map((list) => shadowAll(list, '[active]').length)).toEqual([
+      0, 1
+    ])
+    lists.forEach((list) => list.remove())
+  })
+
   describe('spec files and row summaries', () => {
     it('lists each spec file as the top row, holding its suites, with no run of its own', async () => {
       const explorer = await mountTree(mixedStateRun.registry, [])

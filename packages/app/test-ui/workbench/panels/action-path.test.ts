@@ -71,4 +71,15 @@ describe('wdio-devtools-action-path', () => {
 
     expect(shadow(bar, 'nav span.hint')).not.toBeNull()
   })
+
+  it('keeps the path when the selected running command is replaced by its finished row', async () => {
+    const running = commandLog({ command: 'click', testUid: 'signs-in', id: 7 })
+    const bar = await mountPath([running])
+    await select(bar, running)
+
+    bar.commands = [{ ...running, timestamp: running.timestamp + 50 }]
+    await settle(bar)
+
+    expect(parts(bar)).toEqual(['login.e2e.ts', 'Login', 'signs in', 'click'])
+  })
 })
