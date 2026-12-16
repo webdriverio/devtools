@@ -1,6 +1,7 @@
 import { randomInt } from 'node:crypto'
 import fs from 'node:fs/promises'
 import { WebSocket } from 'ws'
+import { WorkerConnection } from './worker-connection.js'
 import type {
   CollectorDrainPayload,
   CommandLog,
@@ -84,6 +85,9 @@ export abstract class SessionCapturerBase {
    *  normal bringup never reaches it, low enough that a dashboard which never
    *  answers cannot retain a run's worth of traffic. */
   static readonly MAX_PENDING_UPSTREAM = 1000
+  /** Attempts after the first, a pause apart, while the worker socket has never opened. */
+  static readonly CONNECT_RETRIES = 4
+  static readonly CONNECT_RETRY_MS = 250
 
   // ── State (mostly private; subclasses access shared ws via `this.ws`) ────
   /**
@@ -92,6 +96,7 @@ export abstract class SessionCapturerBase {
    * on the socket directly. Default lifecycle is fully managed by the base.
    */
   protected ws: WebSocket | undefined
+  #connection: WorkerConnection | undefined
   #hasConnected = false
   #originalConsoleMethods: Record<ConsoleMethod, typeof console.log>
   #originalStdoutWrite = process.stdout.write.bind(process.stdout)
@@ -198,30 +203,39 @@ export abstract class SessionCapturerBase {
         [WORKER_WS_QUERY.runId]: resolveRunId(),
         ...(reconnect ? { [WORKER_WS_QUERY.reconnect]: '1' } : {})
       })
-      this.ws = new WebSocket(
-        `ws://${hostname}:${port}${WS_PATHS.worker}?${query}`
-      )
-      this.ws.on('open', () => {
-        this.#hasConnected = true
-        this.#flushPending()
-        this.onWsOpen()
-      })
-      this.ws.on('error', (err: unknown) => {
-        this.#discardPending()
-        this.onWsError(err)
-      })
-      this.ws.on('close', () => {
-        this.#discardPending()
-        this.onWsClose()
-      })
-      this.ws.on('message', (raw: Buffer | string) => {
-        try {
-          const parsed = JSON.parse(raw.toString())
-          this.onWsMessage(parsed)
-        } catch {
-          // ignore non-JSON
+      this.#connection = new WorkerConnection(
+        `ws://${hostname}:${port}${WS_PATHS.worker}?${query}`,
+        {
+          created: (ws) => {
+            this.ws = ws
+            this.onWsCreated(ws)
+          },
+          open: () => {
+            this.#hasConnected = true
+            this.#flushPending()
+            this.onWsOpen()
+          },
+          error: (err) => {
+            this.#discardPending()
+            this.onWsError(err)
+          },
+          closed: () => {
+            this.#discardPending()
+            this.onWsClose()
+          },
+          message: (raw) => {
+            try {
+              this.onWsMessage(JSON.parse(raw.toString()))
+            } catch {
+              // ignore non-JSON
+            }
+          }
+        },
+        {
+          retries: SessionCapturerBase.CONNECT_RETRIES,
+          retryMs: SessionCapturerBase.CONNECT_RETRY_MS
         }
-      })
+      )
     }
 
     this.#originalConsoleMethods = {
@@ -250,7 +264,11 @@ export abstract class SessionCapturerBase {
     // opens. Dropping them silently cost the live dashboard the whole run —
     // `metadata.type` gates the test-suite pane and `metadata.device` the
     // mobile layout, so both were simply absent with nothing logged.
-    if (this.ws.readyState === WebSocket.CONNECTING) {
+    // Between a failed attempt and the next one the socket is not lost either.
+    if (
+      this.ws.readyState === WebSocket.CONNECTING ||
+      this.#connection?.retrying
+    ) {
       this.#buffer(event, data)
       return
     }
@@ -687,17 +705,17 @@ export abstract class SessionCapturerBase {
     if (this.ws.readyState === WebSocket.OPEN) {
       return true
     }
-    return new Promise((resolve) => {
-      const timeout = setTimeout(() => resolve(false), timeoutMs)
-      this.ws!.once('open', () => {
-        clearTimeout(timeout)
-        resolve(true)
-      })
-      this.ws!.once('error', () => {
-        clearTimeout(timeout)
-        resolve(false)
-      })
+    let timeout: NodeJS.Timeout | undefined
+    const timedOut = new Promise<boolean>((resolve) => {
+      timeout = setTimeout(() => resolve(false), timeoutMs)
     })
+    // The connection's outcome, not one attempt's: a refused first attempt is retried.
+    const opened = await Promise.race([
+      this.#connection?.settled ?? false,
+      timedOut
+    ])
+    clearTimeout(timeout)
+    return opened && this.isConnected()
   }
 
   /**
@@ -706,6 +724,7 @@ export abstract class SessionCapturerBase {
    * backend sees a clean close instead of an abrupt TCP reset.
    */
   async closeWebSocket(): Promise<void> {
+    this.#connection?.cancel()
     if (!this.ws || this.ws.readyState === WebSocket.CLOSED) {
       return
     }
@@ -874,10 +893,17 @@ export abstract class SessionCapturerBase {
     return isInternalStreamLine(line)
   }
 
+  /**
+   * Every socket the capturer attempts, including retries after a failed one.
+   * The first call runs inside the base constructor, before a subclass's fields
+   * are set: only register listeners here.
+   */
+  protected onWsCreated(_ws: WebSocket): void {}
+
   /** Hook: WS opened. Subclasses override to send a handshake, etc. */
   protected onWsOpen(): void {}
 
-  /** Hook: WS errored before opening (likely no backend listening). */
+  /** Hook: WS errored, or its last connection attempt failed (likely no backend listening). */
   protected onWsError(_err: unknown): void {}
 
   /** Hook: WS closed (after open, or as a result of cleanup). */

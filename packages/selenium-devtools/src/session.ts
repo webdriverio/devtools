@@ -1,4 +1,5 @@
 import type { IncomingMessage } from 'node:http'
+import type { WebSocket } from 'ws'
 
 import logger from '@wdio/logger'
 import {
@@ -76,11 +77,6 @@ export class SessionCapturer extends SessionCapturerBase {
   ) {
     super(devtoolsOptions)
     this.#driver = driver
-    // Teardown runs on `beforeExit`, which a ref'd socket stops from ever firing.
-    this.ws?.once('upgrade', (res: IncomingMessage) => {
-      this.#socket = res.socket
-      this.#socket.unref()
-    })
 
     // Skip console patching when running under Jest's CustomConsole / Vitest —
     // those reroute writes through their own console, which causes our patched
@@ -95,6 +91,14 @@ export class SessionCapturer extends SessionCapturerBase {
       )
     }
     this.patchStreams()
+  }
+
+  // Every attempt, not only the first: a retried socket left ref'd would stop teardown's `beforeExit` from ever firing.
+  protected override onWsCreated(ws: WebSocket): void {
+    ws.once('upgrade', (res: IncomingMessage) => {
+      this.#socket = res.socket
+      this.#socket.unref()
+    })
   }
 
   protected override onWsOpen(): void {

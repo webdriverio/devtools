@@ -102,6 +102,29 @@ describe('the worker socket', () => {
     expect(ref).toHaveBeenCalled()
     capturer.cleanup()
   })
+
+  // Regression: only the first attempt's socket was unref'd, so one that opened on a retry held the process.
+  it('does not hold the process open with a socket that opened on a retry', async () => {
+    const unref = vi.spyOn(Socket.prototype, 'unref')
+    const probe = createServer()
+    await new Promise<void>((r) => probe.listen(0, '127.0.0.1', r))
+    const port = (probe.address() as AddressInfo).port
+    await new Promise((r) => probe.close(r))
+
+    const capturer = new SessionCapturer({ hostname: '127.0.0.1', port })
+    await new Promise((r) => setTimeout(r, 50))
+    const wss = new WebSocketServer({ port, host: '127.0.0.1' })
+    servers.push(async () => {
+      wss.clients.forEach((c) => c.terminate())
+      await new Promise((r) => wss.close(r))
+    })
+
+    expect(await capturer.waitForConnection(3000)).toBe(true)
+    const unrefed = unref.mock.contexts as Socket[]
+    expect(unrefed.some((socket) => socket.remotePort === port)).toBe(true)
+    await capturer.closeWebSocket()
+    capturer.cleanup()
+  })
 })
 
 const PROCESS_EVENTS = ['exit', 'beforeExit', 'SIGINT', 'SIGTERM'] as const
