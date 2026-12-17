@@ -22,6 +22,7 @@ import { baselineSavedMessage } from './baseline/saved-message.js'
 import { createWorkerMessageHandler } from './worker-message-handler.js'
 import { resolveByteRange } from './video-range.js'
 import { registerTraceRoutes, type TraceServe } from './trace-routes.js'
+import { IdleExit, type IdleExitOptions } from './idle-exit.js'
 import {
   BASELINE_API,
   BASELINE_WS_SCOPE,
@@ -61,10 +62,13 @@ let server: FastifyInstance | undefined
 interface DevtoolsBackendOptions extends TraceServe {
   port?: number
   hostname?: string
+  /** For a backend nothing else will stop: told when no dashboard or test process remains. */
+  idleExit?: IdleExitOptions
 }
 
 const log = logger('@wdio/devtools-backend')
 const clients = new Set<WebSocket>()
+let idleExit = new IdleExit()
 
 // Notify the worker when a UI client connects so the plugin can unblock
 // Builder.build() instead of finishing the run before the dashboard appears.
@@ -395,6 +399,7 @@ function registerClientWebSocket(s: FastifyInstance): void {
       )
       replayBufferedMessages(socket)
       clients.add(socket)
+      idleExit.trackDashboard(socket)
       socket.on('close', () => handleClientWsClose(socket))
       if (workerSocket?.readyState === WebSocket.OPEN) {
         workerSocket.send(
@@ -438,6 +443,7 @@ function registerWorkerWebSocket(s: FastifyInstance): void {
       if (!isRerunChild) {
         parentWorkerSocket = socket
       }
+      idleExit.trackWorker(socket)
       socket.on('close', () => {
         if (workerSocket === socket) {
           workerSocket = undefined
@@ -541,6 +547,8 @@ export function setWarmRerunHandler(handler: WarmRerunHandler | undefined) {
   testRunner.setWarmRerunHandler(handler)
 }
 
+export type { IdleExitOptions }
+
 export async function start(
   opts: DevtoolsBackendOptions = {}
 ): Promise<{ server: FastifyInstance; port: number }> {
@@ -551,6 +559,7 @@ export async function start(
     log.warn(`Port ${opts.port} is already in use, using port ${port} instead`)
   }
 
+  idleExit = new IdleExit(opts.idleExit)
   const appPath = await getDevtoolsApp()
   // Resolved before the server binds: a backend that cannot serve the collector
   // should fail at startup, not when an adapter first asks for it mid-run.
@@ -591,6 +600,7 @@ export async function stop() {
   }
 
   log.info('Shutting down WebdriverIO Devtools application')
+  idleExit.disarm()
 
   // Close all WebSocket connections first
   clients.forEach((client) => {
