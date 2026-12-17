@@ -95,6 +95,11 @@ export class ScreencastLifecycle {
     return accumulatedScreencastFrames(this.#filmstripFrames, this.#recorder)
   }
 
+  /** The frames kept from ended sessions, which a written trace slice frees from. */
+  get accumulatedFrames(): ScreencastFrame[] {
+    return this.#filmstripFrames
+  }
+
   /**
    * Start recording on a freshly created session when enabled — `screencast.
    * enabled` in live mode, or a non-`off` `video` policy (per-test slicing at
