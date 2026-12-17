@@ -553,7 +553,8 @@ export async function start(
   opts: DevtoolsBackendOptions = {}
 ): Promise<{ server: FastifyInstance; port: number }> {
   const host = opts.hostname || 'localhost'
-  const preferredPort = opts.port || DEFAULT_PORT
+  // `??`, not `||`: port 0 asks for any free port, as `listen(0)` does.
+  const preferredPort = opts.port ?? DEFAULT_PORT
   const port = await getPort({ port: preferredPort })
   if (opts.port && port !== opts.port) {
     log.warn(`Port ${opts.port} is already in use, using port ${port} instead`)
