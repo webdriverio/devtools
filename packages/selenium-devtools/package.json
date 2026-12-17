@@ -4,7 +4,7 @@
   "engines": {
     "node": ">=22.23.4 <23 || >=24.22.1 <25 || >=26.12.1"
   },
-  "description": "Debug Selenium WebDriver tests in Node.js (Mocha, Jest, Cucumber or plain scripts): a live dashboard and replayable trace files with each step's DOM, screenshot, network requests and console",
+  "description": "Debug Selenium WebDriver tests in JavaScript (Mocha, Jest, Cucumber or plain scripts): a live dashboard and replayable trace files with each step's DOM, screenshot, network requests and console",
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
