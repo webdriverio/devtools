@@ -134,6 +134,16 @@ describe('runPluginBefore', () => {
     delete process.env.DEVTOOLS_RUNNER_CWD
   })
 
+  // Regression: before() returns while the dashboard window is still opening.
+  it('starts the tests without waiting for the dashboard window', async () => {
+    delete process.env.DEVTOOLS_APP_REUSE
+    vi.mocked(start).mockResolvedValueOnce({ port: 39417 } as never)
+    const opening = vi.fn(() => new Promise<void>(() => {}))
+    const liveCtx = { ...ctx(), openDevtoolsBrowserAt: opening }
+    await runPluginBefore(liveCtx as unknown as PluginBeforeCtx)
+    expect(opening).toHaveBeenCalledWith('http://localhost:39417')
+  }, 1000)
+
   it('starts no backend in telemetry mode', async () => {
     delete process.env.DEVTOOLS_APP_REUSE
     vi.mocked(start).mockClear()

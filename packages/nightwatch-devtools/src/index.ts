@@ -106,6 +106,7 @@ class NightwatchDevToolsPlugin {
   #currentStep: unknown = null
   #lastSessionId: string | null = null
   #devtoolsBrowser?: WebdriverIO.Browser
+  #windowOpening?: Promise<void>
   #userDataDir?: string
   #isCucumberRunner = false
   #passCount = 0
@@ -406,8 +407,8 @@ class NightwatchDevToolsPlugin {
     handleReuseMode(this.#getInternals())
   }
 
-  async #openDevtoolsBrowser(url: string): Promise<void> {
-    await openDevtoolsBrowser(this.#getInternals(), url)
+  #openDevtoolsBrowser(url: string): void {
+    this.#windowOpening = openDevtoolsBrowser(this.#getInternals(), url)
   }
 
   async before() {
@@ -677,6 +678,8 @@ class NightwatchDevToolsPlugin {
         await stopBackend()
         return
       }
+      // A run shorter than Chrome's launch would otherwise read as a rerun and skip the window.
+      await this.#windowOpening
       if (!this.#devtoolsBrowser) {
         // Reuse mode: force one final suites broadcast so the UI reflects the
         // actual outcome before the process exits.
