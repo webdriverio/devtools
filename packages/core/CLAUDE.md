@@ -15,6 +15,7 @@ Owns the framework-agnostic capture, reporting and transport logic that the thre
   `runWith` treats a `null` script result as its fallback, because a driver answering `null` would otherwise lose the whole snapshot.
 - **`filmstrip` lives on `BaseDevToolsOptions`.** All three adapters implement it. Finalize contexts must spread `[...accumulated, ...live recorder frames]`, or a mid-run slice is blank. Dense frames supersede the sparse per-action filmstrip.
 - **Per-test Allure attach goes through `core/allure-artifacts.ts` `AllureAttachSink`.** An undefined sink means produce-only. Selenium's runner hooks must be awaited, or the attach lands on the next test.
+- **The worker socket retries a failed connection attempt until it first opens** (`src/worker-connection.ts`, `SessionCapturerBase.CONNECT_RETRIES`). Messages published meanwhile are held as if connecting. Every attempt is a new `WebSocket`, so per-socket setup goes in `onWsCreated`, not on `this.ws` in a constructor: Selenium unrefs each socket there.
 - **Run identity is env-propagated.** Every worker socket carries `?runId=` from `core/run-id.ts` `resolveRunId()` (`WORKER_WS_QUERY`). WDIO stamps it in `onPrepare`, so all workers agree.
   Don't derive it from `process.ppid`: two sequential single-process runs would share an id and inherit each other's state.
 - **The replayed DOM is masked, and secrets are redacted from everything sent and written.** `maskInputs` (password fields, default on) and `maskSelectors` mask the replayed page (`packages/shared/src/types.ts` `BaseDevToolsOptions`, applied by `packages/script/src/masking.ts`); Python uses `mask_inputs`/`mask_selectors`, env `DEVTOOLS_MASK_INPUTS`/`DEVTOOLS_MASK_SELECTORS`.
@@ -44,5 +45,5 @@ Owns the framework-agnostic capture, reporting and transport logic that the thre
 
 Caps are eslint `warn`, not a CI gate.
 
-- `packages/core/src/session-capturer.ts` is over the cap (564 lines by eslint's max-lines, 64 over 500). The drain ingestion (`processTracePayload` with `#tagBrowserConsoleLogs`, `#acceptedNetworkRequests`, `#listNetworkRows` and `#ingestMutations`) is the next extraction.
+- `packages/core/src/session-capturer.ts` is over the cap (584 lines by eslint's max-lines, 84 over 500). The drain ingestion (`processTracePayload` with `#tagBrowserConsoleLogs`, `#acceptedNetworkRequests`, `#listNetworkRows` and `#ingestMutations`) is the next extraction.
 - `packages/core/src/ordered-replay.ts` is over the cap (598 lines by eslint's max-lines, 98 over 500). The page checks (`#checkEvent`, `#checkBeforeCommand`, `#diverge` and the per-test report fields) are the next extraction, into a checker the scheduler calls.
