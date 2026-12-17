@@ -451,6 +451,27 @@ describe('wdio-devtools-compare', () => {
       ])
     })
 
+    it('offers one replay, which checks itself, even for a recording that says what its pages looked like', async () => {
+      const panel = await mountLogin({
+        baselines: baselineMap(
+          preservedAttempt({
+            orderEvents: [
+              { doc: 1, seq: 1, t: 4, kind: 'timer', made: 0, dom: 'abc' }
+            ],
+            commands: loginCompare.baselineCommands.map((command) => ({
+              ...command,
+              pageSeq: { doc: 1, seq: 1 }
+            }))
+          })
+        )
+      })
+      const labels = [
+        ...(shadow(panel, RERUN_BAR)?.querySelectorAll('button') ?? [])
+      ].map((button) => button.textContent?.trim())
+
+      expect(labels).toEqual(['Replay network', 'Rerun live'])
+    })
+
     it('reads the replayed and live reruns together under the latest run, once either has finished', async () => {
       expect(shadow(await mountLogin(), RERUN_VERDICT)).toBeNull()
 
@@ -1597,9 +1618,10 @@ describe('wdio-devtools-compare', () => {
       const [row] = networkRows(panel)
       expect(text(shadow(row, 'code'))).toBe('GET /api/user')
       expect(texts(row, MARKER)).toEqual(['order'])
+      // Both runs answered /app.css first, so the rank is shown but not moved.
       expect(cellsOf(row)).toEqual([
-        '200 before 2. click',
-        '200 before 3. getText'
+        '200 answered 2nd before 2. click',
+        '200 answered 2nd before 3. getText'
       ])
     })
 

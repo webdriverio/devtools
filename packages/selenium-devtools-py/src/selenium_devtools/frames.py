@@ -16,6 +16,7 @@ from .types import (
     ConsoleLog,
     Metadata,
     NetworkRequest,
+    PageSeq,
     ScreencastInfo,
     SuiteStats,
     TestStats,
@@ -72,6 +73,8 @@ def command_log(
     test_uid: Optional[str] = None,
     parent_id: Optional[int] = None,
     running: bool = False,
+    page_seq: Optional[PageSeq] = None,
+    page_seq_end: Optional[PageSeq] = None,
 ) -> CommandLog:
     entry: CommandLog = {
         "command": command,
@@ -95,6 +98,10 @@ def command_log(
         entry["parentId"] = parent_id
     if running:
         entry["running"] = True
+    if page_seq is not None:
+        entry["pageSeq"] = page_seq
+    if page_seq_end is not None:
+        entry["pageSeqEnd"] = page_seq_end
     if error is not None:
         entry["error"] = {
             "name": type(error).__name__,
@@ -143,6 +150,8 @@ def network_request(
     request_body: Optional[str] = None,
     response_body: Optional[str] = None,
     navigation: Optional[str] = None,
+    destination: Optional[str] = None,
+    replayed: bool = False,
 ) -> NetworkRequest:
     entry: NetworkRequest = {
         "id": request_id,
@@ -178,6 +187,10 @@ def network_request(
         entry["responseBody"] = response_body
     if navigation is not None:
         entry["navigation"] = navigation
+    if destination is not None:
+        entry["destination"] = destination
+    if replayed:
+        entry["replayed"] = True
     return entry
 
 

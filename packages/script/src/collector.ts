@@ -1,10 +1,16 @@
+import { wallNow } from './own-clock.js'
 import { getLogs, clearLogs } from './logger.js'
 import { ConsoleLogCollector } from './collectors/consoleLogs.js'
 import { NetworkRequestCollector } from './collectors/networkRequests.js'
 import { ResourceTimingCollector } from './collectors/resourceTiming.js'
 import { PageResourceCollector } from './collectors/pageResources.js'
+import { OrderRecorder, recordsOrder } from './collectors/orderRecorder.js'
+import { OrderReplay, replaysOrder } from './collectors/order-replay.js'
 import {
   TRACE_DRAIN_MAX_BYTES,
+  type OrderReplayResult,
+  type OrderReplayStep,
+  type PageSeq,
   type TraceDrainOptions
 } from '@wdio/devtools-shared'
 import { assignRef, hasRef, parseDocument } from './utils.js'
@@ -32,7 +38,7 @@ function documentAnchorTime(): number {
   const origin = performance?.timeOrigin
   return typeof origin === 'number' && Number.isFinite(origin) && origin > 0
     ? Math.round(origin)
-    : Date.now()
+    : wallNow()
 }
 
 export class DataCollector {
@@ -61,7 +67,11 @@ export class DataCollector {
   #pageResources = new PageResourceCollector(
     typeof window.fetch === 'function' ? window.fetch.bind(window) : undefined
   )
-  #networkRequests = new NetworkRequestCollector()
+  /** Built before the network collector, which reports each answer to it; absent without `recordOrder`. */
+  #order = recordsOrder()
+    ? new OrderRecorder(replaysOrder() ? new OrderReplay() : undefined)
+    : undefined
+  #networkRequests = new NetworkRequestCollector(this.#order)
   /** The document's own record of every load, which is the only network
    *  source a browser without BiDi has. Given the patch's claims so a fetch
    *  both of them saw is reported once, with the patch's headers and body. */
@@ -120,11 +130,22 @@ export class DataCollector {
     this.#consoleLogs.clear()
     this.#networkRequests.clear()
     this.#resourceTiming.clear()
+    this.#order?.clear()
     clearLogs()
   }
 
   getMetadata() {
     return this.#metadata
+  }
+
+  /** Where this document is in its event order now, for the command about to run; null without `recordOrder`. */
+  orderMark(): PageSeq | null {
+    return this.#order?.mark() ?? null
+  }
+
+  /** One step of an ordered replay (`OrderReplayStep`); null where this document is not replaying in order. */
+  orderReplay(step: OrderReplayStep): Promise<OrderReplayResult> | null {
+    return this.#order?.replay(step) ?? null
   }
 
   /** The mask selector list, read by the element scripts so an action snapshot masks what the DOM stream masks. */
@@ -142,7 +163,8 @@ export class DataCollector {
         ...this.#networkRequests.getArtifacts(),
         ...this.#resourceTiming.getArtifacts()
       ].sort((a, b) => a.startTime - b.startTime),
-      traceLogs: getLogs()
+      traceLogs: getLogs(),
+      orderEvents: this.#order?.getArtifacts() ?? []
     })
     this.reset()
     const { sent, held, heldCount, bytes } = takeWithinBudget(buffered)
@@ -152,8 +174,10 @@ export class DataCollector {
       opts,
       bytes <= TRACE_DRAIN_MAX_BYTES
     )
+    const replayBlocked = this.#networkRequests.takeReplayBlocked()
     return {
       ...sent,
+      ...(replayBlocked.length > 0 ? { replayBlocked } : {}),
       metadata: this.getMetadata(),
       ...resources,
       pendingTraceData: heldCount

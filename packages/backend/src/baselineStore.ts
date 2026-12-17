@@ -7,6 +7,7 @@ import {
   isPageResource,
   isResourceReRead,
   networkRequestOverlaps,
+  WS_SCOPE,
   replaceCommandIndex,
   type ActionSnapshot,
   type Metadata
@@ -26,6 +27,7 @@ import {
   browserNameOf,
   deriveState,
   freshRun,
+  orderEventsWithin,
   toMs,
   pickMin,
   pickMax,
@@ -35,7 +37,7 @@ import {
   commandsForNode,
   previousAttemptCommands
 } from './baseline/command-attribution.js'
-import { RerunTracker } from './baseline/rerun-outcome.js'
+import { RerunTracker, withReplayKind } from './baseline/rerun-outcome.js'
 
 export type { PreservedAttempt, PreservedStep } from './baseline/types.js'
 
@@ -67,6 +69,11 @@ class BaselineStore {
     if (scope === 'suites') {
       this.#ingestSuites(data)
       return this.#recordRerunOutcome()
+    }
+    if (scope === WS_SCOPE.replayReport) {
+      return this.#reruns.reported(data, this.#activeRun.nodes)
+        ? this.#recordRerunOutcome()
+        : undefined
     }
     this.#recordStream(scope, data)
     return undefined
@@ -100,6 +107,9 @@ class BaselineStore {
         return
       case 'mutations':
         appendArray(this.#activeRun.mutations, data)
+        return
+      case 'orderEvents':
+        appendArray(this.#activeRun.orderEvents, data)
         return
       case 'sources':
         Object.assign(this.#activeRun.sources, data as Record<string, string>)
@@ -473,6 +483,7 @@ class BaselineStore {
         networkRequestOverlaps(r, window)
       ),
       mutations: this.#activeRun.mutations.filter((m) => inWindow(m.timestamp)),
+      ...orderEventsWithin(this.#activeRun.orderEvents, inWindow),
       sources: { ...this.#activeRun.sources },
       browserName: node.browserName
     }
@@ -541,22 +552,17 @@ class BaselineStore {
     replayed: boolean
   ): PreservedAttempt | undefined {
     const baseline = this.#baselines.get(uid)
-    if (!baseline || baseline.networkReplayed === replayed) {
-      return undefined
+    const marked = baseline && withReplayKind(baseline, replayed)
+    if (marked) {
+      this.#baselines.set(uid, marked)
     }
-    const marked = { ...baseline, networkReplayed: replayed }
-    this.#baselines.set(uid, marked)
     return marked
   }
 
   /** Tracks the run being launched, so its end is recorded as an outcome of its kind (`RerunTracker.track`). */
-  trackRerun(uid: string, replayed: boolean | undefined): void {
-    this.#reruns.track(
-      uid,
-      replayed,
-      this.#activeRun.nodes.get(uid),
-      this.#baselines.has(uid)
-    )
+  trackRerun(uid: string, replayed: boolean | undefined) {
+    const node = this.#activeRun.nodes.get(uid)
+    this.#reruns.track(uid, replayed, node, this.#baselines.has(uid))
   }
 
   /** A run the dashboard did not launch: none of its endings is a rerun's. */

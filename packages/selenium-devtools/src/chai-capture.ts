@@ -2,14 +2,15 @@ import { createRequire } from 'node:module'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import logger from '@wdio/logger'
-import { assertionEmitters, errorMessage } from '@wdio/devtools-core'
-import { resolveAssertTarget } from './assertPatcher.js'
 import {
+  assertionEmitters,
+  errorMessage,
   markAssertionChecked,
   runAssertion,
   stackWithout,
   type AssertionSink
-} from './assertion-scope.js'
+} from '@wdio/devtools-core'
+import { resolveAssertTarget } from './assertPatcher.js'
 
 const log = logger('@wdio/selenium-devtools:chai-capture')
 

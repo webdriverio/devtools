@@ -144,6 +144,11 @@ export function assertTargetSelector(
   return definitionSelector(args[0])
 }
 
+/** Whether a command reads an element by its selector: Nightwatch retries the lookup inside its own transport until
+ *  the element is there, so the command can wait on the page. */
+export const readsElement = (method: string): boolean =>
+  ELEMENT_READ_COMMANDS.has(method)
+
 /** Locator a driver-command row is about — the element it read or acted on.
  *  Lands on `CommandLog.selector` so the row says what it targeted instead of
  *  leaving the exporter to fall back to `args[0]`. Wider than

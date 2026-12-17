@@ -214,6 +214,7 @@ def request_sent_kwargs(params: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         return None
     event_time = params.get("timestamp")
     start_time = int(event_time or now_ms())
+    destination = request_destination(request)
     return {
         **({"wall_time": int(event_time)} if event_time else {}),
         "request_id": event_row_id(params),
@@ -224,6 +225,7 @@ def request_sent_kwargs(params: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         "start_time": start_time,
         "request_type": request_type_for(request.get("url") or ""),
         "request_headers": headers_to_object(request.get("headers")),
+        **({"destination": destination} if destination is not None else {}),
     }
 
 
@@ -304,6 +306,15 @@ def keep_started_response(
     _bounded_put(started, row_id, entry)
 
 
+def started_call(row: Optional[Dict[str, Any]], answer: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """The status fields an open fetch/XHR row takes from its started answer, or None: a stream that never completes
+    then still reads as answered, so a replay does not take it for a call the recorded run never got an answer to.
+    Mirrors core ``startedCall``."""
+    if row is None or answer is None or row.get("destination") != "" or row.get("status") is not None:
+        return None
+    return {"status": answer["status"], "status_text": answer.get("status_text")}
+
+
 def forget_started_response(
     params: Dict[str, Any],
     started: Dict[str, Dict[str, Any]],
@@ -365,6 +376,16 @@ def fetch_error_kwargs(
             prev.get("url") or "", answered["mime_type"]
         )
     return merged
+
+
+def request_destination(request: Dict[str, Any]) -> Optional[str]:
+    """A request's BiDi destination at its start, or None when it reports none. Chrome reports ``''`` for a font a
+    stylesheet loads (``initiatorType: 'css'``), as for a fetch or XHR, so that font is named here. Mirrors shared
+    ``requestDestination``."""
+    destination = request.get("destination")
+    if not isinstance(destination, str):
+        return None
+    return "font" if destination == "" and request.get("initiatorType") == "css" else destination
 
 
 def request_type_for(url: str, mime_type: Optional[str] = None) -> str:
@@ -739,6 +760,8 @@ def _attach_network(
                     stats["early_dropped"] += 1
             return
         pending.pop(kwargs["request_id"], None)
+        if network_replay.replayed(stats, kwargs["request_id"]):
+            kwargs["replayed"] = True
         moved = network_twins.pass_response_body(stats, kwargs)
         for row in [kwargs, *moved[1:]]:
             capturer.capture_network(**row)
@@ -775,6 +798,8 @@ def _attach_network(
             held = early.pop(kwargs["request_id"], None)
             stats["observed"] = True
             pending[kwargs["request_id"]] = kwargs
+            # A responseStarted handled first left its answer in ``started`` (``started_call``).
+            kwargs.update(started_call(kwargs, started.get(kwargs["request_id"])) or {})
             guarded(BIDI_NET_BEFORE_REQUEST, lambda: network_twins.send_request_sent(stats, capturer, kwargs))
             if held is not None:
                 guarded(held[2], lambda: close_request(*held))
@@ -817,6 +842,11 @@ def _attach_network(
             return
         with order:
             keep_started_response(params, started, finished)
+            row = pending.get(event_row_id(params))
+            fields = started_call(row, started.get(event_row_id(params)))
+            if row is not None and fields is not None:
+                row.update(fields)
+                guarded(BIDI_NET_RESPONSE_STARTED, lambda: capturer.capture_network(**row))
 
     # Subscribed on its own, after the pair: a driver that refuses this one
     # event should lose only the failure rows, not every network event.

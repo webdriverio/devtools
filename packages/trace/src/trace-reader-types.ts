@@ -13,10 +13,14 @@ export interface BeforeEvent {
   params?: Record<string, unknown>
   stack?: { file: string; line?: number; column?: number }[]
   title?: string
+  /** What the action acts on, kept apart from `title` by writers that split them (a locator); shown after it. */
+  subtitle?: string
   /** Foreign runner streams: the runner step a library call renders under. */
   stepId?: string
   /** Group/container step this event nests under. */
   parentId?: string
+  /** Our extension, with `recordOrder`: unchecked here, the reader checks it before restoring CommandLog.pageSeq. */
+  pageSeq?: unknown
 }
 
 export interface AfterEvent {
@@ -32,9 +36,11 @@ export interface AfterEvent {
   point?: { x: number; y: number }
 }
 
+/** A filmstrip frame: named by the hash of a `resources/` entry (`sha1`), or by its own entry name (`file`) in writers that store frames by path. */
 export interface ScreencastFrameEvent {
   type: 'screencast-frame'
-  sha1: string
+  sha1?: string
+  file?: string
   timestamp: number
 }
 
@@ -44,7 +50,17 @@ export interface ScreencastFrameEvent {
  *  `-snapshot.txt` / `-elements.json` resources. */
 export interface FrameSnapshotEvent {
   type: 'frame-snapshot'
-  snapshot: { callId: string; pageId: string; wallTime: number }
+  snapshot: {
+    callId: string
+    pageId: string
+    wallTime: number
+    /** `after@<callId>` from this writer; a foreign zip may name a `before@` one, or none. */
+    snapshotName?: string
+    /** This writer's names the stored screenshot here; a foreign zip's name page resources. Untrusted, so read by shape. */
+    resourceOverrides?: unknown
+    /** The document; the writer before stored screenshots inlined the image in it. Untrusted, so read by shape. */
+    html?: unknown
+  }
 }
 
 export interface ConsoleEvent {
@@ -96,6 +112,8 @@ export interface HarContent {
   encoding?: string
   /** Body resource name under `resources/` — sha1 hex, in foreign zips suffixed with a mime extension. */
   _sha1?: string
+  /** The body's entry by its full name, which writers that name entries by path store in place of `_sha1`. */
+  _file?: string
 }
 
 export interface HarSnapshot {
@@ -121,6 +139,8 @@ export interface HarSnapshot {
   /** Our writer's extension fields; a foreign zip carries neither. */
   _resourceType?: string
   _source?: string
+  _replayed?: boolean
+  _inFlight?: boolean
 }
 
 /** One stream's trace events grouped by kind for the reconstruction pipeline. */

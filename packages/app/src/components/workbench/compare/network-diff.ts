@@ -6,6 +6,7 @@ import {
 
 import { DUPLICATE_REQUEST_TOLERANCE_MS, ORIGINLESS_BASE } from './constants.js'
 import { bodyCarries } from './failure-value.js'
+import { answerOrderChanges, answerRanks } from './answer-order.js'
 import { hostOf, pageSiteOf, siteOf } from './network-origin.js'
 import type {
   CompareRun,
@@ -82,6 +83,10 @@ export function collapseDuplicateRows(
       call.key = match.key
       // The page lists a fetch as written (`/api/user`); its driver twin knows the host.
       call.host = hostOf(call.request.url) ?? hostOf(match.request.url)
+      // Only the driver saw the replay answer the request.
+      if (match.request.replayed) {
+        call.request = { ...call.request, replayed: true }
+      }
     }
   }
   return entries
@@ -183,7 +188,9 @@ function origins(
 export function compareNetwork(
   baseline: CompareRun,
   latest: CompareRun,
-  failureValue?: string
+  failureValue?: string,
+  /** The latest run replayed recorded responses without their order: they were answered as soon as asked. */
+  dataReplay = false
 ): NetworkComparison[] {
   const a = byOccurrence(baseline)
   const b = byOccurrence(latest)
@@ -202,6 +209,27 @@ export function compareNetwork(
         ...origins(listA[i], listB[i], pageSite, failureValue)
       })
     }
+  }
+  // A data-only replay answers a recorded request at once, so its timing and rank say nothing: only live rows rank.
+  const answeredLive = dataReplay
+    ? out.filter((comparison) => !comparison.latest?.request.replayed)
+    : out
+  if (dataReplay) {
+    for (const comparison of out) {
+      if (comparison.latest?.request.replayed) {
+        comparison.differences = comparison.differences.filter(
+          (difference) => difference !== 'order'
+        )
+      }
+    }
+  }
+  // Every rank is shown, so a replay that kept the failed run's order still says what that order was.
+  for (const [comparison, rank] of answerRanks(answeredLive)) {
+    comparison.answerRank = rank
+  }
+  for (const [comparison, changes] of answerOrderChanges(answeredLive)) {
+    comparison.differences.push('answerOrder')
+    comparison.answerOrder = changes
   }
   return out.sort(
     (x, y) =>

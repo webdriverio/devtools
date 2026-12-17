@@ -2,7 +2,7 @@ import type { NetworkRequest } from '@wdio/devtools-shared'
 import { arrayHeadersToObject } from './bidi-headers.js'
 import { errorMessage } from './error.js'
 import { getRequestType } from './net.js'
-import { networkRowId } from './network-row-id.js'
+import { hopRowId } from './network-row-id.js'
 
 interface ResponseStartedEvent {
   redirectCount?: number
@@ -30,12 +30,6 @@ export interface StartedResponse {
 /** Started responses kept per session. Only hops still loading are kept, so
  *  the cap is reached only by this many unfinished responses at once. */
 const MAX_STARTED_RESPONSES = 256
-
-/** The row id of the hop a responseStarted or responseCompleted event names, or undefined without a request id. */
-function hopRowId(event: ResponseStartedEvent): string | undefined {
-  const requestId = String(event?.request?.request ?? event?.id ?? '')
-  return requestId ? networkRowId(requestId, event?.redirectCount) : undefined
-}
 
 /** Keep a hop's started response, whether or not its request row exists yet:
  *  Chrome can deliver `responseStarted` before `beforeRequestSent`. */
@@ -65,6 +59,18 @@ export function handleBidiResponseStarted(
   }
 }
 
+/** An open fetch/XHR row with its started answer's status, or undefined: a stream that never completes then still
+ *  reads as answered, so a replay does not take it for a call the recorded run never got an answer to. */
+export function startedCall(
+  row: NetworkRequest | undefined,
+  answer: StartedResponse | undefined
+): NetworkRequest | undefined {
+  if (!row || !answer || row.destination !== '' || row.status !== undefined) {
+    return undefined
+  }
+  return { ...row, status: answer.status, statusText: answer.statusText }
+}
+
 /** Free a hop's started response once `network.responseCompleted` closes it:
  *  a finished hop no longer needs its answer, and keeping it would push out
  *  the answer of a slow hop that can still fail. */
@@ -72,7 +78,7 @@ export function forgetStartedResponse(
   rawEvent: unknown,
   started: Map<string, StartedResponse>
 ): void {
-  const rowId = hopRowId(rawEvent as ResponseStartedEvent)
+  const rowId = hopRowId(rawEvent)
   if (rowId) {
     started.delete(rowId)
   }

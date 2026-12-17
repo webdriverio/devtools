@@ -14,12 +14,14 @@ SCOPE_SCREENCAST_FRAMES = "screencastFrames"
 SCOPE_ACTION_SNAPSHOTS = "actionSnapshots"
 SCOPE_PAGE_RESOURCES = "pageResources"
 SCOPE_RESOURCE_RE_READS = "resourceReReads"
+SCOPE_ORDER_EVENTS = "orderEvents"
 SCOPE_REPLACE_COMMAND = "replaceCommand"
+SCOPE_REPLAY_REPORT = "replayReport"
 
-DATA_SCOPES = frozenset(['actionSnapshots', 'commands', 'config', 'consoleLogs', 'logs', 'metadata', 'mutations', 'networkRequests', 'pageResources', 'resourceReReads', 'screencast', 'screencastFrames', 'sources', 'suites'])
+DATA_SCOPES = frozenset(['actionSnapshots', 'commands', 'config', 'consoleLogs', 'logs', 'metadata', 'mutations', 'networkRequests', 'orderEvents', 'pageResources', 'resourceReReads', 'screencast', 'screencastFrames', 'sources', 'suites'])
 READ_ONLY_COMMANDS = frozenset(['$', '$$', 'element', 'elementScreenshot', 'elements', 'findChildElement', 'findChildElements', 'findElement', 'findElementFromShadowRoot', 'findElements', 'findElementsFromShadowRoot', 'getAccessibleName', 'getActiveElement', 'getAlertText', 'getAllCookies', 'getAllWindowHandles', 'getAriaRole', 'getAttribute', 'getAvailableLogTypes', 'getCSSProperty', 'getCapabilities', 'getComputedLabel', 'getComputedRole', 'getContextHandles', 'getContexts', 'getCookie', 'getCookies', 'getCredentials', 'getCssProperty', 'getCssValue', 'getCurrentActivity', 'getCurrentContext', 'getCurrentContextHandle', 'getCurrentPackage', 'getCurrentUrl', 'getDomAttribute', 'getDownloadableFiles', 'getElementAriaLabel', 'getElementAriaRole', 'getElementAttribute', 'getElementProperty', 'getElementRect', 'getElementShadowRoot', 'getElementSize', 'getElementTagName', 'getElementText', 'getElementValueOfCssProperty', 'getFirstElementChild', 'getHTML', 'getId', 'getLastElementChild', 'getLocation', 'getLog', 'getLogTypes', 'getNetworkConnection', 'getNextSibling', 'getPageSource', 'getPreviousSibling', 'getProperty', 'getRect', 'getScreenOrientation', 'getSession', 'getSettings', 'getShadowRoot', 'getSize', 'getStatus', 'getTagName', 'getText', 'getTimeouts', 'getTitle', 'getUrl', 'getValue', 'getWindowHandle', 'getWindowHandles', 'getWindowPosition', 'getWindowRect', 'getWindowSize', 'hasDescendants', 'isAppInstalled', 'isClickable', 'isDisplayed', 'isElementDisplayed', 'isElementEnabled', 'isElementSelected', 'isEnabled', 'isExisting', 'isFocused', 'isKeyboardShown', 'isLocked', 'isLogAvailable', 'isPresent', 'isSelected', 'isVisible', 'printPage', 'queryAppState', 'screenshot', 'source', 'status', 'takeScreenshot', 'title', 'w3cGetActiveElement', 'w3cGetAlertText', 'w3cGetCurrentWindowHandle', 'w3cGetWindowHandles', 'wait', 'waitForClickable', 'waitForDisplayed', 'waitForElementLocated', 'waitForElementNotPresent', 'waitForElementNotVisible', 'waitForElementPresent', 'waitForElementVisible', 'waitForEnabled', 'waitForExist', 'waitUntil', 'windowHandle', 'windowHandles'])
 MAPPED_COMMANDS = frozenset(['addValue', 'back', 'clear', 'clearElement', 'click', 'clickElement', 'doubleClick', 'dragAndDrop', 'execute', 'executeAsync', 'forward', 'get', 'getAttribute', 'getCSSProperty', 'getCssValue', 'getCurrentUrl', 'getElementAttribute', 'getElementProperty', 'getElementRect', 'getElementTagName', 'getElementText', 'getElementValueOfCssProperty', 'getLocation', 'getPageSource', 'getProperty', 'getRect', 'getSize', 'getTagName', 'getText', 'getTitle', 'getUrl', 'getValue', 'goBack', 'goForward', 'isClickable', 'isDisplayed', 'isElementEnabled', 'isElementSelected', 'isEnabled', 'isExisting', 'isFocused', 'isSelected', 'keys', 'moveTo', 'navigateTo', 'newWindow', 'refresh', 'scrollIntoView', 'selectByVisibleText', 'sendKeys', 'sendKeysToElement', 'setValue', 'submit', 'switchToFrame', 'switchToParentFrame', 'switchToWindow', 'to', 'touchAction', 'url', 'wait', 'waitForClickable', 'waitForDisplayed', 'waitForElementLocated', 'waitForElementNotPresent', 'waitForElementNotVisible', 'waitForElementPresent', 'waitForElementVisible', 'waitForEnabled', 'waitForExist', 'waitUntil'])
-CONTROL_SCOPES = frozenset(['clearCommands', 'clearExecutionData', 'clientConnected', 'clientDisconnected', 'config', 'replaceCommand', 'testStopped'])
+CONTROL_SCOPES = frozenset(['clearCommands', 'clearExecutionData', 'clientConnected', 'clientDisconnected', 'config', 'replaceCommand', 'replayReport', 'testStopped'])
 
 COLLECTOR_PATH = "/api/collector"
 ELEMENT_SCRIPTS_PATH = "/api/element-scripts"
@@ -55,3 +57,13 @@ SCREENCAST_POLL_INTERVAL_MS = 200
 PAGE_BODY_MAX_BYTES = 10485760
 PAGE_BODY_TIMEOUT_S = 5.0
 MAX_TRACE_DRAIN_ROUNDS = 16
+
+RECORD_ORDER_GLOBAL = "__wdioRecordOrder"
+REPLAY_ORDER_GLOBAL = "__wdioReplayOrder"
+ORDER_MARK_EXPRESSION = "return window.wdioTraceCollector && window.wdioTraceCollector.orderMark ? window.wdioTraceCollector.orderMark() : null"
+ORDER_REPLAY_EXPRESSION = "return window.wdioTraceCollector && window.wdioTraceCollector.orderReplay ? window.wdioTraceCollector.orderReplay(arguments[0]) : null"
+ORDER_REPLAY_SETTLE_S = 2.0
+
+REPLAY_GUARD_GLOBAL = "__wdioReplayGuard"
+REPLAY_MAX_BLOCKED = 200
+REPLAY_BLOCKED_SHOWN = 10

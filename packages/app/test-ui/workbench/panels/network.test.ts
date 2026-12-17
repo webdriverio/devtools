@@ -1,12 +1,11 @@
-import type { NetworkRequest } from '@wdio/devtools-shared'
+import { statusKind, type NetworkRequest } from '@wdio/devtools-shared'
 
 import { networkRequestContext } from '@/controller/context.js'
 import {
   contentType,
   formatBytes,
   formatTime,
-  getFileName,
-  statusKind
+  getFileName
 } from '@/utils/network-helpers.js'
 import { FAILED_STATUS_LABEL } from '@/utils/network-constants.js'
 import '@components/workbench/network.js'
@@ -366,10 +365,10 @@ describe('wdio-devtools-network', () => {
     })
 
     // A transport failure reaches this panel as status 0 carrying the failure
-    // text, with no `error` field — that is what the WDIO service's
-    // `handleNetworkFetchError` sends on `network.fetchError`. Read on
-    // truthiness, the row claimed the request had no status yet: dashed and
-    // coloured pending, indistinguishable from the in-flight row beside it.
+    // text, as core's `handleBidiFetchError` closes a request on
+    // `network.fetchError`. Read on truthiness, the row claimed the request
+    // had no status yet: dashed and coloured pending, indistinguishable from
+    // the in-flight row beside it.
     it('renders a request whose status is 0 as failed, not as still pending', async () => {
       const failed = networkRequest({
         id: 'req-dns',

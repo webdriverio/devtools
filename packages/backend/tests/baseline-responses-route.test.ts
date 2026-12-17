@@ -98,6 +98,51 @@ describe('GET BASELINE_API.responses', () => {
           headers: { 'content-type': 'application/json' },
           body: '{"name":"Ada"}'
         }
+      ],
+      requests: [{ method: 'GET', url: 'https://site.test/api/user' }]
+    })
+  })
+
+  it('serves the order to replay in when the run recorded one', async () => {
+    baselineStore.recordEvent('orderEvents', [
+      {
+        doc: T0,
+        seq: 1,
+        t: 40,
+        kind: 'answer',
+        method: 'GET',
+        url: 'https://site.test/api/user',
+        call: 0
+      }
+    ])
+    baselineStore.recordEvent('commands', [
+      {
+        command: 'getText',
+        args: [],
+        timestamp: T0 + 700,
+        startTime: T0 + 600,
+        testUid: UID,
+        pageSeq: { doc: T0, seq: 1 }
+      }
+    ])
+    preserveRun()
+    const res = await fetch(`${base}${baselineResponsesPath(UID)}`)
+    const body = (await res.json()) as BaselineResponsesResponse
+    expect(body.order).toEqual({
+      events: [
+        {
+          doc: T0,
+          seq: 1,
+          t: 40,
+          kind: 'answer',
+          method: 'GET',
+          url: 'https://site.test/api/user',
+          call: 0
+        }
+      ],
+      // Each command names its test, so a preserved suite's report covers each test's own.
+      commands: [
+        { command: 'getText', pageSeq: { doc: T0, seq: 1 }, test: UID }
       ]
     })
   })

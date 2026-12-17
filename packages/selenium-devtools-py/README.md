@@ -200,7 +200,7 @@ Two limits:
   otherwise.
 
 Per-test `screenshot`, `video` and inline Allure attachment are still
-Node.js-only — it is the trace **archive** that is now per-test, not the other
+JavaScript-only — it is the trace **archive** that is now per-test, not the other
 artifacts.
 
 A declined run is reported as the policy working, not as a failed export.
@@ -497,6 +497,39 @@ bugs:
   the Compare tab disappears after an ordinary rerun rather than diffing
   against something you did not ask to keep.
 
+### Keeping the server out of a replay
+
+A replay never lets a `fetch` or XHR the recording does not have reach the
+server. The page refuses one whose method and path the preserved run never
+requested before it leaves, as a network error, and a call beyond the ones the
+recording made to a URL is failed at the intercept. A request whose URL changes
+every run (a cache buster, a session id) still matches: when its exact URL
+misses, it takes the next recorded call to the same method and path. The run's
+log ends with what it blocked, and each replayed test's report lists it, so
+the dashboard's Compare reading names it too. Page loads, scripts, stylesheets
+and images still reach the server.
+
+### Replaying in the recorded order
+
+A flake can come from the order a page sees its answers in, not from what they
+say. With `record_order` on, the page numbers each `fetch` or XHR answer, timer
+and input it sees, and every test command is placed in that order by one page
+call before it runs. Compare's Replay network then reruns a preserved failure
+with each request held at the intercept and released in the recorded order,
+with the page's clock and `Math.random` pinned, so a timing flake fails the same
+way each time.
+
+| Setting | `enable()` | pytest | ini | env |
+|---|---|---|---|---|
+| Record the page's event order | `record_order=True` | `--devtools-record-order` | `devtools_record_order = true` | `DEVTOOLS_RECORD_ORDER=1` |
+
+It needs WebDriver BiDi, which the adapter requests by default. A command
+polled inside a `WebDriverWait` is not placed; while it polls, the replay
+releases what the page saw while the waited-on command ran. Page loads are not
+held: they are answered at once from the recording, or reach the server in
+Chrome and Edge. `pnpm demo:python:race` runs a test that fails on its page's
+event order about half the time.
+
 ## Mobile (Appium)
 
 Appium sessions are captured in live and trace mode. A mobile-browser session is captured like a desktop one; a native app gets commands and screenshots, with no DOM; in trace mode the adapter also reads the app's page source per captured action, and the backend builds each action's element list and accessibility tree from it when it writes the trace. On iOS that read is most of a capture's cost; `DEVTOOLS_A11Y=0` turns it off. This adapter decides from the startup capabilities, so a hybrid app's webview half is captured as if it were still native (only the WebdriverIO service follows context switches).
@@ -681,7 +714,7 @@ no auto-resolution, so it's bumped deliberately alongside a contract change.
 
 The backend also serves the page scripts the adapter runs after each command
 (the collector's readiness probe, its injection and drain, and the navigation
-timing read), so they are the same scripts the Node.js adapters run. A backend
+timing read), so they are the same scripts the JavaScript adapters run. A backend
 you start yourself or attach to with `DEVTOOLS_PORT` or `DEVTOOLS_BACKEND_CMD`
 must therefore be at least as new as the pinned version: against an older one
 the run logs a warning and continues with DOM replay and navigation timings off.

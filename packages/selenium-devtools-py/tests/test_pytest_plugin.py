@@ -593,3 +593,56 @@ class TestTheFinalFrameIsTakenAtTheCallReport(unittest.TestCase):
     def test_the_setup_and_teardown_reports_do_not(self):
         self._log("setup").assert_not_called()
         self._log("teardown").assert_not_called()
+
+
+class TestTheReplayReportComesAfterTheLastDrain(unittest.TestCase):
+    """A request the page refuses after the test's last command reaches the replay only with a drain, so a replayed
+    test drains its pages before its report is taken, or the request would count for the next test."""
+
+    def test_answers_held_requests_then_drains_then_reports(self):
+        order = []
+        report = _Report("call", "passed")
+        report.nodeid = "tests/t.py::test_a"
+        report.location = ("tests/t.py", 1, "test_a")
+        capturer = mock.Mock()
+        capturer.send_replay_report.side_effect = lambda _r: order.append("sent")
+        with mock.patch.object(plugin, "_opted_in", return_value=True), mock.patch.object(
+            plugin.devtools, "get_capturer", return_value=capturer
+        ), mock.patch.object(plugin, "_publish"), mock.patch.object(plugin, "_registry"), mock.patch.object(
+            instrumentation, "drain_native_network"
+        ), mock.patch.object(instrumentation, "capture_final_frame"), mock.patch.object(
+            plugin.network_replay, "end_test", side_effect=lambda: order.append("end")
+        ), mock.patch.object(plugin.network_replay, "replaying", return_value=True), mock.patch.object(
+            instrumentation, "drain_pages", side_effect=lambda _c: order.append("drain")
+        ), mock.patch.object(instrumentation, "settle_page_resources"), mock.patch.object(
+            plugin.network_replay, "take_report", side_effect=lambda: order.append("report") or {"served": 0}
+        ):
+            plugin.pytest_runtest_logreport(report)
+        self.assertEqual(order, ["end", "drain", "report", "sent"])
+
+    def test_drains_nothing_outside_a_replay(self):
+        report = _Report("call", "passed")
+        report.nodeid = "tests/t.py::test_a"
+        report.location = ("tests/t.py", 1, "test_a")
+        with mock.patch.object(plugin, "_opted_in", return_value=True), mock.patch.object(
+            plugin.devtools, "get_capturer", return_value=mock.Mock()
+        ), mock.patch.object(plugin, "_publish"), mock.patch.object(plugin, "_registry"), mock.patch.object(
+            instrumentation, "drain_native_network"
+        ), mock.patch.object(instrumentation, "capture_final_frame"), mock.patch.object(
+            instrumentation, "settle_page_resources"
+        ), mock.patch.object(plugin.network_replay, "replaying", return_value=False), mock.patch.object(
+            instrumentation, "drain_pages"
+        ) as drain:
+            plugin.pytest_runtest_logreport(report)
+        drain.assert_not_called()
+
+    def test_drain_pages_drains_every_live_page_with_no_reads_pending(self):
+        capturer = object()
+        sessions = {"s1": {"snapshot": "a"}, "s2": {"snapshot": "b"}}
+        with mock.patch.dict(instrumentation._state, {"sessions": sessions}), mock.patch.object(
+            instrumentation, "_flush_page_collector"
+        ) as flush:
+            instrumentation.drain_pages(capturer)
+        self.assertEqual(
+            flush.call_args_list, [mock.call(capturer, sessions["s1"]), mock.call(capturer, sessions["s2"])]
+        )

@@ -1,3 +1,4 @@
+import { ownRandom, pageNow, wallNow } from '../own-clock.js'
 import {
   getRequestType,
   NETWORK_CAPTURE_SOURCE,
@@ -198,7 +199,7 @@ export class ResourceTimingCollector implements Collector<NetworkRequest> {
     const timeOrigin =
       typeof performance.timeOrigin === 'number' && performance.timeOrigin > 0
         ? performance.timeOrigin
-        : Date.now() - performance.now()
+        : wallNow() - pageNow()
     const timestamp = Math.round(timeOrigin + entry.startTime)
     const status =
       typeof entry.responseStatus === 'number' && entry.responseStatus > 0
@@ -210,7 +211,7 @@ export class ResourceTimingCollector implements Collector<NetworkRequest> {
       entry.transferSize || entry.encodedBodySize || entry.decodedBodySize || 0
     const timings = timingsOf(entry)
     return {
-      id: `rt-${timestamp}-${Math.random().toString(36).slice(2, 9)}`,
+      id: `rt-${timestamp}-${ownRandom().toString(36).slice(2, 9)}`,
       url: entry.name,
       method: PARSER_INITIATORS.has(entry.initiatorType) ? GET : UNKNOWN_METHOD,
       ...(status !== undefined ? { status } : {}),

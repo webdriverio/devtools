@@ -32,8 +32,12 @@ import {
 } from './runnerCapabilities.js'
 import { RUN_ALL_UID } from './constants.js'
 import { COMPARE_TAB, OPEN_DOCK_TAB_EVENT } from '../../controller/constants.js'
-import { findEntry, runDetailOf, runPayload, specFileOf } from './run-detail.js'
-import { TESTS_API, type RunnerRequestBody } from '@wdio/devtools-shared'
+import { findEntry, runDetailOf, specFileOf } from './run-detail.js'
+import {
+  runPayload,
+  TESTS_API,
+  type RunnerRequestBody
+} from '@wdio/devtools-shared'
 import {
   BASELINE_RERUN_EVENT,
   notifyApp,
@@ -240,7 +244,8 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
       return
     }
     // Read before the preserve replaces it: Compare's Rerun live, chosen last, keeps this test's reruns live.
-    const replay = this.baselines?.get(detail.uid)?.networkReplayed !== false
+    const previous = this.baselines?.get(detail.uid)
+    const replay = previous?.networkReplayed !== false
     // Snapshot the current run BEFORE the rerun clears live data.
     if (!(await preserveRun(detail))) {
       return
@@ -264,7 +269,7 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
       this.#surfaceCapabilityWarning(detail)
       return
     }
-    this.#rerunAgainstBaseline(detail, replay)
+    this.#rerunAgainstBaseline(detail, replay, false)
   }
 
   /** Selects the preserved test, the one Compare renders, and opens Compare as soon as its baseline shows it. */
@@ -292,13 +297,14 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
     replay: boolean,
     liveIfNothingToReplay = false
   ): void {
+    // Set either way: the live fallback is handed the refused replay's detail.
+    const replayFrom = replay ? detail.uid : undefined
     this.dispatchEvent(
       new CustomEvent<TestRunRequest>('app-test-run', {
         detail: {
           ...detail,
           preserveBaseline: true,
-          // Set either way: the live fallback is handed the refused replay's detail.
-          replayFrom: replay ? detail.uid : undefined,
+          replayFrom,
           liveIfNothingToReplay: replay && liveIfNothingToReplay
         },
         bubbles: true,

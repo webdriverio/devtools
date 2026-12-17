@@ -1,11 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import type { Metadata } from '@wdio/devtools-shared'
+import { runnerOf, type Metadata } from '@wdio/devtools-shared'
 import {
   getCapabilityWarning,
-  getConfigPath,
-  getFramework,
-  getLaunchCommand,
-  getRerunCommand,
   getRunAllDisabledReason,
   getRunCapabilities,
   getRunDisabledReason,
@@ -45,28 +41,6 @@ function detail(entryType: 'test' | 'suite'): TestRunDetail {
 function runAllDetail(): TestRunDetail {
   return { entryType: 'suite', uid: RUN_ALL_UID }
 }
-
-describe('getFramework', () => {
-  it('reads the typed Metadata.runner', () => {
-    expect(getFramework(playerMd('nightwatch-cucumber'))).toBe(
-      'nightwatch-cucumber'
-    )
-  })
-  it('falls back to options.framework for a stream that carries no runner', () => {
-    // A zip recorded before `Metadata.runner` existed, or by a foreign tool.
-    expect(getFramework(md({ framework: 'wdio' }))).toBe('wdio')
-  })
-  it('prefers the typed field when both carry the fact', () => {
-    const both = {
-      runner: 'nightwatch',
-      options: { framework: 'stale' }
-    } as unknown as Metadata
-    expect(getFramework(both)).toBe('nightwatch')
-  })
-  it('undefined when metadata missing', () => {
-    expect(getFramework(undefined)).toBeUndefined()
-  })
-})
 
 describe('getRunCapabilities', () => {
   it('returns explicit runCapabilities merged over defaults', () => {
@@ -188,22 +162,7 @@ describe('getCapabilityWarning', () => {
   })
 })
 
-describe('config + command getters', () => {
-  it('getConfigPath prefers configFilePath over configFile', () => {
-    expect(getConfigPath(md({ configFilePath: '/a', configFile: '/b' }))).toBe(
-      '/a'
-    )
-    expect(getConfigPath(md({ configFile: '/b' }))).toBe('/b')
-    expect(getConfigPath(md({}))).toBeUndefined()
-  })
-
-  it('getRerunCommand / getLaunchCommand pluck from options', () => {
-    expect(getRerunCommand(md({ rerunCommand: 'a' }))).toBe('a')
-    expect(getLaunchCommand(md({ launchCommand: 'b' }))).toBe('b')
-    expect(getRerunCommand(undefined)).toBeUndefined()
-    expect(getLaunchCommand(undefined)).toBeUndefined()
-  })
-
+describe('run capabilities of a stream', () => {
   // The exact metadata the Python adapter sends. It services no launch control,
   // and without the explicit refusal the fallback is DEFAULT_CAPABILITIES (all
   // true), so every button renders enabled and fails on click.
@@ -220,7 +179,7 @@ describe('config + command getters', () => {
       }
     } as unknown as Metadata
 
-    expect(getFramework(pythonMetadata)).toBe('selenium-webdriver')
+    expect(runnerOf(pythonMetadata)).toBe('selenium-webdriver')
     expect(getRunCapabilities(pythonMetadata)).toEqual({
       canRunSuites: false,
       canRunTests: false,

@@ -87,6 +87,38 @@ describe('captureOrReplaceCommand', () => {
     }
   })
 
+  it("puts the page's order mark on the row, and a retry keeps its first attempt's, as it keeps its start", async () => {
+    const capturer = new SessionCapturer({})
+    const retryTracker = new RetryTracker()
+    try {
+      const first = await captureOrReplaceCommand({
+        capturer,
+        retryTracker,
+        test,
+        cmd: command({ pageSeq: { doc: 1, seq: 2 } })
+      })
+      expect(first.pageSeq).toEqual({ doc: 1, seq: 2 })
+      const unmarked = await captureOrReplaceCommand({
+        capturer,
+        retryTracker,
+        test,
+        cmd: command({ timestamp: 2_000 })
+      })
+      expect(unmarked.pageSeq).toEqual({ doc: 1, seq: 2 })
+      const marked = await captureOrReplaceCommand({
+        capturer,
+        retryTracker,
+        test,
+        cmd: command({ timestamp: 3_000, pageSeq: { doc: 1, seq: 5 } })
+      })
+      expect(marked._id).toBe(first._id)
+      // What the page saw after the first attempt came in while the row retried.
+      expect(marked.pageSeq).toEqual({ doc: 1, seq: 2 })
+    } finally {
+      capturer.cleanup()
+    }
+  })
+
   it('keeps each call of the same assertion in a loop as a row of its own, and a retry after it unfolded', async () => {
     const capturer = new SessionCapturer({})
     const retryTracker = new RetryTracker()

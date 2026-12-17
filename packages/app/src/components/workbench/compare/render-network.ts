@@ -2,10 +2,14 @@ import { html, nothing } from 'lit'
 import type { CommandLog } from '@wdio/devtools-shared'
 
 import {
+  ANSWER_RANK_TITLE,
   MAX_MARKER_VALUE_CHARS,
   NETWORK_DIFFERENCE_LABEL,
-  NETWORK_DIFFERENCE_TITLE
+  NETWORK_DIFFERENCE_TITLE,
+  REPLAYED_REQUEST_LABEL,
+  REPLAYED_REQUEST_TITLE
 } from './constants.js'
+import { answerOrderTitle, ordinal } from './answer-order.js'
 import { renderNetworkBodies } from './render-network-body.js'
 import type { CompareSide, NetworkComparison, SideRequest } from './types.js'
 
@@ -55,7 +59,9 @@ function statusText(side: SideRequest): string {
 function renderCell(
   side: SideRequest | undefined,
   commands: readonly CommandLog[],
-  onSelectCommand: (index: number) => void
+  onSelectCommand: (index: number) => void,
+  answerRank?: number,
+  rankMoved = false
 ) {
   if (!side) {
     return html`<div class="net-cell missing">not requested</div>`
@@ -68,6 +74,22 @@ function renderCell(
   return html`
     <div class="net-cell">
       <span class="net-status">${statusText(side)}</span>
+      ${
+        answerRank
+          ? html`<span
+              class="net-answer-rank ${rankMoved ? 'moved' : ''}"
+              title="${ANSWER_RANK_TITLE}"
+              >answered ${ordinal(answerRank)}</span
+            >`
+          : nothing
+      }
+      ${
+        side.request.replayed
+          ? html`<span class="marker replayed" title="${REPLAYED_REQUEST_TITLE}"
+              >${REPLAYED_REQUEST_LABEL}</span
+            >`
+          : nothing
+      }
       ${
         target === null
           ? html`<span class="net-position"
@@ -106,7 +128,13 @@ function renderMarkers(
       : nothing
   }${comparison.differences.map(
     (d) =>
-      html`<span class="marker command" title="${NETWORK_DIFFERENCE_TITLE[d]}"
+      html`<span
+        class="marker command"
+        title="${
+          d === 'answerOrder' && comparison.answerOrder
+            ? answerOrderTitle(comparison.answerOrder)
+            : NETWORK_DIFFERENCE_TITLE[d]
+        }"
         >${NETWORK_DIFFERENCE_LABEL[d]}</span
       >`
   )}`
@@ -119,6 +147,7 @@ function renderComparison(
   const [left, right] = input.columns
   const id = networkComparisonId(comparison)
   const open = input.expanded.has(id)
+  const moved = comparison.differences.includes('answerOrder')
   return html`
     <div
       class="net-row ${comparison.carriesFailureValue ? 'carries' : ''}"
@@ -145,8 +174,8 @@ function renderComparison(
         }
         ${renderMarkers(comparison, input)}
       </button>
-      ${renderCell(comparison[left], input.commands[left], input.onSelectCommand)}
-      ${renderCell(comparison[right], input.commands[right], input.onSelectCommand)}
+      ${renderCell(comparison[left], input.commands[left], input.onSelectCommand, comparison.answerRank?.[left], moved)}
+      ${renderCell(comparison[right], input.commands[right], input.onSelectCommand, comparison.answerRank?.[right], moved)}
       ${open ? renderNetworkBodies(comparison, input.columns, input.failureValue) : nothing}
     </div>
   `

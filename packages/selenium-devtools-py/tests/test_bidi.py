@@ -4,7 +4,7 @@ import types
 import unittest
 from unittest import mock
 
-from selenium_devtools import bidi, network_twins, page_bodies
+from selenium_devtools import bidi, frames, network_twins, page_bodies
 from selenium_devtools.capturer import SessionCapturer
 
 from wire_contract import RecordingTransport
@@ -184,6 +184,18 @@ class TestNetworkMapping(unittest.TestCase):
         self.assertEqual(kw["start_time"], 1000)
         self.assertEqual(kw["request_type"], "script")  # .js extension
         self.assertEqual(kw["request_headers"], {"accept": "*/*"})
+
+    def test_request_sent_kwargs_keep_the_destination(self):
+        def sent(destination):
+            request = {"request": "req-1", "url": "https://x/a", "method": "GET"}
+            if destination is not None:
+                request["destination"] = destination
+            return bidi.request_sent_kwargs({"request": request, "timestamp": 1})
+
+        self.assertEqual(sent("")["destination"], "")
+        self.assertEqual(frames.network_request(**sent("script"))["destination"], "script")
+        self.assertNotIn("destination", sent(None))
+        self.assertNotIn("destination", sent(7))
 
     def test_request_sent_kwargs_none_without_id(self):
         self.assertIsNone(bidi.request_sent_kwargs({"request": {}}))
@@ -766,6 +778,34 @@ class TestTheEventManagerPath(unittest.TestCase):
         self.assertEqual([f.get("status") for f in frames], [None, 404])
         self.assertEqual(frames[1]["error"], "net::ERR_ABORTED")
 
+    def test_an_open_call_takes_its_started_status_so_a_stream_that_never_completes_reads_as_answered(self):
+        network, capturer = self._attached_capturer()
+        for request, url, destination in (("C1", "https://x/stream", ""), ("S1", "https://x/app.js", "script")):
+            self._dispatch(network, "network.beforeRequestSent", {
+                "request": {"request": request, "url": url, "method": "GET", "destination": destination},
+                "timestamp": 1000,
+            })
+            self._dispatch(network, "network.responseStarted", {
+                "request": {"request": request}, "timestamp": 1010,
+                "response": {"status": 200, "statusText": "OK", "headers": []},
+            })
+
+        # Selenium runs each callback on its own thread, so a responseStarted can be handled before its request.
+        self._dispatch(network, "network.responseStarted", {
+            "request": {"request": "E1"}, "timestamp": 1010,
+            "response": {"status": 200, "statusText": "OK", "headers": []},
+        })
+        self._dispatch(network, "network.beforeRequestSent", {
+            "request": {"request": "E1", "url": "https://x/events", "method": "GET", "destination": ""},
+            "timestamp": 1000,
+        })
+
+        frames = [b[0] for s, b in capturer._tx.sent if s == "networkRequests"]
+        self.assertEqual(
+            [(f["url"], f.get("status")) for f in frames],
+            [("https://x/stream", None), ("https://x/stream", 200), ("https://x/app.js", None), ("https://x/events", 200)],
+        )
+
     def test_a_slow_download_keeps_its_answer_while_other_responses_finish(self):
         network, capturer = self._attached_capturer()
         self._dispatch(network, "network.beforeRequestSent", {
@@ -984,6 +1024,48 @@ class TestTheEventManagerPath(unittest.TestCase):
             self._dispatch(network, "network.beforeRequestSent", held)
         answer.assert_called_once_with(stats, held)
         self.assertEqual(capturer._tx.sent, [])
+
+    def test_a_hop_the_replay_answered_closes_marked_replayed_whichever_event_is_handled_first(self):
+        """Each event runs on its own thread, so a response can be handled before its request."""
+        module = fake_network_module()
+        network = module.Network()
+        capturer = SessionCapturer(RecordingTransport())
+        stats = {}
+        with mock.patch.dict(
+            sys.modules, {"selenium.webdriver.common.bidi.network": module}
+        ):
+            bidi._attach_network(NewSeleniumDriver(network, []), capturer, stats)
+        stats["replay"] = {"answered": {"SERVED", "EARLY", "HOP#1"}}
+
+        def request(request_id, redirect_count=0):
+            self._dispatch(network, "network.beforeRequestSent", {
+                "request": {"request": request_id, "url": "https://x/api", "method": "GET"},
+                "redirectCount": redirect_count, "timestamp": 1000,
+            })
+
+        def completed(request_id, redirect_count=0):
+            self._dispatch(network, "network.responseCompleted", {
+                "request": {"request": request_id}, "redirectCount": redirect_count,
+                "timestamp": 1100, "response": {"status": 200},
+            })
+
+        request("SERVED")
+        completed("SERVED")
+        request("LIVE")
+        completed("LIVE")
+        completed("EARLY")
+        request("EARLY")
+        request("HOP", 1)
+        completed("HOP", 1)
+
+        closed = [
+            batch[0] for scope, batch in capturer._tx.sent
+            if scope == "networkRequests" and batch[0].get("status") == 200
+        ]
+        self.assertEqual(
+            [(row["id"], row.get("replayed", False)) for row in closed],
+            [("SERVED", True), ("LIVE", False), ("EARLY", True), ("HOP#1", True)],
+        )
 
     def test_a_request_the_browser_gave_up_on_is_closed_as_failed(self):
         """A blocked beacon never completes; without fetchError it sat in the
