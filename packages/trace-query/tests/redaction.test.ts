@@ -3,7 +3,7 @@
 import { REDACTED_SECRET, type TraceMutation } from '@wdio/devtools-shared'
 import { describe, expect, it } from 'vitest'
 import { traceActionDetail } from '../src/action-detail.js'
-import { traceActions } from '../src/action-list.js'
+import { actionTree, traceActions } from '../src/action-list.js'
 import { traceBlankScreens } from '../src/blank-screens.js'
 import { orderedActions } from '../src/actions.js'
 import { traceCompare } from '../src/compare.js'
@@ -15,7 +15,7 @@ import { traceStateOf } from '../src/open-trace.js'
 import { traceSummary } from '../src/summary.js'
 import { traceSnapshot } from '../src/trace-snapshot.js'
 import { traceTranscript } from '../src/transcript.js'
-import type { TraceHandle } from '../src/types.js'
+import type { TraceComparison, TraceHandle } from '../src/types.js'
 import { capture } from './page-state-traces.js'
 import { allPages, fixtures, openFixture, openWritten } from './traces.js'
 
@@ -148,6 +148,28 @@ function openLoginTrace(redact?: boolean): Promise<TraceHandle> {
 
 const ROOMY = { maxChars: 50_000 }
 
+/** The trace compared with copies of its rows that end before each top-level action, so the two part at that action wherever the rewritten rows still line up. */
+async function partedAtEachAction(
+  handle: TraceHandle
+): Promise<TraceComparison[]> {
+  const { commands } = traceStateOf(handle).data.trace
+  const tops = actionTree(traceStateOf(handle).data).map((node) =>
+    commands.indexOf(node.action.command)
+  )
+  return Promise.all(
+    tops.map(async (at) =>
+      traceCompare(
+        handle,
+        await openWritten({
+          commands: commands.slice(0, at),
+          startTime: START
+        }),
+        ROOMY
+      )
+    )
+  )
+}
+
 /** Every result every query returns for the trace: each page of each listing, each action's detail and capture, and each request with its body. */
 async function everyResult(handle: TraceHandle): Promise<unknown[]> {
   const { data } = traceStateOf(handle)
@@ -158,7 +180,7 @@ async function everyResult(handle: TraceHandle): Promise<unknown[]> {
   const requestIds = network.flatMap((page) => page.items.map((row) => row.id))
   return [
     traceSummary(handle, ROOMY),
-    traceCompare(handle, handle, ROOMY),
+    ...(await partedAtEachAction(handle)),
     ...allPages((cursor) => traceErrors(handle, { ...ROOMY, cursor })),
     ...allPages((cursor) => traceActions(handle, { ...ROOMY, cursor })),
     ...callIds.map((callId) => traceActionDetail(handle, callId, ROOMY)),
@@ -206,6 +228,14 @@ describe('default redaction', () => {
   it('returns every secret when redaction is off, so the trace exercises each one', async () => {
     const results = await everyResult(await openLoginTrace(false))
     expect(leaked(results, SECRETS)).toEqual(SECRETS)
+  })
+
+  it('sweeps comparisons that part at each action, so their text is checked too', async () => {
+    const parted = await partedAtEachAction(await openLoginTrace(false))
+    expect(parted.map((result) => result.divergence?.a.action?.callId)).toEqual(
+      ['call@1', 'call@2', 'call@3']
+    )
+    expect(leaked(parted, [PASSWORD])).toEqual([PASSWORD])
   })
 
   it('returns no typed password, token or cookie from any query', async () => {

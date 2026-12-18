@@ -55,21 +55,16 @@ export function shedEntries(sides: readonly ComparedSide[], over: number) {
   return left
 }
 
-/** The divergence with the widest cut of its actions' text that fits `budget`; undefined when even the narrowest does not. Each action cuts several fields to one length, so the length is searched for rather than lowered by the overrun. */
+/** The divergence with the widest cut of its actions' text that fits `budget`; undefined when even the narrowest does not. A short field sheds its cut note once the cut reaches its length, so a wider cut can be shorter and every cut is tried, widest first. */
 export function widestFitting(
   cut: (text: number) => TraceDivergence,
   budget: number
 ): TraceDivergence | undefined {
-  const fits = (text: number) => JSON.stringify(cut(text)).length <= budget
-  let low = 1
-  let high = MAX_LIST_TEXT_CHARS
-  while (low < high) {
-    const mid = Math.ceil((low + high) / 2)
-    if (fits(mid)) {
-      low = mid
-    } else {
-      high = mid - 1
+  for (let text = MAX_LIST_TEXT_CHARS; text >= 1; text--) {
+    const divergence = cut(text)
+    if (JSON.stringify(divergence).length <= budget) {
+      return divergence
     }
   }
-  return fits(low) ? cut(low) : undefined
+  return undefined
 }

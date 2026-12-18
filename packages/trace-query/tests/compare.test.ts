@@ -5,7 +5,9 @@ import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import { afterAll, describe, expect, it } from 'vitest'
 import { ARTIFACTS_MANIFEST_VERSION } from '@wdio/devtools-shared'
 import { bytesZipSource } from '@wdio/devtools-trace/trace-reader'
+import { clipText } from '../src/budget.js'
 import { traceCompare } from '../src/compare.js'
+import { widestFitting } from '../src/compare-budget.js'
 import { openTrace, openTraceSource } from '../src/open-trace.js'
 import type { OpenTraceOptions } from '../src/types.js'
 import { fixtureBytes, fixtures, openFixture, openWritten } from './traces.js'
@@ -321,6 +323,26 @@ describe('traceCompare at the edges', () => {
     expect(() => traceCompare(failed, passed, { maxChars: 1000 })).toThrow(
       'cannot fit in maxChars 1000'
     )
+  })
+
+  it('keeps a cut that fits below one that does not, where short fields shed their cut notes', () => {
+    const cut = (text: number) => ({
+      a: {
+        action: {
+          callId: 'call@1',
+          title: clipText('t'.repeat(12), text),
+          error: { message: clipText('e'.repeat(25), text) }
+        },
+        console: [],
+        network: []
+      },
+      b: { console: [], network: [] },
+      restNotCounted: true as const
+    })
+    const size = (text: number) => JSON.stringify(cut(text)).length
+    expect(size(19)).toBeGreaterThan(size(18))
+    expect(size(10)).toBeGreaterThan(size(18))
+    expect(widestFitting(cut, size(18))).toEqual(cut(18))
   })
 })
 
