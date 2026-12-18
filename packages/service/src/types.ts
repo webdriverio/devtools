@@ -62,6 +62,10 @@ export interface ServiceOptions extends BaseDevToolsOptions {
     artifactBaseUrl?: string
     traceZips?: boolean
     pushTimeoutMs?: number
+    /**
+     * BiDi URL patterns whose requests carry the running test attempt's `traceparent`, so the app's backend spans parent to the attempt span. Absent means off: a matching request is held until it is continued, which adds latency, and a header to a third party would leak the trace ids, so the list names only the app's own origins. WebdriverIO with BiDi only.
+     */
+    propagateTo?: string[]
   }
   /**
    * capabilities used to launch the devtools application

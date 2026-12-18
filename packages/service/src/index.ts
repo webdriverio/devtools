@@ -15,7 +15,9 @@ import {
   finalizeTraceExport,
   lastRenderedScreenshot,
   mapCommandToAction,
+  attemptTraceContext,
   orderedReplay,
+  propagateTraceContext,
   startNetworkReplay,
   stopNetworkReplay,
   stepMetadataUid,
@@ -82,7 +84,10 @@ import {
   restartBidiCapture,
   subscribeResponseStarted
 } from './bidi-listeners.js'
-import { wdioInterceptTransport } from './network-replay.js'
+import {
+  wdioInterceptTransport,
+  wdioPropagationTransport
+} from './network-replay.js'
 import { type ServiceOptions, TraceType } from './types.js'
 import type { GetSnapshotOptions, GetSnapshotResult } from '@wdio/elements'
 import {
@@ -224,6 +229,8 @@ export default class DevToolsHookService implements Services.ServiceInstance {
 
   /** Current test UID, set in beforeTest(), used by afterCommand() to tag commands. */
   #currentTestUid?: string
+  /** The test whose attempt the browser's requests carry: set at each test's start, cleared at its end. */
+  #attemptUid?: string
   /** Current Cucumber step UID, set in beforeStep(), used by afterCommand() to
    *  nest commands under the step in the trace group tree (C2). */
   #currentStepUid?: string
@@ -487,12 +494,48 @@ export default class DevToolsHookService implements Services.ServiceInstance {
   // The listeners add no protocol traffic (WDIO subscribed already); a replayed rerun also adds its intercept.
   async #attachBidi(browser: WebdriverIO.Browser, capturer: SessionCapturer) {
     if (!browser.isBidi) {
+      if (this.#options.otel?.propagateTo?.length) {
+        log.warn(
+          'otel.propagateTo needs WebDriver BiDi; no traceparent is injected in this session'
+        )
+      }
       return
     }
     if (observesPage(this.#options.mode)) {
       await attachBidiListeners(browser, capturer)
     }
     await this.#armReplay(browser, capturer)
+    await this.#armPropagation(browser, capturer)
+  }
+
+  // A replayed rerun holds the same requests, so a second intercept would answer each one twice.
+  async #armPropagation(
+    browser: WebdriverIO.Browser,
+    capturer: SessionCapturer
+  ) {
+    const urls = this.#options.otel?.propagateTo
+    if (!urls?.length || startsBackend(this.#options.mode)) {
+      return
+    }
+    if (capturer.networkReplay) {
+      log.warn(
+        'otel.propagateTo is skipped in a replayed rerun; its requests already go to the recording'
+      )
+      return
+    }
+    await propagateTraceContext(
+      wdioPropagationTransport(browser),
+      urls,
+      () => this.#attemptContext(),
+      (level, message) => log[level](message)
+    )
+  }
+
+  #attemptContext() {
+    const uid = this.#attemptUid
+    const ids =
+      uid === undefined ? undefined : this.#attemptTracker.latestTraceFor(uid)
+    return ids && attemptTraceContext(ids)
   }
 
   // A reloaded session needs its own intercept; the count lives on the process's one responder.
@@ -539,6 +582,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     // ── Test identity for command tagging ──
     if (uid && scenarioName && featureFile) {
       this.#currentTestUid = uid
+      this.#attemptUid = uid
       this.#attemptTracker.recordStart(uid, featureFile)
       this.#testMetadata.set(uid, {
         title: scenarioName,
@@ -565,6 +609,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
 
     if (uid && testTitle) {
       this.#currentTestUid = uid
+      this.#attemptUid = uid
       this.#attemptTracker.recordStart(uid, test?.file)
       this.#testMetadata.set(uid, {
         title: testTitle,
@@ -643,6 +688,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
   ) {
     // Read before the hook settle below, which is the service's teardown, not the scenario's.
     const endTime = Date.now()
+    this.#attemptUid = undefined
     await this.#orderedReplay.endTest(this.#sessionCapturer, () =>
       this.#drainPage()
     )
@@ -669,6 +715,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     result?: TestOutcomeResult
   ) {
     const endTime = Date.now()
+    this.#attemptUid = undefined
     await this.#orderedReplay.endTest(this.#sessionCapturer, () =>
       this.#drainPage()
     )
