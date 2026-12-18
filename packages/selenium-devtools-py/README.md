@@ -200,7 +200,7 @@ Two limits:
   otherwise.
 
 Per-test `screenshot`, `video` and inline Allure attachment are still
-Node.js-only — it is the trace **archive** that is now per-test, not the other
+JavaScript-only — it is the trace **archive** that is now per-test, not the other
 artifacts.
 
 A declined run is reported as the policy working, not as a failed export.
@@ -714,7 +714,7 @@ no auto-resolution, so it's bumped deliberately alongside a contract change.
 
 The backend also serves the page scripts the adapter runs after each command
 (the collector's readiness probe, its injection and drain, and the navigation
-timing read), so they are the same scripts the Node.js adapters run. A backend
+timing read), so they are the same scripts the JavaScript adapters run. A backend
 you start yourself or attach to with `DEVTOOLS_PORT` or `DEVTOOLS_BACKEND_CMD`
 must therefore be at least as new as the pinned version: against an older one
 the run logs a warning and continues with DOM replay and navigation timings off.
