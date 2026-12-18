@@ -3,6 +3,7 @@ import type { TestTraceContext } from '@wdio/devtools-shared'
 
 import type { BidiHeader, BlockedRequest } from '../src/network-replay-bidi.js'
 import {
+  originPatterns,
   propagateTraceContext,
   type PropagationTransport
 } from '../src/trace-propagation.js'
@@ -20,6 +21,7 @@ const ACCEPT = {
   value: { type: 'string', value: '*/*' }
 } as const
 const URL = 'https://app.test/api'
+const ORIGIN = 'https://app.test'
 
 function fakeTransport(intercept = 'i1') {
   let listener: (request: BlockedRequest) => void = () => {}
@@ -51,7 +53,7 @@ describe('propagateTraceContext', () => {
     const { transport, hold } = fakeTransport()
     await propagateTraceContext(
       transport as PropagationTransport,
-      [URL],
+      [ORIGIN],
       () => CONTEXT,
       log
     )
@@ -75,7 +77,7 @@ describe('propagateTraceContext', () => {
     const { transport, hold } = fakeTransport()
     await propagateTraceContext(
       transport as PropagationTransport,
-      [URL],
+      [ORIGIN],
       () => CONTEXT,
       vi.fn()
     )
@@ -88,7 +90,7 @@ describe('propagateTraceContext', () => {
     const { transport, hold } = fakeTransport()
     await propagateTraceContext(
       transport as PropagationTransport,
-      [URL],
+      [ORIGIN],
       () => undefined,
       vi.fn()
     )
@@ -102,7 +104,7 @@ describe('propagateTraceContext', () => {
     const unsampled = { ...CONTEXT, traceFlags: 0 }
     await propagateTraceContext(
       transport as PropagationTransport,
-      [URL],
+      [ORIGIN],
       () => unsampled,
       vi.fn()
     )
@@ -124,7 +126,7 @@ describe('propagateTraceContext', () => {
     const { transport, hold } = fakeTransport()
     await propagateTraceContext(
       transport as PropagationTransport,
-      [URL],
+      [ORIGIN],
       () => CONTEXT,
       vi.fn()
     )
@@ -133,21 +135,34 @@ describe('propagateTraceContext', () => {
     expect(transport.continueRequest).not.toHaveBeenCalled()
   })
 
-  it('passes each URL as a BiDi string pattern on one intercept', async () => {
+  it('passes each origin as a BiDi pattern on one intercept', async () => {
     const { transport } = fakeTransport()
     await propagateTraceContext(
       transport as PropagationTransport,
-      [URL, 'https://cdn.test/app.js'],
+      [ORIGIN, 'https://cdn.test'],
       () => CONTEXT,
       vi.fn()
     )
     expect(transport.addIntercept).toHaveBeenCalledWith({
       phases: ['beforeRequestSent'],
       urlPatterns: [
-        { type: 'string', pattern: URL },
-        { type: 'string', pattern: 'https://cdn.test/app.js' }
+        { type: 'pattern', protocol: 'https', hostname: 'app.test' },
+        { type: 'pattern', protocol: 'https', hostname: 'cdn.test' }
       ]
     })
+  })
+
+  it('adds no intercept for a bad origin, and names it', async () => {
+    const { transport } = fakeTransport()
+    await expect(
+      propagateTraceContext(
+        transport as PropagationTransport,
+        [ORIGIN, URL],
+        () => CONTEXT,
+        vi.fn()
+      )
+    ).rejects.toThrow(`"${URL}"`)
+    expect(transport.addIntercept).not.toHaveBeenCalled()
   })
 
   it('continues unchanged and logs when the context read throws', async () => {
@@ -155,7 +170,7 @@ describe('propagateTraceContext', () => {
     const { transport, hold } = fakeTransport()
     await propagateTraceContext(
       transport as PropagationTransport,
-      [URL],
+      [ORIGIN],
       () => {
         throw new Error('no attempt ledger')
       },
@@ -178,7 +193,7 @@ describe('propagateTraceContext', () => {
       .mockResolvedValueOnce({})
     await propagateTraceContext(
       transport as PropagationTransport,
-      [URL],
+      [ORIGIN],
       () => CONTEXT,
       log
     )
@@ -199,7 +214,7 @@ describe('propagateTraceContext', () => {
     transport.continueRequest.mockRejectedValue(new Error('request gone'))
     await propagateTraceContext(
       transport as PropagationTransport,
-      [URL],
+      [ORIGIN],
       () => CONTEXT,
       log
     )
@@ -233,5 +248,53 @@ describe('attemptTraceContext', () => {
     expect(
       attemptTraceContext({ traceId: TRACE_ID, spanId: SPAN_ID }).traceFlags
     ).toBe(0)
+  })
+})
+
+describe('originPatterns', () => {
+  it('maps http and https origins to protocol and hostname, leaving the port out', () => {
+    expect(
+      originPatterns(['http://127.0.0.1', 'https://api.example.com'])
+    ).toEqual([
+      { type: 'pattern', protocol: 'http', hostname: '127.0.0.1' },
+      { type: 'pattern', protocol: 'https', hostname: 'api.example.com' }
+    ])
+  })
+
+  it('keeps an explicit port as a string, and drops a default one', () => {
+    expect(
+      originPatterns(['http://127.0.0.1:5000', 'https://app.test:443'])
+    ).toEqual([
+      {
+        type: 'pattern',
+        protocol: 'http',
+        hostname: '127.0.0.1',
+        port: '5000'
+      },
+      { type: 'pattern', protocol: 'https', hostname: 'app.test' }
+    ])
+  })
+
+  it('brackets an IPv6 host, as the URL keeps it', () => {
+    expect(originPatterns(['http://[::1]:5000'])).toEqual([
+      { type: 'pattern', protocol: 'http', hostname: '[::1]', port: '5000' }
+    ])
+  })
+
+  it('accepts a trailing slash as the root path', () => {
+    expect(originPatterns(['https://app.test/'])).toEqual([
+      { type: 'pattern', protocol: 'https', hostname: 'app.test' }
+    ])
+  })
+
+  it.each([
+    ['https://app.test/api', 'path'],
+    ['https://app.test/?q=1', 'query'],
+    ['https://app.test/#top', 'hash'],
+    ['https://app.test?q=1', 'query'],
+    ['app.test', 'not a URL'],
+    ['', 'not a URL']
+  ])('rejects %j, naming the entry (%s)', (origin) => {
+    expect(() => originPatterns([origin])).toThrow(`"${origin}"`)
   })
 })

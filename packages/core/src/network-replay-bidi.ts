@@ -29,7 +29,7 @@ export type InterceptUrlPattern =
       protocol: string
       hostname: string
       port?: string
-      pathname: string
+      pathname?: string
     }
 
 /** BiDi `network.addIntercept` parameters. */
