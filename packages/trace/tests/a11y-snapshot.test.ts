@@ -52,6 +52,19 @@ describe('serializeWebSnapshot', () => {
     ])
   })
 
+  it('appends a locator to a heading when told to', () => {
+    const nodes = [
+      node({ role: 'heading', name: 'Cart', level: 1, selector: '//h1' }),
+      node({ role: 'img', name: 'Logo', selector: 'img' })
+    ]
+
+    expect(
+      serializeWebSnapshot(nodes, undefined, { locateHeadings: true }).split(
+        '\n'
+      )
+    ).toEqual(['[Page]', '  heading[1] "Cart"  →  //h1', '  img "Logo"'])
+  })
+
   it('writes a name holding a quote before the locator separator so it reads back whole', () => {
     const text = serializeWebSnapshot([
       node({ role: 'button', name: 'Press "  →  next', selector: '#go' })
