@@ -215,7 +215,7 @@ describe('pushRunManifests', () => {
   it('warns each manifest skipped as newer and still pushes the loaded ones', async () => {
     const good = entry(path.join(dir, MANIFEST))
     const newer =
-      'newer.json: manifest version 3 is newer than this @wdio/opentelemetry reads (max 2); upgrade @wdio/opentelemetry'
+      'newer.json: manifest version 3 was written by a newer devtools than this reader supports (max 2); upgrade @wdio/opentelemetry or the tool reading it'
     otel.loadManifests.mockReturnValue({
       loaded: [good],
       problems: [],
@@ -232,7 +232,7 @@ describe('pushRunManifests', () => {
 
   it('warns once that nothing was pushed when every manifest is newer', async () => {
     const newer =
-      'newer.json: manifest version 3 is newer than this @wdio/opentelemetry reads (max 2); upgrade @wdio/opentelemetry'
+      'newer.json: manifest version 3 was written by a newer devtools than this reader supports (max 2); upgrade @wdio/opentelemetry or the tool reading it'
     otel.loadManifests.mockReturnValue({
       loaded: [],
       problems: [],

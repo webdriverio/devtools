@@ -47,7 +47,7 @@ describe('loadManifests', () => {
 
     expect(loaded.map((input) => input.file)).toEqual([current])
     expect(skipped).toEqual([
-      `${newer}: manifest version ${ARTIFACTS_MANIFEST_VERSION + 1} is newer than this @wdio/opentelemetry reads (max ${READ_MANIFEST_VERSIONS.max}); upgrade @wdio/opentelemetry`
+      `${newer}: manifest version ${ARTIFACTS_MANIFEST_VERSION + 1} was written by a newer devtools than this reader supports (max ${READ_MANIFEST_VERSIONS.max}); upgrade @wdio/opentelemetry or the tool reading it`
     ])
     expect(problems).toEqual([
       `${old} is not an artifacts manifest: manifest version 0, expected ${describeManifestVersions(READ_MANIFEST_VERSIONS)}; record the run with a current devtools adapter`

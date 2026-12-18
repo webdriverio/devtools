@@ -370,7 +370,7 @@ export function parseArtifactsManifest(
 ): ParsedManifest {
   if (isRecord(json) && isNewerVersion(json.manifestVersion)) {
     throw new ManifestTooNewError(
-      `${source}: manifest version ${json.manifestVersion} is newer than this @wdio/opentelemetry reads (max ${ARTIFACTS_MANIFEST_VERSION}); upgrade @wdio/opentelemetry`
+      `${source}: manifest version ${json.manifestVersion} was written by a newer devtools than this reader supports (max ${ARTIFACTS_MANIFEST_VERSION}); upgrade @wdio/opentelemetry or the tool reading it`
     )
   }
   if (!isManifestFile(json)) {

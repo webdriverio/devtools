@@ -421,7 +421,7 @@ describe('parseArtifactsManifest version', () => {
 
   it('skips a manifest newer than the current version with a warning', () => {
     const message =
-      'm.json: manifest version 3 is newer than this @wdio/opentelemetry reads (max 2); upgrade @wdio/opentelemetry'
+      'm.json: manifest version 3 was written by a newer devtools than this reader supports (max 2); upgrade @wdio/opentelemetry or the tool reading it'
     expect(() =>
       parseArtifactsManifest({ ...valid, manifestVersion: 3 }, 'm.json')
     ).toThrow(ManifestTooNewError)

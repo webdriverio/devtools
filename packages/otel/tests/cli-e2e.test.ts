@@ -249,7 +249,7 @@ describe('wdio-otel push, built binary', () => {
 
       expect(result.code).toBe(0)
       expect(result.stderr).toContain(
-        `${newerManifest}: manifest version ${ARTIFACTS_MANIFEST_VERSION + 1} is newer than this @wdio/opentelemetry reads (max ${READ_MANIFEST_VERSIONS.max}); upgrade @wdio/opentelemetry`
+        `${newerManifest}: manifest version ${ARTIFACTS_MANIFEST_VERSION + 1} was written by a newer devtools than this reader supports (max ${READ_MANIFEST_VERSIONS.max}); upgrade @wdio/opentelemetry or the tool reading it`
       )
       expect(result.stdout).toContain('pushed 1 test(s) from 1 manifest(s)')
       expect(collector.bodies).toHaveLength(1)
