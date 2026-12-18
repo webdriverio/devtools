@@ -760,7 +760,7 @@ describe('TestRunner', () => {
         expect(spawnedArgs()).toEqual([
           'mocha',
           '--grep',
-          shape ? shape.replace('%', () => escaped) : escaped
+          shape ? shape.replaceAll('%', () => escaped) : escaped
         ])
       }
     )
