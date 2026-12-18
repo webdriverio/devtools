@@ -90,6 +90,16 @@ describe('provideResponseParams / blockedRequestOf', () => {
     ).toBe('r1#2')
     expect(blockedRequestOf({ isBlocked: false, request })).toBeUndefined()
     expect(blockedRequestOf(undefined)).toBeUndefined()
+    const headers = [
+      { name: 'accept', value: { type: 'string', value: '*/*' } }
+    ]
+    expect(
+      blockedRequestOf({
+        isBlocked: true,
+        intercepts: ['i'],
+        request: { ...request, headers }
+      })?.headers
+    ).toEqual(headers)
   })
 })
 
