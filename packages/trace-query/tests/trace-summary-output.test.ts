@@ -133,9 +133,17 @@ describe('the command that opens a trace', () => {
     })
   })
 
-  it('double-quotes a POSIX path, escaping what a shell expands inside', () => {
-    expect(traceLabelText('it\'s "$HOME"/`x`\\.zip', '/').open).toBe(
-      'npx --package @wdio/devtools-backend show-trace "it\'s \\"\\$HOME\\"/\\`x\\`\\\\.zip"'
+  it('single-quotes a POSIX path, so a shell expands nothing in it', () => {
+    expect(traceLabelText('it\'s "$HOME"/`x`!\\.zip', '/').open).toBe(
+      "npx --package @wdio/devtools-backend show-trace 'it'\\''s \"$HOME\"/`x`!\\.zip'"
     )
+  })
+
+  it('gives no command for a Windows path a shell would expand, only the path to open', () => {
+    for (const name of ['%USERPROFILE%', '$env:x', '`x', 'a!b', 'a^b', 'a&b']) {
+      expect(traceLabelText(`run\\${name}.zip`, '\\').open).toBe(
+        'npx --package @wdio/devtools-backend show-trace <the trace path above>'
+      )
+    }
   })
 })

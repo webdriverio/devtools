@@ -90,12 +90,15 @@ function optionsOf(argv: readonly string[]): SummaryOptions {
   }
 }
 
-// Inside double quotes a POSIX shell still expands these; a Windows path can hold none of them but `$`, which cmd.exe leaves alone.
-function shellWord(text: string, windows: boolean): string {
+// Single quotes keep a POSIX shell from expanding anything. Windows has no such quoting both cmd.exe (%, ^, !) and PowerShell ($, `) honour, so a path holding one of those gets no command.
+function shellWord(text: string, windows: boolean): string | undefined {
   if (/^[\w@+=:,./-]+$/.test(text)) {
     return text
   }
-  return windows ? `"${text}"` : `"${text.replace(/["$`\\]/g, '\\$&')}"`
+  if (windows) {
+    return /[%$`!^&|<>()"]/.test(text) ? undefined : `"${text}"`
+  }
+  return `'${text.replaceAll("'", "'\\''")}'`
 }
 
 /** A zip's path as the summary shows it, with forward slashes, and the command that opens it in the player, quoted for the platform's shell. */
@@ -107,7 +110,7 @@ export function traceLabelText(
   const trace = windows ? file.replaceAll('\\', '/') : file
   return {
     trace,
-    open: `npx --package @wdio/devtools-backend show-trace ${shellWord(trace, windows)}`
+    open: `npx --package @wdio/devtools-backend show-trace ${shellWord(trace, windows) ?? '<the trace path above>'}`
   }
 }
 
