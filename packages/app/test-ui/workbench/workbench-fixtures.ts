@@ -269,9 +269,9 @@ export interface WorkbenchContexts {
 
 export interface WorkbenchHarness {
   workbench: DevtoolsWorkbench
-  /** The dock tab bar — Source/Log/Console/Network/Errors (+ Compare). */
+  /** The dock tab bar: Source/Log/Console/Network/Errors/Metadata (+ Compare). */
   dock: DevtoolsTabs
-  /** The left bar — Actions/Metadata. */
+  /** The left bar holding the action list; reading it throws when the test tree holds the actions. */
   sidebar: DevtoolsTabs
   /** Republish `baselineContext` the way DataManager does on a
    *  `baseline:saved` / `baseline:cleared` broadcast: always a fresh Map. */
@@ -312,7 +312,7 @@ const PERSISTED_KEYS = [
  *  workbench computes from the drag position. */
 export function browserPaneHeight(workbench: DevtoolsWorkbench): number {
   const pane = workbench.shadowRoot?.querySelector<HTMLElement>(
-    'section:has(> wdio-devtools-browser)'
+    'section:has(> div > wdio-devtools-browser)'
   )
   const basis = pane?.getAttribute('style')?.match(/flex:\s*0 0 ([\d.]+)px/)
   if (!basis) {
@@ -401,9 +401,14 @@ export const openPanelTags = (bar: DevtoolsTabs): string[] =>
     .filter((tab) => tab.hasAttribute('active'))
     .map((tab) => (tab.firstElementChild?.tagName ?? '').toLowerCase())
 
+interface WorkbenchProps {
+  playerMode?: boolean
+  actionsInTree?: boolean
+}
+
 export function mountWorkbench(
   contexts: WorkbenchContexts = {},
-  props: { playerMode?: boolean } = {}
+  props: WorkbenchProps = {}
 ): Promise<WorkbenchHarness> {
   const host = document.createElement('div')
   document.body.append(host)
@@ -452,7 +457,7 @@ export function mountWorkbench(
 async function finishMount(
   host: HTMLElement,
   providers: Map<unknown, ContextProvider<Context<unknown, unknown>>>,
-  props: { playerMode?: boolean }
+  props: WorkbenchProps
 ): Promise<WorkbenchHarness> {
   const workbench = document.createElement(
     'wdio-devtools-workbench'
@@ -460,24 +465,32 @@ async function finishMount(
   if (props.playerMode) {
     workbench.playerMode = true
   }
+  workbench.actionsInTree = Boolean(props.actionsInTree)
   host.append(workbench)
   await workbench.updateComplete
 
   const dock = tabBar(workbench, DOCK_CACHE_ID)
-  const sidebar = tabBar(workbench, SIDEBAR_CACHE_ID)
+  const sidebar = props.actionsInTree
+    ? undefined
+    : tabBar(workbench, SIDEBAR_CACHE_ID)
 
   const settleTabs = async () => {
     await nextTask()
-    await workbench.updateComplete
-    await dock.updateComplete
-    await sidebar.updateComplete
+    await Promise.all(
+      [workbench, dock, sidebar].map((el) => el?.updateComplete)
+    )
   }
   await settleTabs()
 
   return {
     workbench,
     dock,
-    sidebar,
+    get sidebar() {
+      if (!sidebar) {
+        throw new Error('the test tree holds the actions: no action bar')
+      }
+      return sidebar
+    },
     settleTabs,
     publishMetadata: async (next) => {
       providers.get(metadataContext)?.setValue(next)

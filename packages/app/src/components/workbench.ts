@@ -40,6 +40,7 @@ import './workbench/errors.js'
 import './workbench/a11y-tree.js'
 import './workbench/transcript.js'
 import './workbench/compare.js'
+import './workbench/action-path-bar.js'
 import './browser/snapshot.js'
 import './browser/trace-timeline.js'
 import './browser/trace-player-controls.js'
@@ -97,6 +98,10 @@ export class DevtoolsWorkbench extends Element {
   // Trace-player mode: full workbench plus the timeline strip and controls bar.
   @property({ type: Boolean })
   playerMode = false
+
+  /** The test tree beside the workbench holds the actions, so it lists none of its own. */
+  @property({ type: Boolean, attribute: 'actions-in-tree' })
+  actionsInTree = false
 
   @consume({ context: consoleLogContext, subscribe: true })
   @state()
@@ -462,9 +467,6 @@ export class DevtoolsWorkbench extends Element {
         <wdio-devtools-tab label="Actions">
           <wdio-devtools-actions></wdio-devtools-actions>
         </wdio-devtools-tab>
-        <wdio-devtools-tab label="Metadata">
-          <wdio-devtools-metadata></wdio-devtools-metadata>
-        </wdio-devtools-tab>
         <nav class="ml-auto" slot="actions">
           <button
             @click="${() => this.#toggle('workbenchSidebar')}"
@@ -562,6 +564,9 @@ export class DevtoolsWorkbench extends Element {
       >
         <wdio-devtools-errors></wdio-devtools-errors>
       </wdio-devtools-tab>
+      <wdio-devtools-tab label="Metadata">
+        <wdio-devtools-metadata></wdio-devtools-metadata>
+      </wdio-devtools-tab>
       ${
         this.playerMode
           ? html`<wdio-devtools-tab label="A11y">
@@ -618,25 +623,33 @@ export class DevtoolsWorkbench extends Element {
     const paneStyle = fill
       ? `flex:1 1 auto; min-height:0; min-width:0;${playerPaneExtra}`
       : `${this.#computeBrowserPaneStyle()}${playerPaneExtra}`
+    // Inside the pane's height, so the split's handle stays on the pane's edge.
     return html`
       <section
-        class="basis-auto text-gray-500 flex items-center justify-center flex-1 min-h-0"
+        class="basis-auto text-gray-500 flex flex-col flex-1 min-h-0"
         style="${paneStyle}"
       >
-        ${
-          this.playerMode && !fill
-            ? html`<div
-                class="h-full max-w-full mx-auto"
-                style="aspect-ratio:${this.#playerAspectRatio()};"
-              >
-                <wdio-devtools-browser
-                  style="background:transparent"
-                ></wdio-devtools-browser>
-              </div>`
-            : html`<wdio-devtools-browser
-                style="${this.playerMode ? 'background:transparent' : ''}"
-              ></wdio-devtools-browser>`
-        }
+        <wdio-devtools-action-path
+          class="flex-none w-full"
+        ></wdio-devtools-action-path>
+        <div
+          class="flex items-center justify-center flex-1 min-h-0 min-w-0 w-full"
+        >
+          ${
+            this.playerMode && !fill
+              ? html`<div
+                  class="h-full max-w-full mx-auto"
+                  style="aspect-ratio:${this.#playerAspectRatio()};"
+                >
+                  <wdio-devtools-browser
+                    style="background:transparent"
+                  ></wdio-devtools-browser>
+                </div>`
+              : html`<wdio-devtools-browser
+                  style="${this.playerMode ? 'background:transparent' : ''}"
+                ></wdio-devtools-browser>`
+          }
+        </div>
       </section>
     `
   }
@@ -757,26 +770,7 @@ export class DevtoolsWorkbench extends Element {
           data-vertical-resizer-window
           class="relative flex flex-col flex-1 min-w-0 min-h-0 overflow-hidden"
         >
-          <section
-            data-sidebar
-            class="relative flex min-h-0 min-w-0 overflow-hidden ${
-              this.#workbenchSidebarCollapsed ? 'hidden' : ''
-            }"
-            style="${this.#deviceColumnTopStyle()}"
-          >
-            ${this.#renderActionsSidebar()}
-          </section>
-          ${
-            // Without this the collapse is one-way here: the toggle lives
-            // inside the sidebar that just went `hidden`, and the state is
-            // persisted, so the action list stayed gone across reloads.
-            this.#renderSidebarRestoreButton()
-          }
-          ${
-            !this.#toolbarCollapsed && !this.#workbenchSidebarCollapsed
-              ? this.#dragVertical.getSlider('z-[999] pointer-events-auto')
-              : nothing
-          }
+          ${this.actionsInTree ? nothing : this.#renderDeviceActionPane()}
           <section
             class="relative flex flex-col min-h-0 overflow-hidden"
             style="flex:1 1 auto; min-height:0;"
@@ -786,6 +780,32 @@ export class DevtoolsWorkbench extends Element {
         </section>
         ${this.#renderDeviceColumn(true)}
       </section>
+    `
+  }
+
+  /** The action list over the dock, in the column beside a device capture. */
+  #renderDeviceActionPane() {
+    return html`
+      <section
+        data-sidebar
+        class="relative flex min-h-0 min-w-0 overflow-hidden ${
+          this.#workbenchSidebarCollapsed ? 'hidden' : ''
+        }"
+        style="${this.#deviceColumnTopStyle()}"
+      >
+        ${this.#renderActionsSidebar()}
+      </section>
+      ${
+        // Without this the collapse is one-way here: the toggle lives
+        // inside the sidebar that just went `hidden`, and the state is
+        // persisted, so the action list stayed gone across reloads.
+        this.#renderSidebarRestoreButton()
+      }
+      ${
+        !this.#toolbarCollapsed && !this.#workbenchSidebarCollapsed
+          ? this.#dragVertical.getSlider('z-[999] pointer-events-auto')
+          : nothing
+      }
     `
   }
 
@@ -860,7 +880,8 @@ export class DevtoolsWorkbench extends Element {
     `
   }
 
-  #renderRowSplit() {
+  /** The action list left of the capture, with its width handle. */
+  #renderRowActionPane() {
     return html`
       <section
         data-sidebar
@@ -875,6 +896,12 @@ export class DevtoolsWorkbench extends Element {
           ? this.#dragHorizontal.getSlider('z-30')
           : nothing
       }
+    `
+  }
+
+  #renderRowSplit() {
+    return html`
+      ${this.actionsInTree ? nothing : this.#renderRowActionPane()}
       <section
         data-vertical-resizer-window
         class="relative flex flex-col flex-grow min-w-0 min-h-0 overflow-hidden"

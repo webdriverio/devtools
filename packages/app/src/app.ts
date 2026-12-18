@@ -286,9 +286,11 @@ export class WebdriverIODevtoolsApplication extends Element {
   #runPane() {
     const run = this.#traceRun
     if (run.selectedId !== undefined) {
+      // The run list shows the playing trace's actions under its row.
       return html`<wdio-devtools-workbench
         class="basis-auto"
         .playerMode="${true}"
+        .actionsInTree="${true}"
       ></wdio-devtools-workbench>`
     }
     if (run.loading) {
@@ -343,17 +345,17 @@ export class WebdriverIODevtoolsApplication extends Element {
       return html`<wdio-devtools-start></wdio-devtools-start>`
     }
 
+    // Only a live testrunner session has the test tree, which then holds every action; the player's tree is the workbench's own.
+    const testTree =
+      !this.dataManager.playerMode &&
+      this.dataManager.traceType === TraceType.Testrunner
     return html`
       <section
         data-resizer-window
         class="flex h-[calc(100%-40px)] w-full relative"
       >
         ${
-          // Only render the test-suite sidebar (and its resize slider) for a
-          // live testrunner session. The player has no run/rerun affordances,
-          // so the tree is dead weight even for testrunner-captured zips.
-          !this.dataManager.playerMode &&
-          this.dataManager.traceType === TraceType.Testrunner
+          testTree
             ? html`<wdio-devtools-sidebar
                   style="${this.#drag?.getPosition()}"
                 ></wdio-devtools-sidebar>
@@ -363,6 +365,7 @@ export class WebdriverIODevtoolsApplication extends Element {
         <wdio-devtools-workbench
           class="basis-auto"
           .playerMode="${this.dataManager.playerMode}"
+          .actionsInTree="${testTree}"
         ></wdio-devtools-workbench>
         ${this.#traceOpenBanner()}
         <wdio-devtools-app-notice></wdio-devtools-app-notice>

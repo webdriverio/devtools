@@ -6,6 +6,7 @@ import { CollapseableEntry } from './collapseableEntry.js'
 import type { TestRunDetail, TestStatus } from './types.js'
 import { TestState } from './types.js'
 import { stateIcon, STATE_ICON_STYLES } from './state-icon.js'
+import { ACTION_SHOWN_EVENT } from '../../controller/constants.js'
 
 import '~icons/mdi/menu-down.js'
 import '~icons/mdi/play.js'
@@ -13,6 +14,7 @@ import '~icons/mdi/stop.js'
 import '~icons/mdi/collapse-all.js'
 import '~icons/mdi/expand-all.js'
 import '~icons/mdi/bug-play.js'
+import '~icons/mdi/file-code-outline.js'
 
 const TEST_SUITE = 'wdio-test-suite'
 
@@ -41,6 +43,9 @@ const TEST_ENTRY = 'wdio-test-entry'
 const ACTION_BTN =
   'shrink-0 grid place-items-center w-6 h-[18px] rounded hover:bg-toolbarHoverBackground group/button'
 const ACTION_ICON = 'w-[15px] h-[15px]'
+
+/** Height of one tree row, which is also the step between pinned rows. */
+export const TREE_ROW_HEIGHT = 30
 @customElement(TEST_ENTRY)
 export class ExplorerTestEntry extends CollapseableEntry {
   /** Present ⇔ the children are hidden. Reflected so the tree-wide controls in
@@ -99,6 +104,22 @@ export class ExplorerTestEntry extends CollapseableEntry {
   @property({ type: Boolean, reflect: true })
   root = false
 
+  /** Nesting level, 0 for a root suite: where the row pins while its children scroll past. */
+  @property({ type: Number })
+  depth = 0
+
+  /** A spec file's row: a file icon and its name in the code font. */
+  @property({ type: Boolean, reflect: true, attribute: 'file-row' })
+  fileRow = false
+
+  /** False on a row that only groups others, so it offers no run of its own. */
+  @property({ type: Boolean })
+  runnable = true
+
+  /** What the row says at its right edge: a test's actions and time, a suite's tally. */
+  @property({ type: String })
+  meta = ''
+
   static styles = [
     ...Element.styles,
     css`
@@ -127,9 +148,52 @@ export class ExplorerTestEntry extends CollapseableEntry {
         overflow-wrap: anywhere;
       }
 
+      /* Opaque, so the buttons laid over the summary hide it. */
+      .row {
+        position: relative;
+        min-height: ${TREE_ROW_HEIGHT}px;
+        background-color: var(--vscode-sideBar-background);
+      }
+      .row:hover {
+        background-image: linear-gradient(
+          var(--vscode-toolbar-hoverBackground),
+          var(--vscode-toolbar-hoverBackground)
+        );
+      }
+
       :host([selected]) .row {
-        background: color-mix(in srgb, var(--accent) 14%, transparent);
+        background-color: color-mix(
+          in srgb,
+          var(--accent) 14%,
+          var(--vscode-sideBar-background)
+        );
         box-shadow: inset 2px 0 0 var(--accent);
+      }
+      /* The buttons sit over the summary at the right, so a row shows one or the other. */
+      .row-actions {
+        background: inherit;
+        padding-left: 4px;
+      }
+      .row:focus-within .row-actions {
+        opacity: 1;
+      }
+      .file-icon {
+        flex: none;
+        width: 15px;
+        height: 18px;
+        color: var(--vscode-descriptionForeground);
+      }
+      :host([file-row]) ::slotted(label) {
+        font-family: var(--vscode-editor-font-family, monospace);
+      }
+      .meta {
+        flex: none;
+        padding: 0 6px 0 8px;
+        font-size: 11.5px;
+        line-height: 18px;
+        white-space: nowrap;
+        color: var(--vscode-descriptionForeground);
+        font-variant-numeric: tabular-nums;
       }
       /* a selected row keeps its action buttons visible without hover */
       :host([selected]) .row-actions {
@@ -158,6 +222,23 @@ export class ExplorerTestEntry extends CollapseableEntry {
     `,
     STATE_ICON_STYLES
   ]
+
+  // The selected action sits in this row's children: open them, or it is selected out of sight.
+  #onActionShown = () => {
+    if (this.isCollapsed) {
+      this.#toggleEntry()
+    }
+  }
+
+  connectedCallback(): void {
+    super.connectedCallback()
+    this.addEventListener(ACTION_SHOWN_EVENT, this.#onActionShown)
+  }
+
+  disconnectedCallback(): void {
+    super.disconnectedCallback()
+    this.removeEventListener(ACTION_SHOWN_EVENT, this.#onActionShown)
+  }
 
   #toggleEntry() {
     // Toggle the attribute, not the property: Lit reflects a property on the
@@ -343,9 +424,9 @@ export class ExplorerTestEntry extends CollapseableEntry {
   #renderToolbar(hasNoChildren: boolean) {
     return html`
       <nav
-        class="row-actions flex items-center gap-0.5 flex-none self-center ml-auto mr-1 transition-opacity opacity-0 group-hover/sidebar:opacity-100"
+        class="row-actions absolute right-1 top-[6px] flex items-center gap-0.5 transition-opacity opacity-0 group-hover/sidebar:opacity-100"
       >
-        ${this.#renderRunStopButtons()}
+        ${this.runnable ? this.#renderRunStopButtons() : nothing}
         ${
           !hasNoChildren
             ? html`
@@ -369,7 +450,7 @@ export class ExplorerTestEntry extends CollapseableEntry {
     const isCollapsed = this.isCollapsed
     return html`
       <section
-        class="row flex w-full items-start text-sm group/sidebar rounded-md my-0.5 px-1 py-1 cursor-pointer hover:bg-toolbarHoverBackground"
+        class="row flex w-full items-start text-sm group/sidebar rounded-md px-1 py-[6px] cursor-pointer"
       >
         <button
           class="flex-none pointer px-2 h-[18px] flex items-center justify-center ${
@@ -389,9 +470,18 @@ export class ExplorerTestEntry extends CollapseableEntry {
           }"
           @click="${() => this.#selectEntry()}"
         >
-          ${this.root ? nothing : this.testStateIcon}
+          ${
+            this.fileRow
+              ? html`<icon-mdi-file-code-outline
+                  class="file-icon"
+                ></icon-mdi-file-code-outline>`
+              : this.root
+                ? nothing
+                : this.testStateIcon
+          }
           <slot name="label" class="mx-2 block min-w-0 flex-1"></slot>
         </span>
+        ${this.meta ? html`<span class="meta">${this.meta}</span>` : nothing}
         ${this.#renderToolbar(hasNoChildren)}
       </section>
       <section

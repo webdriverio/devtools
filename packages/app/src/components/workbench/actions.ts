@@ -1,6 +1,6 @@
 import { Element } from '@core/element'
 import { html, css, nothing } from 'lit'
-import { customElement, state } from 'lit/decorators.js'
+import { customElement, property, state } from 'lit/decorators.js'
 import { repeat } from 'lit/directives/repeat.js'
 import { consume } from '@lit/context'
 
@@ -19,15 +19,22 @@ import '../placeholder.js'
 import './actionItems/command.js'
 import './actionItems/group.js'
 import './actionItems/mutation.js'
-import type { RowRevealKey } from './actionItems/item.js'
+import { ACTION_ROW_HEIGHT, type RowRevealKey } from './actionItems/item.js'
+import { PinnedRows, scrollParent } from '../pinned-rows-controller.js'
+import {
+  focusGroup,
+  groupPins,
+  renderPinnedGroups,
+  PINNED_GROUP_STYLES,
+  type GroupPin
+} from './pinned-groups.js'
 import { elapsedSince } from '../../utils/elapsed.js'
 import { entryDuration, stepDurations } from './actionItems/duration.js'
 import { activeSpanAt } from './active-entry.js'
 import {
   activeAncestorKeys,
+  childrenOf,
   defaultCommandExpanded,
-  defaultExpanded,
-  flattenActionTree,
   nodeKey,
   rowKey,
   type ActionTreeRow,
@@ -42,16 +49,53 @@ import {
   type LiveRow,
   type TimelineEntry
 } from './live-action-rows.js'
+import type { ActionScope } from '../sidebar/entry-actions.js'
+import {
+  ACTION_SHOWN_EVENT,
+  PINNED_ROWS,
+  ROW_REVEALED_EVENT
+} from '../../controller/constants.js'
 
 const SOURCE_COMPONENT = 'wdio-devtools-actions'
 
 /** Horizontal shift per tree depth level in the player's action tree. */
 const TREE_INDENT_PX = 14
 
+let lastRunActive:
+  | {
+      timeline: readonly TimelineEntry[]
+      time: number
+      active?: TimelineEntry
+    }
+  | undefined
+
+/** The run's current action at a playback time, worked out once however many scoped lists ask for the same tick. */
+function runActiveAt(
+  timeline: readonly TimelineEntry[],
+  time: number
+): TimelineEntry | undefined {
+  if (lastRunActive?.timeline !== timeline || lastRunActive.time !== time) {
+    lastRunActive = { timeline, time, active: activeSpanAt(timeline, time) }
+  }
+  return lastRunActive.active
+}
+
+/** The action last selected anywhere: a list whose scope changes takes it once it holds it. */
+let lastSelected: TimelineEntry | undefined
+
+/** What every row of one tree render shares. */
+interface TreeView {
+  commands: CommandLog[]
+  gaps: Array<number | undefined>
+  retried: ReadonlySet<CommandLog>
+  isExpanded: (node: TraceActionChild) => boolean
+}
+
 @customElement(SOURCE_COMPONENT)
 export class DevtoolsActions extends Element {
   static styles = [
     ...Element.styles,
+    PINNED_GROUP_STYLES,
     css`
       :host {
         display: flex;
@@ -60,7 +104,10 @@ export class DevtoolsActions extends Element {
         /* The panel's width is fixed by its drag handle; single-line rows must
            clip inside it rather than widen it (or scroll it) to fit. */
         min-width: 0;
-        overflow-x: hidden;
+        /* clip, not hidden: hidden makes the host a scroll container, and the
+           tree's pinned rows would pin inside it rather than to the list that
+           scrolls. */
+        overflow-x: clip;
       }
 
       /* Wraps the rows so the rail spans the full content height — the host
@@ -88,6 +135,26 @@ export class DevtoolsActions extends Element {
       .timeline.tree::before {
         display: none;
       }
+
+      /* Scrolled or focused into view below whatever is pinned over it. */
+      .timeline
+        :is(
+          wdio-devtools-command-item,
+          wdio-devtools-mutation-item,
+          wdio-devtools-group-item
+        ) {
+        scroll-margin-top: var(--rows-above, 0px);
+      }
+
+      /* Listed under a tree row, which already supplies the indent. */
+      :host([scoped]) .timeline {
+        padding: 0 0 2px;
+      }
+      :host([scoped]) .timeline::before {
+        left: 20px;
+        top: 10px;
+        bottom: 10px;
+      }
     `
   ]
 
@@ -99,6 +166,58 @@ export class DevtoolsActions extends Element {
 
   @consume({ context: actionGroupsContext, subscribe: true })
   groups?: TraceActionChild[]
+
+  /** One tree row's actions, listed under that row instead of the whole run's. */
+  @property({ attribute: false })
+  scope?: ActionScope
+
+  @property({ type: Boolean, reflect: true })
+  scoped = false
+
+  /** Px at the top of the scrolled list already taken by a row pinned above this one (a trace's, in a list of traces). */
+  @property({ type: Number })
+  pinOffset = 0
+
+  /** Most step rows the tree pins; past it the outer ones fold into the first. */
+  @property({ type: Number })
+  pinnedRows = PINNED_ROWS
+
+  // Only a tree has rows to pin, so a list of one test's actions never listens to the scroll.
+  #pins = new PinnedRows<GroupPin>(this, {
+    scroller: () =>
+      this.groups?.length && !this.scope ? scrollParent(this) : undefined,
+    candidates: () => groupPins(this.renderRoot),
+    key: (pin) => pin.key,
+    rowHeight: ACTION_ROW_HEIGHT,
+    maxRows: () => this.pinnedRows,
+    offset: () => this.pinOffset,
+    focus: (pin) => focusGroup(this.renderRoot, pin)
+  })
+
+  protected willUpdate(changed: Map<string, unknown>): void {
+    if (changed.has('scope')) {
+      this.scoped = this.scope !== undefined
+      // An action can move to another list as the tree learns its step's times, and its highlight moves with it.
+      const claim = this.activeEntry ?? lastSelected
+      const active = this.#owns(claim) ? claim : undefined
+      if (active !== this.activeEntry) {
+        this.activeEntry = active
+      }
+    }
+    const pinned = this.groups?.length && !this.scope ? this.pinnedRows : 0
+    this.style.setProperty(
+      '--rows-above',
+      `${this.pinOffset + pinned * ACTION_ROW_HEIGHT}px`
+    )
+  }
+
+  get #commands(): CommandLog[] {
+    return this.scope?.commands ?? this.commands ?? []
+  }
+
+  get #mutations(): TraceMutation[] {
+    return this.scope?.mutations ?? this.mutations ?? []
+  }
 
   // The selected timeline row, tracked by object reference — timestamps aren't
   // unique (commands logged in the same millisecond would all match), so
@@ -120,6 +239,18 @@ export class DevtoolsActions extends Element {
   #onRowReveal = (event: Event) => {
     const key = (event as CustomEvent<RowRevealKey | undefined>).detail
     this.revealedRow = key === this.revealedRow ? undefined : key
+    // One row in full across every test's list, not one per list.
+    if (this.revealedRow !== undefined) {
+      window.dispatchEvent(
+        new CustomEvent(ROW_REVEALED_EVENT, { detail: this })
+      )
+    }
+  }
+
+  #onOtherRowRevealed = (event: Event) => {
+    if ((event as CustomEvent<DevtoolsActions>).detail !== this) {
+      this.revealedRow = undefined
+    }
   }
 
   #onGroupToggle = (event: Event) => {
@@ -129,23 +260,43 @@ export class DevtoolsActions extends Element {
     this.expandOverrides = next
   }
 
-  #onShowCommand = (event: Event) => {
-    const command = (event as CustomEvent<{ command?: CommandLog }>).detail
-      ?.command
-    this.activeEntry = command
-    // Follow the call site in the Source editor passively — the Log tab is what
-    // surfaces on a command click, so stealing focus to Source would flash.
-    if (command?.callSource) {
+  /** Each test's list hears every selection, so it takes only its own: one highlight, one Source jump. */
+  #owns(entry: TimelineEntry | undefined): entry is TimelineEntry {
+    if (!entry) {
+      return false
+    }
+    return (
+      !this.scope ||
+      ('command' in entry
+        ? this.scope.commands.includes(entry)
+        : this.scope.mutations.includes(entry))
+    )
+  }
+
+  // Follow the call site in the Source editor passively: the Log tab is what
+  // surfaces on a command click, so stealing focus to Source would flash.
+  #trackSource(entry: TimelineEntry | undefined) {
+    if (entry && 'command' in entry && entry.callSource) {
       window.dispatchEvent(
         new CustomEvent('app-source-track', {
-          detail: { callSource: command.callSource }
+          detail: { callSource: entry.callSource }
         })
       )
     }
   }
 
+  #onShowCommand = (event: Event) => {
+    const command = (event as CustomEvent<{ command?: CommandLog }>).detail
+      ?.command
+    lastSelected = command
+    this.activeEntry = this.#owns(command) ? command : undefined
+    this.#trackSource(this.activeEntry)
+  }
+
   #onSelectMutation = (event: Event) => {
-    this.activeEntry = (event as CustomEvent<TraceMutation>).detail
+    const mutation = (event as CustomEvent<TraceMutation>).detail
+    lastSelected = mutation
+    this.activeEntry = this.#owns(mutation) ? mutation : undefined
   }
 
   // Screencast playback drives the highlight to the action at the current frame.
@@ -153,24 +304,25 @@ export class DevtoolsActions extends Element {
   // every timeupdate tick.
   #onScreencastProgress = (event: Event) => {
     const { time } = (event as CustomEvent<{ time: number }>).detail
-    const active = activeSpanAt(this.#sortedEntries(), time)
+    // The run's current action, not the scope's latest, or every earlier test would light its last row.
+    const current = this.scope
+      ? runActiveAt(this.scope.timeline, time)
+      : activeSpanAt(this.#sortedEntries(), time)
+    // Playback moves the selection too, so a list rebuilt later claims what plays now.
+    lastSelected = current
+    const active = this.#owns(current) ? current : undefined
     if (active === this.activeEntry) {
       return
     }
     this.activeEntry = active
-    if (active && 'command' in active && active.callSource) {
-      window.dispatchEvent(
-        new CustomEvent('app-source-track', {
-          detail: { callSource: active.callSource }
-        })
-      )
-    }
+    this.#trackSource(active)
   }
 
   connectedCallback(): void {
     super.connectedCallback()
     window.addEventListener('show-command', this.#onShowCommand)
     window.addEventListener('app-mutation-select', this.#onSelectMutation)
+    window.addEventListener(ROW_REVEALED_EVENT, this.#onOtherRowRevealed)
     window.addEventListener(
       'app-screencast-progress',
       this.#onScreencastProgress
@@ -181,6 +333,7 @@ export class DevtoolsActions extends Element {
     super.disconnectedCallback()
     window.removeEventListener('show-command', this.#onShowCommand)
     window.removeEventListener('app-mutation-select', this.#onSelectMutation)
+    window.removeEventListener(ROW_REVEALED_EVENT, this.#onOtherRowRevealed)
     window.removeEventListener(
       'app-screencast-progress',
       this.#onScreencastProgress
@@ -189,19 +342,26 @@ export class DevtoolsActions extends Element {
 
   // Document loads + commands merged and ordered by time, nested rows included.
   #sortedEntries(): TimelineEntry[] {
-    return [
-      ...visibleMutations(this.mutations || []),
-      ...(this.commands || [])
-    ].sort((a, b) => a.timestamp - b.timestamp)
+    return [...visibleMutations(this.#mutations), ...this.#commands].sort(
+      (a, b) => a.timestamp - b.timestamp
+    )
   }
 
   // Keep the action that's playing in view as the screencast scrubs.
   updated(changed: Map<string, unknown>): void {
-    if (changed.has('activeEntry') && this.activeEntry !== undefined) {
+    if (!changed.has('activeEntry') || this.activeEntry === undefined) {
+      return
+    }
+    const reveal = () =>
       this.renderRoot
         .querySelector('[active]')
         ?.scrollIntoView({ block: 'nearest' })
+    if (!this.scope) {
+      return reveal()
     }
+    // A tree row folded over this list opens first, and renders on its own update.
+    this.dispatchEvent(new Event(ACTION_SHOWN_EVENT, { bubbles: true }))
+    requestAnimationFrame(reveal)
   }
 
   // Player tree mode: group rows expand/collapse; leaf rows are the same
@@ -217,36 +377,74 @@ export class DevtoolsActions extends Element {
       activeIndex >= 0 ? activeIndex : undefined
     )
     const retried = retriedRows(commands)
-    const isExpanded = (node: TraceActionChild) =>
-      this.expandOverrides.get(nodeKey(node)) ??
-      ('group' in node
-        ? defaultExpanded(node.group, ancestors)
-        : defaultCommandExpanded(node, commands, ancestors, retried))
-    const rows = flattenActionTree(rootChildren, isExpanded)
-    const gaps = stepDurations(commands.map((command) => command.timestamp))
+    const view: TreeView = {
+      commands,
+      gaps: stepDurations(commands.map((command) => command.timestamp)),
+      retried,
+      isExpanded: (node: TraceActionChild) =>
+        this.expandOverrides.get(nodeKey(node)) ??
+        ('group' in node
+          ? true
+          : defaultCommandExpanded(node, commands, ancestors, retried))
+    }
     return html`<div
       class="timeline tree"
       @group-toggle=${this.#onGroupToggle}
       @row-reveal=${this.#onRowReveal}
     >
-      ${repeat(rows, rowKey, (row) =>
-        this.#renderTreeRow(row, commands, gaps, retried)
-      )}
+      ${renderPinnedGroups(this.#pins, this.pinnedRows, this.pinOffset)}
+      ${this.#renderTreeLevel(rootChildren, 0, view)}
     </div>`
   }
 
-  #renderTreeRow(
-    row: ActionTreeRow,
-    commands: CommandLog[],
-    gaps: Array<number | undefined>,
-    retried: ReadonlySet<CommandLog>
-  ) {
+  // Nested, so each group's block spans its rows: what the pinned rows measure.
+  #renderTreeLevel(
+    children: TraceActionChild[],
+    depth: number,
+    view: TreeView
+  ): unknown {
+    return repeat(children, nodeKey, (child) => {
+      const nested = childrenOf(child)
+      const expanded =
+        ('group' in child || nested.length > 0) && view.isExpanded(child)
+      const below = expanded
+        ? this.#renderTreeLevel(nested, depth + 1, view)
+        : nothing
+      if ('group' in child) {
+        const row: ActionTreeRow = {
+          kind: 'group',
+          group: child.group,
+          depth,
+          expanded
+        }
+        return html`<div
+          class="group-block"
+          data-key=${nodeKey(child)}
+          data-title=${child.group.title}
+          data-depth=${depth}
+          data-failed=${Boolean(child.group.failed)}
+        >
+          ${this.#renderTreeRow(row, view)}${below}
+        </div>`
+      }
+      const row: ActionTreeRow = {
+        kind: 'command',
+        commandIndex: child.commandIndex,
+        depth,
+        ...(nested.length ? { expanded } : {})
+      }
+      return html`${this.#renderTreeRow(row, view)}${below}`
+    })
+  }
+
+  #renderTreeRow(row: ActionTreeRow, view: TreeView) {
+    const { commands, gaps, retried } = view
     const indent = `padding-left: ${row.depth * TREE_INDENT_PX}px`
     const key = rowKey(row)
     if (row.kind === 'group') {
       return html`
         <wdio-devtools-group-item
-          style=${indent}
+          style="${indent}"
           .group=${row.group}
           ?expanded=${row.expanded}
           .revealKey=${key}
@@ -277,26 +475,29 @@ export class DevtoolsActions extends Element {
   }
 
   render() {
-    if (this.groups?.length) {
+    if (this.groups?.length && !this.scope) {
       return this.#renderTree(this.groups)
     }
     const entries = this.#sortedEntries()
 
     if (!entries.length) {
-      return html`<wdio-devtools-placeholder></wdio-devtools-placeholder>`
+      return this.scope
+        ? nothing
+        : html`<wdio-devtools-placeholder></wdio-devtools-placeholder>`
     }
-    const ancestors = activeAncestorIds(this.commands || [], this.activeEntry)
-    const retried = retriedRows(this.commands || [])
+    const commands = this.#commands
+    const ancestors = activeAncestorIds(commands, this.activeEntry)
+    const retried = retriedRows(commands)
     const rows = liveActionRows(
-      this.mutations || [],
-      this.commands || [],
+      this.#mutations,
+      commands,
       (node) =>
         this.expandOverrides.get(liveRowKey(node.command)) ??
         defaultLiveExpanded(node, ancestors, retried)
     )
     // Gaps between every entry in time order: tree order, or a collapsed row, would change a row's fallback duration.
-    const gaps = stepDurations(entries.map((entry) => entry.timestamp))
-    const gapOf = new Map(entries.map((entry, i) => [entry, gaps[i]]))
+    // A scope is a slice of the run, so its gaps were measured across the whole run.
+    const gapOf = this.scope?.gapOf ?? this.#gapsOf(entries)
     // A nested row is indented, so the straight rail no longer lines up.
     const nested = rows.some((row) => row.key !== undefined)
 
@@ -317,6 +518,11 @@ export class DevtoolsActions extends Element {
     </div>`
   }
 
+  #gapsOf(entries: TimelineEntry[]) {
+    const gaps = stepDurations(entries.map((entry) => entry.timestamp))
+    return new Map(entries.map((entry, i) => [entry, gaps[i]]))
+  }
+
   #renderLiveRow(
     { entry, depth, expanded, key }: LiveRow,
     entries: TimelineEntry[],
@@ -324,8 +530,13 @@ export class DevtoolsActions extends Element {
     retried: ReadonlySet<CommandLog>
   ) {
     // Timed against the merged list, so the top row always reads zero: a
-    // document load can precede the first command.
-    const elapsedTime = elapsedSince(entries, entry)
+    // document load can precede the first command. A scope is timed from the
+    // whole run's merged list, as the flat list was.
+    const start = this.scope ? this.scope.start : undefined
+    const elapsedTime =
+      start === undefined
+        ? elapsedSince(entries, entry)
+        : entry.timestamp - start
     const duration = entryDuration(entry, gap)
     const active = entry === this.activeEntry
     const revealed = entry === this.revealedRow

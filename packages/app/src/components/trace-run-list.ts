@@ -10,6 +10,13 @@ import {
   STATE_ICON_STYLES,
   type StateIconKind
 } from './sidebar/state-icon.js'
+import './workbench/actions.js'
+
+import '~icons/mdi/chevron-left.js'
+import '~icons/mdi/chevron-right.js'
+
+/** Height of a trace's row: its name and its path, one line each. */
+const TRACE_ROW_HEIGHT = 44
 
 const OUTCOME_ICON: Record<string, StateIconKind> = {
   [TRACE_OUTCOME.PASSED]: 'passed',
@@ -54,7 +61,7 @@ function tooltipOf(entry: TraceRunEntry): string {
   return `${title}\n${entry.path}\n${OUTCOME_NOTE[entry.summary.outcome]}`
 }
 
-/** The traces of an opened run, one row each with its outcome; picking a row plays it. */
+/** The traces of an opened run; picking a row plays it, and the trace playing lists its actions under its row. */
 @customElement('wdio-devtools-trace-run-list')
 export class DevtoolsTraceRunList extends Element {
   @property({ attribute: false }) entries: readonly TraceRunEntry[] = []
@@ -83,8 +90,25 @@ export class DevtoolsTraceRunList extends Element {
       }
 
       .row[aria-current='true'] {
-        background: color-mix(in srgb, var(--accent) 14%, transparent);
+        background: color-mix(
+          in srgb,
+          var(--accent) 14%,
+          var(--vscode-sideBar-background)
+        );
         box-shadow: inset 2px 0 0 var(--accent);
+        /* Pinned while its actions scroll under it, so they always name their trace. */
+        position: sticky;
+        top: 0;
+        z-index: 9;
+        min-height: ${TRACE_ROW_HEIGHT}px;
+      }
+
+      .step {
+        color: var(--vscode-descriptionForeground);
+      }
+      .step[aria-disabled='true'] {
+        opacity: 0.4;
+        cursor: default;
       }
 
       .row[aria-disabled='true'] {
@@ -140,10 +164,69 @@ export class DevtoolsTraceRunList extends Element {
       .join(' · ')
   }
 
+  /** The traces that can be played, in list order: the ones previous and next step through. */
+  get #playable(): TraceRunEntry[] {
+    return this.entries.filter((entry) => entry.status === 'ready')
+  }
+
+  /** The trace last picked, which plays only once it has loaded: steps count from it, so two quick clicks move two. */
+  #picked?: number
+
+  protected willUpdate(changed: Map<string, unknown>): void {
+    if (changed.has('selectedId')) {
+      this.#picked = undefined
+    }
+  }
+
+  #step(by: -1 | 1) {
+    const playable = this.#playable
+    const from = this.#picked ?? this.selectedId
+    const at = playable.findIndex((entry) => entry.id === from)
+    const next = playable[at + by]
+    if (next) {
+      this.#select(next)
+    }
+  }
+
+  #renderStepper() {
+    const playable = this.#playable
+    const at = playable.findIndex((entry) => entry.id === this.selectedId)
+    if (at === -1 || playable.length < 2) {
+      return nothing
+    }
+    return html`<nav
+      class="flex items-center gap-1 mt-2 text-xs"
+      aria-label="Step through the traces"
+    >
+      <button
+        class="step p-1 rounded hover:bg-toolbarHoverBackground"
+        title="Previous trace"
+        aria-label="Previous trace"
+        aria-disabled=${at === 0 ? 'true' : 'false'}
+        @click=${() => this.#step(-1)}
+      >
+        <icon-mdi-chevron-left></icon-mdi-chevron-left>
+      </button>
+      <span class="summary" aria-live="polite"
+        >Trace ${at + 1} of ${playable.length}</span
+      >
+      <button
+        class="step p-1 rounded hover:bg-toolbarHoverBackground"
+        title="Next trace"
+        aria-label="Next trace"
+        aria-disabled=${at === playable.length - 1 ? 'true' : 'false'}
+        @click=${() => this.#step(1)}
+      >
+        <icon-mdi-chevron-right></icon-mdi-chevron-right>
+      </button>
+    </nav>`
+  }
+
   #select(entry: TraceRunEntry) {
     if (entry.status !== 'ready') {
       return
     }
+    this.#picked = entry.id
     this.dispatchEvent(
       new CustomEvent<number>(TRACE_RUN_SELECT_EVENT, {
         detail: entry.id,
@@ -172,10 +255,11 @@ export class DevtoolsTraceRunList extends Element {
 
   #row(entry: TraceRunEntry) {
     const icon = iconOf(entry)
+    const playing = entry.id === this.selectedId
     return html`<li>
       <button
         class="row flex w-full items-start gap-2 text-left text-sm rounded-md my-0.5 px-2 py-1 cursor-pointer hover:bg-toolbarHoverBackground"
-        aria-current="${entry.id === this.selectedId ? 'true' : 'false'}"
+        aria-current="${playing ? 'true' : 'false'}"
         aria-disabled="${entry.status === 'ready' ? 'false' : 'true'}"
         title="${tooltipOf(entry)}"
         @click="${() => this.#select(entry)}"
@@ -187,6 +271,15 @@ export class DevtoolsTraceRunList extends Element {
           <span class="detail">${detailOf(entry)}</span>
         </span>
       </button>
+      ${
+        playing
+          ? // The trace's own row takes the first pinned slot, so its tree gets the other two.
+            html`<wdio-devtools-actions
+              .pinOffset=${TRACE_ROW_HEIGHT}
+              .pinnedRows=${2}
+            ></wdio-devtools-actions>`
+          : nothing
+      }
     </li>`
   }
 
@@ -198,6 +291,7 @@ export class DevtoolsTraceRunList extends Element {
       <header class="px-3 pt-3 pb-2">
         <h2 class="text-sm font-semibold">Traces</h2>
         <p class="summary text-xs" role="status">${this.#summary()}</p>
+        ${this.#renderStepper()}
       </header>
       <ul class="flex-1 min-h-0 overflow-y-auto px-1 pb-2" aria-label="Traces">
         ${this.entries.map((entry) => this.#row(entry))}

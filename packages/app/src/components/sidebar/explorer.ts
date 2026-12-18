@@ -2,12 +2,18 @@ import { Element } from '@core/element'
 import { html, css, nothing, type TemplateResult } from 'lit'
 import { customElement, property } from 'lit/decorators.js'
 import { consume } from '@lit/context'
-import type { Metadata, PreservedAttempt } from '@wdio/devtools-shared'
+import type {
+  CommandLog,
+  Metadata,
+  PreservedAttempt
+} from '@wdio/devtools-shared'
 import { repeat } from 'lit/directives/repeat.js'
 import {
   baselineContext,
-  suiteContext,
-  metadataContext
+  commandContext,
+  metadataContext,
+  mutationContext,
+  suiteContext
 } from '../../controller/context.js'
 import type {
   SuiteStatsFragment,
@@ -32,7 +38,12 @@ import {
 } from './runnerCapabilities.js'
 import { RUN_ALL_UID } from './constants.js'
 import { COMPARE_TAB, OPEN_DOCK_TAB_EVENT } from '../../controller/constants.js'
-import { findEntry, runDetailOf, specFileOf } from './run-detail.js'
+import {
+  findEntry,
+  findRunningUid,
+  runDetailOf,
+  specFileOf
+} from './run-detail.js'
 import {
   runPayload,
   TESTS_API,
@@ -56,7 +67,18 @@ import '~icons/mdi/collapse-all.js'
 import '~icons/mdi/expand-all.js'
 
 import './test-suite.js'
+import { TreeActions } from './entry-actions-view.js'
+import { fileRows, type FileRow } from './file-rows.js'
+import {
+  entryPinOptions,
+  renderPinnedEntries,
+  PINNED_ENTRY_STYLES
+} from './pinned-entries.js'
+import { PinnedRows } from '../pinned-rows-controller.js'
+import { STATE_ICON_STYLES } from './state-icon.js'
 import { CollapseableEntry } from './collapseableEntry.js'
+import { TREE_ROW_HEIGHT } from './test-suite.js'
+import { PINNED_ROWS } from '../../controller/constants.js'
 import type { DevtoolsSidebarFilter } from './filter.js'
 
 const EXPLORER = 'wdio-devtools-sidebar-explorer'
@@ -78,6 +100,8 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
 
   static styles = [
     ...Element.styles,
+    STATE_ICON_STYLES,
+    PINNED_ENTRY_STYLES,
     css`
       :host {
         width: 100%;
@@ -93,11 +117,16 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
       }
 
       wdio-test-suite {
+        padding: 0 4px 10px 6px;
+      }
+
+      /* Only the outermost group scrolls, or rows would pin inside a nested one. Rows scrolled or focused into view stay clear of the pinned ones. */
+      wdio-test-suite:not([slot]) {
+        scroll-padding-top: ${PINNED_ROWS * TREE_ROW_HEIGHT}px;
         flex: 1 1 auto;
         overflow-y: auto;
         overflow-x: hidden;
         min-height: 0;
-        padding: 0 4px 10px 6px;
       }
     `
   ]
@@ -113,9 +142,19 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
   @consume({ context: baselineContext, subscribe: true })
   baselines: Map<string, PreservedAttempt> | undefined = undefined
 
-  updated(changedProperties: Map<string | number | symbol, unknown>) {
-    super.updated(changedProperties)
-  }
+  /** Every action of the run, each listed under the row of the test that ran it. */
+  @consume({ context: commandContext, subscribe: true })
+  commands: CommandLog[] | undefined = undefined
+
+  @consume({ context: mutationContext, subscribe: true })
+  mutations: TraceMutation[] | undefined = undefined
+
+  #pins = new PinnedRows(
+    this,
+    entryPinOptions(() => this.renderRoot)
+  )
+
+  #treeActions = new TreeActions()
 
   connectedCallback(): void {
     super.connectedCallback()
@@ -175,24 +214,6 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
     this.#revealedUid = uid === this.#revealedUid ? undefined : uid
     this.#selectedUid = uid
     this.requestUpdate()
-  }
-
-  // Deepest running entry (a running step/test), so the highlight tracks the
-  // most specific in-progress row rather than its parent suite.
-  #findRunningUid(entries: TestEntry[]): string | undefined {
-    for (const entry of entries) {
-      const child =
-        entry.children && entry.children.length
-          ? this.#findRunningUid(entry.children)
-          : undefined
-      if (child) {
-        return child
-      }
-      if (entry.state === 'running') {
-        return entry.uid
-      }
-    }
-    return undefined
   }
 
   async #handleTestRun(event: Event) {
@@ -368,7 +389,8 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
     return getRunDisabledReason(this.metadata, entry)
   }
 
-  #renderEntry(entry: TestEntry, isRoot = false): TemplateResult {
+  #renderEntry(entry: TestEntry, depth = 0, top?: FileRow): TemplateResult {
+    const own = this.#treeActions.row(entry)
     return html`
       <wdio-test-entry
         uid="${entry.uid}"
@@ -381,16 +403,23 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
         feature-file="${entry.featureFile || ''}"
         feature-line="${entry.featureLine ?? ''}"
         suite-type="${entry.suiteType || ''}"
-        ?has-children="${entry.children && entry.children.length > 0}"
+        ?has-children="${
+          (entry.children && entry.children.length > 0) || own.listsActions
+        }"
         ?selected="${
           entry.uid === (this.#selectedUid ?? this.#autoSelectedUid)
         }"
         ?revealed="${entry.uid === this.#revealedUid}"
-        ?root="${isRoot}"
+        ?root="${Boolean(top)}"
+        ?file-row="${Boolean(top?.file)}"
+        .runnable=${!top?.grouping}
+        .depth=${depth}
+        .meta=${own.meta}
         .runDisabled=${this.#isRunDisabled(entry)}
         .runDisabledReason=${this.#getRunDisabledReason(entry)}
       >
         <label slot="label">${entry.label}</label>
+        ${own.before}
         ${
           entry.children && entry.children.length
             ? html`
@@ -398,12 +427,13 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
                   ${repeat(
                     entry.children,
                     (child) => child.uid,
-                    (child) => this.#renderEntry(child)
+                    (child) => this.#renderEntry(child, depth + 1)
                   )}
                 </wdio-test-suite>
               `
             : nothing
         }
+        ${own.after}
       </wdio-test-entry>
     `
   }
@@ -462,10 +492,16 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
   }
 
   render() {
-    if (!this.suites) {
+    // Until the suites arrive there is no tree; actions already run (a `before` hook's) are still listed.
+    if (!this.suites && !this.commands?.length) {
       return
     }
-    const rootSuites = this.suites
+    const registry = this.suites ?? []
+    this.#treeActions.update(this.commands, this.mutations, registry, () =>
+      this.#allEntries()
+    )
+    const outside = this.#treeActions.outside()
+    const rootSuites = registry
       .flatMap((s) => Object.values(s))
       .filter((suite) => !suite.parent)
     const uniqueSuites = Array.from(
@@ -474,28 +510,30 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
     const suites = uniqueSuites
       .map(this.#getTestEntry.bind(this))
       .filter(this.#filterEntry.bind(this))
-    this.#autoSelectedUid = this.#findRunningUid(suites)
+    this.#autoSelectedUid = findRunningUid(suites)
     return html`
       <header class="px-3 py-2 flex shadow-md">
         <h3
           class="flex content-center flex-wrap uppercase font-bold text-[11px] tracking-[0.8px] text-disabledForeground"
         >
-          Tests
+          Tests and actions
         </h3>
         ${this.#renderHeaderToolbar()}
       </header>
       <wdio-test-suite>
+        ${renderPinnedEntries(this.#pins)} ${outside.above}
         ${
           suites.length
             ? repeat(
-                suites,
-                (suite) => suite.uid,
-                (suite) => this.#renderEntry(suite, true)
+                fileRows(suites),
+                (row) => row.entry.uid,
+                (row) => this.#renderEntry(row.entry, 0, row)
               )
             : html`<div class="text-sm px-4 py-2">
                 <p class="text-disabledForeground">No tests to display</p>
               </div>`
         }
+        ${outside.below}
       </wdio-test-suite>
     `
   }
