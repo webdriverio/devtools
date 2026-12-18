@@ -34,13 +34,16 @@ export interface OtlpTraceExporterOptions {
 function tracesSetting<T>(
   env: Env,
   name: string,
-  parse: (raw: string | undefined) => T | undefined = (raw) =>
-    (raw || undefined) as T | undefined
+  parse: (raw: string | undefined) => T | undefined
 ): T | undefined {
   return (
     parse(env[`OTEL_EXPORTER_OTLP_TRACES_${name}`]) ??
     parse(env[`OTEL_EXPORTER_OTLP_${name}`])
   )
+}
+
+function nonEmpty(raw: string | undefined): string | undefined {
+  return raw || undefined
 }
 
 function positiveNumber(raw: string | undefined): number | undefined {
@@ -66,9 +69,9 @@ export function otlpTraceExporterOptions(env: Env): OtlpTraceExporterOptions {
     timeoutMillis: tracesSetting(env, 'TIMEOUT', positiveNumber),
     compression: tracesSetting(env, 'COMPRESSION', compressionOf),
     tls: {
-      ca: tracesSetting<string>(env, 'CERTIFICATE'),
-      cert: tracesSetting<string>(env, 'CLIENT_CERTIFICATE'),
-      key: tracesSetting<string>(env, 'CLIENT_KEY')
+      ca: tracesSetting(env, 'CERTIFICATE', nonEmpty),
+      cert: tracesSetting(env, 'CLIENT_CERTIFICATE', nonEmpty),
+      key: tracesSetting(env, 'CLIENT_KEY', nonEmpty)
     }
   }
 }
