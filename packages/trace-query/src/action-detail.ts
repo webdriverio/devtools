@@ -129,7 +129,10 @@ function sourceOf(
   }
 }
 
-function contextLinesOf(options: ActionDetailOptions): number {
+/** The source lines to show on each side, refused outside 0 to MAX_SOURCE_CONTEXT_LINES. */
+export function contextLinesOf(
+  options: Pick<ActionDetailOptions, 'contextLines'>
+): number {
   const lines = options.contextLines ?? DEFAULT_SOURCE_CONTEXT_LINES
   if (
     !Number.isInteger(lines) ||

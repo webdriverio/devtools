@@ -4,7 +4,12 @@ import {
   type CommandNode,
   type TracePlayerData
 } from '@wdio/devtools-shared'
-import { actionStatus, orderedActions, ownFailure } from './actions.js'
+import {
+  actionStatus,
+  orderedActions,
+  ownFailure,
+  ranDuring
+} from './actions.js'
 import { clipText, itemBudget, pageOf, queryBudgetOf } from './budget.js'
 import {
   ACTION_STATUS,
@@ -39,9 +44,11 @@ export function actionTree(data: TracePlayerData): ActionNode[] {
   return nestCommands(ordered.map(({ command }) => command)).map(toNode)
 }
 
-function toRow(
+/** A row with the rows it issued; `cut` caps its title and error below their own limits. */
+export function toRow(
   state: TraceState,
-  { action, status, children }: ActionNode
+  { action, status, children }: ActionNode,
+  cut = MAX_LIST_TEXT_CHARS
 ): ActionRow {
   const error = ownFailure(action.command)
   return {
@@ -49,7 +56,7 @@ function toRow(
     title: returnedText(action.command.title ?? action.command.command, {
       state,
       kind: 'title',
-      maxChars: MAX_TITLE_CHARS
+      maxChars: Math.min(MAX_TITLE_CHARS, cut)
     }),
     startMs: action.startMs,
     durationMs: action.endMs - action.startMs,
@@ -59,7 +66,7 @@ function toRow(
           error: returnedText(error, {
             state,
             kind: 'error',
-            maxChars: MAX_LIST_TEXT_CHARS
+            maxChars: Math.min(MAX_LIST_TEXT_CHARS, cut)
           })
         }
       : {}),
@@ -106,8 +113,7 @@ function matcher(
   return (node) =>
     (inStep === undefined || inStep.has(node.action.index)) &&
     (query.status === undefined || hasStatus(node, query.status)) &&
-    node.action.endMs >= from &&
-    node.action.startMs <= to
+    ranDuring(node.action, from, to)
 }
 
 function withChildren(
