@@ -494,7 +494,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
   // The listeners add no protocol traffic (WDIO subscribed already); a replayed rerun also adds its intercept.
   async #attachBidi(browser: WebdriverIO.Browser, capturer: SessionCapturer) {
     if (!browser.isBidi) {
-      if (this.#options.otel?.propagateTo?.length) {
+      if (this.#propagateTo()?.length) {
         log.warn(
           'otel.propagateTo needs WebDriver BiDi; no traceparent is injected in this session'
         )
@@ -508,13 +508,20 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     await this.#armPropagation(browser, capturer)
   }
 
+  // Live mode ignores `otel`, so it neither propagates nor warns about BiDi.
+  #propagateTo() {
+    return startsBackend(this.#options.mode)
+      ? undefined
+      : this.#options.otel?.propagateTo
+  }
+
   // A replayed rerun holds the same requests, so a second intercept would answer each one twice.
   async #armPropagation(
     browser: WebdriverIO.Browser,
     capturer: SessionCapturer
   ) {
-    const urls = this.#options.otel?.propagateTo
-    if (!urls?.length || startsBackend(this.#options.mode)) {
+    const urls = this.#propagateTo()
+    if (!urls?.length) {
       return
     }
     if (capturer.networkReplay) {
@@ -1415,8 +1422,9 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     }
     await this.#nativeNetwork?.start(this.#browser)
     await restartBidiCapture(this.#browser)
-    if (this.#browser) {
+    if (this.#browser?.isBidi) {
       await this.#armReplay(this.#browser, this.#sessionCapturer)
+      await this.#armPropagation(this.#browser, this.#sessionCapturer)
     }
 
     await this.#screencast.handleReload(oldSessionId)

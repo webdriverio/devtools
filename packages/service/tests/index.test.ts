@@ -15,6 +15,7 @@ import {
   selectorForReadValue,
   startNetworkReplay
 } from '@wdio/devtools-core'
+import logger from '@wdio/logger'
 import DevToolsHookService from '../src/index.js'
 import { SessionCapturer } from '../src/session.js'
 import {
@@ -1174,5 +1175,72 @@ describe('DevtoolsService - trace propagation', () => {
 
     await service.afterTest(test as any, undefined, {} as any)
     expect(context()).toBeUndefined()
+  })
+
+  it('hands a cucumber scenario’s attempt context to the intercept, and none after it', async () => {
+    const service = new DevToolsHookService({
+      mode: 'telemetry',
+      otel: { propagateTo }
+    })
+    await service.before({} as any, [], browser)
+    const context = vi.mocked(propagateTraceContext).mock.calls[0]![2]
+    expect(context()).toBeUndefined()
+
+    const scenario = { pickle: { uri: '/features/a.feature', name: 's' } }
+    service.beforeScenario(scenario as any)
+    expect(context()).toEqual({
+      traceId: expect.stringMatching(/^[0-9a-f]{32}$/),
+      spanId: expect.stringMatching(/^[0-9a-f]{16}$/),
+      traceFlags: 1
+    })
+
+    await service.afterScenario(scenario as any, {} as any)
+    expect(context()).toBeUndefined()
+  })
+
+  it('gives a retry of the same test a new attempt span for the intercept', async () => {
+    const service = new DevToolsHookService({
+      mode: 'telemetry',
+      otel: { propagateTo }
+    })
+    await service.before({} as any, [], browser)
+    const context = vi.mocked(propagateTraceContext).mock.calls[0]![2]
+
+    const test = { file: '/specs/a.spec.ts', title: 't', fullTitle: 't' }
+    service.beforeTest(test as any, undefined)
+    const firstSpanId = context()?.spanId
+    service.beforeTest(test as any, undefined)
+    expect(context()?.spanId).toMatch(/^[0-9a-f]{16}$/)
+    expect(context()?.spanId).not.toBe(firstSpanId)
+  })
+
+  it('arms propagation again on the reloaded session, whose intercept the old one took with it', async () => {
+    const service = new DevToolsHookService({
+      mode: 'telemetry',
+      otel: { propagateTo }
+    })
+    await service.before({} as any, [], browser)
+    expect(propagateTraceContext).toHaveBeenCalledTimes(1)
+    await service.onReload('old-session', 'new-session')
+    expect(propagateTraceContext).toHaveBeenCalledTimes(2)
+  })
+
+  it('warns about BiDi for propagateTo in a non-live mode only', async () => {
+    const log = logger('@wdio/devtools-service')
+    const warn = vi.spyOn(log, 'warn')
+    await new DevToolsHookService({
+      mode: 'live',
+      otel: { propagateTo }
+    }).before({} as any, [], { ...browser, isBidi: false })
+    expect(warn).not.toHaveBeenCalledWith(
+      expect.stringContaining('otel.propagateTo needs WebDriver BiDi')
+    )
+    await new DevToolsHookService({
+      mode: 'telemetry',
+      otel: { propagateTo }
+    }).before({} as any, [], { ...browser, isBidi: false })
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('otel.propagateTo needs WebDriver BiDi')
+    )
   })
 })
