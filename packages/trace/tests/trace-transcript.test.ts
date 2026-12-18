@@ -246,6 +246,22 @@ describe('generateTranscript', () => {
     ])
   })
 
+  it('names an element step by its selector when its arguments do not, as the action titles do', () => {
+    expect(
+      transcript([
+        cmd('waitForExist', { selector: '#flash', args: [{ timeout: 5 }] }),
+        cmd('click', { selector: '#go', timestamp: 2000 }),
+        cmd('setValue', { selector: '#in', args: [12345], timestamp: 3000 })
+      ])
+    ).toEqual([
+      HEADING,
+      '',
+      '1. Element.waitForExist("#flash")',
+      '2. Element.click("#go")',
+      '3. Element.fill("12345")  value="12345"'
+    ])
+  })
+
   it('emits heading only when no command maps to an action', () => {
     expect(transcript([cmd('clearValue'), cmd('executeScript')])).toEqual([
       HEADING,

@@ -84,8 +84,9 @@ export function generateTranscript(
     const assertCommand = mapAssertCommand(entry.command)
       ? entry.command
       : undefined
+    const locator = entry.selector ? { locator: entry.selector } : undefined
     const parts: string[] = [
-      stripAnsi(formatActionTitle(action, rawArgs, undefined, assertCommand))
+      stripAnsi(formatActionTitle(action, rawArgs, locator, assertCommand))
     ]
 
     if (FILL_METHODS.has(action.method) && rawArgs) {

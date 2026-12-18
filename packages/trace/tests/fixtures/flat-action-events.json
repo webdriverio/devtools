@@ -142,7 +142,7 @@
       },
       "locator": "#flash"
     },
-    "title": "Element.waitForExist(\"{\"timeout\":2000}\")",
+    "title": "Element.waitForExist(\"#flash\")",
     "apiName": "element.waitForExist",
     "parentId": "call@6",
     "beforeSnapshot": "after@call@5"

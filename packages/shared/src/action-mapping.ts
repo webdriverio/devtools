@@ -106,7 +106,16 @@ export function formatActionTitle(
   if (action.class === ASSERT_ACTION_CLASS) {
     return formatAssertTitle(action, args, params, command)
   }
-  const firstArg = args[0] ?? params?.selector
+  // An element command with no arguments, or only options (a wait's `{ timeout }`), is named by its element.
+  const optionsOnly =
+    args[0] === undefined ||
+    (typeof args[0] === 'object' && args[0] !== null && !Array.isArray(args[0]))
+  const firstArg =
+    action.class === 'Element' &&
+    optionsOnly &&
+    typeof params?.locator === 'string'
+      ? params.locator
+      : (args[0] ?? params?.selector)
   if (firstArg === undefined) {
     return `${action.class}.${action.method}()`
   }

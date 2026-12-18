@@ -107,6 +107,37 @@ describe('formatActionTitle for read/query commands', () => {
     ).toBe('Element.waitForExist("#sel")')
   })
 
+  it('names an element command given only options by its locator', () => {
+    expect(
+      formatActionTitle(
+        { class: 'Element', method: 'waitForExist' },
+        [{ timeout: 5000 }],
+        { locator: '#flash' }
+      )
+    ).toBe('Element.waitForExist("#flash")')
+  })
+
+  it('names an element command with no arguments by its locator', () => {
+    expect(
+      formatActionTitle({ class: 'Element', method: 'click' }, [], {
+        locator: '#go'
+      })
+    ).toBe('Element.click("#go")')
+  })
+
+  it('keeps a non-string value argument over the locator', () => {
+    expect(
+      formatActionTitle({ class: 'Element', method: 'fill' }, [12345], {
+        locator: '#in'
+      })
+    ).toBe('Element.fill("12345")')
+    expect(
+      formatActionTitle({ class: 'Element', method: 'fill' }, [['a', 'b']], {
+        locator: '#in'
+      })
+    ).toBe('Element.fill("["a","b"]")')
+  })
+
   it('falls back to an argument-free title when nothing identifies the target', () => {
     expect(formatActionTitle({ class: 'Page', method: 'getTitle' }, [])).toBe(
       'Page.getTitle()'
