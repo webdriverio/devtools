@@ -1557,9 +1557,12 @@ describe('SuiteManager', () => {
     expect(mgr.getCurrentParent()).toBe(root)
   })
 
-  it('setRootSuiteTitle only emits when something actually changed', () => {
+  it('publishes a root only once asked, then emits a title change only when something actually changed', () => {
     const { mgr, report } = setup()
     const root = mgr.getOrCreateRootSuite('/spec.ts', 'Old')
+    expect(report).not.toHaveBeenCalled()
+    mgr.publishRoot()
+    expect(report).toHaveBeenCalled()
     report.mockClear()
     mgr.setRootSuiteTitle('New', '/spec.ts:42')
     expect(root.title).toBe('New')
@@ -1574,14 +1577,14 @@ describe('SuiteManager', () => {
   it('finalize derives pass/fail from direct tests and from nested sub-suites', () => {
     const a = setup()
     const root = a.mgr.getOrCreateRootSuite('/spec.ts', 'Suite')
-    a.mgr.addTest({ ...makeTest({ uid: 't1' }), state: 'passed' })
-    a.mgr.addTest({ ...makeTest({ uid: 't2' }), state: 'passed' })
+    root.tests.push({ ...makeTest({ uid: 't1' }), state: 'passed' })
+    root.tests.push({ ...makeTest({ uid: 't2' }), state: 'passed' })
     a.mgr.finalize()
     expect(root.state).toBe('passed')
 
     const b = setup()
     const root2 = b.mgr.getOrCreateRootSuite('/spec.ts', 'Suite2')
-    b.mgr.addTest({ ...makeTest({ uid: 't1' }), state: 'failed' })
+    root2.tests.push({ ...makeTest({ uid: 't1' }), state: 'failed' })
     b.mgr.finalize()
     expect(root2.state).toBe('failed')
 
@@ -1621,7 +1624,7 @@ describe('TestManager', () => {
     expect(mgr.ensureSessionTest()).toBe(t)
   })
 
-  it('startMarkedTest replaces the synthetic test and auto-ends the previous marked test', () => {
+  it('startMarkedTest ends the synthetic test and auto-ends the previous marked test', () => {
     const { mgr, rootSuite } = setup()
     const synthetic = mgr.ensureSessionTest()
     expect(rootSuite.tests).toContain(synthetic)
@@ -1629,7 +1632,8 @@ describe('TestManager', () => {
     const first = mgr.startMarkedTest('first', { callSource: '/spec.ts:10' })
     expect(first.title).toBe('first')
     expect(first.callSource).toBe('/spec.ts:10')
-    expect(rootSuite.tests).not.toContain(synthetic)
+    expect(synthetic.state).toBe('passed')
+    expect(synthetic.end).not.toBeNull()
     expect(rootSuite.tests).toContain(first)
 
     const second = mgr.startMarkedTest('second')

@@ -4,7 +4,7 @@ import {
   stampSuiteEnd
 } from '@wdio/devtools-core'
 import { DEFAULTS } from '../constants.js'
-import type { SuiteStats, TestStats } from '../types.js'
+import type { SuiteStats } from '../types.js'
 import type { TestReporter } from '../reporter.js'
 import { generateStableUid } from './utils.js'
 
@@ -57,8 +57,15 @@ export class SuiteManager {
     this.roots.push(suite)
     this.rootSuite = suite
     this.currentParent = suite
-    this.testReporter.onSuiteStart(suite)
     return suite
+  }
+
+  /** Publishes the root in progress once it holds something: the dashboard keeps every suite it is sent. */
+  publishRoot(): void {
+    const root = this.rootSuite
+    if (root && !this.testReporter.report.includes(root)) {
+      this.testReporter.onSuiteStart(root)
+    }
   }
 
   #endRoot(root: SuiteStats | null): void {
@@ -107,6 +114,7 @@ export class SuiteManager {
     this.rootSuite.suites = this.rootSuite.suites ?? []
     this.rootSuite.suites.push(sub)
     this.currentParent = sub
+    this.publishRoot()
     this.testReporter.onSuiteStart(sub)
     return sub
   }
@@ -139,15 +147,6 @@ export class SuiteManager {
     if (changed) {
       this.testReporter.updateSuites()
     }
-  }
-
-  addTest(test: TestStats): void {
-    const parent = this.getCurrentParent()
-    if (!parent) {
-      return
-    }
-    parent.tests.push(test)
-    this.testReporter.updateSuites()
   }
 
   finalize(): void {

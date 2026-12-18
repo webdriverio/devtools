@@ -20,9 +20,9 @@ import {
 } from '../src/session-lifecycle.js'
 import type { SuiteStats } from '../src/types.js'
 
-function makeCtx(): TestManagementCtx {
+function makeCtx(upstream = vi.fn()): TestManagementCtx {
   resetSignatureCounters()
-  const testReporter = new TestReporter(vi.fn())
+  const testReporter = new TestReporter(upstream)
   return {
     retryTracker: new RetryTracker(),
     testReporter,
@@ -135,14 +135,40 @@ describe('root suites', () => {
     ])
   })
 
-  it('drops the session test a command made before the first named suite, leaving no test running', () => {
+  it('keeps the session test a command made before the first named suite, finished, in a suite of its own', () => {
     const ctx = makeCtx()
     ensureRunnerlessTracking(ctx, 'node')
     ctx.testManager!.getOrEnsureTest()
     runTest(ctx, 'logs in', '/repo/specs/login.spec.js', 'Login')
+    ctx.suiteManager!.finalize()
 
-    expect(roots(ctx).map((s) => s.title)).toEqual(['Login'])
-    expect(roots(ctx).map(testTitles)).toEqual([['logs in']])
+    expect(roots(ctx).map((s) => s.title)).toEqual([
+      'Selenium Session',
+      'Login'
+    ])
+    expect(roots(ctx).map(testTitles)).toEqual([
+      ['Selenium Session'],
+      ['logs in']
+    ])
+    expect(
+      roots(ctx).flatMap((s) =>
+        s.tests.map((t) => (typeof t === 'string' ? t : t.state))
+      )
+    ).toEqual(['passed', 'passed'])
+  })
+
+  it('publishes no root before it holds a test, so a placeholder the first suite adopts never reaches the dashboard', () => {
+    const upstream = vi.fn()
+    const ctx = makeCtx(upstream)
+    ensureRunnerlessTracking(ctx, 'node')
+    runTest(ctx, 'logs in', '/repo/specs/login.spec.js', 'Login')
+
+    const published = new Set(
+      upstream.mock.calls.flatMap(([payload]) =>
+        (payload as Record<string, unknown>[]).flatMap(Object.keys)
+      )
+    )
+    expect([...published]).toEqual([roots(ctx)[0].uid])
   })
 
   it("gives a suite that adopts the session's placeholder root the uid its file and title give it", () => {

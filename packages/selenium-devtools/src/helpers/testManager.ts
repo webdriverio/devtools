@@ -86,6 +86,7 @@ export class TestManager {
     })
     this.suite.tests.push(test)
     this.#currentTest = test
+    this.suiteManager.publishRoot()
     this.testReporter.onTestStart(test)
     return test
   }
@@ -98,19 +99,15 @@ export class TestManager {
     return this.#ensureSessionTest()
   }
 
-  /** Runs before the move to the first marked test's suite, so the session test leaves the suite that holds it. */
-  dropSessionTest(): void {
+  /** Ends the synthetic session test once the user marks tests; it ends in its own suite, which the dashboard already has. */
+  endSessionTest(): void {
     if (this.#userTookOver) {
       return
     }
     this.#userTookOver = true
     if (this.#currentTest && this.#mode === 'session') {
-      log.info('Removing synthetic session test (user has taken over)')
-      const idx = this.suite.tests.indexOf(this.#currentTest)
-      if (idx !== -1) {
-        this.suite.tests.splice(idx, 1)
-      }
-      this.#currentTest = null
+      log.info('Ending synthetic session test (user has taken over)')
+      this.endCurrent('passed')
     }
   }
 
@@ -119,7 +116,7 @@ export class TestManager {
     name: string,
     opts: { file?: string; callSource?: string; attempt?: number } = {}
   ): TestStats {
-    this.dropSessionTest()
+    this.endSessionTest()
     if (this.#mode === 'marked' && this.#currentTest) {
       this.endCurrent('passed')
     }
@@ -157,6 +154,7 @@ export class TestManager {
     }
     this.#currentTest = test
     this.#lastMarkedTest = test
+    this.suiteManager.publishRoot()
     this.testReporter.onTestStart(test)
     return test
   }

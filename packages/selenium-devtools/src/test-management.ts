@@ -143,7 +143,7 @@ export function startTest(
     meta.suiteCallSource,
     file
   )
-  ctx.testManager!.dropSessionTest()
+  ctx.testManager!.endSessionTest()
   enterSuite(ctx.suiteManager, file, meta.suiteName, meta.suiteCallSource)
   ctx.testManager!.startMarkedTest(name, resolvedMeta)
   ctx.retryTracker.reset()
@@ -331,7 +331,7 @@ export function flushPendingTestActions(ctx: TestManagementCtx): void {
       if (!ctx.testManager || !ctx.suiteManager) {
         continue
       }
-      ctx.testManager.dropSessionTest()
+      ctx.testManager.endSessionTest()
       enterSuite(
         ctx.suiteManager,
         action.meta.file,
