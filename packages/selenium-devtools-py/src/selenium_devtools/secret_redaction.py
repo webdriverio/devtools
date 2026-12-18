@@ -245,6 +245,11 @@ def configure(secrets: Optional[Sequence[SecretEntry]] = None, automatic: bool =
     return warnings
 
 
+def add(secrets: Optional[Sequence[SecretEntry]], automatic: bool) -> List[str]:
+    """Widen the secrets capture started with, never narrow them; ``automatic`` only turns masking on."""
+    return configure([*_state["configured"], *(secrets or ())], automatic=automatic or _state["automatic"])
+
+
 _TIMED_OUT = object()
 _FAILED = object()
 

@@ -365,7 +365,8 @@ def enable(
     secrets: Optional[Sequence[SecretEntry]] = None,
     record_order: Optional[bool] = None,
 ) -> Optional[SessionCapturer]:
-    """Connect to the backend and instrument Selenium. Idempotent.
+    """Connect to the backend and instrument Selenium. Idempotent, except that a
+    later call still adds its masking and secrets to the running capture.
 
     With no host/port and no ``DEVTOOLS_PORT``, the backend is launched
     automatically (see :mod:`.backend`). Returns the SessionCapturer, or None if
@@ -388,6 +389,10 @@ def enable(
     It costs one page call per command, only when on.
     """
     if _active["capturer"] is not None:
+        # The pytest plugin may have enabled first (a dashboard rerun always does):
+        # this caller's privacy settings still apply, or its rerun sends what it hid.
+        masking = input_masking.tighten(mask_inputs, mask_selectors)
+        secret_redaction.add(secrets, automatic=masking["inputs"])
         return _active["capturer"]
 
     # Decided before anything reads it: the screencast recorder, the dashboard
