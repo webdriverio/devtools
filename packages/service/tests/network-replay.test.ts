@@ -4,7 +4,11 @@ import { addInterceptParams } from '@wdio/devtools-core'
 
 import { ORDER_REPLAY_EXPRESSION } from '@wdio/devtools-shared'
 
-import { wdioInterceptTransport, wdioOrderPage } from '../src/network-replay.js'
+import {
+  wdioInterceptTransport,
+  wdioOrderPage,
+  wdioPropagationTransport
+} from '../src/network-replay.js'
 
 describe('wdioInterceptTransport', () => {
   function fakeBrowser() {
@@ -81,5 +85,27 @@ describe('wdioOrderPage', () => {
     const browser = { networkFailRequest: vi.fn(async () => ({})) }
     await wdioInterceptTransport(browser as never).failRequest?.('r9')
     expect(browser.networkFailRequest).toHaveBeenCalledWith({ request: 'r9' })
+  })
+})
+
+describe('wdioPropagationTransport', () => {
+  it('continues a request with the headers it leaves with', async () => {
+    const browser = {
+      networkAddIntercept: vi.fn(async () => ({ intercept: 'i1' })),
+      networkContinueRequest: vi.fn(async () => ({})),
+      on: vi.fn()
+    }
+    const transport = wdioPropagationTransport(browser as never)
+    const headers = [
+      {
+        name: 'traceparent',
+        value: { type: 'string' as const, value: '00-aa-bb-01' }
+      }
+    ]
+    await transport.continueRequest({ request: 'r1', headers })
+    expect(browser.networkContinueRequest).toHaveBeenCalledWith({
+      request: 'r1',
+      headers
+    })
   })
 })

@@ -3,6 +3,7 @@ import type * as DevtoolsCore from '@wdio/devtools-core'
 import {
   captureMask,
   configureInputMasking,
+  propagateTraceContext,
   configureSecretRedaction,
   DRIVER_ACTIVITY_MAX_HOLD_MS,
   isDriverBusy,
@@ -11,7 +12,8 @@ import {
   endReplayedTest,
   rememberReadValue,
   secretRedactor,
-  selectorForReadValue
+  selectorForReadValue,
+  startNetworkReplay
 } from '@wdio/devtools-core'
 import DevToolsHookService from '../src/index.js'
 import { SessionCapturer } from '../src/session.js'
@@ -122,6 +124,7 @@ vi.mock('@wdio/devtools-core', async (importOriginal) => {
   return {
     ...actual,
     startNetworkReplay: vi.fn().mockResolvedValue(undefined),
+    propagateTraceContext: vi.fn().mockResolvedValue(undefined),
     orderedReplay: orderedReplayMock,
     stopNetworkReplay: vi.fn().mockResolvedValue(undefined),
     prepareReplayPages: vi.fn().mockResolvedValue(undefined),
@@ -1079,5 +1082,97 @@ describe('DevtoolsService - Screencast Integration', () => {
         configureSecretRedaction()
       }
     })
+  })
+})
+
+describe('DevtoolsService - trace propagation', () => {
+  const propagateTo = ['http://test.com/app']
+  const browser = {
+    isBidi: true,
+    sessionId: 'session-propagation',
+    capabilities: { browserName: 'chrome' },
+    addCommand: vi.fn(),
+    on: vi.fn(),
+    emit: vi.fn(),
+    waitUntil: vi.fn().mockResolvedValue(true),
+    pause: vi.fn().mockResolvedValue(undefined),
+    getUrl: vi.fn().mockResolvedValue('http://test.com'),
+    getTitle: vi.fn().mockResolvedValue('title'),
+    execute: vi.fn().mockResolvedValue({
+      width: 1200,
+      height: 800,
+      offsetLeft: 0,
+      offsetTop: 0
+    }),
+    takeScreenshot: vi.fn().mockResolvedValue('screenshot'),
+    scriptAddPreloadScript: vi.fn().mockResolvedValue(undefined)
+  } as any
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('starts propagation for otel.propagateTo in telemetry mode', async () => {
+    await new DevToolsHookService({
+      mode: 'telemetry',
+      otel: { propagateTo }
+    }).before({} as any, [], browser)
+    expect(propagateTraceContext).toHaveBeenCalledWith(
+      expect.any(Object),
+      propagateTo,
+      expect.any(Function),
+      expect.any(Function)
+    )
+  })
+
+  it('stays off without propagateTo, and in live mode where otel is ignored', async () => {
+    await new DevToolsHookService({ mode: 'telemetry', otel: {} }).before(
+      {} as any,
+      [],
+      browser
+    )
+    await new DevToolsHookService({
+      mode: 'live',
+      otel: { propagateTo }
+    }).before({} as any, [], browser)
+    expect(propagateTraceContext).not.toHaveBeenCalled()
+  })
+
+  it('stays off without BiDi', async () => {
+    await new DevToolsHookService({
+      mode: 'telemetry',
+      otel: { propagateTo }
+    }).before({} as any, [], { ...browser, isBidi: false })
+    expect(propagateTraceContext).not.toHaveBeenCalled()
+  })
+
+  it('stays off in a replayed rerun, whose intercept already holds the requests', async () => {
+    vi.mocked(startNetworkReplay).mockResolvedValueOnce({} as any)
+    await new DevToolsHookService({
+      mode: 'telemetry',
+      otel: { propagateTo }
+    }).before({} as any, [], browser)
+    expect(propagateTraceContext).not.toHaveBeenCalled()
+  })
+
+  it('hands the running test’s attempt context to the intercept, and none between tests', async () => {
+    const service = new DevToolsHookService({
+      mode: 'telemetry',
+      otel: { propagateTo }
+    })
+    await service.before({} as any, [], browser)
+    const context = vi.mocked(propagateTraceContext).mock.calls[0]![2]
+    expect(context()).toBeUndefined()
+
+    const test = { file: '/specs/a.spec.ts', title: 't', fullTitle: 't' }
+    service.beforeTest(test as any, undefined)
+    expect(context()).toEqual({
+      traceId: expect.stringMatching(/^[0-9a-f]{32}$/),
+      spanId: expect.stringMatching(/^[0-9a-f]{16}$/),
+      traceFlags: 1
+    })
+
+    await service.afterTest(test as any, undefined, {} as any)
+    expect(context()).toBeUndefined()
   })
 })
