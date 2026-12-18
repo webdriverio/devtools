@@ -3,6 +3,7 @@ import {
   beginDriverCommand,
   errorMessage,
   finalizeTraceExport,
+  instanceFileSlug,
   resolveAdapterOutputDir,
   type CapturedAssert,
   type TestAttemptTracker,
@@ -180,7 +181,7 @@ export class SessionRecorder {
       accumulatedFrames: this.#screencast.accumulatedFrames,
       sessionId: browser.sessionId,
       fileStem: this.#instanceName
-        ? `trace-${this.#instanceName}-${browser.sessionId}`
+        ? `trace-${instanceFileSlug(this.#instanceName)}-${browser.sessionId}`
         : undefined,
       instanceName: this.#instanceName,
       capabilities: browser.capabilities,

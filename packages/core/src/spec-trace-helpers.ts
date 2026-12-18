@@ -152,6 +152,13 @@ function slugify(text: string): string {
   return trimChar(collapsed.slice(0, MAX_SLUG_LENGTH), '-')
 }
 
+/** Filename-safe slug for a multiremote instance: slugified name plus a hash of the raw name, so names that slugify alike stay apart. */
+export function instanceFileSlug(instanceName: string): string {
+  return [slugify(instanceName), shortHash(instanceName)]
+    .filter(Boolean)
+    .join('-')
+}
+
 /**
  * Build the per-test output folder name: `<spec>-<title>-<browser>[-<instance>-<instanceHash>]-<hash>[-retryN]`.
  * The spec basename is sanitized via {@link sanitizeSpecName}; title, browser
@@ -174,9 +181,7 @@ export function buildTestSliceFolder(
   const keyHash = shortHash(key)
   const titleSlug = slugify(testTitle ?? '') || keyHash
   const browserSlug = slugify(browser ?? '') || 'browser'
-  const instanceSlug = instanceName
-    ? `-${[slugify(instanceName), shortHash(instanceName)].filter(Boolean).join('-')}`
-    : ''
+  const instanceSlug = instanceName ? `-${instanceFileSlug(instanceName)}` : ''
   const retryMatch = key.match(/-retry(\d+)$/)
   const retrySuffix = retryMatch ? `-retry${retryMatch[1]}` : ''
   return `${specBase}-${titleSlug}-${browserSlug}${instanceSlug}-${keyHash}${retrySuffix}`

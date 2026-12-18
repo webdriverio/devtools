@@ -8,6 +8,7 @@ import {
   buildSpecSessionId,
   buildTestSliceFolder,
   buildTestSliceSessionId,
+  instanceFileSlug,
   filterTestMetadataBySpec,
   findFlushableRange,
   filterTestMetadataByUid,
@@ -328,6 +329,18 @@ describe('recordSliceBoundary (test granularity)', () => {
     recordSliceBoundary(ctx, 'test', '/a.js', 'u1')
     ctx.flushedSpecs.add('u1')
     expect(recordSliceBoundary(ctx, 'test', '/a.js', 'u2')).toBeNull()
+  })
+})
+
+describe('instanceFileSlug', () => {
+  it('gives a filename-safe slug for a slashed instance name', () => {
+    expect(instanceFileSlug('desktop/chrome')).toMatch(
+      /^desktop-chrome-[a-z0-9]{1,8}$/
+    )
+  })
+
+  it('keeps names that slugify alike apart', () => {
+    expect(instanceFileSlug('a/b')).not.toBe(instanceFileSlug('a-b'))
   })
 })
 

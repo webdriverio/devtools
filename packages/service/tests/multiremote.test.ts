@@ -268,7 +268,7 @@ describe('multiremote', () => {
   const sharedAfterCommand = [foreignAfterCommand]
   const sharedOnReload = [foreignOnReload]
   const instance = (name: string) => ({
-    sessionId: `session-${name}`,
+    sessionId: `session-${name.replace(/\W/g, '_')}`,
     isBidi: false,
     capabilities: { browserName: 'chrome' },
     requestedCapabilities: { browserName: 'chrome' },
@@ -284,21 +284,23 @@ describe('multiremote', () => {
   let instances: Record<string, ReturnType<typeof instance>>
   let service: DevToolsHookService
 
-  const start = async (mode: 'live' | 'trace' = 'live') => {
-    instances = { a: instance('a'), b: instance('b') }
+  const start = async (
+    mode: 'live' | 'trace' = 'live',
+    names: [string, string] = ['a', 'b']
+  ) => {
+    instances = Object.fromEntries(names.map((name) => [name, instance(name)]))
     const browser = {
       isMultiRemote: true,
       sessionId: '',
-      instances: ['a', 'b'],
+      instances: names,
       getInstance: (name: string) => instances[name]
     }
     service = new DevToolsHookService({ mode })
     vi.mocked(SessionCapturer).mockClear()
     await service.before(
-      {
-        a: { capabilities: { browserName: 'chrome' } },
-        b: { capabilities: { browserName: 'chrome' } }
-      } as never,
+      Object.fromEntries(
+        names.map((name) => [name, { capabilities: { browserName: 'chrome' } }])
+      ) as never,
       [],
       browser as never
     )
@@ -545,15 +547,15 @@ describe('multiremote', () => {
     try {
       await service.after()
       expect(manifests.map((list) => list.map(({ path }) => path))).toEqual([
-        ['trace-a-session-a.zip'],
-        ['trace-b-session-b.zip']
+        ['trace-a-2p-session-a.zip'],
+        ['trace-b-2q-session-b.zip']
       ])
       const announced = stdout.mock.calls.map(([line]) => String(line))
       expect(announced).toContain(
-        'DevTools trace saved to trace-a-session-a.zip\n'
+        'DevTools trace saved to trace-a-2p-session-a.zip\n'
       )
       expect(announced).toContain(
-        'DevTools trace saved to trace-b-session-b.zip\n'
+        'DevTools trace saved to trace-b-2q-session-b.zip\n'
       )
     } finally {
       stdout.mockRestore()
@@ -702,10 +704,22 @@ describe('multiremote', () => {
     await service.after()
     expect(
       vi.mocked(finalizeTraceExport).mock.calls.map(([ctx]) => ctx.fileStem)
-    ).toEqual(['trace-a-session-a', 'trace-b-session-b'])
+    ).toEqual(['trace-a-2p-session-a', 'trace-b-2q-session-b'])
     expect(
       vi.mocked(finalizeTraceExport).mock.calls.map(([ctx]) => ctx.instanceName)
     ).toEqual(['a', 'b'])
+  })
+
+  it('keeps a slashed instance name out of its session trace file stem', async () => {
+    await start('trace', ['desktop/chrome', 'b'])
+    vi.mocked(finalizeTraceExport).mockClear()
+    await service.after()
+    const [stem] = vi
+      .mocked(finalizeTraceExport)
+      .mock.calls.map(([ctx]) => ctx.fileStem)
+    expect(stem).toMatch(
+      /^trace-desktop-chrome-[a-z0-9]{1,8}-session-desktop_chrome$/
+    )
   })
 })
 
