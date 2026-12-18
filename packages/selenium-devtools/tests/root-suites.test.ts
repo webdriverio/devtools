@@ -145,6 +145,19 @@ describe('root suites', () => {
     expect(roots(ctx).map(testTitles)).toEqual([['logs in']])
   })
 
+  it("gives a suite that adopts the session's placeholder root the uid its file and title give it", () => {
+    const full = makeCtx()
+    ensureRunnerlessTracking(full, 'node')
+    runTest(full, 'a', '/repo/specs/forms.spec.js', 'Checkboxes')
+    runTest(full, 'b', '/repo/specs/forms.spec.js', 'Dropdown')
+    const rerun = makeCtx()
+    ensureRunnerlessTracking(rerun, 'node')
+    runTest(rerun, 'b', '/repo/specs/forms.spec.js', 'Dropdown')
+
+    expect(roots(rerun)[0].uid).toBe(roots(full)[1].uid)
+    expect(roots(rerun)[0].uid).not.toBe(roots(full)[0].uid)
+  })
+
   it("hands the trace every root's tests, not only the last suite's", () => {
     const ctx = makeCtx()
     runTest(ctx, 'ticks a box', '/repo/specs/forms.spec.js', 'Checkboxes')

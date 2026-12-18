@@ -25,8 +25,14 @@ export class SuiteManager {
     const current = this.rootSuite
     const known = this.roots.find((r) => r.file === file && r.title === title)
     const empty = current?.tests.length === 0 && current.suites.length === 0
-    if (current && (known === current || (empty && !known))) {
+    if (current && empty && !known) {
+      // Keyed as #openRoot would key it, or a rerun of another suite adopting it takes this suite's uid.
+      current.uid = generateStableUid(file, title)
       current.file = file
+      this.setRootSuiteTitle(title, callSource)
+      return
+    }
+    if (current && known === current) {
       this.setRootSuiteTitle(title, callSource)
       return
     }
