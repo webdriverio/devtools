@@ -15,6 +15,7 @@ import { describeUrl, downloadTrace, httpsGet } from './download.js'
 import { checkedFile, fileZipSource } from './file-source.js'
 import { guardedRealPath } from './local-paths.js'
 import { traceInFolder } from './output-folder.js'
+import { checkedRedactPatterns } from './redact-patterns.js'
 import { traceRedactor, type TraceRedactor } from './redaction.js'
 import type {
   HttpGet,
@@ -33,7 +34,10 @@ export interface TraceState {
   redactor?: TraceRedactor
 }
 
-type ReadOptions = Pick<OpenTraceOptions, 'maxInflatedBytes' | 'redact'>
+type ReadOptions = Pick<
+  OpenTraceOptions,
+  'maxInflatedBytes' | 'redact' | 'redactPatterns'
+>
 
 // The payload's shape follows shared, so it stays behind the handle rather than on the published API.
 const states = new WeakMap<TraceHandle, TraceState>()
@@ -52,7 +56,9 @@ async function handleFor(
   )
   const handle = Object.freeze({}) as TraceHandle
   const redactor =
-    options.redact === false ? undefined : traceRedactor(data.trace)
+    options.redact === false
+      ? undefined
+      : traceRedactor(data.trace, options.redactPatterns)
   // The manifest the title came from was written by the run, so it is redacted like the trace.
   const shownTest =
     test && redactor ? { ...test, title: redactor.text(test.title) } : test
@@ -66,11 +72,12 @@ async function handleFor(
 }
 
 /** Opens a trace zip from any byte source, reading only the entries the payload is built from. */
-export function openTraceSource(
+export async function openTraceSource(
   source: ZipSource,
   options: ReadOptions = {}
 ): Promise<TraceHandle> {
-  return handleFor(source, options)
+  const redactPatterns = checkedRedactPatterns(options.redactPatterns)
+  return handleFor(source, { ...options, redactPatterns })
 }
 
 export function traceStateOf(handle: TraceHandle): TraceState {
@@ -126,16 +133,20 @@ async function openRemote(
 }
 
 /** `openTrace` with the https transport injected, so tests need no server. */
-export function openTraceWith(
+export async function openTraceWith(
   location: string,
   options: OpenTraceOptions,
   target: TraceTarget | undefined,
   get: HttpGet
 ): Promise<OpenedTrace> {
-  if (URL_SCHEME.test(location)) {
-    return openRemote(new URL(location), options, get)
+  const checked = {
+    ...options,
+    redactPatterns: checkedRedactPatterns(options.redactPatterns)
   }
-  return openLocal(location, options, target)
+  if (URL_SCHEME.test(location)) {
+    return openRemote(new URL(location), checked, get)
+  }
+  return openLocal(location, checked, target)
 }
 
 /** Opens a trace from a local zip, a run's output folder (through its artifacts manifests), or an https URL such as a span's `devtools.artifact.url`. A target picks the test in a folder; a zip or URL opens whole. */
