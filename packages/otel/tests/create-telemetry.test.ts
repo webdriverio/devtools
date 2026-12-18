@@ -11,6 +11,7 @@ describe('createTelemetry', () => {
     vi.stubEnv('GITHUB_ACTIONS', 'true')
     vi.stubEnv('GITHUB_WORKFLOW', 'e2e')
     vi.stubEnv('GITHUB_SHA', 'abc123')
+    vi.stubEnv('GITLAB_CI', '')
     vi.stubEnv('OTEL_SERVICE_NAME', 'checkout')
     vi.stubEnv(
       'OTEL_RESOURCE_ATTRIBUTES',
