@@ -9,6 +9,7 @@ export const SERVER_USAGE = `
   Options:
     --port <number>     Preferred port; a free one is chosen if it is taken
     --hostname <host>   Host to bind (default: localhost)
+    --mcp               Serve the dashboard's tools to an AI over MCP
     -h, --help          Show this message
 `
 
@@ -16,6 +17,7 @@ export interface ServerArgs {
   help: boolean
   port?: number
   hostname?: string
+  mcp?: boolean
 }
 
 /** Read `--name value` or `--name=value`, whichever the caller used. */
@@ -39,6 +41,7 @@ export function parseServerArgs(args: string[]): ServerArgs {
   return {
     help: args.includes('-h') || args.includes('--help'),
     ...(Number.isInteger(port) && port > 0 ? { port } : {}),
-    ...(hostname ? { hostname } : {})
+    ...(hostname ? { hostname } : {}),
+    ...(args.includes('--mcp') ? { mcp: true } : {})
   }
 }

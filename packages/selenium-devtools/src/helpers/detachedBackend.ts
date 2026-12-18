@@ -6,20 +6,47 @@ import { TIMING } from '../constants.js'
 
 const require = createRequire(import.meta.url)
 
-export async function startDetachedBackend(opts: {
+interface DetachedBackendOptions {
   port: number
   hostname: string
-  readyTimeoutMs?: number
-  idleExitMs?: number
-}): Promise<{ port: number; pid: number | undefined }> {
+  /** Serve the dashboard's tools to an AI over MCP. */
+  mcp?: boolean
+}
+
+// The detached process runs this fixed script with its options as an argument, so no value is ever part of the code. Exiting on a signal runs the backend's 'exit' handlers, which remove its record for `devtools-mcp`.
+const BACKEND_START_SCRIPT =
+  "const { backendPath, options, idleExitMs } = JSON.parse(process.argv[1]); for (const s of ['SIGTERM', 'SIGINT']) process.once(s, () => process.exit(0)); import(backendPath).then(m => m.start({ ...options, idleExit: { afterMs: idleExitMs, onIdle: () => m.stop().finally(() => process.exit(0)) } })).catch(err => { console.error(err); process.exit(1) })"
+
+/** The node arguments that start the backend with these options, stopping it once the dashboard and the run are gone, or exiting 1. */
+export function backendStartArgs(
+  backendPath: string,
+  { port, hostname, mcp }: DetachedBackendOptions,
+  idleExitMs: number = TIMING.BACKEND_IDLE_EXIT
+): string[] {
+  const options = { port, hostname, ...(mcp ? { mcp } : {}) }
+  return [
+    '-e',
+    BACKEND_START_SCRIPT,
+    JSON.stringify({ backendPath, options, idleExitMs })
+  ]
+}
+
+export async function startDetachedBackend(
+  opts: DetachedBackendOptions & {
+    readyTimeoutMs?: number
+    idleExitMs?: number
+  }
+): Promise<{ port: number; pid: number | undefined }> {
   const backendPath = require.resolve('@wdio/devtools-backend')
   // Detached so it outlives the runner's tree-kill; nothing else stops it, so it exits once the dashboard and the run are gone.
-  const idleExit = `{ afterMs: ${opts.idleExitMs ?? TIMING.BACKEND_IDLE_EXIT}, onIdle: () => m.stop().finally(() => process.exit(0)) }`
-  const code = `import(${JSON.stringify(backendPath)}).then(m => m.start({ port: ${opts.port}, hostname: ${JSON.stringify(opts.hostname)}, idleExit: ${idleExit} })).catch(err => { console.error(err); process.exit(1) })`
-  const child = spawn(process.execPath, ['-e', code], {
-    detached: true,
-    stdio: 'ignore'
-  })
+  const child = spawn(
+    process.execPath,
+    backendStartArgs(backendPath, opts, opts.idleExitMs),
+    {
+      detached: true,
+      stdio: 'ignore'
+    }
+  )
   child.unref()
 
   const deadline = Date.now() + (opts.readyTimeoutMs ?? 10000)

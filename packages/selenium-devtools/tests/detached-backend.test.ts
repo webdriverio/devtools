@@ -1,4 +1,6 @@
+import { spawn } from 'node:child_process'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import net from 'node:net'
 import { createRequire } from 'node:module'
@@ -6,7 +8,10 @@ import { describe, expect, it } from 'vitest'
 import { WebSocket } from 'ws'
 import { WS_PATHS } from '@wdio/devtools-shared'
 
-import { startDetachedBackend } from '../src/helpers/detachedBackend.js'
+import {
+  backendStartArgs,
+  startDetachedBackend
+} from '../src/helpers/detachedBackend.js'
 
 const require = createRequire(import.meta.url)
 // The detached process serves the built backend and app, so this needs `pnpm build` first.
@@ -84,4 +89,59 @@ describe('startDetachedBackend', () => {
     },
     15000
   )
+})
+
+describe('backendStartArgs', () => {
+  const optionsOf = (args: string[]) =>
+    (JSON.parse(args[2]!) as { options: Record<string, unknown> }).options
+
+  it('starts the backend with the dashboard tools on when mcp is set', () => {
+    expect(
+      optionsOf(
+        backendStartArgs('/b/index.js', {
+          port: 3002,
+          hostname: 'localhost',
+          mcp: true
+        })
+      )
+    ).toEqual({ port: 3002, hostname: 'localhost', mcp: true })
+  })
+
+  it('leaves them off otherwise, and keeps every value out of the script', () => {
+    const args = backendStartArgs('/b/index.js', {
+      port: 3002,
+      hostname: "local'host"
+    })
+    expect(optionsOf(args)).toEqual({ port: 3002, hostname: "local'host" })
+    expect(args[1]).not.toContain('local')
+    expect(args[1]).not.toContain('/b/index.js')
+    expect(JSON.parse(args[2]!)).toMatchObject({ backendPath: '/b/index.js' })
+  })
+
+  for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+    it(`exits cleanly on ${signal}, so the backend's exit handlers remove its record`, async () => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'detached-script-'))
+      const marker = path.join(dir, 'exited')
+      const stub = path.join(dir, 'backend.mjs')
+      fs.writeFileSync(
+        stub,
+        `import fs from 'node:fs'
+export function start() {
+  process.on('exit', () => fs.writeFileSync(${JSON.stringify(marker)}, 'gone'))
+  console.log('ready')
+  return new Promise(() => setInterval(() => {}, 1000))
+}`
+      )
+      const child = spawn(
+        process.execPath,
+        backendStartArgs(stub, { port: 3002, hostname: 'localhost' })
+      )
+      await new Promise((resolve) => child.stdout.once('data', resolve))
+      child.kill(signal)
+      const code = await new Promise((resolve) => child.once('exit', resolve))
+      expect(code).toBe(0)
+      expect(fs.existsSync(marker)).toBe(true)
+      fs.rmSync(dir, { recursive: true, force: true })
+    })
+  }
 })

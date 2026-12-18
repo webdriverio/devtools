@@ -71,3 +71,33 @@ export function runPayload(
     launchCommand: options?.launchCommand
   }
 }
+
+/** The spec file an entry runs: its own, or the file its call site names. */
+export function specFileOf(
+  detail: Pick<RunnerRequestBody, 'specFile' | 'callSource'>
+): string | undefined {
+  if (detail.specFile) {
+    return detail.specFile
+  }
+  const source = detail.callSource
+  if (source?.startsWith('file://')) {
+    try {
+      return new URL(source).pathname
+    } catch {
+      return source
+    }
+  }
+  return source?.match(/^(.*?):\d+:\d+$/)?.[1] || source
+}
+
+/** Why a run of one test, or of one suite, is refused for a runner that cannot filter to it. */
+export const SINGLE_TEST_REFUSAL =
+  'Single-test execution is not supported by this framework.'
+export const SUITE_REFUSAL =
+  'Suite execution is not supported by this framework.'
+export const RUN_ALL_REFUSAL =
+  'Running every test at once is not supported by this framework.'
+
+/** The uid that names the whole tree: the dashboard's Run All control, and `LiveRerunRequest.testUid` to run every test.
+ *  `RunnerRequestBody`'s `runAll` flag is derived from it, so a refusal is judged against `canRunAll`. */
+export const RUN_ALL_UID = '*'

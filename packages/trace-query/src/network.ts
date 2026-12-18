@@ -54,7 +54,7 @@ export function rowFields(
   }
 }
 
-function listedRow(
+export function listedRow(
   state: TraceState,
   request: NetworkRequest,
   origin: string | undefined,
@@ -70,8 +70,28 @@ function listedRow(
   }
 }
 
+/** The page's main origin, which a listed URL leaves out, and the field that names it. */
+export function originOf(state: TraceState): {
+  origin?: string
+  field: { origin?: string }
+} {
+  const origin = mainOrigin(state.data.trace.networkRequests)
+  if (!origin) {
+    return { field: {} }
+  }
+  const shown = returnedText(origin, {
+    state,
+    kind: 'origin',
+    maxChars: MAX_LIST_TEXT_CHARS
+  })
+  return { origin, field: { origin: shown } }
+}
+
 /** A request with no end was still in flight when the trace was written, so it overlaps every later window. */
-function overlaps(request: NetworkRequest, range: TimeRange | undefined) {
+export function overlaps(
+  request: NetworkRequest,
+  range: TimeRange | undefined
+) {
   return (
     !range ||
     (request.startTime <= range.to &&
@@ -103,19 +123,8 @@ export function traceNetwork(
   queryBudgetOf(query.maxChars)
   const state = traceStateOf(handle)
   const matched = matchingRequests(state, query)
-  const origin = mainOrigin(state.data.trace.networkRequests)
-  const extra = {
-    ...(origin
-      ? {
-          origin: returnedText(origin, {
-            state,
-            kind: 'origin',
-            maxChars: MAX_LIST_TEXT_CHARS
-          })
-        }
-      : {}),
-    byStatus: countBy(matched, statusKindOf)
-  }
+  const { origin, field } = originOf(state)
+  const extra = { ...field, byStatus: countBy(matched, statusKindOf) }
   const kept = matched.filter((request) =>
     allows(query.status, statusKindOf(request))
   )

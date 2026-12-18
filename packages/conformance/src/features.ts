@@ -352,6 +352,18 @@ export const FEATURES = [
     cells: allCovered('packages/backend/tests/preserve-across-rerun.test.ts')
   },
   {
+    id: 'agent-live-run',
+    name: 'An AI uses the live dashboard over MCP (`mcp: true`, `npx -y -p @wdio/devtools-backend devtools-mcp`)',
+    tables: ['readme-dashboard', 'cross-framework'],
+    cells: {
+      ...allCovered('packages/backend/tests/mcp-route.test.ts'),
+      'nightwatch-devtools': partial(
+        "A BDD test's assertion rows reach the backend when its spec file ends, since the plugin's hooks fire once per module, so an agent sees a failed assertion then rather than as it fails. Cucumber scenarios send theirs as each scenario ends.",
+        'assertions at spec end (BDD)'
+      )
+    }
+  },
+  {
     id: 'warm-reruns',
     name: 'Reruns reuse an open browser session',
     tables: ['readme-dashboard', 'cross-framework'],

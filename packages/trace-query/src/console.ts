@@ -25,7 +25,7 @@ import type {
   TraceHandle
 } from './types.js'
 
-function toLine(
+export function toLine(
   state: TraceState,
   log: ConsoleLog,
   text: string,

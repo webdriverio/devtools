@@ -15,6 +15,7 @@ import { ScreencastSettings } from './helpers/screencast-options.js'
 import {
   assertDevToolsMode,
   ignoredOptionsWarning,
+  liveMcpLines,
   startsBackend,
   observesPage
 } from '@wdio/devtools-shared'
@@ -179,6 +180,7 @@ class SeleniumDevToolsPlugin {
       captureScreenshots: options.captureScreenshots ?? true,
       captureAssertions: options.captureAssertions ?? true,
       recordOrder: options.recordOrder ?? false,
+      mcp: options.mcp ?? false,
       rerunCommand: options.rerunCommand,
       headless: options.headless ?? false,
       mode: options.mode ?? 'live',
@@ -263,12 +265,18 @@ class SeleniumDevToolsPlugin {
           log.info('🚀 Starting DevTools backend...')
           const { port } = await startDetachedBackend({
             port: this.#options.port,
-            hostname: this.#options.hostname
+            hostname: this.#options.hostname,
+            mcp: this.#options.mcp
           })
           this.#options.port = port
-          log.info(
-            `✓ Backend ready — DevTools UI: http://${this.#options.hostname}:${this.#options.port}`
-          )
+          const url = `http://${this.#options.hostname}:${this.#options.port}`
+          log.info(`✓ Backend ready, DevTools UI: ${url}`)
+          // The detached backend's own log goes nowhere, and a log level must not hide how to connect an AI.
+          if (this.#options.mcp) {
+            process.stdout.write(
+              `${liveMcpLines(this.#options.hostname, port).join('\n')}\n`
+            )
+          }
         }
         this.#backendStarted = true
         // Non-live modes returned early above; only live mode reaches here.

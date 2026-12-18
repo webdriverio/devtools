@@ -144,6 +144,25 @@ describe('runPluginBefore', () => {
     expect(opening).toHaveBeenCalledWith('http://localhost:39417')
   }, 1000)
 
+  it('starts the backend with the dashboard tools on and prints how to connect an AI, past the logger', async () => {
+    delete process.env.DEVTOOLS_APP_REUSE
+    vi.mocked(start).mockClear()
+    vi.mocked(start).mockResolvedValueOnce({ port: 39418 } as never)
+    const written = vi.spyOn(process.stdout, 'write').mockReturnValue(true)
+    const mcpCtx = {
+      ...ctx(),
+      options: { hostname: 'localhost', port: 39417, mode: 'live', mcp: true }
+    } as unknown as PluginBeforeCtx
+    await runPluginBefore(mcpCtx)
+    const printed = written.mock.calls.map(([text]) => String(text)).join('')
+    written.mockRestore()
+    expect(start).toHaveBeenCalledWith(expect.objectContaining({ mcp: true }))
+    expect(printed).toContain(
+      'claude mcp add wdio-devtools -- npx -y -p @wdio/devtools-backend devtools-mcp'
+    )
+    expect(printed).toContain('http://localhost:39418/mcp')
+  })
+
   it('starts no backend in telemetry mode', async () => {
     delete process.env.DEVTOOLS_APP_REUSE
     vi.mocked(start).mockClear()

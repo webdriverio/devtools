@@ -34,12 +34,20 @@ import shutil
 import subprocess
 import threading
 import time
+import urllib.error
+import urllib.request
 from collections import deque
 from pathlib import Path
 from typing import Deque, List, Optional, Tuple
 
 from . import backend_install
-from ._contract import ENV_REUSE, ENV_REUSE_HOST, ENV_REUSE_PORT
+from ._contract import (
+    ENV_REUSE,
+    ENV_REUSE_HOST,
+    ENV_REUSE_PORT,
+    LIVE_MCP_PATH,
+    LIVE_STATUS_PATH,
+)
 from .node_runtime import require_node
 from .constants import (
     BACKEND_FETCH_TIMEOUT_S,
@@ -61,6 +69,8 @@ _log = logging.getLogger(f"{LOGGER_NAME}.backend")
 # so keying off the preferred port connects to the wrong (or a dead) socket.
 # Greedy `.*` so the IPv6 form (http://[::1]:PORT) resolves to the final :PORT.
 _PORT_RE = re.compile(r"listening at .*:(\d+)")
+
+_MCP_PROBE_TIMEOUT_S = 2
 
 # Enough of the child's output to carry an npm error, which is the failure a
 # published install actually hits; more would bury the message in npm notices.
@@ -176,9 +186,11 @@ def reuse_target() -> Optional[Tuple[str, int]]:
         return None
 
 
-def launch_or_attach() -> Tuple[str, int, Optional[subprocess.Popen]]:
+def launch_or_attach(mcp: bool = False) -> Tuple[str, int, Optional[subprocess.Popen]]:
     """Return ``(host, port, process)``. ``process`` is None when we attached to
-    a backend we don't own (caller must not terminate it)."""
+    a backend we don't own (caller must not terminate it). ``mcp`` starts a
+    backend that serves the dashboard's tools to an AI; one already running is
+    attached to as it is."""
     host = os.environ.get(ENV_HOST, DEFAULT_HOST)
 
     # Ahead of DEVTOOLS_PORT: this is the backend that asked for this run, so it
@@ -191,9 +203,10 @@ def launch_or_attach() -> Tuple[str, int, Optional[subprocess.Popen]]:
     if os.environ.get(ENV_PORT):
         return host, int(os.environ[ENV_PORT]), None
 
+    extra = ["--mcp"] if mcp else []
     explicit = os.environ.get(ENV_BACKEND_CMD)
     if explicit:
-        proc, port = _spawn_and_wait_for_port(shlex.split(explicit))
+        proc, port = _spawn_and_wait_for_port(shlex.split(explicit) + extra)
         return host, port, proc
 
     # Only the spawning paths need a local Node. Attaching to a backend someone
@@ -202,13 +215,13 @@ def launch_or_attach() -> Tuple[str, int, Optional[subprocess.Popen]]:
 
     local = _find_monorepo_backend()
     if local is not None:
-        proc, port = _spawn_and_wait_for_port([node, str(local)])
+        proc, port = _spawn_and_wait_for_port([node, str(local), *extra])
         return host, port, proc
 
     installed = backend_install.installed_server()
     if installed is not None:
         try:
-            proc, port = _spawn_and_wait_for_port([node, str(installed)])
+            proc, port = _spawn_and_wait_for_port([node, str(installed), *extra])
             return host, port, proc
         except (RuntimeError, TimeoutError, OSError) as exc:
             # An `npm install` interrupted after writing the entry script leaves
@@ -240,7 +253,28 @@ def launch_or_attach() -> Tuple[str, int, Optional[subprocess.Popen]]:
         BACKEND_NPM_PACKAGE, BACKEND_NPM_VERSION, npx,
     )
     proc, port = _spawn_and_wait_for_port(
-        [npx, "-y", f"{BACKEND_NPM_PACKAGE}@{BACKEND_NPM_VERSION}"],
+        [npx, "-y", f"{BACKEND_NPM_PACKAGE}@{BACKEND_NPM_VERSION}", *extra],
         timeout=BACKEND_FETCH_TIMEOUT_S,
     )
     return host, port, proc
+
+
+def serves_mcp(host: str, port: int) -> bool:
+    """Whether the backend at ``host:port`` serves the dashboard's MCP tools: a
+    backend older than them ignores ``--mcp`` and has no live status route."""
+    try:
+        with urllib.request.urlopen(
+            f"http://{host}:{port}{LIVE_STATUS_PATH}", timeout=_MCP_PROBE_TIMEOUT_S
+        ) as response:
+            return response.status == 200
+    except (urllib.error.URLError, OSError):
+        return False
+
+
+def live_mcp_hint(dashboard_url: str) -> List[str]:
+    """The lines a live run with ``mcp`` on prints, so the user can connect an AI to its dashboard; byte for byte shared's ``liveMcpHint``."""
+    return [
+        "Ask an AI about this run: add the DevTools MCP server to your AI client once, it finds the running dashboard on any port.",
+        "  Claude Code: claude mcp add wdio-devtools -- npx -y -p @wdio/devtools-backend devtools-mcp",
+        f"  Any other client: command `npx -y -p @wdio/devtools-backend devtools-mcp`, or the HTTP URL {dashboard_url}{LIVE_MCP_PATH}",
+    ]
