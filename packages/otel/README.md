@@ -48,7 +48,6 @@ interface PushManifestsOptions {
   ignoreParentSampling?: boolean
   runId?: string
   dryRun?: boolean
-  env: NodeJS.ProcessEnv
   warn: (message: string) => void
 }
 
@@ -59,7 +58,7 @@ interface PushResult {
 }
 ```
 
-`ManifestInput` is `{ file, manifest, mtimeMs }`, as `loadManifests` returns it. `loadManifests` reports unreadable or invalid files in `problems` instead of throwing. `pushManifests` takes the options the CLI flags map to, reads the CI metadata and the endpoint, headers, service name and resource attributes (`OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS`, `OTEL_SERVICE_NAME`, `OTEL_RESOURCE_ATTRIBUTES`) from `env`, so the push goes where that env says. The timeout, compression and TLS settings (`OTEL_EXPORTER_OTLP_[TRACES_]TIMEOUT`, `_COMPRESSION`, `_CERTIFICATE`, `_CLIENT_CERTIFICATE`, `_CLIENT_KEY`) are read from `env` the same way; nothing is read from `process.env`. It sends each warning to `warn`, and returns `exitCode: 1` when a `--trace-zips` zip could not be read.
+`ManifestInput` is `{ file, manifest, mtimeMs }`, as `loadManifests` returns it. `loadManifests` reports unreadable or invalid files in `problems` instead of throwing. `pushManifests` takes the options the CLI flags map to, reads the CI metadata, the service name and resource attributes, and the OpenTelemetry exporter settings from `process.env`, as the CLI does, so the push goes where that env says. It sends each warning to `warn`, and returns `exitCode: 1` when a `--trace-zips` zip could not be read.
 
 ```ts
 const { loaded, problems } = loadManifests(['test-results/devtools-artifacts-run.json'])
@@ -67,7 +66,6 @@ const result = await pushManifests({
   manifests: loaded,
   artifactBaseUrl: 'https://bucket.example/run-1',
   traceZips: true,
-  env: process.env,
   warn: console.warn
 })
 ```
@@ -82,7 +80,7 @@ Use `mode: 'trace'` with `traceGranularity: 'test'` when you also want the actio
 
 ## Configuration
 
-The collector is set with the standard OpenTelemetry variables. The CLI reads them from its own environment, and `pushManifests` from the `env` it is given:
+The collector is set with the standard OpenTelemetry variables, which the CLI and `pushManifests` read from `process.env`:
 
 - `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS`: where and how to send
 - `OTEL_SERVICE_NAME`: service name (default `devtools-tests`)

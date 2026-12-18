@@ -12,7 +12,6 @@ export interface PushManifestsOptions {
   ignoreParentSampling?: boolean
   runId?: string
   dryRun?: boolean
-  env: NodeJS.ProcessEnv
   warn: (message: string) => void
 }
 
@@ -30,7 +29,6 @@ export async function pushManifests({
   ignoreParentSampling = false,
   runId,
   dryRun = false,
-  env,
   warn
 }: PushManifestsOptions): Promise<PushResult> {
   const plan = planPush({
@@ -44,7 +42,7 @@ export async function pushManifests({
     realpath: (target) => realpathSync(target),
     warn
   })
-  const telemetry = createTelemetry({ dryRun, ignoreParentSampling, env })
+  const telemetry = createTelemetry({ dryRun, ignoreParentSampling })
   try {
     const tests = await plan.emit(telemetry)
     const summary = pushSummary(tests, plan)

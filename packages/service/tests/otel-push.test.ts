@@ -265,7 +265,6 @@ describe('pushRunManifests', () => {
       expect.objectContaining({
         artifactBaseUrl: 'https://ci.example/run',
         traceZips: true,
-        env: process.env,
         warn: log.warn
       })
     )

@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { ARTIFACTS_MANIFEST_VERSION } from '@wdio/devtools-shared'
 import type { ParsedManifest } from '@wdio/devtools-trace/artifacts-manifest-reader'
 import { createTelemetry } from '../src/providers.js'
@@ -93,6 +93,7 @@ describe('large push', () => {
   })
 
   afterAll(() => {
+    vi.unstubAllEnvs()
     collector.server.close()
   })
 
@@ -114,10 +115,10 @@ describe('large push', () => {
         loadZip: () => new Uint8Array(),
         warn: () => {}
       })
+      vi.stubEnv('OTEL_EXPORTER_OTLP_ENDPOINT', endpoint)
       const telemetry = createTelemetry({
         dryRun: false,
-        ignoreParentSampling: false,
-        env: { OTEL_EXPORTER_OTLP_ENDPOINT: endpoint }
+        ignoreParentSampling: false
       })
       try {
         await plan.emit(telemetry)

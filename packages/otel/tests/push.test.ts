@@ -45,7 +45,6 @@ describe('pushManifests', () => {
           mtimeMs: MTIME_MS
         }
       ],
-      env: {},
       warn: vi.fn()
     })
     expect(result).toEqual({
@@ -73,7 +72,6 @@ describe('pushManifests', () => {
           mtimeMs: MTIME_MS
         }
       ],
-      env: {},
       warn
     })
     expect(result.summary).toBe(
@@ -107,7 +105,6 @@ describe('pushManifests', () => {
       ],
       traceZips: true,
       dryRun: true,
-      env: {},
       warn
     })
     expect(result.exitCode).toBe(1)

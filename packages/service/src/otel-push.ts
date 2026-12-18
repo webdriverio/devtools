@@ -20,7 +20,6 @@ interface PushRequest {
   manifests: ManifestEntry[]
   artifactBaseUrl?: string
   traceZips?: boolean
-  env: NodeJS.ProcessEnv
   warn: (message: string) => void
 }
 
@@ -101,7 +100,6 @@ async function pushWithinTimeout(
       manifests,
       artifactBaseUrl: options.artifactBaseUrl,
       traceZips: options.traceZips,
-      env: process.env,
       warn: log.warn
     }),
     timeoutMs

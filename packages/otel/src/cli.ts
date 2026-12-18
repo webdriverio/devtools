@@ -41,7 +41,6 @@ async function main(argv: string[]): Promise<number> {
     consoleMessages: args.consoleMessages,
     ignoreParentSampling: args.ignoreParentSampling,
     dryRun: args.dryRun,
-    env: process.env,
     warn: (message) => process.stderr.write(`wdio-otel: ${message}\n`)
   })
   process.stdout.write(`wdio-otel: ${summary}\n`)
