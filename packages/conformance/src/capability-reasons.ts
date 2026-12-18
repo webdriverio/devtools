@@ -42,6 +42,10 @@ export const SERVICE_MANIFEST_BY_HAND =
   'No test covers the service turning the manifest on when an Allure reporter is configured; check by hand with one configured.'
 export const PYTHON_NO_MANIFEST =
   'The Python adapter writes no artifacts manifest.'
+export const PROPAGATION_NOT_IMPLEMENTED =
+  "Not implemented yet: the adapter does not inject `traceparent` into the app's requests."
+export const PYTHON_NO_PROPAGATION =
+  "The Python adapter does not inject `traceparent` into the app's requests."
 export const OTEL_PUSH_CLI_ONLY =
   'Not wired into this adapter; push with the wdio-otel CLI after the run.'
 export const SERVICE_SCREENSHOT_ALWAYS =

@@ -146,8 +146,18 @@ describe('propagateTraceContext', () => {
     expect(transport.addIntercept).toHaveBeenCalledWith({
       phases: ['beforeRequestSent'],
       urlPatterns: [
-        { type: 'pattern', protocol: 'https', hostname: 'app.test' },
-        { type: 'pattern', protocol: 'https', hostname: 'cdn.test' }
+        {
+          type: 'pattern',
+          protocol: 'https',
+          hostname: 'app.test',
+          port: '443'
+        },
+        {
+          type: 'pattern',
+          protocol: 'https',
+          hostname: 'cdn.test',
+          port: '443'
+        }
       ]
     })
   })
@@ -252,18 +262,23 @@ describe('attemptTraceContext', () => {
 })
 
 describe('originPatterns', () => {
-  it('maps http and https origins to protocol and hostname, leaving the port out', () => {
+  it('maps http and https origins to protocol, hostname and the default port', () => {
     expect(
       originPatterns(['http://127.0.0.1', 'https://api.example.com'])
     ).toEqual([
-      { type: 'pattern', protocol: 'http', hostname: '127.0.0.1' },
-      { type: 'pattern', protocol: 'https', hostname: 'api.example.com' }
+      { type: 'pattern', protocol: 'http', hostname: '127.0.0.1', port: '80' },
+      {
+        type: 'pattern',
+        protocol: 'https',
+        hostname: 'api.example.com',
+        port: '443'
+      }
     ])
   })
 
-  it('keeps an explicit port as a string, and drops a default one', () => {
+  it('keeps an explicit port as a string, so an https origin with another port does not match 443', () => {
     expect(
-      originPatterns(['http://127.0.0.1:5000', 'https://app.test:443'])
+      originPatterns(['http://127.0.0.1:5000', 'https://api.example.com:8443'])
     ).toEqual([
       {
         type: 'pattern',
@@ -271,7 +286,12 @@ describe('originPatterns', () => {
         hostname: '127.0.0.1',
         port: '5000'
       },
-      { type: 'pattern', protocol: 'https', hostname: 'app.test' }
+      {
+        type: 'pattern',
+        protocol: 'https',
+        hostname: 'api.example.com',
+        port: '8443'
+      }
     ])
   })
 
@@ -283,7 +303,7 @@ describe('originPatterns', () => {
 
   it('accepts a trailing slash as the root path', () => {
     expect(originPatterns(['https://app.test/'])).toEqual([
-      { type: 'pattern', protocol: 'https', hostname: 'app.test' }
+      { type: 'pattern', protocol: 'https', hostname: 'app.test', port: '443' }
     ])
   })
 

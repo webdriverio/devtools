@@ -24,18 +24,22 @@ export type PropagationTransport = Pick<
 
 const TRACEPARENT = 'traceparent'
 const SAMPLED_TRACE_FLAGS = 0x01
+// An omitted BiDi port component matches any port, so a default port is written out.
+const DEFAULT_PORTS: Record<string, string> = { http: '80', https: '443' }
 
-/** A BiDi pattern for each origin: its scheme, host and explicit port. The pattern omits the path, so it matches any path. */
+/** A BiDi pattern for each origin: its scheme, host and port. The pattern omits the path, so it matches any path. */
 export function originPatterns(
   origins: readonly string[]
 ): InterceptUrlPattern[] {
   return origins.map((origin) => {
     const url = parseOrigin(origin)
+    const protocol = url.protocol.slice(0, -1)
+    const port = url.port || DEFAULT_PORTS[protocol]
     return {
       type: 'pattern',
-      protocol: url.protocol.slice(0, -1),
+      protocol,
       hostname: url.hostname,
-      ...(url.port ? { port: url.port } : {})
+      ...(port ? { port } : {})
     }
   })
 }
