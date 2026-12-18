@@ -4,6 +4,15 @@ export const DEFAULT_MAX_CHARS = 20_000
 /** The smallest budget a query accepts: below it a summary's own fields, or one error with its message, cannot fit, so the limit could not hold. */
 export const MIN_QUERY_CHARS = 1_000
 
+/** A location that names a scheme, which `openTrace` fetches rather than reads from disk. */
+export const URL_SCHEME = /^[a-z][a-z\d+.-]*:\/\//i
+
+/** Characters each failed test's section of `wdio-trace-summary` takes unless `--max-chars` says otherwise. */
+export const DEFAULT_SUMMARY_CHARS = 4_000
+
+/** Characters the whole `wdio-trace-summary` output takes unless `--max-total-chars` says otherwise: under GitHub's 1 MiB limit for a job summary. */
+export const DEFAULT_SUMMARY_TOTAL_CHARS = 900_000
+
 const MIB = 1024 * 1024
 
 /** Largest zip opened, on disk or downloaded; a trace is usually a few megabytes. */

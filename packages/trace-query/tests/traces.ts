@@ -61,11 +61,8 @@ export interface WrittenRun {
   browserName?: string
 }
 
-/** A run written to a zip by this checkout's writer, then opened as a caller would. */
-export async function openWritten(
-  run: WrittenRun,
-  options: ReadOptions = {}
-): Promise<TraceHandle> {
+/** A run written to zip bytes by this checkout's writer. */
+export async function writtenZip(run: WrittenRun): Promise<Uint8Array> {
   const zip = await exportTraceZip(
     {
       mutations: run.mutations ?? [],
@@ -88,7 +85,15 @@ export async function openWritten(
       testMetadata: run.testMetadata
     }
   )
-  return openTraceSource(bytesZipSource(new Uint8Array(zip)), options)
+  return new Uint8Array(zip)
+}
+
+/** A run written to a zip by this checkout's writer, then opened as a caller would. */
+export async function openWritten(
+  run: WrittenRun,
+  options: ReadOptions = {}
+): Promise<TraceHandle> {
+  return openTraceSource(bytesZipSource(await writtenZip(run)), options)
 }
 
 /** Every page of a listing, from the first to the one without a cursor. */

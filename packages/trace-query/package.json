@@ -22,6 +22,9 @@
     }
   },
   "types": "./dist/index.d.ts",
+  "bin": {
+    "wdio-trace-summary": "./dist/trace-summary-bin.js"
+  },
   "files": [
     "dist",
     "README.md"

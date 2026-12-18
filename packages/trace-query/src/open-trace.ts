@@ -9,7 +9,8 @@ import {
 } from '@wdio/devtools-trace/trace-reader'
 import {
   DEFAULT_MAX_INFLATED_BYTES,
-  DEFAULT_MAX_ZIP_BYTES
+  DEFAULT_MAX_ZIP_BYTES,
+  URL_SCHEME
 } from './constants.js'
 import { describeUrl, downloadTrace, httpsGet } from './download.js'
 import { checkedFile, fileZipSource } from './file-source.js'
@@ -37,8 +38,6 @@ type ReadOptions = Pick<OpenTraceOptions, 'maxInflatedBytes' | 'redact'>
 
 // The payload's shape follows shared, so it stays behind the handle rather than on the published API.
 const states = new WeakMap<TraceHandle, TraceState>()
-
-const URL_SCHEME = /^[a-z][a-z\d+.-]*:\/\//i
 
 async function handleFor(
   source: ZipSource,
