@@ -5,7 +5,8 @@ import {
   escapeRegExp,
   MIN_SECRET_LENGTH,
   REDACTED_SECRET,
-  secretVariants
+  secretVariants,
+  type TextSpan
 } from '@wdio/devtools-shared'
 import { MAX_REDACT_PATTERN_CHARS, MAX_REDACT_PATTERNS } from './constants.js'
 import type { RedactPatterns } from './types.js'
@@ -140,22 +141,56 @@ function jsonValueEnd(text: string, from: number, quote: string): number {
   return SCALAR.lastIndex
 }
 
-/** Each value a matched key holds, whatever its type, as the masked string; a value scan moves the search past it, so the time is linear. */
-function maskJsonFields(text: string, key: RegExp): string {
+/** A span to mask, read as `text` when given and as the mask otherwise. */
+export interface Mask extends TextSpan {
+  text?: string
+}
+
+/** The text with every span masked. Overlapping spans are joined and read as the mask, unless one holds the rest; a span's line breaks stay after its mask, so lines keep their numbers. */
+export function masked(text: string, masks: readonly Mask[]): string {
+  const sorted = [...masks].sort((a, b) => a.start - b.start || b.end - a.end)
   let out = ''
   let last = 0
+  for (let at = 0; at < sorted.length;) {
+    const first = sorted[at]!
+    let end = first.end
+    for (at++; at < sorted.length && sorted[at]!.start < end; at++) {
+      end = Math.max(end, sorted[at]!.end)
+    }
+    const breaks = text.slice(first.start, end).split('\n').length - 1
+    const mask =
+      end === first.end ? (first.text ?? REDACTED_SECRET) : REDACTED_SECRET
+    out += `${text.slice(last, first.start)}${mask}${'\n'.repeat(breaks)}`
+    last = end
+  }
+  return out + text.slice(last)
+}
+
+/** Each value a matched key holds, whatever its type, to be read as the masked string; a value scan moves the search past it, so the time is linear. */
+function jsonFieldMasks(text: string, key: RegExp): Mask[] {
+  const masks: Mask[] = []
   key.lastIndex = 0
   for (let match = key.exec(text); match; match = key.exec(text)) {
     const quote = `${match[1]}"`
     const from = key.lastIndex
     const end = jsonValueEnd(text, from, quote)
     if (end > from) {
-      out += `${text.slice(last, from)}${quote}${REDACTED_SECRET}${quote}`
-      last = end
+      masks.push({
+        start: from,
+        end,
+        text: `${quote}${REDACTED_SECRET}${quote}`
+      })
       key.lastIndex = end
     }
   }
-  return last === 0 ? text : out + text.slice(last)
+  return masks
+}
+
+function formFieldMasks(text: string, field: RegExp): Mask[] {
+  return Array.from(text.matchAll(field), (match) => {
+    const end = match.index + match[0].length
+    return { start: end - match[1]!.length, end }
+  })
 }
 
 /** A global, case-insensitive pattern of the names between two fixed parts; undefined without names. */
@@ -181,7 +216,9 @@ const FORM_FIELD = [
 ] as const
 
 export interface PatternRedactor {
-  /** The text with the named fields' values and the named texts masked. */
+  /** Where the text holds the named fields' values and the named texts, all found in the text as given. */
+  masks(text: string): Mask[]
+  /** The text with those masked. */
   text(text: string): string
   /** Whether a header is named, compared case-insensitively. */
   header(name: string): boolean
@@ -203,25 +240,25 @@ export function patternRedactor({
     return undefined
   }
   const named = new Set(headers.map((name) => name.toLowerCase()))
-  const jsonKey = aroundNames([...headers, ...bodyFields], ...JSON_KEY)
+  // A key in JSON held inside a JSON string is escaped twice, so each name is also searched for escaped once more.
+  const keys = [...headers, ...bodyFields].flatMap((name) => [
+    name,
+    JSON.stringify(name).slice(1, -1)
+  ])
+  const jsonKey = aroundNames(keys, ...JSON_KEY)
   const formField = aroundNames(
     [...headers, ...queryParams, ...bodyFields],
     ...FORM_FIELD
   )
   const literals = createSecretRedactor(text)
+  const masks = (input: string): Mask[] => [
+    ...(jsonKey ? jsonFieldMasks(input, jsonKey) : []),
+    ...(formField ? formFieldMasks(input, formField) : []),
+    ...(literals ? literals.spans(input) : [])
+  ]
   return {
     header: (name) => named.has(name.toLowerCase()),
-    text(input) {
-      // Fields first: a text that overlaps a field's name could otherwise hide the field from its scan.
-      let out = jsonKey ? maskJsonFields(input, jsonKey) : input
-      out = formField
-        ? out.replace(
-            formField,
-            (all: string, value: string) =>
-              `${all.slice(0, -value.length)}${REDACTED_SECRET}`
-          )
-        : out
-      return literals ? literals.redactString(out) : out
-    }
+    masks,
+    text: (input) => masked(input, masks(input))
   }
 }

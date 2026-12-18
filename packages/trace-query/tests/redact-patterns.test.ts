@@ -34,6 +34,24 @@ describe('body fields', () => {
     expect(JSON.parse(JSON.parse(masked).raw)).toEqual({ apiSecret: M, x: 1 })
   })
 
+  it('masks a field in JSON held inside a JSON string when its name needs escaping', () => {
+    const quoted = patternRedactor({ bodyFields: ['a"b'] })!
+    const nested = JSON.stringify({
+      raw: JSON.stringify({ 'a"b': 'hidden-value' })
+    })
+    expect(JSON.parse(JSON.parse(quoted.text(nested)).raw)).toEqual({
+      'a"b': M
+    })
+  })
+
+  it('masks a value running onto later lines, keeping the line count', () => {
+    const text = '{\n  "apiSecret": [\n    "hidden-value"\n  ],\n  "x": 1\n}'
+    const masked = fields.text(text)
+    expect(masked).not.toContain('hidden-value')
+    expect(masked.split('\n')).toHaveLength(text.split('\n').length)
+    expect(JSON.parse(masked)).toEqual({ apiSecret: M, x: 1 })
+  })
+
   it('takes neither a value that reads like the name nor a longer name', () => {
     const text =
       '{"note":"apiSecret","apiSecretList":"kept","x-apiSecret":"kept"}'

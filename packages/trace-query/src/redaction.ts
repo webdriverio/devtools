@@ -8,7 +8,7 @@ import {
   type TraceLog
 } from '@wdio/devtools-shared'
 import { REDACTION_CACHE_CHARS } from './constants.js'
-import { patternRedactor } from './redact-patterns.js'
+import { masked, patternRedactor } from './redact-patterns.js'
 import { typedPasswords, type TypedPassword } from './typed-passwords.js'
 import type { RedactPatterns } from './types.js'
 
@@ -58,7 +58,7 @@ function remembered(
   }
 }
 
-/** The redactor for an opened trace: the defaults, then the caller's patterns, which can only mask more. Redacted texts are remembered up to REDACTION_CACHE_CHARS. */
+/** The redactor for an opened trace: the defaults and the caller's patterns, each found in the text as given and masked together, so neither can hide from the other what it names. Redacted texts are remembered up to REDACTION_CACHE_CHARS. */
 export function traceRedactor(
   trace: Pick<TraceLog, 'commands' | 'mutations'>,
   patterns: RedactPatterns = {}
@@ -67,9 +67,8 @@ export function traceRedactor(
   const defaults = createSecretRedactor([], { authHeaders: true, typed })!
   const user = patternRedactor(patterns)
   const active = typed.length > 0 || user !== undefined
-  const both = user
-    ? (text: string) => user.text(defaults.redactString(text))
-    : defaults.redactString
+  const both = (text: string) =>
+    masked(text, [...defaults.spans(text), ...(user?.masks(text) ?? [])])
   const text = active ? remembered(both) : both
   return {
     text,

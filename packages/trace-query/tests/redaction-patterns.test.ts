@@ -8,7 +8,9 @@ import { traceNetwork } from '../src/network.js'
 import { traceNetworkRequest } from '../src/network-request.js'
 import { bytesZipSource } from '@wdio/devtools-trace/trace-reader'
 import { openTrace, openTraceSource, traceStateOf } from '../src/open-trace.js'
+import { traceRedactor } from '../src/redaction.js'
 import { traceSnapshot } from '../src/trace-snapshot.js'
+import { traceTranscript } from '../src/transcript.js'
 import type { RedactPatterns, TraceHandle } from '../src/types.js'
 import { everyResult, leaked } from './every-result.js'
 import { capture } from './page-state-traces.js'
@@ -246,6 +248,88 @@ describe('redaction patterns', () => {
     expect(
       traceSnapshot(handle, 'call@3', { locator: 'a.account' })?.items
     ).toEqual([`link "${REDACTED_SECRET}"  →  a.account`])
+  })
+})
+
+describe('redaction patterns beside typed passwords', () => {
+  const typing = (password: string) => ({
+    commands: [
+      {
+        command: 'setValue',
+        selector: '#password',
+        args: ['#password', password],
+        timestamp: START
+      }
+    ],
+    mutations: []
+  })
+
+  it('masks a field whose name holds a typed password', () => {
+    const redactor = traceRedactor(typing('secret'), {
+      bodyFields: ['client_secret']
+    })
+    for (const text of [
+      '{"client_secret":"hidden-value"}',
+      'client_secret=hidden-value&x=1'
+    ]) {
+      expect(redactor.text(text)).not.toContain('hidden-value')
+    }
+  })
+
+  it('still masks a typed password that runs past a field value', () => {
+    const redactor = traceRedactor(typing('correct horse battery staple'), {
+      queryParams: ['apiSecret'],
+      text: ['battery staple and more']
+    })
+    expect(
+      redactor.text('login apiSecret=correct horse battery staple and more')
+    ).toBe(`login apiSecret=${REDACTED_SECRET}`)
+  })
+})
+
+describe('redaction patterns over text read a line at a time', () => {
+  const VALUE = { apiSecret: ['hidden-value'] }
+  const SOURCE = [
+    "it('posts', async () => {",
+    `  const body = ${JSON.stringify(VALUE, null, 2).replace(/\n/g, '\n  ')}`,
+    '  await browser.url(body)',
+    '})'
+  ].join('\n')
+
+  const openMultiline = () =>
+    openWritten(
+      {
+        sources: { '/spec.ts': SOURCE },
+        commands: [
+          {
+            command: 'url',
+            args: ['/post'],
+            callSource: '/spec.ts:7:9',
+            error: {
+              name: 'Error',
+              message: `rejected ${JSON.stringify(VALUE, null, 2)}`
+            },
+            startTime: START + 100,
+            timestamp: START + 150
+          }
+        ],
+        startTime: START
+      },
+      { redactPatterns: { bodyFields: ['apiSecret'] } }
+    )
+
+  it('masks a value running onto later lines of the test source, keeping each line its number', async () => {
+    const { source } = traceActionDetail(await openMultiline(), 'call@1', {
+      contextLines: 5
+    })
+    expect(source?.join('\n')).not.toContain('hidden-value')
+    expect(source).toContain('>7 |   await browser.url(body)')
+  })
+
+  it('masks a value running onto later lines of the transcript', async () => {
+    const transcript = traceTranscript(await openMultiline())
+    expect(transcript?.items.join('\n')).toContain('apiSecret')
+    expect(transcript?.items.join('\n')).not.toContain('hidden-value')
   })
 })
 
