@@ -299,6 +299,17 @@ services: [['devtools', options]]
 | `maskSelectors` | `string[]` | `[]` | Also mask the text and value of every element these CSS selectors match, and everything inside it, in the replayed page. |
 | `secrets` | `Array<string \| { env: string }>` | `[]` | Values replaced by `••••` in everything the dashboard and the trace receive, on top of the typed passwords `maskInputs` redacts: command rows, console, network, DOM, sources. `{ env: 'NAME' }` reads the value from that variable at start; a value under 4 characters is ignored with a warning. See [Secret redaction](../../README.md#-secret-redaction). |
 
+### Attempt traceparent
+
+`browser.getTraceparent()` resolves to the running test attempt's `traceparent`, the header `otel.propagateTo` injects, or `undefined` outside a test. It needs neither `propagateTo` nor BiDi, so a spec can give an in-page OTel SDK the attempt's context for requests the service does not intercept:
+
+```ts
+await browser.execute(
+  (traceparent) => { window.__traceCarrier = { traceparent } },
+  await browser.getTraceparent()
+)
+```
+
 ## How It Works
 
 Most of this service's capture + reporting logic now lives in `@wdio/devtools-core` and is consumed by all three adapters: `SessionCapturerBase`, `ScreencastRecorderBase`, `TestReporterBase`, `loadInjectableScript`/`pollUntilReady`, `processTracePayload`, `captureSource`, `sendCommand`/`sendReplaceCommand`, `errorMessage`/`toError`/`serializeError`, `RetryTracker`, `mapChromeBrowserLogs`, `attachBidiHandlers`, `finalizeScreencast`, `encodeToVideo`, `suite-helpers`, `test-discovery`. This service contains only WDIO-specific glue (BiDi event listeners via WDIO's native `browser.on`, the WDIO reporter integration, `beforeCommand`/`afterCommand` hook wiring, Cucumber UID branching).

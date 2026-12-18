@@ -63,7 +63,8 @@ import {
   startsBackend,
   type ActionSnapshot,
   type TestMetadataMap,
-  observesPage
+  observesPage,
+  formatTraceparent
 } from '@wdio/devtools-shared'
 import { SevereServiceError } from 'webdriverio'
 import type { Services, Capabilities, Options, Reporters } from '@wdio/types'
@@ -418,6 +419,16 @@ export default class DevToolsHookService implements Services.ServiceInstance {
             elements: {}
           }
         }
+      }
+    )
+
+    browser.addCommand(
+      'getTraceparent',
+      async (): Promise<string | undefined> => {
+        const context = this.#attemptContext()
+        return context
+          ? formatTraceparent(context, context.traceFlags)
+          : undefined
       }
     )
   }
