@@ -15,6 +15,7 @@ import {
   selectorForReadValue,
   startNetworkReplay
 } from '@wdio/devtools-core'
+import { formatTraceparent } from '@wdio/devtools-shared'
 import logger from '@wdio/logger'
 import DevToolsHookService from '../src/index.js'
 import { SessionCapturer } from '../src/session.js'
@@ -1242,5 +1243,56 @@ describe('DevtoolsService - trace propagation', () => {
     expect(warn).toHaveBeenCalledWith(
       expect.stringContaining('otel.propagateTo needs WebDriver BiDi')
     )
+  })
+
+  describe('getTraceparent', () => {
+    const TRACEPARENT = /^00-[0-9a-f]{32}-[0-9a-f]{16}-0[01]$/
+    const test = { file: '/specs/a.spec.ts', title: 't', fullTitle: 't' }
+    const traceparent = (): Promise<string | undefined> =>
+      browser.addCommand.mock.calls.find(
+        ([name]: [string]) => name === 'getTraceparent'
+      )![1]()
+
+    it('is undefined outside a test, and the attempt traceparent inside one', async () => {
+      const service = new DevToolsHookService({ mode: 'telemetry' })
+      await service.before({} as any, [], browser)
+      expect(await traceparent()).toBeUndefined()
+
+      service.beforeTest(test as any, undefined)
+      expect(await traceparent()).toMatch(TRACEPARENT)
+
+      await service.afterTest(test as any, undefined, {} as any)
+      expect(await traceparent()).toBeUndefined()
+    })
+
+    it('is the header the propagation intercept injects for the attempt', async () => {
+      const service = new DevToolsHookService({
+        mode: 'telemetry',
+        otel: { propagateTo }
+      })
+      await service.before({} as any, [], browser)
+      const context = vi.mocked(propagateTraceContext).mock.calls[0]![2]
+      service.beforeTest(test as any, undefined)
+      const ids = context()!
+      expect(await traceparent()).toBe(formatTraceparent(ids, ids.traceFlags))
+    })
+
+    it('gives a retry of the same test a new span in the same trace', async () => {
+      const service = new DevToolsHookService({ mode: 'telemetry' })
+      await service.before({} as any, [], browser)
+      service.beforeTest(test as any, undefined)
+      const first = (await traceparent())!.split('-')
+      service.beforeTest(test as any, undefined)
+      const second = (await traceparent())!.split('-')
+      expect(second[1]).toBe(first[1])
+      expect(second[2]).not.toBe(first[2])
+    })
+
+    it('works without propagateTo or BiDi, and in live mode', async () => {
+      const service = new DevToolsHookService({ mode: 'live' })
+      await service.before({} as any, [], { ...browser, isBidi: false })
+      service.beforeTest(test as any, undefined)
+      expect(await traceparent()).toMatch(TRACEPARENT)
+    })
   })
 })

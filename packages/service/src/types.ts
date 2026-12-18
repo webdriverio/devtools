@@ -88,6 +88,7 @@ declare global {
       // Runtime DOM snapshot for agent auto-healing. Added by
       // @wdio/devtools-service in the before hook.
       getSnapshot(options?: GetSnapshotOptions): Promise<GetSnapshotResult>
+      getTraceparent(): Promise<string | undefined>
     }
   }
 }
