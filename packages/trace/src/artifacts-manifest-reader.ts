@@ -3,7 +3,6 @@ import {
   MIN_ARTIFACTS_MANIFEST_VERSION,
   isSpanId,
   isTraceId,
-  MIN_ARTIFACTS_MANIFEST_VERSION,
   type ArtifactManifestTest,
   type ArtifactsManifest,
   type TestAttemptRecord,

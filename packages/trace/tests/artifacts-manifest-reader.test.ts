@@ -408,7 +408,7 @@ describe('parseArtifactsManifest version', () => {
       expect(() =>
         parseArtifactsManifest({ ...rest, ...version }, 'm.json')
       ).toThrow(
-        `m.json is not an artifacts manifest: manifest version ${found}, this @wdio/opentelemetry reads version 2; record the run with a current devtools adapter`
+        `m.json is not an artifacts manifest: manifest version ${found}, expected version 2; record the run with a current devtools adapter`
       )
     }
   )
@@ -447,7 +447,7 @@ describe('parseArtifactsManifest version', () => {
         'm.json'
       )
     ).toThrow(
-      'm.json is not an artifacts manifest: manifest version none, this @wdio/opentelemetry reads version 2; record the run with a current devtools adapter'
+      'm.json is not an artifacts manifest: manifest version none, expected version 2; record the run with a current devtools adapter'
     )
   })
 
@@ -461,7 +461,7 @@ describe('parseArtifactsManifest version', () => {
         },
         'm.json'
       )
-    ).toThrow('manifest version 1, this @wdio/opentelemetry reads version 2')
+    ).toThrow('manifest version 1, expected version 2')
   })
 })
 

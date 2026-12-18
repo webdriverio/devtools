@@ -61,7 +61,8 @@ describe('pushRunManifests', () => {
     otel = {
       loadManifests: vi.fn((files: string[]) => ({
         loaded: files.map((file) => entry(file)),
-        problems: []
+        problems: [],
+        skipped: []
       })),
       pushManifests: vi.fn(async () => ({
         summary: 'pushed 1 test',
@@ -145,7 +146,8 @@ describe('pushRunManifests', () => {
   it('pushes only manifests of this run', async () => {
     otel.loadManifests.mockReturnValue({
       loaded: [entry('foreign', 'run-other')],
-      problems: []
+      problems: [],
+      skipped: []
     })
 
     await run()
@@ -198,7 +200,8 @@ describe('pushRunManifests', () => {
     const good = entry(path.join(dir, MANIFEST))
     otel.loadManifests.mockReturnValue({
       loaded: [good],
-      problems: ['bad manifest: unexpected token']
+      problems: ['bad manifest: unexpected token'],
+      skipped: []
     })
 
     await run()

@@ -32,8 +32,7 @@ interface OtelModule {
   loadManifests(files: string[]): {
     loaded: ManifestEntry[]
     problems: string[]
-    // An older @wdio/opentelemetry returns no skipped.
-    skipped?: string[]
+    skipped: string[]
   }
   pushManifests(request: PushRequest): Promise<PushResult>
 }
@@ -85,10 +84,10 @@ export async function pushRunManifests({
     }
     const read = otel.loadManifests(files)
     read.problems.forEach((problem) => log.warn(problem))
-    read.skipped?.forEach((message) => log.warn(message))
+    read.skipped.forEach((message) => log.warn(message))
     const manifests = selectRunManifests(read.loaded, runId)
     if (manifests.length === 0) {
-      logNothingToPush(log, read.loaded.length, read.skipped?.length ?? 0)
+      logNothingToPush(log, read.loaded.length, read.skipped.length)
       return
     }
 

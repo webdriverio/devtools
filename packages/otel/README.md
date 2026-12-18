@@ -72,7 +72,7 @@ const result = await pushManifests({
 })
 ```
 
-Manifest versions: the reader accepts every version from the oldest it still reads through the current one. Adding an optional field needs no new version; only removing or redefining a field bumps it, and older versions stay readable. A manifest older than that range is an error. A manifest from a newer devtools is skipped with a warning, and the other manifests are still pushed; upgrade `@wdio/opentelemetry` to read it.
+Manifest versions: the reader accepts every version from the oldest it still reads through the current one. The rule for when a version bumps is in `packages/shared/src/artifacts-manifest.ts`. A manifest older than that range is an error. A manifest from a newer devtools is skipped with a warning, and the other manifests are still pushed; upgrade `@wdio/opentelemetry` to read it.
 
 ## Recording side
 
