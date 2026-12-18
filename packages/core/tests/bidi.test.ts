@@ -793,6 +793,7 @@ describe('buildBidiSinks', () => {
     const target: BidiSinkTarget = {
       consoleLogs: [],
       recordNetworkRequests: (reqs) => recorded.push(reqs),
+      bidiConsoleObserved: false,
       bidiNetworkObserved: false,
       sendUpstream: (event, data) => sent.push([event, data])
     }
@@ -807,28 +808,24 @@ describe('buildBidiSinks', () => {
     startTime: 0
   })
 
-  it('keeps and forwards a console entry, calling the hook first', () => {
+  it('keeps and forwards a console entry', () => {
     const { target, sent } = makeTarget()
-    const seen: number[] = []
-    const sinks = buildBidiSinks(target, () =>
-      seen.push(target.consoleLogs.length)
-    )
     const entry = { type: 'log' as const, args: ['hi'], timestamp: 1 }
-    sinks.pushConsoleLog(entry)
-    expect(seen).toEqual([0])
+    buildBidiSinks(target).pushConsoleLog(entry)
     expect(target.consoleLogs).toEqual([entry])
     expect(sent).toEqual([['consoleLogs', [entry]]])
     expect(target.bidiNetworkObserved).toBe(false)
   })
 
-  it('accepts a console entry without a hook', () => {
+  it('latches console evidence on a console entry, not on an uncaught exception', () => {
+    // The page's collector patches console methods and never lists an uncaught exception.
     const { target } = makeTarget()
-    buildBidiSinks(target).pushConsoleLog({
-      type: 'log',
-      args: ['hi'],
-      timestamp: 1
-    })
-    expect(target.consoleLogs).toHaveLength(1)
+    const sinks = buildBidiSinks(target)
+    handleBidiJsException({ text: 'Uncaught TypeError' }, sinks, () => {})
+    expect(target.bidiConsoleObserved).toBe(false)
+    handleBidiConsoleEntry({ level: 'info', text: 'hi' }, sinks, () => {})
+    expect(target.bidiConsoleObserved).toBe(true)
+    expect(target.consoleLogs).toHaveLength(2)
   })
 
   it('latches network evidence and records a pushed request through the capturer', () => {

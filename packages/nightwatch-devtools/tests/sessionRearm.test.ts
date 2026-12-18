@@ -62,6 +62,7 @@ interface FakeCapturer {
   }
   preloadRegistered: boolean
   bidiActive: boolean
+  bidiConsoleObserved: boolean
   loadsListedByLog: unknown[]
   perfLogRequests: PerfLogRequests
   commandsLog: unknown[]
@@ -78,6 +79,7 @@ function makeCtx(
     nativeNetwork: { start: vi.fn(async () => {}), stop: vi.fn() },
     preloadRegistered: true,
     bidiActive: true,
+    bidiConsoleObserved: true,
     loadsListedByLog: ['load-1'],
     perfLogRequests: new PerfLogRequests(),
     commandsLog: ['cmd-1', 'cmd-2'],
@@ -294,6 +296,8 @@ describe('rearmCaptureForSession', () => {
 
     expect(capturer.preloadRegistered).toBe(false)
     expect(capturer.bidiActive).toBe(false)
+    // A new session whose BiDi never attaches has only the page's console.
+    expect(capturer.bidiConsoleObserved).toBe(false)
     expect(capturer.loadsListedByLog).toEqual([])
     expect(capturer.perfLogRequests.openLoads()).toEqual([])
   })

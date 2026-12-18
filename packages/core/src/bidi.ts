@@ -21,16 +21,19 @@ export { arrayHeadersToObject }
 /** Generic sinks the BiDi handlers push into; {@link buildBidiSinks} wires them to a capturer. */
 export interface BidiHandlerSinks {
   pushConsoleLog: (entry: ConsoleLog) => void
+  /** Runs before a console-API entry is pushed; an uncaught exception, which the page's collector never lists, does not run it. */
+  noteConsoleEntry?: () => void
   pushNetworkRequest: (entry: NetworkRequest) => void
   replaceNetworkRequest: (id: string, entry: NetworkRequest) => void
 }
 
-/** The capturer state BiDi events land in; `bidiNetworkObserved` is the evidence latch that gates the page's own rows. */
+/** The capturer state BiDi events land in; `bidiConsoleObserved` and `bidiNetworkObserved` are the evidence latches that gate the page's own console and rows. */
 export interface BidiSinkTarget {
   consoleLogs: ConsoleLog[]
   /** Upserts by id, so a row the page's patch also reported keeps that row's bodies. */
   recordNetworkRequests(reqs: NetworkRequest[]): void
   sendUpstream(event: string, data: unknown): void
+  bidiConsoleObserved: boolean
   bidiNetworkObserved: boolean
   /** The requests a replayed rerun answered from the recording; their rows are marked `replayed`. */
   replayedRequests?: ReplayedRequests
@@ -40,16 +43,15 @@ export interface BidiSinkTarget {
 const marked = (target: BidiSinkTarget, id: string, entry: NetworkRequest) =>
   target.replayedRequests?.mark(id, entry) ?? entry
 
-/** Route BiDi events into the target's arrays and upstream; `onConsoleEntry` runs before each console entry is kept. */
-export function buildBidiSinks(
-  target: BidiSinkTarget,
-  onConsoleEntry?: () => void
-): BidiHandlerSinks {
+/** Route BiDi events into the target's arrays and upstream. */
+export function buildBidiSinks(target: BidiSinkTarget): BidiHandlerSinks {
   return {
     pushConsoleLog: (entry) => {
-      onConsoleEntry?.()
       target.consoleLogs.push(entry)
       target.sendUpstream('consoleLogs', [entry])
+    },
+    noteConsoleEntry: () => {
+      target.bidiConsoleObserved = true
     },
     pushNetworkRequest: (entry) => {
       target.bidiNetworkObserved = true
@@ -121,6 +123,7 @@ export function handleBidiConsoleEntry(
   try {
     const level = (entry?.level ?? entry?.type ?? 'info').toString()
     const text = entry?.text ?? entry?.message ?? ''
+    sinks.noteConsoleEntry?.()
     sinks.pushConsoleLog({
       timestamp: Number(entry?.timestamp) || Date.now(),
       type: chromeLogLevelToLogLevel(level) as LogLevel,

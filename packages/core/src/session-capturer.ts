@@ -133,6 +133,8 @@ export abstract class SessionCapturerBase implements ReleasableCapturer {
   // package consumers treat the array as opaque.
   commandsLog: CommandLog[] = []
   consoleLogs: ConsoleLog[] = []
+  /** Whether BiDi has delivered a console-API entry; from then the drain skips the page collector's copy of the console. */
+  bidiConsoleObserved = false
   networkRequests: NetworkRequest[] = []
   /** Set in a rerun that replays a preserved run's recorded responses; told when each test starts. */
   networkReplay: ReplayResponder | undefined
@@ -551,15 +553,14 @@ export abstract class SessionCapturerBase implements ReleasableCapturer {
    * Tags console logs with `source: 'browser'`, pushes each array into the
    * matching local field, and broadcasts via the appropriate WS scopes.
    *
-   * `skipConsoleLogs` opts out when BiDi already delivers the console, which
-   * would otherwise be listed twice. `driverServesNetwork` drops the page's
+   * The console is skipped once `bidiConsoleObserved` is set: BiDi delivers
+   * it then, and it would be listed twice. `driverServesNetwork` drops the page's
    * Resource Timing entries, which the driver reports with their headers, and
    * holds a patched fetch/XHR row until its driver row takes its bodies.
    */
   protected processTracePayload(
     payload: CollectorDrainPayload,
     opts: {
-      skipConsoleLogs?: boolean
       driverServesNetwork?: boolean
       /** The command this batch's anchors were CAUSED by, when the caller
        *  observed the document being replaced right after it. Causal knowledge,
@@ -577,7 +578,7 @@ export abstract class SessionCapturerBase implements ReleasableCapturer {
       this.mergeMetadata(metadata as Partial<Metadata>)
     }
 
-    const tagged = opts.skipConsoleLogs
+    const tagged = this.bidiConsoleObserved
       ? []
       : this.#tagBrowserConsoleLogs(consoleLogs)
     if (tagged.length > 0) {

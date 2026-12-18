@@ -36,7 +36,6 @@ class TestSessionCapturer extends SessionCapturerBase {
       replayBlocked?: unknown
     },
     opts?: {
-      skipConsoleLogs?: boolean
       driverServesNetwork?: boolean
     }
   ) {
@@ -131,11 +130,15 @@ describe('mergeMetadata — the driver-side writer', () => {
 })
 
 describe('processTracePayload — BiDi gating (the duplicate-suppression contract)', () => {
-  it('skips consoleLogs entirely when skipConsoleLogs is set', () => {
-    cap.process(
-      { consoleLogs: [{ type: 'info', args: ['x'], timestamp: 1 }] },
-      { skipConsoleLogs: true }
-    )
+  it('starts with no BiDi console evidence', () => {
+    expect(cap.bidiConsoleObserved).toBe(false)
+  })
+
+  it('skips consoleLogs entirely once BiDi has delivered a console entry', () => {
+    cap.bidiConsoleObserved = true
+    cap.process({
+      consoleLogs: [{ type: 'info', args: ['x'], timestamp: 1 }]
+    })
     expect(cap.consoleLogs).toEqual([])
     expect(cap.upstream.find((u) => u.scope === 'consoleLogs')).toBeUndefined()
   })

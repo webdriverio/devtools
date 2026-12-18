@@ -568,6 +568,68 @@ describe('SessionCapturer', () => {
       expect(browserLogs[1].source).toBe(LOG_SOURCES.BROWSER)
     })
 
+    it("keeps the collector's console lines when BiDi has delivered only an uncaught error", async () => {
+      const capturer = new SessionCapturer()
+      capturer.handleLogEntryAdded({
+        type: 'javascript',
+        level: 'error',
+        text: 'Uncaught TypeError'
+      })
+      mockBrowser.execute = vi.fn().mockResolvedValue({
+        mutations: [],
+        traceLogs: [],
+        consoleLogs: [{ timestamp: 1, type: 'log' as const, args: ['hello'] }],
+        metadata: { url: 'http://test.com', viewport: {} as VisualViewport }
+      })
+      mockBrowser.scriptAddPreloadScript = vi.fn().mockResolvedValue(undefined)
+      mockBrowser.isBidi = true
+      await capturer.injectScript(mockBrowser)
+      await capturer.afterCommand(
+        mockBrowser,
+        'url' as any,
+        ['http://test.com'],
+        undefined,
+        undefined
+      )
+
+      const texts = capturer.consoleLogs
+        .filter((log) => log.source === LOG_SOURCES.BROWSER)
+        .map((log) => log.args[0])
+      expect(texts).toEqual(['Uncaught TypeError', 'hello'])
+    })
+
+    it('takes the page console from WebDriver BiDi alone once BiDi delivers it, so a line is not listed twice', async () => {
+      const capturer = new SessionCapturer()
+      capturer.handleLogEntryAdded({
+        type: 'console',
+        method: 'error',
+        text: 'boom',
+        timestamp: 1,
+        args: [{ type: 'string', value: 'boom' }]
+      })
+      mockBrowser.execute = vi.fn().mockResolvedValue({
+        mutations: [],
+        traceLogs: [],
+        consoleLogs: [{ timestamp: 1, type: 'error' as const, args: ['boom'] }],
+        metadata: { url: 'http://test.com', viewport: {} as VisualViewport }
+      })
+      mockBrowser.scriptAddPreloadScript = vi.fn().mockResolvedValue(undefined)
+      mockBrowser.isBidi = true
+      await capturer.injectScript(mockBrowser)
+      await capturer.afterCommand(
+        mockBrowser,
+        'url' as any,
+        ['http://test.com'],
+        undefined,
+        undefined
+      )
+
+      const browserLogs = capturer.consoleLogs.filter(
+        (log) => log.source === LOG_SOURCES.BROWSER
+      )
+      expect(browserLogs).toHaveLength(1)
+    })
+
     /**
      * Test: Terminal logs are captured with proper log level detection
      */

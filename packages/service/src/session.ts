@@ -757,6 +757,10 @@ export class SessionCapturer extends SessionCapturerBase {
     timestamp?: number
     args?: Array<{ type?: string; value?: unknown }>
   }) {
+    // The page's collector patches console methods only, so an uncaught exception has no copy to drop.
+    if (event.type !== 'javascript') {
+      this.bidiConsoleObserved = true
+    }
     const type = this.#mapBidiLogType(event.method, event.level)
     const args: string[] = Array.isArray(event.args)
       ? event.args.map((a) => this.#stringifyBidiLogArg(a))
