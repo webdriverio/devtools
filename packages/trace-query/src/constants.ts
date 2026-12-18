@@ -118,6 +118,9 @@ export const MAX_TYPED_PASSWORDS = 1_000
 /** Characters of text whose redacted form one opened trace remembers, so paging a listing does not redact the whole trace again. */
 export const REDACTION_CACHE_CHARS = 32 * 1024 * 1024
 
+/** Shortest recorded header value treated as a credential: a session id or token is long, while a short one would mask ordinary words. */
+export const MIN_CREDENTIAL_CHARS = 8
+
 /** Cells along a screenshot's long side when it is checked for a blank screen; the short side gets half. */
 export const BLANK_GRID_LONG_EDGE = 48
 

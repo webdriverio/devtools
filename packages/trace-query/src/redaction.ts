@@ -1,4 +1,4 @@
-// What a query masks before text leaves the library: credential headers, and every value the trace shows was typed into a password field.
+// What a query masks before text leaves the library: credential headers and the credentials they recorded, and every value the trace shows was typed into a password field.
 
 import {
   assertTitleValue,
@@ -6,6 +6,7 @@ import {
   type TraceLog
 } from '@wdio/devtools-shared'
 import { REDACTION_CACHE_CHARS } from './constants.js'
+import { recordedCredentials } from './recorded-credentials.js'
 import { typedPasswords, type TypedPassword } from './typed-passwords.js'
 
 export interface TraceRedactor {
@@ -32,9 +33,15 @@ function capturedForms({ text, parts }: TypedPassword): string[] {
 
 /** The redactor for an opened trace. A query redacts the same texts again for every page and every cut while it fits a budget, so redacted texts are remembered up to REDACTION_CACHE_CHARS. */
 export function traceRedactor(
-  trace: Pick<TraceLog, 'commands' | 'mutations'>
+  trace: Pick<TraceLog, 'commands' | 'mutations'> &
+    Partial<Pick<TraceLog, 'networkRequests'>>
 ): TraceRedactor {
-  const typed = typedPasswords(trace).flatMap(capturedForms)
+  const typed = [
+    ...typedPasswords(trace).flatMap(capturedForms),
+    ...recordedCredentials(trace.networkRequests).flatMap((text) =>
+      capturedForms({ text })
+    )
+  ]
   const redactor = createSecretRedactor([], { authHeaders: true, typed })!
   if (typed.length === 0) {
     return { text: (text) => text, value: (value) => redactor.redact(value) }
