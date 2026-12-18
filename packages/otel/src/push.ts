@@ -16,7 +16,6 @@ export interface PushManifestsOptions {
 }
 
 export interface PushResult {
-  exitCode: 0 | 1
   summary: string
   unreadable: string[]
 }
@@ -55,9 +54,9 @@ export async function pushManifests({
       warn(
         `${unreadable.length} requested trace zip(s) could not be read, so their actions are missing:\n${unreadable.map((zip) => `  - ${zip}`).join('\n')}`
       )
-      return { exitCode: 1, summary, unreadable }
+      return { summary, unreadable }
     }
-    return { exitCode: 0, summary, unreadable }
+    return { summary, unreadable }
   } finally {
     await telemetry.shutdown()
   }

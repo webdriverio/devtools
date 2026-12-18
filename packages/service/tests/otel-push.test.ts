@@ -64,7 +64,6 @@ describe('pushRunManifests', () => {
         problems: []
       })),
       pushManifests: vi.fn(async () => ({
-        exitCode: 0,
         summary: 'pushed 1 test',
         unreadable: []
       }))
@@ -241,9 +240,8 @@ describe('pushRunManifests', () => {
     }
   )
 
-  it('warns with the exit code when the push reports failure', async () => {
+  it('warns with the unreadable zips when the push reports failure', async () => {
     otel.pushManifests.mockResolvedValue({
-      exitCode: 1,
       summary: 'pushed 0 tests',
       unreadable: ['trace-1.zip']
     })

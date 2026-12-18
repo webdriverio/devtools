@@ -24,7 +24,6 @@ interface PushRequest {
 }
 
 interface PushResult {
-  exitCode: number
   summary: string
   unreadable: string[]
 }
@@ -111,7 +110,7 @@ async function pushWithinTimeout(
     return
   }
   log.info(result.summary)
-  if (result.exitCode !== 0) {
+  if (result.unreadable.length > 0) {
     log.warn(
       `OpenTelemetry push incomplete; unreadable zips: ${result.unreadable.join(', ') || 'none'}`
     )

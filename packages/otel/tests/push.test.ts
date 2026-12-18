@@ -48,7 +48,6 @@ describe('pushManifests', () => {
       warn: vi.fn()
     })
     expect(result).toEqual({
-      exitCode: 0,
       summary: 'pushed 0 test(s) from 1 manifest(s) across 1 run(s)',
       unreadable: []
     })
@@ -107,7 +106,6 @@ describe('pushManifests', () => {
       dryRun: true,
       warn
     })
-    expect(result.exitCode).toBe(1)
     expect(result.unreadable).toEqual([zipPath])
     expect(warn).toHaveBeenCalledWith(expect.stringContaining(zipPath))
   })

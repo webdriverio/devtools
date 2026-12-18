@@ -33,7 +33,7 @@ async function main(argv: string[]): Promise<number> {
       'wdio-otel: --console-messages has no effect without --trace-zips\n'
     )
   }
-  const { exitCode, summary } = await pushManifests({
+  const { summary, unreadable } = await pushManifests({
     manifests: loaded,
     runId: args.runId,
     artifactBaseUrl: args.artifactBaseUrl,
@@ -44,7 +44,7 @@ async function main(argv: string[]): Promise<number> {
     warn: (message) => process.stderr.write(`wdio-otel: ${message}\n`)
   })
   process.stdout.write(`wdio-otel: ${summary}\n`)
-  return exitCode
+  return unreadable.length > 0 ? 1 : 0
 }
 
 diag.setLogger(new DiagConsoleLogger(), DiagLogLevel.WARN)
