@@ -601,7 +601,7 @@ describe('selenium SessionCapturer.captureTrace and BiDi evidence', () => {
       wallTime: 1002
     })
     handleBidiConsoleEntry(
-      { level: 'info', text: 'from bidi' },
+      { level: 'info', text: 'from bidi', timestamp: 1 },
       sinks,
       () => {}
     )

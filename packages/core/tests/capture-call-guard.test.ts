@@ -276,7 +276,6 @@ describe('BiDi setup answered after its ceiling', () => {
       consoleLogs: [],
       recordNetworkRequests: vi.fn(),
       sendUpstream: vi.fn(),
-      bidiConsoleObserved: false,
       bidiNetworkObserved: false
     }
     let onRequest: ((event: unknown) => void) | undefined

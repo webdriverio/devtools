@@ -133,8 +133,8 @@ export abstract class SessionCapturerBase implements ReleasableCapturer {
   // package consumers treat the array as opaque.
   commandsLog: CommandLog[] = []
   consoleLogs: ConsoleLog[] = []
-  /** Whether BiDi has delivered a console-API entry; from then the drain skips the page collector's copy of the console. */
-  bidiConsoleObserved = false
+  /** The browser time of the first console-API entry BiDi delivered; the drain skips the page collector's lines from then. */
+  bidiConsoleSince: number | undefined
   networkRequests: NetworkRequest[] = []
   /** Set in a rerun that replays a preserved run's recorded responses; told when each test starts. */
   networkReplay: ReplayResponder | undefined
@@ -553,8 +553,8 @@ export abstract class SessionCapturerBase implements ReleasableCapturer {
    * Tags console logs with `source: 'browser'`, pushes each array into the
    * matching local field, and broadcasts via the appropriate WS scopes.
    *
-   * The console is skipped once `bidiConsoleObserved` is set: BiDi delivers
-   * it then, and it would be listed twice. `driverServesNetwork` drops the page's
+   * The console lines stamped from `bidiConsoleSince` on are skipped: BiDi
+   * delivers them, and they would be listed twice. `driverServesNetwork` drops the page's
    * Resource Timing entries, which the driver reports with their headers, and
    * holds a patched fetch/XHR row until its driver row takes its bodies.
    */
@@ -578,9 +578,11 @@ export abstract class SessionCapturerBase implements ReleasableCapturer {
       this.mergeMetadata(metadata as Partial<Metadata>)
     }
 
-    const tagged = this.bidiConsoleObserved
-      ? []
-      : this.#tagBrowserConsoleLogs(consoleLogs)
+    const since = this.bidiConsoleSince
+    // BiDi stamps a line 0 to 1 ms after the collector's copy of it.
+    const tagged = this.#tagBrowserConsoleLogs(consoleLogs).filter(
+      (entry) => since === undefined || entry.timestamp < since - 1
+    )
     if (tagged.length > 0) {
       this.consoleLogs.push(...tagged)
       this.sendUpstream('consoleLogs', tagged)

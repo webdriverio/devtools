@@ -7,6 +7,7 @@ import {
   handleBidiConsoleEntry,
   handleBidiJsException,
   attachNetworkInspector,
+  fromRemoteValue,
   type BidiHandlerSinks
 } from '../src/bidi.js'
 import {
@@ -95,6 +96,69 @@ describe('handleBidiConsoleEntry', () => {
     expect(consoleLogs[0].source).toBe('browser')
   })
 
+  it("keeps each argument's value and the browser's time from a selenium-webdriver entry", () => {
+    // selenium-webdriver's ConsoleLogEntry names the field timeStamp; its text flattens objects to "Object(2)".
+    const { sinks, consoleLogs } = makeSinks()
+    handleBidiConsoleEntry(
+      {
+        level: 'info',
+        text: 'user Object(2) Array(2) null 3 node',
+        timeStamp: 1700,
+        args: [
+          { type: 'string', value: 'user' },
+          {
+            type: 'object',
+            value: [
+              ['id', { type: 'number', value: 7 }],
+              [
+                'nested',
+                {
+                  type: 'object',
+                  value: [
+                    [
+                      'a',
+                      {
+                        type: 'array',
+                        value: [
+                          { type: 'number', value: 1 },
+                          {
+                            type: 'object',
+                            value: [['b', { type: 'number', value: 2 }]]
+                          }
+                        ]
+                      }
+                    ]
+                  ]
+                }
+              ]
+            ]
+          },
+          {
+            type: 'array',
+            value: [
+              { type: 'number', value: 1 },
+              { type: 'number', value: 2 }
+            ]
+          },
+          { type: 'null' },
+          { type: 'number', value: 3 },
+          { type: 'node', sharedId: 'n1', value: { localName: 'body' } }
+        ]
+      },
+      sinks,
+      silentLog
+    )
+    expect(consoleLogs[0].timestamp).toBe(1700)
+    expect(consoleLogs[0].args).toEqual([
+      'user',
+      { id: 7, nested: { a: [1, { b: 2 }] } },
+      [1, 2],
+      null,
+      3,
+      '[node]'
+    ])
+  })
+
   it('falls back to the entry.type when level is absent', () => {
     const { sinks, consoleLogs } = makeSinks()
     handleBidiConsoleEntry(
@@ -129,6 +193,46 @@ describe('handleBidiConsoleEntry', () => {
     expect(logs.some(([lvl, msg]) => lvl === 'warn' && /threw/.test(msg))).toBe(
       true
     )
+  })
+})
+
+describe('fromRemoteValue', () => {
+  it('turns the BiDi value types into what the page logged, sendable as JSON', () => {
+    expect(
+      [
+        { type: 'undefined' },
+        { type: 'boolean', value: true },
+        { type: 'number', value: 'NaN' },
+        { type: 'number', value: '-Infinity' },
+        { type: 'bigint', value: '9007199254740993' },
+        { type: 'date', value: '2026-12-18T00:00:00.000Z' },
+        { type: 'regexp', value: { pattern: 'a+', flags: 'g' } },
+        { type: 'set', value: [{ type: 'string', value: 's' }] },
+        {
+          type: 'map',
+          value: [
+            [
+              { type: 'number', value: 1 },
+              { type: 'string', value: 'one' }
+            ]
+          ]
+        },
+        { type: 'object', internalId: 'seen-before' },
+        { type: 'function' }
+      ].map(fromRemoteValue)
+    ).toEqual([
+      undefined,
+      true,
+      NaN,
+      -Infinity,
+      '9007199254740993n',
+      '2026-12-18T00:00:00.000Z',
+      '/a+/g',
+      ['s'],
+      { 1: 'one' },
+      '[object]',
+      '[function]'
+    ])
   })
 })
 
@@ -793,7 +897,6 @@ describe('buildBidiSinks', () => {
     const target: BidiSinkTarget = {
       consoleLogs: [],
       recordNetworkRequests: (reqs) => recorded.push(reqs),
-      bidiConsoleObserved: false,
       bidiNetworkObserved: false,
       sendUpstream: (event, data) => sent.push([event, data])
     }
@@ -822,10 +925,19 @@ describe('buildBidiSinks', () => {
     const { target } = makeTarget()
     const sinks = buildBidiSinks(target)
     handleBidiJsException({ text: 'Uncaught TypeError' }, sinks, () => {})
-    expect(target.bidiConsoleObserved).toBe(false)
-    handleBidiConsoleEntry({ level: 'info', text: 'hi' }, sinks, () => {})
-    expect(target.bidiConsoleObserved).toBe(true)
-    expect(target.consoleLogs).toHaveLength(2)
+    expect(target.bidiConsoleSince).toBeUndefined()
+    handleBidiConsoleEntry(
+      { level: 'info', text: 'hi', timestamp: 100 },
+      sinks,
+      () => {}
+    )
+    handleBidiConsoleEntry(
+      { level: 'info', text: 'again', timestamp: 200 },
+      sinks,
+      () => {}
+    )
+    expect(target.bidiConsoleSince).toBe(100)
+    expect(target.consoleLogs).toHaveLength(3)
   })
 
   it('latches network evidence and records a pushed request through the capturer', () => {

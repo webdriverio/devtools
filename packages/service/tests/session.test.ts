@@ -1121,6 +1121,29 @@ describe('SessionCapturer', () => {
       })
     })
 
+    it("keeps an object argument's values and notes when BiDi began serving the console", () => {
+      const capturer = new SessionCapturer()
+      capturer.handleLogEntryAdded({
+        type: 'javascript',
+        level: 'error',
+        text: 'Uncaught TypeError',
+        timestamp: 50
+      })
+      expect(capturer.bidiConsoleSince).toBeUndefined()
+      capturer.handleLogEntryAdded({
+        type: 'console',
+        method: 'log',
+        text: 'user Object(1)',
+        timestamp: 100,
+        args: [
+          { type: 'string', value: 'user' },
+          { type: 'object', value: [['id', { type: 'number', value: 7 }]] }
+        ]
+      })
+      expect(capturer.consoleLogs[1].args).toEqual(['user', { id: 7 }])
+      expect(capturer.bidiConsoleSince).toBe(100)
+    })
+
     it('falls back to level when method is absent (javascript log entries)', () => {
       const capturer = new SessionCapturer()
       capturer.handleLogEntryAdded({
@@ -1140,24 +1163,20 @@ describe('SessionCapturer', () => {
       expect(capturer.consoleLogs[0].type).toBe('log')
     })
 
-    it('serialises non-string remote values via JSON.stringify', () => {
+    it('keeps non-string remote values as the values the page logged', () => {
       const capturer = new SessionCapturer()
       capturer.handleLogEntryAdded({
         type: 'console',
         method: 'log',
         args: [
           { type: 'number', value: 42 },
-          { type: 'object', value: { a: 1 } } as any,
-          { type: 'undefined' } as any
+          { type: 'object', value: [['a', { type: 'number', value: 1 }]] },
+          { type: 'undefined' }
         ],
         timestamp: 0
       })
 
-      expect(capturer.consoleLogs[0].args).toEqual([
-        '42',
-        '{"a":1}',
-        '[undefined]'
-      ])
+      expect(capturer.consoleLogs[0].args).toEqual([42, { a: 1 }, undefined])
     })
   })
 

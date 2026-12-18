@@ -863,7 +863,7 @@ describe('SessionCapturer.captureTrace and BiDi evidence', () => {
     try {
       await cap.captureTrace(browser)
       handleBidiConsoleEntry(
-        { level: 'info', text: 'from bidi' },
+        { level: 'info', text: 'from bidi', timestamp: 1 },
         buildBidiSinks(cap),
         () => {}
       )

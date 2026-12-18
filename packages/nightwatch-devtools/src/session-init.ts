@@ -393,7 +393,7 @@ async function armReplacedSession(
   // inspectors that no longer receive anything.
   ctx.sessionCapturer.preloadRegistered = false
   ctx.sessionCapturer.bidiActive = false
-  ctx.sessionCapturer.bidiConsoleObserved = false
+  ctx.sessionCapturer.bidiConsoleSince = undefined
   ctx.sessionCapturer.bidiNetworkObserved = false
   ctx.sessionCapturer.loadsListedByLog = []
   ctx.sessionCapturer.perfLogRequests.reset()
