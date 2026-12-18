@@ -57,4 +57,36 @@ describe('pushManifests with a supplied env', () => {
       collector.close()
     }
   })
+
+  it('sends no header from process.env when env is supplied', async () => {
+    const requests: { team?: string; authorization?: string }[] = []
+    const collector = http.createServer((req, res) => {
+      requests.push({
+        team: req.headers['x-team'] as string,
+        authorization: req.headers.authorization
+      })
+      req.resume()
+      res.end()
+    })
+    await new Promise<void>((resolve) =>
+      collector.listen(0, '127.0.0.1', resolve)
+    )
+    const { port } = collector.address() as AddressInfo
+    vi.stubEnv('OTEL_EXPORTER_OTLP_HEADERS', 'authorization=Bearer%20X')
+    try {
+      const result = await pushManifests({
+        manifests: [manifest],
+        env: {
+          OTEL_EXPORTER_OTLP_ENDPOINT: `http://127.0.0.1:${port}`,
+          OTEL_EXPORTER_OTLP_HEADERS: 'x-team=ci'
+        },
+        warn: vi.fn()
+      })
+      expect(result.exitCode).toBe(0)
+      expect(requests).toEqual([{ team: 'ci', authorization: undefined }])
+    } finally {
+      collector.closeAllConnections()
+      collector.close()
+    }
+  })
 })

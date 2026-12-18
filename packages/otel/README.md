@@ -59,7 +59,7 @@ interface PushResult {
 }
 ```
 
-`ManifestInput` is `{ file, manifest, mtimeMs }`, as `loadManifests` returns it. `loadManifests` reports unreadable or invalid files in `problems` instead of throwing. `pushManifests` takes the options the CLI flags map to, reads the CI metadata and the endpoint, headers, service name and resource attributes (`OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS`, `OTEL_SERVICE_NAME`, `OTEL_RESOURCE_ATTRIBUTES`) from `env`, so the push goes where that env says. Other exporter settings (timeout, compression, certificates) are still read from `process.env` by the OTLP exporter. It sends each warning to `warn`, and returns `exitCode: 1` when a `--trace-zips` zip could not be read.
+`ManifestInput` is `{ file, manifest, mtimeMs }`, as `loadManifests` returns it. `loadManifests` reports unreadable or invalid files in `problems` instead of throwing. `pushManifests` takes the options the CLI flags map to, reads the CI metadata and the endpoint, headers, service name and resource attributes (`OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS`, `OTEL_SERVICE_NAME`, `OTEL_RESOURCE_ATTRIBUTES`) from `env`, so the push goes where that env says. The timeout, compression and TLS settings (`OTEL_EXPORTER_OTLP_[TRACES_]TIMEOUT`, `_COMPRESSION`, `_CERTIFICATE`, `_CLIENT_CERTIFICATE`, `_CLIENT_KEY`) are read from `env` the same way; nothing is read from `process.env`. It sends each warning to `warn`, and returns `exitCode: 1` when a `--trace-zips` zip could not be read.
 
 ```ts
 const { loaded, problems } = loadManifests(['test-results/devtools-artifacts-run.json'])

@@ -8,7 +8,6 @@ import {
   type SpanExporter,
   type SpanProcessor
 } from '@opentelemetry/sdk-trace'
-import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http'
 import { resourceFromAttributes } from '@opentelemetry/resources'
 import { TraceFlags, type Tracer } from '@opentelemetry/api'
 import { ciResourceAttributes } from './ci.js'
@@ -19,6 +18,7 @@ import {
   type Env
 } from './env-config.js'
 import { PinnedIdGenerator } from './span-ids.js'
+import { SuppliedEnvTraceExporter } from './otlp-trace-exporter.js'
 
 const SCOPE_NAME = '@wdio/opentelemetry'
 const DEFAULT_SERVICE_NAME = 'devtools-tests'
@@ -169,7 +169,7 @@ export function createTelemetry(options: {
     )
   }
   const processor = new SteppedExport(
-    new OTLPTraceExporter(otlpTraceExporterOptions(options.env))
+    new SuppliedEnvTraceExporter(otlpTraceExporterOptions(options.env))
   )
   return telemetryWith(
     processor,

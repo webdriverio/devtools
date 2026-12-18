@@ -9,7 +9,24 @@ describe('otlpTraceExporterOptions', () => {
   it('defaults to the local collector when the env names none', () => {
     expect(otlpTraceExporterOptions({})).toEqual({
       url: 'http://localhost:4318/v1/traces',
-      headers: {}
+      headers: {},
+      tls: {}
+    })
+  })
+
+  it('reads timeout, compression and TLS, the traces name winning over the generic one', () => {
+    expect(
+      otlpTraceExporterOptions({
+        OTEL_EXPORTER_OTLP_TIMEOUT: '5000',
+        OTEL_EXPORTER_OTLP_TRACES_TIMEOUT: '2000',
+        OTEL_EXPORTER_OTLP_COMPRESSION: 'gzip',
+        OTEL_EXPORTER_OTLP_CERTIFICATE: '/ca.pem',
+        OTEL_EXPORTER_OTLP_CLIENT_KEY: '/key.pem'
+      })
+    ).toMatchObject({
+      timeoutMillis: 2000,
+      compression: 'gzip',
+      tls: { ca: '/ca.pem', key: '/key.pem' }
     })
   })
 

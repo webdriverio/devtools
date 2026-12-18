@@ -95,14 +95,7 @@ async function pushWithinTimeout(
   options: NonNullable<ServiceOptions['otel']>,
   log: RunLog
 ): Promise<void> {
-  const { pushTimeoutMs } = options
-  const timeoutMs =
-    pushTimeoutMs !== undefined &&
-    Number.isFinite(pushTimeoutMs) &&
-    pushTimeoutMs > 0 &&
-    pushTimeoutMs <= MAX_TIMER_MS
-      ? pushTimeoutMs
-      : OTEL_PUSH_TIMEOUT_MS
+  const timeoutMs = resolvePushTimeoutMs(options.pushTimeoutMs, log)
   const result = await withTimeout(
     otel.pushManifests({
       manifests,
@@ -125,6 +118,26 @@ async function pushWithinTimeout(
       `OpenTelemetry push incomplete; unreadable zips: ${result.unreadable.join(', ') || 'none'}`
     )
   }
+}
+
+function resolvePushTimeoutMs(
+  pushTimeoutMs: number | undefined,
+  log: RunLog
+): number {
+  if (pushTimeoutMs === undefined) {
+    return OTEL_PUSH_TIMEOUT_MS
+  }
+  if (
+    Number.isFinite(pushTimeoutMs) &&
+    pushTimeoutMs > 0 &&
+    pushTimeoutMs <= MAX_TIMER_MS
+  ) {
+    return pushTimeoutMs
+  }
+  log.warn(
+    `OpenTelemetry pushTimeoutMs ${pushTimeoutMs} is invalid; using ${OTEL_PUSH_TIMEOUT_MS} ms`
+  )
+  return OTEL_PUSH_TIMEOUT_MS
 }
 
 async function listRunManifestFiles(

@@ -23,10 +23,33 @@ function parseKeyPairs(raw: string | undefined): Attributes {
   )
 }
 
-export function otlpTraceExporterOptions(env: Env): {
+export interface OtlpTraceExporterOptions {
   url: string
   headers: Attributes
-} {
+  timeoutMillis?: number
+  compression?: 'gzip' | 'none'
+  tls: { ca?: string; cert?: string; key?: string }
+}
+
+function tracesSetting(env: Env, name: string): string | undefined {
+  return (
+    env[`OTEL_EXPORTER_OTLP_TRACES_${name}`] ||
+    env[`OTEL_EXPORTER_OTLP_${name}`] ||
+    undefined
+  )
+}
+
+function positiveNumber(raw: string | undefined): number | undefined {
+  const value = Number(raw)
+  return Number.isFinite(value) && value > 0 ? value : undefined
+}
+
+function compressionOf(raw: string | undefined): 'gzip' | 'none' | undefined {
+  const value = raw?.trim()
+  return value === 'gzip' || value === 'none' ? value : undefined
+}
+
+export function otlpTraceExporterOptions(env: Env): OtlpTraceExporterOptions {
   const endpoint = env.OTEL_EXPORTER_OTLP_ENDPOINT || OTLP_DEFAULT_ENDPOINT
   return {
     url:
@@ -35,6 +58,13 @@ export function otlpTraceExporterOptions(env: Env): {
     headers: {
       ...parseKeyPairs(env.OTEL_EXPORTER_OTLP_HEADERS),
       ...parseKeyPairs(env.OTEL_EXPORTER_OTLP_TRACES_HEADERS)
+    },
+    timeoutMillis: positiveNumber(tracesSetting(env, 'TIMEOUT')),
+    compression: compressionOf(tracesSetting(env, 'COMPRESSION')),
+    tls: {
+      ca: tracesSetting(env, 'CERTIFICATE'),
+      cert: tracesSetting(env, 'CLIENT_CERTIFICATE'),
+      key: tracesSetting(env, 'CLIENT_KEY')
     }
   }
 }

@@ -233,6 +233,9 @@ describe('pushRunManifests', () => {
       await pending
 
       expect(log.warn).toHaveBeenCalledWith(
+        `OpenTelemetry pushTimeoutMs ${pushTimeoutMs} is invalid; using 30000 ms`
+      )
+      expect(log.warn).toHaveBeenCalledWith(
         'OpenTelemetry push timed out after 30000 ms; it may be partial or incomplete'
       )
     }
