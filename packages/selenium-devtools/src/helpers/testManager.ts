@@ -98,31 +98,28 @@ export class TestManager {
     return this.#ensureSessionTest()
   }
 
-  /**
-   * Switch into marked mode and start a new test. The first time this is
-   * called, any pre-existing synthetic session test is removed from the suite
-   * (along with any commands that referenced it) — once the user takes over
-   * the test boundaries, the synthetic just adds noise.
-   */
+  /** Runs before the move to the first marked test's suite, so the session test leaves the suite that holds it. */
+  dropSessionTest(): void {
+    if (this.#userTookOver) {
+      return
+    }
+    this.#userTookOver = true
+    if (this.#currentTest && this.#mode === 'session') {
+      log.info('Removing synthetic session test (user has taken over)')
+      const idx = this.suite.tests.indexOf(this.#currentTest)
+      if (idx !== -1) {
+        this.suite.tests.splice(idx, 1)
+      }
+      this.#currentTest = null
+    }
+  }
+
+  /** Switch into marked mode and start a new test. */
   startMarkedTest(
     name: string,
     opts: { file?: string; callSource?: string; attempt?: number } = {}
   ): TestStats {
-    if (!this.#userTookOver) {
-      this.#userTookOver = true
-      // Drop the synthetic session test if it was lazy-created during the
-      // gap between driver creation and the user's first startTest. Any
-      // commands captured against it stay on disk in the worker buffer but
-      // are no longer reachable from the suite tree — cleaner UI.
-      if (this.#currentTest && this.#mode === 'session') {
-        log.info('Removing synthetic session test (user has taken over)')
-        const idx = this.suite.tests.indexOf(this.#currentTest)
-        if (idx !== -1) {
-          this.suite.tests.splice(idx, 1)
-        }
-        this.#currentTest = null
-      }
-    }
+    this.dropSessionTest()
     if (this.#mode === 'marked' && this.#currentTest) {
       this.endCurrent('passed')
     }

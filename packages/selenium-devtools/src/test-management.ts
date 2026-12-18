@@ -140,14 +140,11 @@ export function startTest(
   ensureSuiteAndTestManager(
     ctx,
     meta.suiteName ?? DEFAULTS.SESSION_TITLE,
-    meta.suiteCallSource
+    meta.suiteCallSource,
+    file
   )
-  if (meta.suiteName || meta.suiteCallSource) {
-    ctx.suiteManager.setRootSuiteTitle(
-      meta.suiteName ?? '',
-      meta.suiteCallSource
-    )
-  }
+  ctx.testManager!.dropSessionTest()
+  enterSuite(ctx.suiteManager, file, meta.suiteName, meta.suiteCallSource)
   ctx.testManager!.startMarkedTest(name, resolvedMeta)
   ctx.retryTracker.reset()
   ctx.sessionCapturer?.resetTestCapture()
@@ -182,20 +179,17 @@ export function startScenario(
   ensureSuiteAndTestManager(
     ctx,
     meta.featureName ?? DEFAULTS.SESSION_TITLE,
+    meta.featureCallSource,
+    meta.file
+  )
+  enterSuite(
+    ctx.suiteManager,
+    meta.file,
+    meta.featureName,
     meta.featureCallSource
   )
-  if (meta.featureName || meta.featureCallSource) {
-    ctx.suiteManager.setRootSuiteTitle(
-      meta.featureName ?? '',
-      meta.featureCallSource
-    )
-  }
-  // Stamp the .feature path as `featureFile` on the root and the scenario
-  // sub-suite. The root suite's `file` stays at process.cwd() (changing it
-  // mid-run would shift the stable UID and orphan accumulated state on the
-  // dashboard). The dashboard's rerun payload forwards `featureFile` to the
-  // backend, which strips `--name` and uses it as a positional arg for
-  // feature-level reruns.
+  // The dashboard's rerun payload forwards `featureFile` to the backend, which
+  // strips `--name` and uses it as a positional arg for feature-level reruns.
   const root = ctx.suiteManager.getRootSuite()
   stampFeatureFile(ctx.testReporter, root, meta.file)
   const file = meta.file ?? root?.file ?? process.cwd()
@@ -243,11 +237,30 @@ function stampFeatureFile(
   }
 }
 
+/** A named suite gets its own root, kept per file; with only a call site, the root in progress takes it. */
+function enterSuite(
+  suiteManager: SuiteManager,
+  file: string | undefined,
+  title: string | undefined,
+  callSource: string | undefined
+): void {
+  if (title) {
+    suiteManager.enterRootSuite(
+      file ?? suiteManager.getRootSuite()?.file ?? process.cwd(),
+      title,
+      callSource
+    )
+  } else if (callSource) {
+    suiteManager.setRootSuiteTitle('', callSource)
+  }
+}
+
 /** Lazy-create rootSuite + testManager so they take the real describe title. */
 export function ensureSuiteAndTestManager(
   ctx: TestManagementCtx,
   title: string,
-  callSource?: string
+  callSource?: string,
+  file?: string
 ): void {
   if (!ctx.suiteManager || !ctx.testReporter) {
     return
@@ -257,7 +270,7 @@ export function ensureSuiteAndTestManager(
   if (!rootSuite) {
     const effectiveTitle = ctx.pendingScenario?.featureName ?? title
     rootSuite = ctx.suiteManager.getOrCreateRootSuite(
-      process.cwd(),
+      ctx.pendingScenario?.file ?? file ?? process.cwd(),
       effectiveTitle
     )
     const cs = ctx.pendingScenario?.featureCallSource ?? callSource
@@ -312,17 +325,19 @@ export function flushPendingTestActions(ctx: TestManagementCtx): void {
       ensureSuiteAndTestManager(
         ctx,
         action.suiteName ?? DEFAULTS.SESSION_TITLE,
-        action.suiteCallSource
+        action.suiteCallSource,
+        action.meta.file
       )
-      if (!ctx.testManager) {
+      if (!ctx.testManager || !ctx.suiteManager) {
         continue
       }
-      if (action.suiteName || action.suiteCallSource) {
-        ctx.suiteManager?.setRootSuiteTitle(
-          action.suiteName ?? '',
-          action.suiteCallSource
-        )
-      }
+      ctx.testManager.dropSessionTest()
+      enterSuite(
+        ctx.suiteManager,
+        action.meta.file,
+        action.suiteName,
+        action.suiteCallSource
+      )
       ctx.testManager.startMarkedTest(action.name, action.meta)
       if (action.meta.file) {
         ctx.sessionCapturer?.captureSource(action.meta.file).catch(() => {})

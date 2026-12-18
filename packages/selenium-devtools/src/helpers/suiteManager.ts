@@ -8,35 +8,68 @@ import type { SuiteStats, TestStats } from '../types.js'
 import type { TestReporter } from '../reporter.js'
 import { generateStableUid } from './utils.js'
 
-// rootSuite = describe block (Mocha/Jest) or feature (Cucumber).
-// currentParent points at the in-progress scenario sub-suite for Cucumber,
-// or at rootSuite otherwise. Tests append to currentParent.
+// A root per file and top-level describe or feature; tests append to currentParent, the open scenario or rootSuite.
 export class SuiteManager {
+  private roots: SuiteStats[] = []
   private rootSuite: SuiteStats | null = null
   private currentParent: SuiteStats | null = null
 
   constructor(private testReporter: TestReporter) {}
 
   getOrCreateRootSuite(file: string, title: string): SuiteStats {
-    if (this.rootSuite) {
-      return this.rootSuite
-    }
+    return this.rootSuite ?? this.#openRoot(file, title)
+  }
 
+  /** A root that holds nothing yet takes the title instead: the run opened it before it knew its suite. */
+  enterRootSuite(file: string, title: string, callSource?: string): void {
+    const current = this.rootSuite
+    const known = this.roots.find((r) => r.file === file && r.title === title)
+    const empty = current?.tests.length === 0 && current.suites.length === 0
+    if (current && (known === current || (empty && !known))) {
+      current.file = file
+      this.setRootSuiteTitle(title, callSource)
+      return
+    }
+    this.#endRoot(current)
+    const root = known ?? this.#openRoot(file, title)
+    if (root.end) {
+      root.end = null
+      root.state = 'running'
+    }
+    root.callSource = callSource ?? root.callSource
+    this.rootSuite = root
+    this.currentParent = root
+  }
+
+  #openRoot(file: string, title: string): SuiteStats {
     const suite = createSuiteStats({
       uid: generateStableUid(file, title),
       cid: DEFAULTS.CID,
       title,
       file
     })
-
+    this.roots.push(suite)
     this.rootSuite = suite
     this.currentParent = suite
     this.testReporter.onSuiteStart(suite)
     return suite
   }
 
+  #endRoot(root: SuiteStats | null): void {
+    if (!root || root.end) {
+      return
+    }
+    stampSuiteEnd(root)
+    root.state = computeSuiteFinalStatePermissive(root)
+    this.testReporter.onSuiteEnd(root)
+  }
+
   getRootSuite(): SuiteStats | null {
     return this.rootSuite
+  }
+
+  getRootSuites(): SuiteStats[] {
+    return this.roots
   }
 
   /** Where new tests are appended — root suite, or the open scenario sub-suite. */
@@ -112,15 +145,11 @@ export class SuiteManager {
   }
 
   finalize(): void {
-    if (!this.rootSuite || this.rootSuite.end) {
-      return
-    }
-    stampSuiteEnd(this.rootSuite)
-    this.rootSuite.state = computeSuiteFinalStatePermissive(this.rootSuite)
-    this.testReporter.onSuiteEnd(this.rootSuite)
+    this.roots.forEach((root) => this.#endRoot(root))
   }
 
   reset(): void {
+    this.roots = []
     this.rootSuite = null
     this.currentParent = null
   }
