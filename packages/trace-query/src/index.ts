@@ -69,7 +69,6 @@ export type {
   PageOptions,
   PageRequest,
   ReadPixelGrid,
-  RedactPatterns,
   RequestStatusKind,
   RequestType,
   SnapshotScope,

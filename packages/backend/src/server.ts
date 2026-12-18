@@ -7,6 +7,8 @@
 // the guard silently never fires. A leaf entry keeps its body in its own output
 // file, which is why this file needs no guard at all.
 
+import { liveMcpLines } from '@wdio/devtools-shared'
+
 import { start } from './index.js'
 import { parseServerArgs, SERVER_USAGE } from './server-args.js'
 
@@ -24,12 +26,20 @@ async function run(args: string[]): Promise<void> {
     // `--port` when that was taken.
     const host = opts.hostname ?? 'localhost'
     console.log(`devtools-backend listening at http://${host}:${port}`)
+    if (opts.mcp) {
+      liveMcpLines(host, port).forEach((line) => console.log(line))
+    }
   } catch (error) {
     console.error(
       `Failed to start WebdriverIO Devtools: ${(error as Error).message}`
     )
     process.exit(1)
   }
+}
+
+// Exiting on a signal runs the 'exit' handlers, which remove this dashboard's record for `devtools-mcp`.
+for (const signal of ['SIGTERM', 'SIGINT'] as const) {
+  process.once(signal, () => process.exit(0))
 }
 
 void run(process.argv.slice(2))

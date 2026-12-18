@@ -47,6 +47,7 @@ from .constants import (
     DEFAULT_PORT,
     ENV_HOST,
     ENV_A11Y,
+    ENV_MCP,
     ENV_FILMSTRIP,
     ENV_PORT,
     ENV_TRACE,
@@ -97,7 +98,7 @@ _active: dict = {
     "capturer": None, "transport": None, "process": None, "url": None,
     "handle": None, "terminal": None, "logs": None, "excepthook": None,
     "trace": False, "traced": False, "filmstrip_mark": None,
-    "trace_policy": None, "trace_granularity": None,
+    "trace_policy": None, "trace_granularity": None, "mcp": False,
 }
 
 
@@ -349,6 +350,13 @@ def _export_trace(
     return None
 
 
+def _mcp_wanted(mcp: Optional[bool]) -> bool:
+    """The ``mcp`` option, or ``DEVTOOLS_MCP`` when the caller named none."""
+    if mcp is not None:
+        return mcp
+    return os.environ.get(ENV_MCP, "").strip().lower() in ("1", "true", "yes", "on")
+
+
 def enable(
     host: Optional[str] = None,
     port: Optional[int] = None,
@@ -364,6 +372,7 @@ def enable(
     mask_selectors: Optional[Sequence[str]] = None,
     secrets: Optional[Sequence[SecretEntry]] = None,
     record_order: Optional[bool] = None,
+    mcp: Optional[bool] = None,
 ) -> Optional[SessionCapturer]:
     """Connect to the backend and instrument Selenium. Idempotent.
 
@@ -386,6 +395,10 @@ def enable(
     which each page saw its answers, timers and input, and places every command
     in it, so a replayed rerun of a preserved test releases them in that order.
     It costs one page call per command, only when on.
+
+    ``mcp`` (default off, ``DEVTOOLS_MCP``) lets an AI use the live dashboard over
+    MCP: read the run and each test, rerun, Preserve & Rerun, Compare and stop,
+    through ``npx -y -p @wdio/devtools-backend devtools-mcp`` or the dashboard's ``/mcp`` URL.
     """
     if _active["capturer"] is not None:
         return _active["capturer"]
@@ -415,7 +428,15 @@ def enable(
             host = host or os.environ.get(ENV_HOST, DEFAULT_HOST)
             port = int(port or os.environ.get(ENV_PORT, DEFAULT_PORT))
         else:
-            host, port, process = backend.launch_or_attach()
+            wanted = not trace_mode and _mcp_wanted(mcp)
+            host, port, process = backend.launch_or_attach(mcp=wanted)
+            # Attached to a backend someone else started, which may not serve the tools.
+            _active["mcp"] = wanted and process is not None and backend.serves_mcp(host, port)
+            if wanted and process is not None and not _active["mcp"]:
+                _log.warning(
+                    "mcp is on, but the dashboard backend is older than its MCP tools, "
+                    "so no AI can connect to this run"
+                )
     except (OSError, RuntimeError, TimeoutError) as exc:
         # No dashboard exists to receive this, so it can only reach the user's
         # own logging config — or `logging.lastResort`, which still puts a
@@ -539,6 +560,11 @@ def disable() -> None:
 
 def get_capturer() -> Optional[SessionCapturer]:
     return _active["capturer"]
+
+
+def mcp_enabled() -> bool:
+    """Whether this run started its dashboard with the MCP tools on (``mcp``)."""
+    return bool(_active["mcp"])
 
 
 def dashboard_url() -> Optional[str]:

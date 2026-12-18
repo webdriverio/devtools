@@ -65,7 +65,7 @@ The `@core/*` name is a historical alias for app-internal helpers and predates `
 ## Layering
 
 - `shared` owns every shared type, constant, schema and HTTP/WS contract. No package re-declares one.
-- `trace` holds the pure transforms from captured events to trace zips, and the reading side of what the writers produce: the zip reader, the artifacts manifest beside the zips, and the action key and aligner that line two runs' actions up. It imports only `shared`. `backend` may import `trace`; it may not import `core`.
+- `trace` holds the pure transforms from captured events to trace zips, and the reading side of what the writers produce: the zip reader, the artifacts manifest beside the zips, and the action key and aligner that line two runs' actions up. It imports only `shared`. `backend` may import `trace`, and `trace-query` for the dashboard's MCP tools; it may not import `core`.
 - `core` holds framework-agnostic capture, parsing and transport.
 - Adapters (`service`, `nightwatch-devtools`, `selenium-devtools`, `selenium-devtools-py`) are thin: framework hooks, driver patching, config.
 - The JS adapters import `shared` and `core`. `selenium-devtools-py` imports neither (it ships no Node); its shared logic is mirrored and held equal by `packages/shared/mirror-vectors.json` (.claude/rules/mirror-vectors.md).

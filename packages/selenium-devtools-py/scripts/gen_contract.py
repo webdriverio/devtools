@@ -421,6 +421,8 @@ def main() -> int:
         raise SystemExit("could not find `BASELINE_RESPONSES_TIMEOUT_MS` in shared/baseline.ts")
     element_scripts_path = route("element-scripts.ts", "ELEMENT_SCRIPTS_API", "get")
     page_scripts_path = route("page-scripts.ts", "PAGE_SCRIPTS_API", "get")
+    live_status_path = route("live.ts", "LIVE_API", "status")
+    live_mcp_path = route("live.ts", "LIVE_API", "mcp")
     trace_export = _trace_export_scopes(
         (shared / "src" / "trace-export.ts").read_text()
     )
@@ -525,6 +527,8 @@ def main() -> int:
         f'COLLECTOR_PATH = "{collector_path}"',
         f'ELEMENT_SCRIPTS_PATH = "{element_scripts_path}"',
         f'PAGE_SCRIPTS_PATH = "{page_scripts_path}"',
+        f'LIVE_STATUS_PATH = "{live_status_path}"',
+        f'LIVE_MCP_PATH = "{live_mcp_path}"',
         f'RUNNER_ID = "{REQUIRED_RUNNER_ID}"',
         f"TEST_RUNNER_IDS = frozenset({sorted(runner_ids)!r})",
         f"NATIVE_PLATFORMS = frozenset({sorted(native_platforms)!r})",

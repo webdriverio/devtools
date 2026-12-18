@@ -455,11 +455,7 @@ export async function writeTraceZip(
 ): Promise<string> {
   const traceLog = traceLogFrom(capturer, opts)
   await fs.mkdir(opts.outputDir, { recursive: true })
-  const exportOpts = {
-    sessionId: opts.sessionId,
-    wallTimeOverride: capturer.startWallTime,
-    testMetadata: opts.redactor?.redact(opts.testMetadata) ?? opts.testMetadata
-  }
+  const exportOpts = exportOptionsOf(capturer, opts)
   const stem = opts.fileStem ?? `trace-${opts.sessionId}`
   if (opts.format === 'ndjson-directory') {
     const dir = path.join(opts.outputDir, stem)
@@ -473,10 +469,38 @@ export async function writeTraceZip(
   return zipPath
 }
 
+/** What `traceZipBytes` takes: `writeTraceZip`'s options without the ones that place the artifact on disk. */
+export type TraceZipBytesOptions = Omit<
+  WriteTraceZipOptions,
+  'outputDir' | 'format' | 'fileStem'
+>
+
+/** The zip `writeTraceZip` writes, as bytes, for a caller that serves it instead of storing it. */
+export function traceZipBytes(
+  capturer: TraceCapturer,
+  opts: TraceZipBytesOptions
+): Promise<Buffer> {
+  return exportTraceZip(
+    traceLogFrom(capturer, opts),
+    exportOptionsOf(capturer, opts)
+  )
+}
+
+function exportOptionsOf(
+  capturer: TraceCapturer,
+  opts: TraceZipBytesOptions
+): ExportOptions {
+  return {
+    sessionId: opts.sessionId,
+    wallTimeOverride: capturer.startWallTime,
+    testMetadata: opts.redactor?.redact(opts.testMetadata) ?? opts.testMetadata
+  }
+}
+
 /** The TraceLog a capturer-shaped source describes, with the run's secrets replaced before anything is built from it. */
 function traceLogFrom(
   capturer: TraceCapturer,
-  opts: WriteTraceZipOptions
+  opts: TraceZipBytesOptions
 ): TraceLog {
   const baseMetadata = capturer.metadata ?? ({} as Metadata)
   const actionSnapshots =

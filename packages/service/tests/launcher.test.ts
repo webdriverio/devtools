@@ -51,6 +51,31 @@ describe('DevToolsAppLauncher', () => {
   })
 
   describe('onPrepare', () => {
+    it('starts the backend with the dashboard tools on and prints how to connect an AI, past the logger', async () => {
+      vi.mocked(backend.start).mockResolvedValue({
+        server: mockServer,
+        port: 3002
+      } as any)
+      vi.mocked(remote).mockResolvedValue(mockBrowser as any)
+      const written = vi.spyOn(process.stdout, 'write').mockReturnValue(true)
+
+      const launcher = new DevToolsAppLauncher({ port: 3000, mcp: true })
+      await launcher.onPrepare(
+        undefined as never,
+        [{ browserName: 'chrome' }] as any
+      )
+
+      expect(backend.start).toHaveBeenCalledWith(
+        expect.objectContaining({ mcp: true })
+      )
+      const printed = written.mock.calls.map(([text]) => String(text)).join('')
+      written.mockRestore()
+      expect(printed).toContain(
+        'claude mcp add wdio-devtools -- npx -y -p @wdio/devtools-backend devtools-mcp'
+      )
+      expect(printed).toContain('http://localhost:3002/mcp')
+    })
+
     it('should start devtools backend and update capabilities', async () => {
       vi.mocked(backend.start).mockResolvedValue({
         server: mockServer,
@@ -65,7 +90,8 @@ describe('DevToolsAppLauncher', () => {
 
       expect(backend.start).toHaveBeenCalledWith({
         port: 3000,
-        hostname: undefined
+        hostname: undefined,
+        mcp: undefined
       })
       expect(caps[0]['wdio:devtoolsOptions']).toEqual({
         port: 3000,

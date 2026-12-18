@@ -76,6 +76,12 @@ def pytest_addoption(parser) -> None:  # noqa: ANN001
         help="Which runs keep their trace archive. Implies --devtools-trace.",
     )
     group.addoption(
+        "--devtools-mcp",
+        action="store_true",
+        default=None,
+        help="Let an AI use the live dashboard over MCP (npx -y -p @wdio/devtools-backend devtools-mcp).",
+    )
+    group.addoption(
         "--devtools-record-order",
         action="store_true",
         default=None,
@@ -109,6 +115,12 @@ def pytest_addoption(parser) -> None:  # noqa: ANN001
         "devtools_secret_envs",
         "Names of environment variables whose values are redacted from the dashboard and the trace, one per line.",
         type="linelist",
+        default=None,
+    )
+    parser.addini(
+        "devtools_mcp",
+        "Let an AI use the live dashboard over MCP: read the run, rerun, Preserve & Rerun, Compare (default false).",
+        type="bool",
         default=None,
     )
     parser.addini(
@@ -214,6 +226,13 @@ def _resolve_mask_inputs(config) -> Optional[bool]:  # noqa: ANN001
     if config.getoption("--devtools-no-mask-inputs", None):
         return False
     return _ini(config, "devtools_mask_inputs")
+
+
+def _resolve_mcp(config) -> Optional[bool]:  # noqa: ANN001
+    """Whether an AI may use the dashboard over MCP: CLI, else ini, else undecided (``enable()`` reads the environment)."""
+    if config.getoption("--devtools-mcp", None):
+        return True
+    return _ini(config, "devtools_mcp")
 
 
 def _resolve_record_order(config) -> Optional[bool]:  # noqa: ANN001
@@ -608,6 +627,7 @@ def pytest_configure(config) -> None:  # noqa: ANN001
             mask_selectors=_resolve_mask_selectors(config),
             secrets=_resolve_secrets(config),
             record_order=_resolve_record_order(config),
+            mcp=_resolve_mcp(config),
         )
         # pytest owns the suite tree — suppress the adapter's default script suite.
         from . import instrumentation
@@ -616,6 +636,8 @@ def pytest_configure(config) -> None:  # noqa: ANN001
         url = devtools.dashboard_url()
         if capturer is not None and url:
             print(f"\n[devtools] dashboard live at {url}\n")
+            if not trace and devtools.mcp_enabled():
+                print("\n".join(f"[devtools] {line}" for line in devtools.backend.live_mcp_hint(url)) + "\n")
 
 
 def _publish(capturer) -> None:  # noqa: ANN001

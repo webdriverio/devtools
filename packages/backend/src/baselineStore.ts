@@ -27,6 +27,7 @@ import {
   browserNameOf,
   deriveState,
   freshRun,
+  nodeLabels,
   orderEventsWithin,
   toMs,
   pickMin,
@@ -327,12 +328,7 @@ class BaselineStore {
     this.#activeRun.nodes.set(uid, {
       uid,
       kind,
-      title: typeof n.title === 'string' ? n.title : existing?.title,
-      fullTitle:
-        typeof n.fullTitle === 'string' ? n.fullTitle : existing?.fullTitle,
-      file: typeof n.file === 'string' ? n.file : existing?.file,
-      callSource:
-        typeof n.callSource === 'string' ? n.callSource : existing?.callSource,
+      ...nodeLabels(n, existing),
       start: nextStart,
       end: nextEnd,
       state: nextState,

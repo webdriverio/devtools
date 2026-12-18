@@ -16,6 +16,7 @@ import {
   REUSE_ENV,
   RUNNER_ENV,
   encodeInitialArgs,
+  liveMcpLines,
   startsBackend
 } from '@wdio/devtools-shared'
 import { start, stop } from '@wdio/devtools-backend'
@@ -39,7 +40,12 @@ import {
 const log = logger('@wdio/nightwatch-devtools:run-lifecycle')
 
 export interface RunLifecycleCtx {
-  options: { hostname: string; port: number; mode?: DevToolsMode }
+  options: {
+    hostname: string
+    port: number
+    mode?: DevToolsMode
+    mcp?: boolean
+  }
   readonly testReporter: TestReporter | undefined
   readonly suiteManager: SuiteManager | undefined
   readonly testManager: TestManager
@@ -129,6 +135,12 @@ export async function runPluginBefore(ctx: PluginBeforeCtx): Promise<void> {
       const url = `http://${ctx.options.hostname}:${ctx.options.port}`
       log.info(`✓ Backend started on port ${ctx.options.port}`)
       log.info(`  DevTools UI: ${url}`)
+      // Written past the logger, so a log level cannot hide how to connect an AI.
+      if (ctx.options.mcp) {
+        process.stdout.write(
+          `${liveMcpLines(ctx.options.hostname, ctx.options.port).join('\n')}\n`
+        )
+      }
       // Not awaited: the backend replays what the run sent before the window connects.
       ctx.openDevtoolsBrowserAt(url)
     }

@@ -169,6 +169,7 @@ class NightwatchDevToolsPlugin {
       bidi: options.bidi ?? false,
       captureAssertions: options.captureAssertions ?? true,
       recordOrder: options.recordOrder ?? false,
+      mcp: options.mcp ?? false,
       mode,
       traceFormat: options.traceFormat ?? 'zip',
       traceGranularity: options.traceGranularity ?? 'session',

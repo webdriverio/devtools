@@ -6,16 +6,34 @@ import { TIMING } from '../constants.js'
 
 const require = createRequire(import.meta.url)
 
-export async function startDetachedBackend(opts: {
+interface DetachedBackendOptions {
   port: number
   hostname: string
-  readyTimeoutMs?: number
-  idleExitMs?: number
-}): Promise<{ port: number; pid: number | undefined }> {
+  /** Serve the dashboard's tools to an AI over MCP. */
+  mcp?: boolean
+}
+
+/** The script the detached process runs: start the backend with these options, stopping it once the dashboard and the run are gone, or exit 1. */
+export function backendStartScript(
+  backendPath: string,
+  { port, hostname, mcp }: DetachedBackendOptions,
+  idleExitMs: number = TIMING.BACKEND_IDLE_EXIT
+): string {
+  const options = JSON.stringify({ port, hostname, ...(mcp ? { mcp } : {}) })
+  const idleExit = `{ afterMs: ${idleExitMs}, onIdle: () => m.stop().finally(() => process.exit(0)) }`
+  // Exiting on a signal runs the backend's 'exit' handlers, which remove its record for `devtools-mcp`.
+  return `for (const s of ['SIGTERM', 'SIGINT']) process.once(s, () => process.exit(0)); import(${JSON.stringify(backendPath)}).then(m => m.start({ ...${options}, idleExit: ${idleExit} })).catch(err => { console.error(err); process.exit(1) })`
+}
+
+export async function startDetachedBackend(
+  opts: DetachedBackendOptions & {
+    readyTimeoutMs?: number
+    idleExitMs?: number
+  }
+): Promise<{ port: number; pid: number | undefined }> {
   const backendPath = require.resolve('@wdio/devtools-backend')
   // Detached so it outlives the runner's tree-kill; nothing else stops it, so it exits once the dashboard and the run are gone.
-  const idleExit = `{ afterMs: ${opts.idleExitMs ?? TIMING.BACKEND_IDLE_EXIT}, onIdle: () => m.stop().finally(() => process.exit(0)) }`
-  const code = `import(${JSON.stringify(backendPath)}).then(m => m.start({ port: ${opts.port}, hostname: ${JSON.stringify(opts.hostname)}, idleExit: ${idleExit} })).catch(err => { console.error(err); process.exit(1) })`
+  const code = backendStartScript(backendPath, opts, opts.idleExitMs)
   const child = spawn(process.execPath, ['-e', code], {
     detached: true,
     stdio: 'ignore'
