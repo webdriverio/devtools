@@ -34,6 +34,15 @@ function orderedAction(
   }
 }
 
+/** Whether the action ran at least partly inside a window in ms from the trace's start, inclusive. */
+export function ranDuring(
+  action: OrderedAction,
+  fromMs: number,
+  toMs: number
+): boolean {
+  return action.endMs >= fromMs && action.startMs <= toMs
+}
+
 /** Every row by start time, then position. The writer floors each start at the previous action's end and the reader keeps no `sequence`, so a zip's start order is already the order the test issued its rows in. */
 export function orderedActions(data: TracePlayerData): OrderedAction[] {
   return data.trace.commands

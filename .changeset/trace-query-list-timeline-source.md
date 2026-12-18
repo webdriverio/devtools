@@ -1,0 +1,5 @@
+---
+'@wdio/devtools-trace-query': minor
+---
+
+List a run's tests and read a trace by time and by source. `listTraces` lists the tests in a run's output folder, failed first, with outcome, attempts and the zip each lives in, under the same allowed roots as `openTrace`; in a folder without an artifacts manifest, which is what the Python adapter writes, it reads each test and its outcome from the rows of each zip. `traceTimeline` merges a trace's actions, console lines and requests into one time-ordered list, each tagged by kind, for the whole trace, a window in milliseconds from its start, or the time around an action. `traceSource` returns the test source around an action's call site, or around a line of a file the trace captured, with `>` marking the line and a list of the captured files when the one asked for is not among them. Every result, each page included, stays within its `maxChars` (1000 at least), and text read from a zip is masked as in the other queries; a title read from an artifacts manifest is returned as the manifest holds it, and an unreadable zip's reason never quotes the zip.
