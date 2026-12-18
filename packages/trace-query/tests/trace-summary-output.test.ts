@@ -140,10 +140,22 @@ describe('the command that opens a trace', () => {
   })
 
   it('gives no command for a Windows path a shell would expand, only the path to open', () => {
-    for (const name of ['%USERPROFILE%', '$env:x', '`x', 'a!b', 'a^b', 'a&b']) {
+    for (const name of [
+      '%USERPROFILE%',
+      '$env:x',
+      '`x',
+      'a!b',
+      'a^b',
+      'a&b',
+      'a\u201Cb',
+      'a\u201Db'
+    ]) {
       expect(traceLabelText(`run\\${name}.zip`, '\\').open).toBe(
         'npx --package @wdio/devtools-backend show-trace <the trace path above>'
       )
     }
+    expect(traceLabelText('テスト results\\trace.zip', '\\').open).toBe(
+      'npx --package @wdio/devtools-backend show-trace "テスト results/trace.zip"'
+    )
   })
 })

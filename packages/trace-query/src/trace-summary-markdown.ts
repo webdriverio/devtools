@@ -136,20 +136,25 @@ function moreLine(omitted: number): string {
     : ''
 }
 
-/** The sections that fit `maxTotalChars` beside the rest of the output, in order, and how many were left out. */
+/** The sections that fit `room` UTF-8 bytes, in order, and how many were left out. */
 function fittedSections(
   sections: readonly string[],
   room: number
 ): { shown: string; omitted: number } {
   let shown = ''
+  let used = 0
   let at = 0
   for (; at < sections.length; at++) {
+    const size = Buffer.byteLength(sections[at]!)
     const reserve =
-      at + 1 < sections.length ? moreLine(sections.length).length : 0
-    if (shown.length + sections[at]!.length + reserve > room) {
+      at + 1 < sections.length
+        ? Buffer.byteLength(moreLine(sections.length))
+        : 0
+    if (used + size + reserve > room) {
       break
     }
     shown += sections[at]
+    used += size
   }
   return { shown, omitted: sections.length - at }
 }
@@ -160,31 +165,33 @@ function notReadBlock(report: SummaryReport, room: number): string {
     return ''
   }
   let block = '## Not read\n\n'
+  let used = block.length
   let at = 0
   for (const { trace, error } of report.unreadable) {
     const line = `- ${code(trace)}: ${code(clipText(error, MAX_LIST_TEXT_CHARS))}\n`
-    if (block.length + line.length + MORE_LINE_RESERVE > room) {
+    const size = Buffer.byteLength(line)
+    if (used + size + MORE_LINE_RESERVE > room) {
       break
     }
     block += line
+    used += size
     at++
   }
   const omitted = report.unreadable.length - at
   return `${block}${omitted ? `- and ${omitted} more\n` : ''}`
 }
 
-/** The report as Markdown for a CI log, a job summary or a pull request comment: each failed test's section within `maxChars`, and the whole within `maxTotalChars`, counting the failed tests left out. */
+/** The report as Markdown for a CI log, a job summary or a pull request comment: each failed test's section within `maxChars` characters, and the whole within `maxTotalBytes` UTF-8 bytes, counting the failed tests left out. */
 export function summaryMarkdown(
   report: SummaryReport,
   maxChars: number,
-  maxTotalChars: number
+  maxTotalBytes: number
 ): string {
   const head = `# Trace summary\n\n${countsLine(report)}\n\n`
-  const notRead = notReadBlock(report, maxTotalChars / 4)
+  const notRead = notReadBlock(report, maxTotalBytes / 4)
   const { shown, omitted } = fittedSections(
     report.failedTests.map((test) => sectionOf(test, maxChars)),
-    maxTotalChars - head.length - notRead.length
+    maxTotalBytes - Buffer.byteLength(head) - Buffer.byteLength(notRead)
   )
-  const whole = `${head}${shown}${moreLine(omitted)}${notRead}`
-  return whole.length > maxTotalChars ? clipText(whole, maxTotalChars) : whole
+  return `${head}${shown}${moreLine(omitted)}${notRead}`
 }

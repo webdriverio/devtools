@@ -10,7 +10,12 @@ import type {
   SummaryRequest,
   TraceLabel
 } from './trace-summary-types.js'
-import type { ActionWindow, TraceError, TraceHandle } from './types.js'
+import type {
+  ActionWindow,
+  TraceError,
+  TraceHandle,
+  TraceSelection
+} from './types.js'
 
 const RELATIVE_URL = /^[/?#]/
 
@@ -98,31 +103,37 @@ function consoleErrorsOf(
   }
 }
 
-/** Each failed action or step in a trace with the facts that explain it, or, for a test the manifest marks failed whose trace records neither, the test without a failure, each query cut to its share of `maxChars`: half for the failure, a quarter each for requests and console errors. */
-export function failedTestsOf(
+function share(maxChars: number, part: number): number {
+  return Math.max(MIN_QUERY_CHARS, Math.floor(maxChars * part))
+}
+
+/** A test the manifest marks failed whose trace records no failed action or step for it, as for a failed hook, with the whole trace's failed requests and console errors, each cut to a quarter of `maxChars`. */
+export function unrecordedFailureOf(
+  handle: TraceHandle,
+  { title, specFile }: TraceSelection,
+  { trace, open }: TraceLabel,
+  maxChars: number
+): FailedTestSummary {
+  return {
+    title,
+    specFile,
+    trace,
+    open,
+    ...requestsOf(handle, {}, share(maxChars, 1 / 4)),
+    ...consoleErrorsOf(handle, {}, share(maxChars, 1 / 4))
+  }
+}
+
+/** Each failed action or step in a trace with the facts that explain it, each query cut to its share of `maxChars`: half for the failure, a quarter each for requests and console errors. */
+export function recordedFailuresOf(
   handle: TraceHandle,
   label: TraceLabel,
   maxChars: number
 ): FailedTestSummary[] {
-  const share = (part: number) =>
-    Math.max(MIN_QUERY_CHARS, Math.floor(maxChars * part))
   const failures = failuresOf(handle)
   const ownTest = label.test && !label.test.sharedZip ? label.test : undefined
-  if (failures.length === 0 && label.test?.state === 'failed') {
-    const { title, specFile } = label.test
-    return [
-      {
-        title,
-        specFile,
-        trace: label.trace,
-        open: label.open,
-        ...requestsOf(handle, {}, share(1 / 4)),
-        ...consoleErrorsOf(handle, {}, share(1 / 4))
-      }
-    ]
-  }
   return failures.map((error) => {
-    const { failure, test } = failureOf(handle, error, share(1 / 2))
+    const { failure, test } = failureOf(handle, error, share(maxChars, 1 / 2))
     // With several failures in one zip, only the time around each failed action is its own.
     const around =
       failures.length > 1 && failure.kind === 'action' && failure.callId
@@ -138,8 +149,8 @@ export function failedTestsOf(
       open: label.open,
       failure,
       ...(around.action ? { aroundFailure: true as const } : {}),
-      ...requestsOf(handle, around, share(1 / 4)),
-      ...consoleErrorsOf(handle, around, share(1 / 4))
+      ...requestsOf(handle, around, share(maxChars, 1 / 4)),
+      ...consoleErrorsOf(handle, around, share(maxChars, 1 / 4))
     }
   })
 }

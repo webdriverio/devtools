@@ -6,8 +6,11 @@ import {
   DEFAULT_SUMMARY_TOTAL_CHARS,
   MIN_QUERY_CHARS
 } from './constants.js'
-import { openTrace } from './open-trace.js'
-import { failedTestsOf } from './trace-summary-facts.js'
+import { openTrace, redactedTest, traceStateOf } from './open-trace.js'
+import {
+  recordedFailuresOf,
+  unrecordedFailureOf
+} from './trace-summary-facts.js'
 import { tracesToSummarize, zipOf } from './trace-summary-inputs.js'
 import { summaryMarkdown } from './trace-summary-markdown.js'
 import type {
@@ -16,7 +19,7 @@ import type {
   SummaryReport,
   TraceLabel
 } from './trace-summary-types.js'
-import type { OpenedTrace } from './types.js'
+import type { OpenedTrace, TraceHandle } from './types.js'
 
 const SUMMARY_USAGE = `Usage: wdio-trace-summary <trace.zip | output folder>... [--json] [--max-chars N] [--max-total-chars N]
 
@@ -25,7 +28,7 @@ It reads local files only and makes no network request. Typed passwords and cred
 
   --json               Print JSON instead of Markdown.
   --max-chars N        Characters each failed test's section may take (default ${DEFAULT_SUMMARY_CHARS}, at least ${MIN_QUERY_CHARS}).
-  --max-total-chars N  Characters the whole output may take (default ${DEFAULT_SUMMARY_TOTAL_CHARS}, at least ${MIN_QUERY_CHARS}); failed tests past it are counted, not shown.
+  --max-total-chars N  UTF-8 bytes the whole output may take (default ${DEFAULT_SUMMARY_TOTAL_CHARS}, at least ${MIN_QUERY_CHARS}); failed tests past it are counted, not shown.
   -h, --help           Print this help.
 
 It exits 0 even when tests failed or a trace cannot be read, and 2 for a bad option or no path.
@@ -39,13 +42,20 @@ interface SummaryOptions {
   help: boolean
 }
 
+/** A zip read once for every test that shares it, and the titles its sections already cover. */
+interface ReadZip {
+  handle: TraceHandle
+  label: TraceLabel
+  titles: Set<string>
+}
+
 /** What one run carries across the paths it was given. */
 interface SummaryRun {
   cwd: string
   maxChars: number
   report: SummaryReport
   seenPaths: Set<string>
-  seenZips: Set<string>
+  zips: Map<string, ReadZip>
 }
 
 function charsOption(
@@ -90,13 +100,13 @@ function optionsOf(argv: readonly string[]): SummaryOptions {
   }
 }
 
-// Single quotes keep a POSIX shell from expanding anything. Windows has no such quoting both cmd.exe (%, ^, !) and PowerShell ($, `) honour, so a path holding one of those gets no command.
+// Single quotes keep a POSIX shell from expanding anything. Windows has no quoting both cmd.exe and PowerShell honour (PowerShell also reads typographic quotes as quotes), so only letters, digits and plain punctuation get a command there.
 function shellWord(text: string, windows: boolean): string | undefined {
   if (/^[\w@+=:,./-]+$/.test(text)) {
     return text
   }
   if (windows) {
-    return /[%$`!^&|<>()"]/.test(text) ? undefined : `"${text}"`
+    return /^[\p{L}\p{N}_@+=:,./ -]+$/u.test(text) ? `"${text}"` : undefined
   }
   return `'${text.replaceAll("'", "'\\''")}'`
 }
@@ -128,27 +138,57 @@ function labelOf(opened: OpenedTrace, cwd: string): TraceLabel {
   }
 }
 
-async function summarizeInput(
+// The trace shows a runner's full test title without its suite's prefix.
+function coveredIn(titles: Set<string>, title: string): boolean {
+  return [...titles].some(
+    (shown) => shown === title || title.endsWith(` ${shown}`)
+  )
+}
+
+async function readZip(
   run: SummaryRun,
   input: SummaryInput,
   root: string
-): Promise<void> {
-  const zip = await zipOf(input, root)
-  if (run.seenZips.has(zip)) {
-    return
-  }
-  run.seenZips.add(zip)
+): Promise<ReadZip> {
   const opened = await openTrace(
     input.location,
     { allowedRoots: [root] },
     input.target
   )
   const label = labelOf(opened, run.cwd)
-  const failed = failedTestsOf(opened.handle, label, run.maxChars)
-  if (failed.length) {
-    run.report.failedTests.push(...failed)
-  } else {
+  const failed = recordedFailuresOf(opened.handle, label, run.maxChars)
+  run.report.failedTests.push(...failed)
+  if (failed.length === 0 && label.test?.state !== 'failed') {
     run.report.passedTraces.push(label.trace)
+  }
+  return {
+    handle: opened.handle,
+    label,
+    titles: new Set(failed.map(({ title }) => title))
+  }
+}
+
+// A zip several failed tests share is read once, and each test it records no failure for still gets a section.
+async function summarizeInput(
+  run: SummaryRun,
+  input: SummaryInput,
+  root: string
+): Promise<void> {
+  const { zipPath, test } = await zipOf(input, root)
+  const known = run.zips.get(zipPath)
+  if (known && !test) {
+    return
+  }
+  const zip = known ?? (await readZip(run, input, root))
+  run.zips.set(zipPath, zip)
+  const shown = known
+    ? test && redactedTest(test, traceStateOf(zip.handle).redactor)
+    : zip.label.test
+  if (shown?.state === 'failed' && !coveredIn(zip.titles, shown.title)) {
+    zip.titles.add(shown.title)
+    run.report.failedTests.push(
+      unrecordedFailureOf(zip.handle, shown, zip.label, run.maxChars)
+    )
   }
 }
 
@@ -184,7 +224,7 @@ async function summaryReport(
     maxChars,
     report: { failedTests: [], passedTraces: [], unreadable: [] },
     seenPaths: new Set(),
-    seenZips: new Set()
+    zips: new Map()
   }
   for (const given of paths) {
     await summarizePath(run, given).catch((error: unknown) =>
@@ -200,7 +240,7 @@ async function summaryReport(
   return run.report
 }
 
-/** The report as JSON with as many failed tests, in order, as fit `maxTotalChars`, counting the rest in `omittedFailedTests`. */
+/** The report as JSON with as many failed tests, in order, as fit `maxTotalChars` UTF-8 bytes, counting the rest in `omittedFailedTests`. */
 function fittedFailedTests(report: SummaryReport, maxTotalChars: number) {
   const all = report.failedTests
   const text = (shown: number) =>
@@ -218,7 +258,7 @@ function fittedFailedTests(report: SummaryReport, maxTotalChars: number) {
   let [low, high] = [0, all.length]
   while (low < high) {
     const middle = Math.ceil((low + high) / 2)
-    if (text(middle).length <= maxTotalChars) {
+    if (Buffer.byteLength(text(middle)) <= maxTotalChars) {
       low = middle
     } else {
       high = middle - 1
@@ -230,7 +270,7 @@ function fittedFailedTests(report: SummaryReport, maxTotalChars: number) {
 /** `fittedFailedTests`, with `passedTraces` and `unreadable` replaced by their counts when they alone exceed `maxTotalChars`. */
 function fittedJson(report: SummaryReport, maxTotalChars: number): string {
   const text = fittedFailedTests(report, maxTotalChars)
-  if (text.length <= maxTotalChars) {
+  if (Buffer.byteLength(text) <= maxTotalChars) {
     return text
   }
   return fittedFailedTests(

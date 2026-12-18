@@ -1,7 +1,12 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { URL_SCHEME } from './constants.js'
-import { readManifests, traceInFolder, zipsUnder } from './output-folder.js'
+import {
+  readManifests,
+  traceInFolder,
+  zipsUnder,
+  type FolderTrace
+} from './output-folder.js'
 import type { SummaryInput } from './trace-summary-types.js'
 
 export interface FoundTraces {
@@ -70,16 +75,16 @@ export async function tracesToSummarize(
   }
 }
 
-/** The real path of the zip an input opens, found without opening it, so a zip several tests share is read once. */
+/** The real path of the zip an input opens, and the manifest's test it opens it for, found without opening it, so a zip several tests share is read once. */
 export async function zipOf(
   input: SummaryInput,
   root: string
-): Promise<string> {
+): Promise<FolderTrace> {
   if (!input.target) {
-    return fs.realpath(input.location)
+    return { zipPath: await fs.realpath(input.location) }
   }
   try {
-    return (await traceInFolder(input.location, input.target, [root])).zipPath
+    return await traceInFolder(input.location, input.target, [root])
   } catch (error) {
     const { message } = error as Error
     const named =

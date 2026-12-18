@@ -39,6 +39,14 @@ type ReadOptions = Pick<OpenTraceOptions, 'maxInflatedBytes' | 'redact'>
 // The payload's shape follows shared, so it stays behind the handle rather than on the published API.
 const states = new WeakMap<TraceHandle, TraceState>()
 
+/** A manifest's test as a trace shows it: the run wrote its title, so it is redacted like the trace. */
+export function redactedTest(
+  test: TraceSelection,
+  redactor: TraceRedactor | undefined
+): TraceSelection {
+  return redactor ? { ...test, title: redactor.text(test.title) } : test
+}
+
 async function handleFor(
   source: ZipSource,
   options: ReadOptions,
@@ -52,9 +60,7 @@ async function handleFor(
   const handle = Object.freeze({}) as TraceHandle
   const redactor =
     options.redact === false ? undefined : traceRedactor(data.trace)
-  // The manifest the title came from was written by the run, so it is redacted like the trace.
-  const shownTest =
-    test && redactor ? { ...test, title: redactor.text(test.title) } : test
+  const shownTest = test && redactedTest(test, redactor)
   states.set(handle, {
     data,
     archive,

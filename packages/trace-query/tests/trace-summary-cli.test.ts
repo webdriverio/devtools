@@ -29,6 +29,8 @@ const SESSION_SELENIUM = 'selenium-mocha-2026-11-10-ee505b9c.zip'
 const FAILED_NIGHTWATCH = 'nightwatch-bdd-2026-11-10-ee505b9c.zip'
 const PASSED_PYTHON = 'python-pytest-2026-11-10-ee505b9c.zip'
 const SHOW_TRACE = 'npx --package @wdio/devtools-backend show-trace'
+const LONE_SURROGATE =
+  /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/
 
 const opened = vi.hoisted(() => [] as string[])
 vi.mock('../src/open-trace.js', async (importOriginal) => {
@@ -194,8 +196,15 @@ describe('wdio-trace-summary on an output folder with artifacts manifests', () =
       tests: [
         test('u-pass', 'passed'),
         test('u-fail', 'failed', 'specs/fail.ts'),
-        test('u-s1', 'failed'),
-        test('u-s2', 'failed'),
+        {
+          ...test('u-s1', 'failed'),
+          title: 'fails on a wrong heading (retain-on-failure target)'
+        },
+        {
+          ...test('u-s2', 'failed'),
+          title:
+            'times out waiting for an element the page never renders (failed wait target)'
+        },
         test('u-dropped', 'failed')
       ],
       artifacts: [
@@ -277,6 +286,65 @@ describe('wdio-trace-summary on a test the manifest marks failed whose trace rec
       expect.objectContaining({ title: 'fails in its afterEach hook' })
     ])
     expect(report.failedTests[0]!.failure).toBeUndefined()
+    expect(report.passedTraces).toEqual([])
+  })
+})
+
+describe('wdio-trace-summary on failed tests sharing a zip', () => {
+  const dir = path.join(base, 'shared-zip')
+  const RECORDED = [
+    'fails on a wrong heading (retain-on-failure target)',
+    'times out waiting for an element the page never renders (failed wait target)'
+  ]
+  const failed = (uid: string, title: string) => ({
+    uid,
+    title,
+    specFile: 'specs/a.ts',
+    state: 'failed',
+    attempt: 0
+  })
+  const shared = (zipPath: string, testUids: string[]) => ({
+    kind: 'trace',
+    path: zipPath,
+    scope: 'session',
+    testUids,
+    retained: true
+  })
+  put(path.join(dir, 'session.zip'), fixtureBytes(SESSION_SELENIUM))
+  put(path.join(dir, 'hooks.zip'), fixtureBytes(PASSED_WDIO))
+  put(
+    path.join(dir, 'devtools-artifacts-s1.json'),
+    JSON.stringify({
+      manifestVersion: ARTIFACTS_MANIFEST_VERSION,
+      sessionId: 's1',
+      tests: [
+        // A runner that reports a full title, whose suite prefix the trace leaves off.
+        failed('u-r1', `a suite ${RECORDED[0]!}`),
+        failed('u-r2', RECORDED[1]!),
+        failed('u-beside', 'fails in a hook beside recorded failures'),
+        failed('u-h1', 'fails in its before hook'),
+        failed('u-h2', 'fails in its after hook')
+      ],
+      artifacts: [
+        shared('session.zip', ['u-r1', 'u-r2', 'u-beside']),
+        shared('hooks.zip', ['u-h1', 'u-h2'])
+      ]
+    })
+  )
+
+  it('gives every failed test a section, opening each zip once', async () => {
+    const { out } = await run([dir], base)
+    expect(sections(out).map((section) => section.split('\n')[0])).toEqual([
+      ...RECORDED.map((title) => `## \`${title}\``),
+      '## `fails in a hook beside recorded failures`',
+      '## `fails in its before hook`',
+      '## `fails in its after hook`'
+    ])
+    expect(opened).toHaveLength(2)
+    const report = await json([dir], base)
+    expect(
+      report.failedTests.map((test) => test.failure === undefined)
+    ).toEqual([false, false, true, true, true])
     expect(report.passedTraces).toEqual([])
   })
 })
@@ -547,6 +615,20 @@ describe('wdio-trace-summary total size', () => {
     )
   })
 
+  const wide = writtenRun('wide.zip', {
+    startTime: START,
+    commands: Array.from({ length: 40 }, (_, at) =>
+      row(100 * (at + 1), {
+        command: 'click',
+        title: `Element.click("#ボタン-${at}")`,
+        error: {
+          name: 'Error',
+          message: `クリック ${at} 失敗 ${'😀失'.repeat(100)}`
+        }
+      })
+    )
+  })
+
   it('stops at --max-total-chars, saying how many failed tests it left out', async () => {
     const zipPath = await many
     const { out } = await run([zipPath, '--max-total-chars', '5000'], base)
@@ -557,6 +639,22 @@ describe('wdio-trace-summary total size', () => {
     const report = await json([zipPath, '--max-total-chars', '5000'], base)
     expect(JSON.stringify(report, null, 2).length).toBeLessThanOrEqual(5_000)
     expect(report.failedTests.length + report.omittedFailedTests!).toBe(40)
+  })
+
+  it('counts --max-total-chars in UTF-8 bytes, as GitHub limits a job summary', async () => {
+    const zipPath = await wide
+    const { out } = await run([zipPath, '--max-total-chars', '5000'], base)
+    expect(Buffer.byteLength(out)).toBeLessThanOrEqual(5_000)
+    expect(sections(out).length).toBeGreaterThan(0)
+    expect(out).not.toMatch(LONE_SURROGATE)
+    const { out: text } = await run(
+      [zipPath, '--json', '--max-total-chars', '5000'],
+      base
+    )
+    expect(Buffer.byteLength(text)).toBeLessThanOrEqual(5_000)
+    expect(
+      (JSON.parse(text) as SummaryReport).failedTests.length
+    ).toBeGreaterThan(0)
   })
 
   it('shows every failed test within the default total', async () => {

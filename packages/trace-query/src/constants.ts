@@ -10,7 +10,7 @@ export const URL_SCHEME = /^[a-z][a-z\d+.-]*:\/\//i
 /** Characters each failed test's section of `wdio-trace-summary` takes unless `--max-chars` says otherwise. */
 export const DEFAULT_SUMMARY_CHARS = 4_000
 
-/** Characters the whole `wdio-trace-summary` output takes unless `--max-total-chars` says otherwise: under GitHub's 1 MiB limit for a job summary. */
+/** UTF-8 bytes the whole `wdio-trace-summary` output takes unless `--max-total-chars` says otherwise: under GitHub's 1 MiB limit for a job summary. */
 export const DEFAULT_SUMMARY_TOTAL_CHARS = 900_000
 
 const MIB = 1024 * 1024

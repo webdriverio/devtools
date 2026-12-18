@@ -112,7 +112,7 @@ For each failed action, and each step that failed on its own, it prints:
 - the error lines the page logged to its console;
 - the zip's path and the `npx --package @wdio/devtools-backend show-trace` command that opens it in the player; a path over 300 characters is cut, the command with it.
 
-A test the manifest marks failed whose zip records no failed command or step, such as one that failed in a hook, still gets a section with its title, its spec, the zip's failed requests and console errors, and a line saying no failed command or step was recorded; in JSON it has no `failure`.
+A test the manifest marks failed whose zip records no failed command or step for it, such as one that failed in a hook, still gets a section, also when it shares its zip with other failed tests, with its title, its spec, the zip's failed requests and console errors, and a line saying no failed command or step was recorded; in JSON it has no `failure`.
 
 When a zip holds several failures, the requests and console errors listed for each are those within 2 seconds of its failed action; otherwise they are the whole zip's.
 
@@ -120,7 +120,7 @@ When a zip holds several failures, the requests and console errors listed for ea
 |---|---|
 | `--json` | Print JSON (`failedTests`, `omittedFailedTests`, `passedTraces`, `notFailedTests`, `unreadable`) instead of Markdown. When `passedTraces` and `unreadable` alone would exceed `--max-total-chars`, they are emptied and counted in `omittedPassedTraces` and `omittedUnreadable`. |
 | `--max-chars N` | Characters each failed test's Markdown section may take: 4000 unless given, at least 1000. Half goes to the failure and a quarter each to the requests and the console errors, the budgets the queries are cut to in JSON too; a part that still does not fit is left out, saying so. |
-| `--max-total-chars N` | Characters the whole output may take: 900000 unless given, at least 1000. Failed tests are shown in order while they fit, and the rest are counted (`…and N more failed tests not shown` in Markdown, `omittedFailedTests` in JSON). |
+| `--max-total-chars N` | UTF-8 bytes the whole output may take, as GitHub counts a job summary: 900000 unless given, at least 1000. Failed tests are shown in order while they fit, and the rest are counted (`…and N more failed tests not shown` in Markdown, `omittedFailedTests` in JSON). |
 | `-h`, `--help` | Print the usage. |
 
 Every text is masked as the queries mask it (see Data handling): typed passwords and the `Authorization`, `Proxy-Authorization`, `Cookie` and `Set-Cookie` headers read as `••••`. Every recorded text sits in a code span or block, each fenced longer than any run of backticks inside it, so it cannot format the Markdown, link out of it, mention anyone or reference an issue. An error about a test whose zip the run did not keep names the test by its uid, since without its trace its title cannot be masked. The command exits 0 even when tests failed; a path or zip it cannot read is listed under **Not read**, and the rest are still summarized. A bad option, or no path, prints the error and the usage to stderr and exits 2, so it never lands in a job summary; a crash exits 1.
@@ -133,7 +133,7 @@ A GitHub Actions step that adds the summary to the job's page when the tests fai
   run: npx --package @wdio/devtools-trace-query wdio-trace-summary test-results/ >> "$GITHUB_STEP_SUMMARY"
 ```
 
-GitHub refuses a job summary over 1 MiB per step, which the default `--max-total-chars` stays under, and a pull request comment over 65,536 characters: for a comment, pass `--max-total-chars 65000`.
+GitHub refuses a job summary over 1 MiB per step, which the default `--max-total-chars` stays under, and a pull request comment over 65,536 characters: for a comment, pass `--max-total-chars 65000`, since a text never has more characters than UTF-8 bytes.
 
 Each failed test reads like this:
 
