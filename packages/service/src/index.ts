@@ -535,8 +535,8 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     browser: WebdriverIO.Browser,
     capturer: SessionCapturer
   ) {
-    const urls = this.#propagateTo()
-    if (!urls?.length) {
+    const origins = this.#propagateTo()
+    if (!origins?.length) {
       return
     }
     if (capturer.networkReplay) {
@@ -547,7 +547,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     }
     await propagateTraceContext(
       wdioPropagationTransport(browser),
-      urls,
+      origins,
       () => this.#attemptContext(),
       (level, message) => log[level](message)
     )
