@@ -6,6 +6,7 @@ import { traceActionDetail } from '../src/action-detail.js'
 import { traceActions } from '../src/action-list.js'
 import { traceBlankScreens } from '../src/blank-screens.js'
 import { orderedActions } from '../src/actions.js'
+import { traceCompare } from '../src/compare.js'
 import { traceConsole } from '../src/console.js'
 import { traceErrors } from '../src/errors.js'
 import { traceNetwork } from '../src/network.js'
@@ -157,6 +158,7 @@ async function everyResult(handle: TraceHandle): Promise<unknown[]> {
   const requestIds = network.flatMap((page) => page.items.map((row) => row.id))
   return [
     traceSummary(handle, ROOMY),
+    traceCompare(handle, handle, ROOMY),
     ...allPages((cursor) => traceErrors(handle, { ...ROOMY, cursor })),
     ...allPages((cursor) => traceActions(handle, { ...ROOMY, cursor })),
     ...callIds.map((callId) => traceActionDetail(handle, callId, ROOMY)),
