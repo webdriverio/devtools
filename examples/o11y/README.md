@@ -44,7 +44,7 @@ services: [['devtools', {
    docker compose up -d
    ```
    `s3-init` creates the bucket `traces`, applies the read policy and CORS rule described under [One-click replay](#one-click-replay), and exits.
-2. Run your tests with the configuration above. The snippet sets `DEVTOOLS_RUN_ID` to `local-<timestamp>` when it is unset, and the launcher reuses an existing value, so the replay URL folder and `devtools.run.id` agree. Set it yourself (for example to the CI run id) to upload to a stable folder. The service pushes the telemetry when the run ends, before you upload; the replay link needs the zips in place by the time someone opens it.
+2. Run your tests with the configuration above. The snippet sets `DEVTOOLS_RUN_ID` to `local-<timestamp>` when it is unset, and the launcher reuses an existing value, so the replay URL folder and `devtools.run.id` agree. Set it yourself (for example to the CI run id) to upload to a stable folder. The service pushes the telemetry when the run ends. The push reads the zips from disk, so it does not wait for the upload; only the replay link needs them in the bucket.
 3. Upload the output directory to the bucket (see the recipes below). Skip this when you only want the telemetry; the replay link and `--trace-zips` need the zips.
 4. Open Grafana at http://127.0.0.1:3001. The "WebdriverIO DevTools - Test Results" dashboard is provisioned automatically from `grafana/`. Grafana is on host port 3001 because the devtools live backend takes port 3000 by default.
 
@@ -98,27 +98,31 @@ gcloud storage cp --recursive ./test-results/ gs://<bucket>/<run-id>/
 **From `wdio.conf.ts`** (AWS SDK v3, `npm i -D @aws-sdk/client-s3`). Add `onComplete: uploadRunArtifacts` to `config`. The keys are `<run-id>/<folder>/trace.zip` and `<run-id>/devtools-artifacts-<id>.json`, the paths `otel.artifactBaseUrl` resolves to. This is the local RustFS stack; for AWS drop `endpoint` and `forcePathStyle`, and set `AWS_REGION`.
 
 ```ts
-import { readdir, readFile } from 'node:fs/promises'
+import { readdir, readFile, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3'
 
 const BUCKET = 'traces'
+const MANIFEST_FILE = /^devtools-artifacts-.+\.json$/
 const s3 = new S3Client({ region: 'us-east-1', endpoint: 'http://127.0.0.1:9000', forcePathStyle: true })
 
 export async function uploadRunArtifacts(_exitCode: number, config: WebdriverIO.Config) {
+  const runId = process.env.DEVTOOLS_RUN_ID
+  if (!runId) throw new Error('DEVTOOLS_RUN_ID is unset: the upload needs it for the bucket folder')
   const dir = path.join(config.outputDir || config.rootDir, 'test-results')
-  const files: string[] = []
-  for (const entry of await readdir(dir, { withFileTypes: true })) {
-    if (entry.isFile() && /^devtools-artifacts-.+\.json$/.test(entry.name)) {
-      files.push(entry.name)
-    } else if (entry.isDirectory()) {
-      const zips = (await readdir(path.join(dir, entry.name))).filter((name) => name.endsWith('.zip'))
-      files.push(...zips.map((zip) => `${entry.name}/${zip}`))
-    }
-  }
+  const runStartMs = Date.now() - process.uptime() * 1000
+  const names = await readdir(dir, { recursive: true }).catch((err: NodeJS.ErrnoException) => {
+    if (err.code === 'ENOENT') return []
+    throw err
+  })
+  const files = names
+    .map((name) => name.split(path.sep).join('/'))
+    .filter((rel) => rel.endsWith('.zip') || (!rel.includes('/') && MANIFEST_FILE.test(rel)))
   for (const rel of files) {
-    const Body = await readFile(path.join(dir, rel))
-    await s3.send(new PutObjectCommand({ Bucket: BUCKET, Key: `${process.env.DEVTOOLS_RUN_ID}/${rel}`, Body }))
+    const file = path.join(dir, rel)
+    if ((await stat(file)).mtimeMs < runStartMs) continue
+    const Body = await readFile(file)
+    await s3.send(new PutObjectCommand({ Bucket: BUCKET, Key: `${runId}/${rel}`, Body }))
   }
 }
 ```
