@@ -54,7 +54,6 @@ export async function pushManifests({
       warn(
         `${unreadable.length} requested trace zip(s) could not be read, so their actions are missing:\n${unreadable.map((zip) => `  - ${zip}`).join('\n')}`
       )
-      return { summary, unreadable }
     }
     return { summary, unreadable }
   } finally {
