@@ -7,6 +7,7 @@ import { traceActions } from '../src/action-list.js'
 import { traceConsole } from '../src/console.js'
 import { traceErrors } from '../src/errors.js'
 import { traceNetwork } from '../src/network.js'
+import { MAX_RECORDED_CREDENTIALS } from '../src/constants.js'
 import { recordedCredentials } from '../src/recorded-credentials.js'
 import { traceTranscript } from '../src/transcript.js'
 import type { TraceHandle } from '../src/types.js'
@@ -38,6 +39,12 @@ function openTrace(redact?: boolean): Promise<TraceHandle> {
           args: [`https://site.test/home?sid=${SESSION_ID}`],
           startTime: START + 300,
           timestamp: START + 350
+        },
+        {
+          command: 'assert.equal',
+          args: [`session cookie value is: ${SESSION_ID}`, 'cookie'],
+          startTime: START + 360,
+          timestamp: START + 380
         }
       ],
       consoleLogs: [
@@ -96,6 +103,12 @@ describe('credentials a trace recorded in request headers', () => {
     expect(text).not.toContain(TOKEN.slice(0, 30))
   })
 
+  it('are masked where an assertion title cut a value that held one after other text', async () => {
+    const text = everyText(await openTrace())
+    expect(text).toContain('session cookie value is: ••••…')
+    expect(text).not.toContain(SESSION_ID.slice(0, 8))
+  })
+
   it('leave the rest of a text that held one as it was', async () => {
     const text = everyText(await openTrace())
     expect(text).toContain('assert.equal(')
@@ -107,6 +120,53 @@ describe('credentials a trace recorded in request headers', () => {
     expect(text).toContain(TOKEN)
     expect(text).toContain(SESSION_ID)
   })
+})
+
+describe('a trace whose responses rotate a cookie', () => {
+  const rotating = (index: number) =>
+    `rotating-${index}-`.padEnd(112, 'session')
+  const last = rotating(MAX_RECORDED_CREDENTIALS - 1)
+
+  it(`opens and answers queries quickly with ${MAX_RECORDED_CREDENTIALS} different values`, async () => {
+    const started = performance.now()
+    const handle = await openWritten({
+      commands: [
+        {
+          command: 'url',
+          args: ['https://site.test/home'],
+          startTime: START + 1,
+          timestamp: START + 2
+        }
+      ],
+      consoleLogs: Array.from({ length: 200 }, (_, index) => ({
+        type: 'log' as const,
+        args: [`console line ${index} `.repeat(40), `cookie ${last}`],
+        timestamp: START + 3,
+        source: 'browser' as const
+      })),
+      networkRequests: Array.from(
+        { length: MAX_RECORDED_CREDENTIALS },
+        (_, index) => ({
+          id: `asset-${index}`,
+          url: `https://site.test/asset-${index}.js`,
+          method: 'GET',
+          type: 'script',
+          startTime: START + 3,
+          timestamp: START + 3,
+          endTime: START + 4,
+          status: 200,
+          responseHeaders: {
+            'set-cookie': `balancer=${rotating(index)}`
+          }
+        })
+      ),
+      startTime: START
+    })
+    const text = everyText(handle)
+    expect(text).toContain('console line 0 ')
+    expect(text).not.toContain(last)
+    expect(performance.now() - started).toBeLessThan(10_000)
+  }, 60_000)
 })
 
 describe('recordedCredentials', () => {

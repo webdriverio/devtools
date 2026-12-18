@@ -57,7 +57,7 @@ export function occupiesDriver(command: string): boolean {
   return !HOST_ONLY_COMMANDS.has(command) && !isWaitCommand(command)
 }
 
-const ASSERT_TITLE_VALUE_MAX = 40
+export const ASSERT_TITLE_VALUE_MAX = 40
 
 /** A value as an assertion's title shows it: JSON, cut to 40 characters ending in `…`. */
 export function assertTitleValue(value: unknown): string {

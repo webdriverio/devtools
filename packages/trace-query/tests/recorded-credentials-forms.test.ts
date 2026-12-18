@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import type { NetworkRequest } from '@wdio/devtools-shared'
+import {
+  MAX_RECORDED_CREDENTIAL_CHARS,
+  MAX_RECORDED_CREDENTIALS
+} from '../src/constants.js'
 import { recordedCredentials } from '../src/recorded-credentials.js'
 
 function request(headers: Record<string, string>): NetworkRequest {
@@ -53,5 +57,40 @@ describe('recordedCredentials', () => {
         'Secret-Pass-9'
       ])
     )
+  })
+
+  it('takes a Basic password that is not ASCII as the text it encodes, not only its bytes', () => {
+    const encoded = Buffer.from('admin:pässwort-geheim').toString('base64')
+    expect(
+      recordedCredentials([request({ Authorization: `Basic ${encoded}` })])
+    ).toEqual(
+      expect.arrayContaining(['admin:pässwort-geheim', 'pässwort-geheim'])
+    )
+  })
+
+  it(`refuses a trace with more than ${MAX_RECORDED_CREDENTIALS} different credentials rather than mask only some`, () => {
+    const cookies = (count: number) =>
+      Array.from({ length: count }, (_, index) =>
+        request({ Cookie: `session=rotating-${index}` })
+      )
+    expect(recordedCredentials(cookies(MAX_RECORDED_CREDENTIALS))).toHaveLength(
+      MAX_RECORDED_CREDENTIALS
+    )
+    expect(() =>
+      recordedCredentials(cookies(MAX_RECORDED_CREDENTIALS + 1))
+    ).toThrow(/redact: false/)
+  })
+
+  it(`refuses a trace whose credentials hold more than ${MAX_RECORDED_CREDENTIAL_CHARS} characters in all`, () => {
+    const long = (word: string) =>
+      request({
+        Cookie: `session=${word}-`.padEnd(
+          MAX_RECORDED_CREDENTIAL_CHARS / 2 + 8,
+          word
+        )
+      })
+    expect(() =>
+      recordedCredentials([long('first'), long('second'), long('third')])
+    ).toThrow(/redact: false/)
   })
 })
