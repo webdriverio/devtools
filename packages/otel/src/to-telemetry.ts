@@ -41,6 +41,7 @@ import { supersededFinals } from './superseded-finals.js'
 
 type ManifestParent = NonNullable<ParsedManifest['parent']>
 
+/** `manifest` is opaque: take it from `loadManifests`, which validates it. */
 export interface ManifestInput {
   file: string
   manifest: ParsedManifest

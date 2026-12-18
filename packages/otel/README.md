@@ -57,7 +57,7 @@ interface PushResult {
 }
 ```
 
-`ManifestInput` is `{ file, manifest, mtimeMs }`, as `loadManifests` returns it. `loadManifests` reports unreadable or invalid files in `problems` instead of throwing. `pushManifests` takes the options the CLI flags map to, reads the CI metadata, the service name and resource attributes, and the OpenTelemetry exporter settings from `process.env`, as the CLI does, so the push goes where that env says. It sends each warning to `warn`, and returns the `unreadable` paths of `--trace-zips` zips that could not be read; the CLI exits 1 when there are any.
+`ManifestInput` is `{ file, manifest, mtimeMs }`, as `loadManifests` returns it; `manifest` is opaque, so take it from `loadManifests` rather than building it. `loadManifests` reports unreadable or invalid files in `problems` instead of throwing. `pushManifests` takes the options the CLI flags map to, reads the CI metadata, the service name and resource attributes, and the OpenTelemetry exporter settings from `process.env`, as the CLI does, so the push goes where that env says. It sends each warning to `warn`, and returns the `unreadable` paths of `--trace-zips` zips that could not be read; the CLI exits 1 when there are any.
 
 ```ts
 const { loaded, problems } = loadManifests(['test-results/devtools-artifacts-run.json'])
