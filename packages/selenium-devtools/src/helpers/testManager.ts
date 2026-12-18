@@ -99,12 +99,12 @@ export class TestManager {
     return this.#ensureSessionTest()
   }
 
-  /** Ends the synthetic session test once the user marks a test or scenario: the dashboard already has it, so it stays, finished. */
-  endSessionTest(): void {
+  /** Ends the synthetic session test, which the dashboard already has, so it stays, finished; `takeOver` stops a new one. */
+  endSessionTest(takeOver = true): void {
     if (this.#userTookOver) {
       return
     }
-    this.#userTookOver = true
+    this.#userTookOver = takeOver
     if (this.#currentTest && this.#mode === 'session') {
       log.info('Ending synthetic session test (user has taken over)')
       this.endCurrent('passed')

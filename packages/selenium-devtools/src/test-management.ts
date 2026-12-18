@@ -182,7 +182,8 @@ export function startScenario(
     meta.featureCallSource,
     meta.file
   )
-  ctx.testManager?.endSessionTest()
+  // Not a take-over: a new session test in the scenario holds its Before-hook commands until the first step.
+  ctx.testManager?.endSessionTest(false)
   enterSuite(
     ctx.suiteManager,
     meta.file,

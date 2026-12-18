@@ -234,6 +234,20 @@ describe('root suites', () => {
     )
   })
 
+  it("keeps a test for the first scenario's Before-hook commands until its first step starts", () => {
+    const ctx = makeCtx()
+    startScenario(ctx, 'adds an item', {
+      file: '/repo/features/cart.feature',
+      featureName: 'Cart'
+    })
+    const hookTest = ctx.testManager!.getOrEnsureTest()
+    startTest(ctx, 'Given a cart', { file: '/repo/features/steps.js' })
+
+    expect(hookTest).not.toBeNull()
+    expect(roots(ctx)[0].suites[0].tests).toContain(hookTest)
+    expect(hookTest!.state).toBe('passed')
+  })
+
   it('ends the session test when the first Cucumber scenario starts, not at its first step', () => {
     const ctx = makeCtx()
     ensureRunnerlessTracking(ctx, 'node')
