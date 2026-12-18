@@ -1086,7 +1086,7 @@ describe('DevtoolsService - Screencast Integration', () => {
 })
 
 describe('DevtoolsService - trace propagation', () => {
-  const propagateTo = ['http://test.com/app']
+  const propagateTo = ['http://test.com']
   const browser = {
     isBidi: true,
     sessionId: 'session-propagation',

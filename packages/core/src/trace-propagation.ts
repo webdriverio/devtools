@@ -25,6 +25,36 @@ export type PropagationTransport = Pick<
 const TRACEPARENT = 'traceparent'
 const SAMPLED_TRACE_FLAGS = 0x01
 
+/** A BiDi pattern for each origin: its scheme, host and explicit port. The pattern omits the path, so it matches any path. */
+export function originPatterns(
+  origins: readonly string[]
+): InterceptUrlPattern[] {
+  return origins.map((origin) => {
+    const url = parseOrigin(origin)
+    return {
+      type: 'pattern',
+      protocol: url.protocol.slice(0, -1),
+      hostname: url.hostname,
+      ...(url.port ? { port: url.port } : {})
+    }
+  })
+}
+
+function parseOrigin(origin: string): URL {
+  let url: URL
+  try {
+    url = new URL(origin)
+  } catch {
+    throw new Error(`otel.propagateTo entry "${origin}" is not a URL`)
+  }
+  if (url.pathname !== '/' || url.search || url.hash) {
+    throw new Error(
+      `otel.propagateTo entry "${origin}" must be an origin (scheme://host[:port]) with no path, query or hash`
+    )
+  }
+  return url
+}
+
 /** The context an attempt's requests carry: the CI parent's sampling decision when the run has one, else sampled. */
 export function attemptTraceContext(ids: AttemptIds): TestTraceContext {
   return {
@@ -56,19 +86,16 @@ function traceparentHeaders(
   ]
 }
 
-/** Holds the requests whose URL matches `urls` and continues each with the running attempt's `traceparent`. */
+/** Holds the requests to `origins` and continues each with the running attempt's `traceparent`. */
 export async function propagateTraceContext(
   transport: PropagationTransport,
-  urls: readonly string[],
+  origins: readonly string[],
   currentContext: () => TestTraceContext | undefined,
   log: CaptureCallLog
 ): Promise<void> {
   const intercept = transport.addIntercept({
     phases: ['beforeRequestSent'],
-    urlPatterns: urls.map((pattern): InterceptUrlPattern => ({
-      type: 'string',
-      pattern
-    }))
+    urlPatterns: originPatterns(origins)
   })
 
   const answer = async (request: BlockedRequest): Promise<void> => {
