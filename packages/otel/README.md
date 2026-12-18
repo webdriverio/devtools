@@ -88,6 +88,10 @@ The collector is set with the standard OpenTelemetry variables. The CLI reads th
 - `OTEL_SERVICE_NAME`: service name (default `devtools-tests`)
 - `OTEL_RESOURCE_ATTRIBUTES`: resource attributes such as branch, commit and CI run id. Put low-cardinality run identity here.
 
+`OTEL_RESOURCE_ATTRIBUTES` is a comma-separated list of `key=value` pairs. Each value is URL-decoded, so a value containing a comma is written with `%2C` (and a literal `%` as `%25`). Prefer the names from the [OpenTelemetry semantic conventions](https://opentelemetry.io/docs/specs/semconv/resource/) (`service.*`, `deployment.environment.name`, `vcs.*`, `cicd.*`) over invented ones, so backends and dashboards recognise them. The attributes this package sets itself are listed below.
+
+With the WebdriverIO service, the push runs in the `wdio` launcher process at the end of the run, so set these variables on the process that runs `wdio`, not in a worker.
+
 ## CI metadata
 
 Under GitHub Actions (`GITHUB_ACTIONS=true`) or GitLab CI (`GITLAB_CI=true`) the CLI adds these resource attributes to every span, from the variables shown. An empty variable counts as unset, and the first listed variable that is set wins.
