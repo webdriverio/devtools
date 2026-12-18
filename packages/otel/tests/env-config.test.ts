@@ -30,6 +30,17 @@ describe('otlpTraceExporterOptions', () => {
     })
   })
 
+  it('falls back to the generic timeout and compression when the traces ones are invalid', () => {
+    expect(
+      otlpTraceExporterOptions({
+        OTEL_EXPORTER_OTLP_TIMEOUT: '5000',
+        OTEL_EXPORTER_OTLP_TRACES_TIMEOUT: '0',
+        OTEL_EXPORTER_OTLP_COMPRESSION: 'gzip',
+        OTEL_EXPORTER_OTLP_TRACES_COMPRESSION: 'zstd'
+      })
+    ).toMatchObject({ timeoutMillis: 5000, compression: 'gzip' })
+  })
+
   it('appends the traces path to the endpoint, keeping its path', () => {
     expect(
       otlpTraceExporterOptions({

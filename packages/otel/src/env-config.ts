@@ -31,11 +31,15 @@ export interface OtlpTraceExporterOptions {
   tls: { ca?: string; cert?: string; key?: string }
 }
 
-function tracesSetting(env: Env, name: string): string | undefined {
+function tracesSetting<T>(
+  env: Env,
+  name: string,
+  parse: (raw: string | undefined) => T | undefined = (raw) =>
+    (raw || undefined) as T | undefined
+): T | undefined {
   return (
-    env[`OTEL_EXPORTER_OTLP_TRACES_${name}`] ||
-    env[`OTEL_EXPORTER_OTLP_${name}`] ||
-    undefined
+    parse(env[`OTEL_EXPORTER_OTLP_TRACES_${name}`]) ??
+    parse(env[`OTEL_EXPORTER_OTLP_${name}`])
   )
 }
 
@@ -59,12 +63,12 @@ export function otlpTraceExporterOptions(env: Env): OtlpTraceExporterOptions {
       ...parseKeyPairs(env.OTEL_EXPORTER_OTLP_HEADERS),
       ...parseKeyPairs(env.OTEL_EXPORTER_OTLP_TRACES_HEADERS)
     },
-    timeoutMillis: positiveNumber(tracesSetting(env, 'TIMEOUT')),
-    compression: compressionOf(tracesSetting(env, 'COMPRESSION')),
+    timeoutMillis: tracesSetting(env, 'TIMEOUT', positiveNumber),
+    compression: tracesSetting(env, 'COMPRESSION', compressionOf),
     tls: {
-      ca: tracesSetting(env, 'CERTIFICATE'),
-      cert: tracesSetting(env, 'CLIENT_CERTIFICATE'),
-      key: tracesSetting(env, 'CLIENT_KEY')
+      ca: tracesSetting<string>(env, 'CERTIFICATE'),
+      cert: tracesSetting<string>(env, 'CLIENT_CERTIFICATE'),
+      key: tracesSetting<string>(env, 'CLIENT_KEY')
     }
   }
 }
