@@ -301,11 +301,14 @@ services: [['devtools', options]]
 
 ### Attempt traceparent
 
-`browser.getTraceparent()` resolves to the running test attempt's `traceparent`, the header `otel.propagateTo` injects, or `undefined` outside a test. It needs neither `propagateTo` nor BiDi, so a spec can give an in-page OTel SDK the attempt's context for requests the service does not intercept:
+`browser.getTraceparent()` resolves to the running test attempt's `traceparent`, the header `otel.propagateTo` injects. It resolves `undefined` outside a test and in live mode. The command exists once the service's `before()` hook has run, so call it from spec hooks or tests. It needs neither `propagateTo` nor BiDi, so a spec can give an in-page OTel SDK the attempt's context for requests the service does not intercept:
 
 ```ts
 await browser.execute(
-  (traceparent) => { window.__traceCarrier = { traceparent } },
+  (tp?: string) => {
+    const win = window as unknown as { __traceCarrier?: { traceparent?: string } }
+    win.__traceCarrier = { traceparent: tp }
+  },
   await browser.getTraceparent()
 )
 ```

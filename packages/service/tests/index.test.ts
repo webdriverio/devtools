@@ -1289,9 +1289,15 @@ describe('DevtoolsService - trace propagation', () => {
     })
 
     it('works without propagateTo or BiDi, and in live mode', async () => {
-      const service = new DevToolsHookService({ mode: 'live' })
-      await service.before({} as any, [], { ...browser, isBidi: false })
-      service.beforeTest(test as any, undefined)
+      const live = new DevToolsHookService({ mode: 'live' })
+      await live.before({} as any, [], { ...browser, isBidi: false })
+      live.beforeTest(test as any, undefined)
+      expect(await traceparent()).toBeUndefined()
+
+      browser.addCommand.mockClear()
+      const trace = new DevToolsHookService({ mode: 'trace' })
+      await trace.before({} as any, [], { ...browser, isBidi: false })
+      trace.beforeTest(test as any, undefined)
       expect(await traceparent()).toMatch(TRACEPARENT)
     })
   })

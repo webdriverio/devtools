@@ -425,6 +425,10 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     browser.addCommand(
       'getTraceparent',
       async (): Promise<string | undefined> => {
+        // Live mode ignores `otel`, so an id given out here would reach no manifest.
+        if (startsBackend(this.#options.mode)) {
+          return undefined
+        }
         const context = this.#attemptContext()
         return context
           ? formatTraceparent(context, context.traceFlags)
