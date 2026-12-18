@@ -38,7 +38,8 @@ describe('traceNetwork over every adapter fixture', () => {
   it.each(fixtures)(
     'lists every request of $zipName without headers, its origin stated once',
     async ({ zipName, manifest }) => {
-      const page = traceNetwork(await openFixture(zipName))
+      // Unredacted: a recorded cookie value can sit in a URL, and these rows are matched against the manifest's raw URLs.
+      const page = traceNetwork(await openFixture(zipName, { redact: false }))
       const { count, urls, inFlight, failedInTransport, failedByStatus } =
         manifest.networkRequests
       expect(page.total).toBe(count)
