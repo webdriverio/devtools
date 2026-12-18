@@ -11,7 +11,8 @@ import {
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http'
 import {
   detectResources,
-  envDetector,
+  resourceAttributesEnvDetector,
+  serviceNameEnvDetector,
   resourceFromAttributes,
   type Resource
 } from '@opentelemetry/resources'
@@ -146,7 +147,11 @@ export function createTelemetry(options: {
   const resource = resourceFromAttributes({
     'service.name': DEFAULT_SERVICE_NAME,
     ...ciResourceAttributes(process.env)
-  }).merge(detectResources({ detectors: [envDetector] }))
+  }).merge(
+    detectResources({
+      detectors: [resourceAttributesEnvDetector, serviceNameEnvDetector]
+    })
+  )
   if (options.dryRun) {
     return telemetryWith(
       new SimpleSpanProcessor({ exporter: new ConsoleSpanExporter() }),
