@@ -97,7 +97,7 @@
   "peerDependencies": {
     "@wdio/allure-reporter": "^9.0.0 || ^10.0.0",
     "@wdio/logger": "^9.18.0 || ^10.0.0",
-    "@wdio/opentelemetry": ">=0.1.0 <1",
+    "@wdio/opentelemetry": ">=1.0.0 <2",
     "@wdio/protocols": "^9.30.1 || ^10.0.0",
     "@wdio/reporter": "^9.19.1 || ^10.0.0",
     "@wdio/types": "^9.19.1 || ^10.0.0",
