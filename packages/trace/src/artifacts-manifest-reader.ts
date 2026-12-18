@@ -203,14 +203,6 @@ function hasManifestShape(value: unknown): value is ManifestFile {
   )
 }
 
-function isNewerVersion(value: unknown): value is number {
-  return (
-    typeof value === 'number' &&
-    Number.isInteger(value) &&
-    value > ARTIFACTS_MANIFEST_VERSION
-  )
-}
-
 function isManifestFile(value: unknown): value is ManifestFile {
   return (
     hasManifestShape(value) &&
@@ -368,9 +360,13 @@ export function parseArtifactsManifest(
   json: unknown,
   source: string
 ): ParsedManifest {
-  if (isRecord(json) && isNewerVersion(json.manifestVersion)) {
+  if (
+    isRecord(json) &&
+    classifyManifestVersion(json.manifestVersion, READ_MANIFEST_VERSIONS) ===
+      'newer'
+  ) {
     throw new ManifestTooNewError(
-      `${source}: manifest version ${json.manifestVersion} was written by a newer devtools than this reader supports (max ${ARTIFACTS_MANIFEST_VERSION}); upgrade @wdio/opentelemetry or the tool reading it`
+      `${source}: manifest version ${json.manifestVersion} was written by a newer devtools than this reader supports (max ${READ_MANIFEST_VERSIONS.max}); upgrade @wdio/opentelemetry or the tool reading it`
     )
   }
   if (!isManifestFile(json)) {
