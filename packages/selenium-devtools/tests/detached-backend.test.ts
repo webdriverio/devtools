@@ -9,7 +9,7 @@ import { WebSocket } from 'ws'
 import { WS_PATHS } from '@wdio/devtools-shared'
 
 import {
-  backendStartScript,
+  backendStartArgs,
   startDetachedBackend
 } from '../src/helpers/detachedBackend.js'
 
@@ -91,28 +91,31 @@ describe('startDetachedBackend', () => {
   )
 })
 
-describe('backendStartScript', () => {
+describe('backendStartArgs', () => {
+  const optionsOf = (args: string[]) =>
+    (JSON.parse(args[2]!) as { options: Record<string, unknown> }).options
+
   it('starts the backend with the dashboard tools on when mcp is set', () => {
     expect(
-      backendStartScript('/b/index.js', {
-        port: 3002,
-        hostname: 'localhost',
-        mcp: true
-      })
-    ).toContain(
-      'm.start({ ...{"port":3002,"hostname":"localhost","mcp":true}, idleExit:'
-    )
+      optionsOf(
+        backendStartArgs('/b/index.js', {
+          port: 3002,
+          hostname: 'localhost',
+          mcp: true
+        })
+      )
+    ).toEqual({ port: 3002, hostname: 'localhost', mcp: true })
   })
 
-  it('leaves them off otherwise, and quotes a hostname as a string', () => {
-    const script = backendStartScript('/b/index.js', {
+  it('leaves them off otherwise, and keeps every value out of the script', () => {
+    const args = backendStartArgs('/b/index.js', {
       port: 3002,
       hostname: "local'host"
     })
-    expect(script).toContain(
-      'm.start({ ...{"port":3002,"hostname":"local\'host"}, idleExit:'
-    )
-    expect(script).toContain('import("/b/index.js")')
+    expect(optionsOf(args)).toEqual({ port: 3002, hostname: "local'host" })
+    expect(args[1]).not.toContain('local')
+    expect(args[1]).not.toContain('/b/index.js')
+    expect(JSON.parse(args[2]!)).toMatchObject({ backendPath: '/b/index.js' })
   })
 
   for (const signal of ['SIGINT', 'SIGTERM'] as const) {
@@ -129,10 +132,10 @@ export function start() {
   return new Promise(() => setInterval(() => {}, 1000))
 }`
       )
-      const child = spawn(process.execPath, [
-        '-e',
-        backendStartScript(stub, { port: 3002, hostname: 'localhost' })
-      ])
+      const child = spawn(
+        process.execPath,
+        backendStartArgs(stub, { port: 3002, hostname: 'localhost' })
+      )
       await new Promise((resolve) => child.stdout.once('data', resolve))
       child.kill(signal)
       const code = await new Promise((resolve) => child.once('exit', resolve))
