@@ -67,6 +67,16 @@ export const DOM_PAGES = {
     el('noscript', {}, el('a', { href: '/x' }, 'Enable JS')),
     el('div', { hidden: '' }, el('button', {}, 'Hidden')),
     el('div', { style: 'color: red; display: none' }, el('button', {}, 'Off')),
+    el(
+      'div',
+      { style: 'display: none; display: block' },
+      el('button', {}, 'Shown')
+    ),
+    el(
+      'div',
+      { style: 'visibility: hidden !important; visibility: visible' },
+      el('button', {}, 'Important')
+    ),
     el('input', { type: 'hidden', name: 'csrf' }),
     el('button', { id: 'go' }, el('span', {}, 'Submit')),
     el('img', { alt: 'Logo' })

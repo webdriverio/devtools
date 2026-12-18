@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { parseSnapshotLine } from '@wdio/devtools-shared'
+import {
+  ACCESSIBLE_NAME_MAX_CHARS,
+  parseSnapshotLine
+} from '@wdio/devtools-shared'
 
 import { domSnapshotText } from '../src/dom-snapshot-text.js'
 import { DOM_PAGES, el, page } from './fixtures/dom-pages.js'
@@ -65,6 +68,37 @@ describe('domSnapshotText', () => {
     })
   })
 
+  it('names the controls inside a label of a long text in bounded time', () => {
+    const long = 'x'.repeat(1_000_000)
+    const inputs = Array.from({ length: 50 }, (_, at) =>
+      el('input', { name: `f${at}` })
+    )
+    const doc = page(
+      el('label', {}, ...Array.from({ length: 200 }, () => long), ...inputs)
+    )
+    const started = performance.now()
+    const names = nodesOf(domSnapshotText(doc))
+      .filter(({ role }) => role === 'textbox')
+      .map(({ name }) => name)
+    expect(performance.now() - started).toBeLessThan(2000)
+    expect(names).toHaveLength(50)
+    expect(Math.max(...names.map((name) => name.length))).toBe(
+      ACCESSIBLE_NAME_MAX_CHARS
+    )
+  }, 60_000)
+
+  it('names a control from many long aria-labelledby references in bounded time', () => {
+    const ids = Array.from({ length: 5000 }, () => 't').join(' ')
+    const buttons = Array.from({ length: 50 }, (_, at) =>
+      el('button', { 'aria-labelledby': ids, name: `b${at}` })
+    )
+    const doc = page(el('p', { id: 't' }, 'x'.repeat(60_000)), ...buttons)
+    const started = performance.now()
+    const names = nodesOf(domSnapshotText(doc)).map(({ name }) => name)
+    expect(performance.now() - started).toBeLessThan(2000)
+    expect(names.slice(1)).toEqual(Array(50).fill('x'.repeat(200)))
+  }, 60_000)
+
   it('locates a link by its own text when that singles it out, else by its place in the page', () => {
     const doc = DOM_PAGES.links
     expect(nodesOf(domSnapshotText(doc))).toEqual([
@@ -91,9 +125,14 @@ describe('domSnapshotText', () => {
     ])
   })
 
-  it('leaves out what the page does not render, and the text a control already reads as its name', () => {
+  it('leaves out what the page does not render, by the winning declaration of an inline style, and the text a control already reads as its name', () => {
     const doc = DOM_PAGES.unrendered
     expect(nodesOf(domSnapshotText(doc))).toEqual([
+      {
+        role: 'button',
+        name: 'Shown',
+        selector: '//button[contains(., "Shown")]'
+      },
       {
         role: 'button',
         name: 'Submit',

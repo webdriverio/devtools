@@ -6,7 +6,7 @@ import type { DomElement } from './trace-reader-types.js'
 /** What a document's text and class-pair locator searches may spend, in element checks; past it they give way to a positional one. */
 const MAX_LOCATOR_CHECKS = 200_000
 /** Bounds an element's text, which references can make longer than a string holds; far past any name or text locator. */
-const MAX_TEXT_CHARS = 1 << 16
+export const MAX_TEXT_CHARS = 1 << 16
 
 export interface DomIndex {
   root: DomElement

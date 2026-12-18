@@ -123,8 +123,8 @@ describe('page text of a trace another tool wrote', () => {
     expect(data.snapshotSources?.['call@3']?.ownerCallId).toBe('call@1')
   })
 
-  it('leaves out a capture of a frame that is not the main one', () => {
-    const { text } = openTrace([
+  it('leaves out a capture of a frame that is not the main one, naming the capture shown as the source', () => {
+    const { data, text } = openTrace([
       ...action('call@1', 'page@a', 100),
       ...action('call@2', 'page@a', 200, {
         isMainFrame: false,
@@ -133,6 +133,10 @@ describe('page text of a trace another tool wrote', () => {
     ])
     expect(text('call@2')).toContain('heading[1] "Page page@a"')
     expect(text('call@2')).not.toContain('Inside a frame')
+    expect(data.snapshotSources?.['call@2']).toEqual({
+      timestamp: WALL + 110,
+      ownerCallId: 'call@1'
+    })
   })
 
   it("shows devtools' own page text when a zip mixes its captures with another tool's", () => {

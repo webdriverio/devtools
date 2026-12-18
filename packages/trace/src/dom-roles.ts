@@ -19,14 +19,31 @@ const SECTIONING_TAGS = ['article', 'aside', 'main', 'nav', 'section']
 const INPUT_TYPE_ROLE_MAP = new Map(Object.entries(INPUT_TYPE_ROLES))
 const TAG_ROLE_MAP = new Map(Object.entries(TAG_ROLES))
 
-/** Whether the markup leaves the element in the page: not a non-rendered tag, `hidden`, a hidden input or styled out inline. */
+/** The value an inline `style`, stripped of whitespace, gives `property`: its last declaration, unless an earlier one is `!important`. */
+function inlineValue(style: string, property: string): string | undefined {
+  let value: string | undefined
+  for (const declaration of style.split(';')) {
+    const [name, given] = declaration.split(':', 2)
+    if (
+      name === property &&
+      given !== undefined &&
+      (given.endsWith('!important') || !value?.endsWith('!important'))
+    ) {
+      value = given
+    }
+  }
+  return value?.replace(/!important$/, '')
+}
+
+/** Whether the markup leaves the element in the page: not a non-rendered tag, `hidden`, a hidden input or styled out by its inline style. */
 export function isRendered({ tag, attributes }: DomElement): boolean {
   const style = (attributes.style ?? '').replace(/\s+/g, '').toLowerCase()
   return (
     !UNRENDERED_TAGS.has(tag) &&
     attributes.hidden === undefined &&
     !(tag === 'input' && attributes.type?.toLowerCase() === 'hidden') &&
-    !/(^|;)(display:none|visibility:hidden)/.test(style)
+    inlineValue(style, 'display') !== 'none' &&
+    inlineValue(style, 'visibility') !== 'hidden'
   )
 }
 

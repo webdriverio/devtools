@@ -14,6 +14,7 @@ import {
   closestTag,
   collapsedText,
   indexDom,
+  MAX_TEXT_CHARS,
   type DomIndex
 } from './dom-index.js'
 import { domLocator } from './dom-locator.js'
@@ -25,6 +26,8 @@ const MAX_TREE_NODES = 5000
 const CUT_NOTE =
   'The page was cut here: the trace holds more of it than the tree shows'
 const LABELLED_TAGS = ['input', 'select', 'textarea']
+/** Bounds the ids an aria-labelledby reads: the page reads them all, but a name is cut at 200 characters long before. */
+const MAX_LABELLEDBY_IDS = 32
 
 const NO_STATE = {
   disabled: '',
@@ -36,17 +39,29 @@ const NO_STATE = {
   readonly: ''
 }
 
-/** A wrapping label's text without the controls inside it. */
+// Each element's once, as the controls of one label all read it; keyed by element, whose subtree never changes.
+const labelTexts = new WeakMap<DomElement, string>()
+
+/** A wrapping label's text without the controls inside it, cut at `MAX_TEXT_CHARS` as `textOf` is. */
 function labelText(label: DomElement): string {
-  return label.children
-    .map((child) =>
-      typeof child === 'string'
-        ? child
-        : LABELLED_TAGS.includes(child.tag)
-          ? ''
-          : labelText(child)
-    )
-    .join('')
+  let text = labelTexts.get(label)
+  if (text === undefined) {
+    text = ''
+    for (const child of label.children) {
+      text +=
+        typeof child === 'string'
+          ? child
+          : LABELLED_TAGS.includes(child.tag)
+            ? ''
+            : labelText(child)
+      if (text.length >= MAX_TEXT_CHARS) {
+        text = text.slice(0, MAX_TEXT_CHARS)
+        break
+      }
+    }
+    labelTexts.set(label, text)
+  }
+  return text
 }
 
 function labelName(index: DomIndex, element: DomElement): string | null {
@@ -59,19 +74,31 @@ function labelName(index: DomIndex, element: DomElement): string | null {
   return (wrapping && labelText(wrapping).trim()) || null
 }
 
+/** The texts of the elements `ids` names joined by spaces, built only to the name's length. */
+function labelledByName(index: DomIndex, ids: string): string {
+  let name = ''
+  for (const id of ids.split(/\s+/, MAX_LABELLEDBY_IDS)) {
+    const ref = index.byId.get(id)?.[0]
+    const text = ref ? index.textOf(ref).trim() : ''
+    if (text) {
+      name += `${name ? ' ' : ''}${text.slice(0, ACCESSIBLE_NAME_MAX_CHARS)}`
+      if (name.length >= ACCESSIBLE_NAME_MAX_CHARS) {
+        break
+      }
+    }
+  }
+  return name.slice(0, ACCESSIBLE_NAME_MAX_CHARS)
+}
+
 /** The name an attribute or label gives; null when none applied, which an empty alt does not. */
 function explicitName(index: DomIndex, element: DomElement): string | null {
   const { tag, attributes } = element
   if (attributes['aria-label']) {
     return attributes['aria-label'].trim()
   }
-  const labelledBy = (attributes['aria-labelledby'] ?? '')
-    .split(/\s+/)
-    .map((id) => index.byId.get(id)?.[0])
-    .map((ref) => (ref ? index.textOf(ref).trim() : ''))
-    .filter(Boolean)
-  if (labelledBy.length) {
-    return labelledBy.join(' ').slice(0, ACCESSIBLE_NAME_MAX_CHARS)
+  const labelledBy = labelledByName(index, attributes['aria-labelledby'] ?? '')
+  if (labelledBy) {
+    return labelledBy
   }
   const imageLike =
     tag === 'img' || (tag === 'input' && attributes.type === 'image')
@@ -104,11 +131,7 @@ function firstImage(element: DomElement): DomElement | undefined {
   return undefined
 }
 
-function accessibleName(
-  index: DomIndex,
-  element: DomElement,
-  role: string
-): string {
+function fullName(index: DomIndex, element: DomElement, role: string): string {
   const explicit = explicitName(index, element)
   if (explicit !== null) {
     return explicit
@@ -119,7 +142,16 @@ function accessibleName(
   }
   return CONTAINER_ROLES.includes(role)
     ? ''
-    : collapsedText(index.textOf(element)).slice(0, ACCESSIBLE_NAME_MAX_CHARS)
+    : collapsedText(index.textOf(element))
+}
+
+// Every name is cut, labels and attributes included: a zip can give thousands of lines a label of 64K characters each.
+function accessibleName(
+  index: DomIndex,
+  element: DomElement,
+  role: string
+): string {
+  return fullName(index, element, role).slice(0, ACCESSIBLE_NAME_MAX_CHARS)
 }
 
 function headingLevel({ tag, attributes }: DomElement): number | string {

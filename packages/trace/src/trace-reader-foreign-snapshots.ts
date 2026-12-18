@@ -164,7 +164,11 @@ export function claimPageText(
       continue
     }
     command.snapshotText = capture.text
-    if (!claimed.has(command.callId!)) {
+    // A capture of the action's own that shows no page text, such as a subframe's, does not name the one shown.
+    if (
+      capture.snapshot.callId !== command.callId ||
+      !claimed.has(command.callId!)
+    ) {
       claimed.set(command.callId!, {
         timestamp: capture.snapshot.wallTime,
         ownerCallId: capture.snapshot.callId
