@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  formatTraceparent,
   isSpanId,
   isTraceId,
   parseTraceparent,
@@ -87,5 +88,28 @@ describe('random ids', () => {
     expect(spanIds.size).toBe(50)
     expect([...traceIds].every(isTraceId)).toBe(true)
     expect([...spanIds].every(isSpanId)).toBe(true)
+  })
+})
+
+describe('formatTraceparent', () => {
+  it('writes the four W3C fields with flags as two hex digits', () => {
+    expect(
+      formatTraceparent({ traceId: TRACE_ID, spanId: SPAN_ID }, 0x01)
+    ).toBe(`00-${TRACE_ID}-${SPAN_ID}-01`)
+    expect(formatTraceparent({ traceId: TRACE_ID, spanId: SPAN_ID }, 0)).toBe(
+      `00-${TRACE_ID}-${SPAN_ID}-00`
+    )
+  })
+
+  it('round-trips through parseTraceparent', () => {
+    const header = formatTraceparent(
+      { traceId: TRACE_ID, spanId: SPAN_ID },
+      0x01
+    )
+    expect(parseTraceparent(header)).toEqual({
+      traceId: TRACE_ID,
+      spanId: SPAN_ID,
+      traceFlags: 1
+    })
   })
 })

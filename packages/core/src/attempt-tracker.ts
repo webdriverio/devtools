@@ -97,6 +97,11 @@ export class TestAttemptTracker implements RetryOutcomeView {
     }
   }
 
+  /** The trace ids of `uid`'s latest attempt, or undefined if it never started. */
+  latestTraceFor(uid: string): AttemptIds | undefined {
+    return this.#ledger.get(uid)?.attempts.at(-1)?.trace
+  }
+
   /** Latest attempt number recorded for `uid`, or undefined if it never started. */
   attemptFor(uid: string): number | undefined {
     const entry = this.#ledger.get(uid)
