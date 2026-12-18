@@ -95,6 +95,36 @@ aws s3 cp --recursive ./test-results/ s3://<bucket>/<run-id>/
 gcloud storage cp --recursive ./test-results/ gs://<bucket>/<run-id>/
 ```
 
+**From `wdio.conf.ts`** (AWS SDK v3, `npm i -D @aws-sdk/client-s3`). Add `onComplete: uploadRunArtifacts` to `config`. The keys are `<run-id>/<folder>/trace.zip` and `<run-id>/devtools-artifacts-<id>.json`, the paths `otel.artifactBaseUrl` resolves to. This is the local RustFS stack; for AWS drop `endpoint` and `forcePathStyle`, and set `AWS_REGION`.
+
+```ts
+import { readdir, readFile } from 'node:fs/promises'
+import path from 'node:path'
+import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3'
+
+const BUCKET = 'traces'
+const s3 = new S3Client({ region: 'us-east-1', endpoint: 'http://127.0.0.1:9000', forcePathStyle: true })
+
+export async function uploadRunArtifacts(_exitCode: number, config: WebdriverIO.Config) {
+  const dir = path.join(config.outputDir || config.rootDir, 'test-results')
+  const files: string[] = []
+  for (const entry of await readdir(dir, { withFileTypes: true })) {
+    if (entry.isFile() && /^devtools-artifacts-.+\.json$/.test(entry.name)) {
+      files.push(entry.name)
+    } else if (entry.isDirectory()) {
+      const zips = (await readdir(path.join(dir, entry.name))).filter((name) => name.endsWith('.zip'))
+      files.push(...zips.map((zip) => `${entry.name}/${zip}`))
+    }
+  }
+  for (const rel of files) {
+    const Body = await readFile(path.join(dir, rel))
+    await s3.send(new PutObjectCommand({ Bucket: BUCKET, Key: `${process.env.DEVTOOLS_RUN_ID}/${rel}`, Body }))
+  }
+}
+```
+
+Run it with `AWS_ACCESS_KEY_ID=devtools AWS_SECRET_ACCESS_KEY=devtools-secret AWS_REGION=us-east-1` set. The SDK reads those variables when `credentials` is not given, so the same code works with any AWS credentials. The upload and the service's push can run in either order: the push reads the zips from disk, and only replay needs the bucket.
+
 ## GitHub Actions
 
 ```yaml
