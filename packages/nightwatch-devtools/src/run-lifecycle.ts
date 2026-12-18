@@ -71,7 +71,7 @@ export function handleReuseMode(ctx: RunLifecycleCtx): void {
 
 export interface PluginBeforeCtx extends RunLifecycleCtx {
   setConfigPath(v: string | undefined): void
-  openDevtoolsBrowserAt(url: string): Promise<void>
+  openDevtoolsBrowserAt(url: string): void
   handleReuse(): void
   // The plugin instance to assign to the global slot for cucumber hooks.
   plugin: unknown
@@ -129,10 +129,8 @@ export async function runPluginBefore(ctx: PluginBeforeCtx): Promise<void> {
       const url = `http://${ctx.options.hostname}:${ctx.options.port}`
       log.info(`✓ Backend started on port ${ctx.options.port}`)
       log.info(`  DevTools UI: ${url}`)
-      await ctx.openDevtoolsBrowserAt(url)
-      await new Promise((resolve) =>
-        setTimeout(resolve, TIMING.UI_CONNECTION_WAIT)
-      )
+      // Not awaited: the backend replays what the run sent before the window connects.
+      ctx.openDevtoolsBrowserAt(url)
     }
     ;(globalThis as Record<string, unknown>)[PLUGIN_GLOBAL_KEY] = ctx.plugin
   } catch (err) {

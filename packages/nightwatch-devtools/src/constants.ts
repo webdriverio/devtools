@@ -50,11 +50,7 @@ export const DEFAULTS = {
   FILE_NAME: 'unknown'
 } as const
 
-export const TIMING = {
-  ...TIMING_BASE,
-  /** Nightwatch boots slower than selenium — give the dashboard 10s. */
-  UI_CONNECTION_WAIT: 10000
-} as const
+export const TIMING = TIMING_BASE
 
 export { TEST_STATE } from '@wdio/devtools-shared'
 
