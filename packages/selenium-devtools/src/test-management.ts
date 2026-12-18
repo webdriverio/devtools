@@ -182,6 +182,7 @@ export function startScenario(
     meta.featureCallSource,
     meta.file
   )
+  ctx.testManager?.endSessionTest()
   enterSuite(
     ctx.suiteManager,
     meta.file,

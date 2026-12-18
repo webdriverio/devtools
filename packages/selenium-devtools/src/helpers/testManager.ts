@@ -99,7 +99,7 @@ export class TestManager {
     return this.#ensureSessionTest()
   }
 
-  /** Ends the synthetic session test once the user marks tests; it ends in its own suite, which the dashboard already has. */
+  /** Ends the synthetic session test once the user marks a test or scenario: the dashboard already has it, so it stays, finished. */
   endSessionTest(): void {
     if (this.#userTookOver) {
       return

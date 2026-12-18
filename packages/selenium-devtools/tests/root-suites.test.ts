@@ -215,6 +215,38 @@ describe('root suites', () => {
     }
   })
 
+  it('publishes a feature and its scenario when the scenario starts, before any step', () => {
+    const upstream = vi.fn()
+    const ctx = makeCtx(upstream)
+    startScenario(ctx, 'adds an item', {
+      file: '/repo/features/cart.feature',
+      featureName: 'Cart'
+    })
+
+    const published = new Set(
+      upstream.mock.calls.flatMap(([payload]) =>
+        (payload as Record<string, unknown>[]).flatMap(Object.keys)
+      )
+    )
+    const feature = roots(ctx)[0]
+    expect([...published].sort()).toEqual(
+      [feature.uid, feature.suites[0].uid].sort()
+    )
+  })
+
+  it('ends the session test when the first Cucumber scenario starts, not at its first step', () => {
+    const ctx = makeCtx()
+    ensureRunnerlessTracking(ctx, 'node')
+    const session = ctx.testManager!.getOrEnsureTest()!
+    startScenario(ctx, 'adds an item', {
+      file: '/repo/features/cart.feature',
+      featureName: 'Cart'
+    })
+
+    expect(session.state).toBe('passed')
+    expect(ctx.testManager!.getOrEnsureTest()).not.toBe(session)
+  })
+
   it('reports each Cucumber feature as a root of its own', () => {
     const ctx = makeCtx()
     startScenario(ctx, 'adds an item', {

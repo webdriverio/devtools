@@ -63,7 +63,7 @@ export class SuiteManager {
   /** Publishes the root in progress once it holds something: the dashboard keeps every suite it is sent. */
   publishRoot(): void {
     const root = this.rootSuite
-    if (root && !this.testReporter.report.includes(root)) {
+    if (root && !this.testReporter.report.some((s) => s.uid === root.uid)) {
       this.testReporter.onSuiteStart(root)
     }
   }
