@@ -22,7 +22,7 @@ const { handle, test } = await openTrace(
 
 When a target picks the test, `test` says which one opened, and `sharedZip` whether its zip also holds other tests or earlier attempts. A span carries everything a target needs: `devtools.test.uid`, `test.suite.name` (the spec file) and `session.id`.
 
-The trace is opened on demand: only the entries its payload is built from are read, and screenshots, response bodies and page resources stay in the zip until a query needs one. The handle is what every query of this package takes; what it holds is not part of the API. `openTraceSource(source, { maxInflatedBytes, redact })` opens bytes the caller already holds (`bytesZipSource(bytes)`); of the options below, only `maxInflatedBytes` and `redact` apply to it.
+The trace is opened on demand: only the entries its payload is built from are read, and screenshots, response bodies and page resources stay in the zip until a query needs one. The handle is what every query of this package takes; what it holds is not part of the API. `openTraceSource(source, { maxInflatedBytes, redact, redactPatterns })` opens bytes the caller already holds (`bytesZipSource(bytes)`); of the options below, only `maxInflatedBytes`, `redact` and `redactPatterns` apply to it.
 
 ### Limits and safety
 
@@ -33,7 +33,8 @@ The trace is opened on demand: only the entries its payload is built from are re
 | `allowPrivateNetwork` | `false` | Fetch from loopback, private, link-local and reserved addresses, including an IPv4 one carried inside IPv6 (NAT64, 6to4). Checked on an IP literal in the URL and on every address a name resolves to, on the connection's own lookup, so a DNS answer cannot point an allowed host at the local network. |
 | `maxZipBytes` | 200 MiB | Largest zip opened, on disk or downloaded. |
 | `maxInflatedBytes` | 256 MiB | Most the entries a payload is built from may declare inflating to. |
-| `redact` | `true` | Mask credential headers and values typed into password fields in every result (see Data handling). |
+| `redact` | `true` | Mask credential headers and values typed into password fields in every result, and what `redactPatterns` names; `false` turns both off (see Data handling). |
+| `redactPatterns` | none | Header names, query parameters, body fields and texts to mask on top of the defaults (see Data handling). |
 
 Only https URLs are fetched, on a connection of their own (no proxy, no pooled socket), within 5 minutes in all. A downloaded zip is held in memory, never written to disk. Messages name a URL without its query string, since a presigned URL carries its credentials there.
 
@@ -102,6 +103,31 @@ A trace holds everything the run typed and displayed, and whatever a caller pass
 A trace names every typing command `setValue`, and `browser.keys` `keys`. Typing into an element is a password when its selector names an `input` the recorded DOM held as a password field at any point (by its whole `id` or `name`, following changes to its `type`, `id` and `name`), when the selector itself says `pass`, `pwd` or `secret`, or when the row names no field at all, which is treated as a password rather than guessed otherwise. Typing at the focus with `keys` is a password when the last field the run named was one; key names such as `Enter` or `Tab` are presses, not text. A value shorter than 4 characters is not redacted, since that would rewrite unrelated text. A trace that typed more than 1000 different passwords is refused while redaction is on, rather than redacted in part.
 
 A text is redacted before it is cut, so a cut never leaves the start of a password showing, and the `text`, `url` and `locator` filters match the redacted text, so a search cannot find what a result masks. A captured value nested too deeply to walk is left out, saying so, since its credentials could not be found. A screenshot's pixels are the page as it was, and are not redacted. Values an adapter masked while it captured the run (`maskInputs`) already read as `••••`; redaction here also covers traces written with `maskInputs` off, by older adapters, or by other tools. A password the page displays is redacted only when the run also typed it.
+
+### Redaction patterns
+
+`redactPatterns` names what else a run's results hold that must not leave the machine. It adds to the defaults and never replaces them, and `redact: false` turns it off with them.
+
+```ts
+const { handle } = await openTrace('./trace.zip', {
+  allowedRoots: [process.cwd()],
+  redactPatterns: {
+    headers: ['X-Api-Key'],
+    queryParams: ['access_token', 'sig'],
+    bodyFields: ['apiSecret'],
+    text: [process.env.ACCOUNT_ID!]
+  }
+})
+```
+
+- `headers`: each header of that name, compared case-insensitively, reads as `••••` in request and response headers, as `Authorization` does. The name is also taken as a body field, so a header map inside an action's arguments or result, a body, a form field or a query parameter of that name is masked too.
+- `queryParams`: the value of each parameter of that name, compared case-insensitively, reads as `••••` in every text a query returns: request URLs, error messages, console lines, actions and snapshots. A parameter is found after `?`, `&`, `&amp;`, any other character a name cannot hold, or the start of the text, after a `?` or `&` written as a JSON escape (`\u0026`), and in a URL encoded inside another once or more (`%3Faccess_token%3D`, `%253Faccess_token%253D`); its value runs to the next `&`, `#`, quote, angle bracket, backslash or whitespace, so a value holding an encoded `&` is masked whole.
+- `bodyFields`: the value of each JSON key of that name, compared case-insensitively, at any depth, reads as the string `"••••"`, whether it was a string, number, list or object, in bodies, actions' arguments, results and assertion values, console lines and every other text, including JSON held inside a JSON string; a value cut off by the end of the text is masked to the end. A form field of that name (`apiSecret=...`) is masked as a query parameter is.
+- `text`: each literal text, at least 4 characters, reads as `••••` wherever it appears, matched as written, JSON-escaped, URL- and form-encoded and XML-escaped, as an adapter's `secrets` option matches its values. Texts are literal, not regular expressions, so no pattern can make a query slow.
+
+The defaults run first and the patterns only replace more, so a pattern cannot uncover what a default masked. Each list holds at most 100 entries of at most 256 characters. Opening a trace refuses patterns that are not lists of non-empty strings, a field other than these four, a header, parameter or field name with spaces around it, and a text shorter than 4 characters, before anything is read, so a typo cannot quietly mask nothing.
+
+The patterns do not reach a value whose name sits in another field, as in `{"name":"x-api-key","value":"..."}`; keys in syntaxes other than JSON, such as `util.inspect`'s `{ password: 'x' }`, a Python repr, XML or a raw `Name: value` header line; a JSON key inside JSON held two strings deep (one level of JSON inside a string is reached); a multipart form field; or a text written with `\uXXXX` escapes or in lowercase percent-encoding, which the built-in masking does not match either. Name such a value in `text` to mask it wherever it appears.
 
 ### Untrusted data
 
