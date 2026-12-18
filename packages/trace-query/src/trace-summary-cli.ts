@@ -19,7 +19,7 @@ import type {
   SummaryReport,
   TraceLabel
 } from './trace-summary-types.js'
-import type { OpenedTrace, TraceHandle } from './types.js'
+import type { OpenedTrace, TraceSelection } from './types.js'
 
 const SUMMARY_USAGE = `Usage: wdio-trace-summary <trace.zip | output folder>... [--json] [--max-chars N] [--max-total-chars N]
 
@@ -42,11 +42,16 @@ interface SummaryOptions {
   help: boolean
 }
 
-/** A zip read once for every test that shares it, and the titles its sections already cover. */
+/** What a read zip leaves for a later path that lists it: its label and the titles its sections already cover. */
 interface ReadZip {
-  handle: TraceHandle
   label: TraceLabel
   titles: Set<string>
+}
+
+/** An input and the manifest's test it opens its zip for. */
+interface ZipInput {
+  input: SummaryInput
+  test?: TraceSelection
 }
 
 /** What one run carries across the paths it was given. */
@@ -145,51 +150,73 @@ function coveredIn(titles: Set<string>, title: string): boolean {
   )
 }
 
-async function readZip(
-  run: SummaryRun,
-  input: SummaryInput,
-  root: string
-): Promise<ReadZip> {
-  const opened = await openTrace(
-    input.location,
-    { allowedRoots: [root] },
-    input.target
-  )
+function readZip(run: SummaryRun, opened: OpenedTrace): ReadZip {
   const label = labelOf(opened, run.cwd)
   const failed = recordedFailuresOf(opened.handle, label, run.maxChars)
   run.report.failedTests.push(...failed)
   if (failed.length === 0 && label.test?.state !== 'failed') {
     run.report.passedTraces.push(label.trace)
   }
-  return {
-    handle: opened.handle,
-    label,
-    titles: new Set(failed.map(({ title }) => title))
+  return { label, titles: new Set(failed.map(({ title }) => title)) }
+}
+
+// Every test of a zip is summarized from one read, and the handle is dropped before the next zip opens, so one trace at a time is in memory.
+async function summarizeZip(
+  run: SummaryRun,
+  zipPath: string,
+  inputs: ZipInput[],
+  root: string
+): Promise<void> {
+  const known = run.zips.get(zipPath)
+  if (known && inputs.every(({ test }) => !test)) {
+    return
+  }
+  const { input } = inputs[0]!
+  const opened = await openTrace(
+    input.location,
+    { allowedRoots: [root] },
+    input.target
+  )
+  const zip = known ?? readZip(run, opened)
+  run.zips.set(zipPath, zip)
+  const { redactor } = traceStateOf(opened.handle)
+  for (const { test } of inputs) {
+    const shown = test && redactedTest(test, redactor)
+    if (shown?.state === 'failed' && !coveredIn(zip.titles, shown.title)) {
+      zip.titles.add(shown.title)
+      run.report.failedTests.push(
+        unrecordedFailureOf(opened.handle, shown, zip.label, run.maxChars)
+      )
+    }
   }
 }
 
-// A zip several failed tests share is read once, and each test it records no failure for still gets a section.
-async function summarizeInput(
-  run: SummaryRun,
-  input: SummaryInput,
-  root: string
-): Promise<void> {
-  const { zipPath, test } = await zipOf(input, root)
-  const known = run.zips.get(zipPath)
-  if (known && !test) {
-    return
+function unreadableInput(run: SummaryRun, input: SummaryInput) {
+  return (error: unknown) => {
+    run.report.unreadable.push({
+      trace: shown(input.location, run.cwd),
+      error: (error as Error).message
+    })
   }
-  const zip = known ?? (await readZip(run, input, root))
-  run.zips.set(zipPath, zip)
-  const shown = known
-    ? test && redactedTest(test, traceStateOf(zip.handle).redactor)
-    : zip.label.test
-  if (shown?.state === 'failed' && !coveredIn(zip.titles, shown.title)) {
-    zip.titles.add(shown.title)
-    run.report.failedTests.push(
-      unrecordedFailureOf(zip.handle, shown, zip.label, run.maxChars)
+}
+
+async function inputsByZip(
+  run: SummaryRun,
+  traces: SummaryInput[],
+  root: string
+): Promise<Map<string, ZipInput[]>> {
+  const byZip = new Map<string, ZipInput[]>()
+  for (const input of traces) {
+    await zipOf(input, root).then(
+      ({ zipPath, test }) => {
+        const group = byZip.get(zipPath) ?? []
+        group.push({ input, test })
+        byZip.set(zipPath, group)
+      },
+      unreadableInput(run, input)
     )
   }
+  return byZip
 }
 
 async function summarizePath(run: SummaryRun, given: string): Promise<void> {
@@ -203,12 +230,10 @@ async function summarizePath(run: SummaryRun, given: string): Promise<void> {
   for (const { location, error } of found.skipped) {
     report.unreadable.push({ trace: shown(location, run.cwd), error })
   }
-  for (const input of found.traces) {
-    await summarizeInput(run, input, found.root).catch((error: unknown) =>
-      report.unreadable.push({
-        trace: shown(input.location, run.cwd),
-        error: (error as Error).message
-      })
+  const byZip = await inputsByZip(run, found.traces, found.root)
+  for (const [zipPath, inputs] of byZip) {
+    await summarizeZip(run, zipPath, inputs, found.root).catch(
+      unreadableInput(run, inputs[0]!.input)
     )
   }
 }

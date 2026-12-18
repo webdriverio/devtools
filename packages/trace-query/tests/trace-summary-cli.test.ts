@@ -33,18 +33,32 @@ const LONE_SURROGATE =
   /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/
 
 const opened = vi.hoisted(() => [] as string[])
+// How many handles an earlier openTrace returned are still reachable, after a full collection, as each zip is opened.
+const heldAtOpen = vi.hoisted(() => [] as number[])
 vi.mock('../src/open-trace.js', async (importOriginal) => {
   const real = await importOriginal<typeof OpenTraceModule>()
+  const v8 = await import('node:v8')
+  const vm = await import('node:vm')
+  v8.setFlagsFromString('--expose-gc')
+  const collect = vm.runInNewContext('gc') as () => void
+  const handles: WeakRef<object>[] = []
   return {
     ...real,
-    openTrace: (...args: Parameters<typeof real.openTrace>) => {
+    openTrace: async (...args: Parameters<typeof real.openTrace>) => {
       opened.push(args[0])
-      return real.openTrace(...args)
+      // A WeakRef keeps its target alive until the job that made it ends.
+      await new Promise((resolve) => setImmediate(resolve))
+      collect()
+      heldAtOpen.push(handles.filter((handle) => handle.deref()).length)
+      const result = await real.openTrace(...args)
+      handles.push(new WeakRef(result.handle))
+      return result
     }
   }
 })
 beforeEach(() => {
   opened.length = 0
+  heldAtOpen.length = 0
 })
 
 const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tq-cli-')))
@@ -320,9 +334,9 @@ describe('wdio-trace-summary on failed tests sharing a zip', () => {
       tests: [
         // A runner that reports a full title, whose suite prefix the trace leaves off.
         failed('u-r1', `a suite ${RECORDED[0]!}`),
+        failed('u-h1', 'fails in its before hook'),
         failed('u-r2', RECORDED[1]!),
         failed('u-beside', 'fails in a hook beside recorded failures'),
-        failed('u-h1', 'fails in its before hook'),
         failed('u-h2', 'fails in its after hook')
       ],
       artifacts: [
@@ -346,6 +360,11 @@ describe('wdio-trace-summary on failed tests sharing a zip', () => {
       report.failedTests.map((test) => test.failure === undefined)
     ).toEqual([false, false, true, true, true])
     expect(report.passedTraces).toEqual([])
+  })
+
+  it('releases each zip before opening the next, so one trace at a time is in memory', async () => {
+    await run([dir], base)
+    expect(heldAtOpen).toEqual([0, 0])
   })
 })
 
