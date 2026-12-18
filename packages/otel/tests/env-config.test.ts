@@ -1,27 +1,38 @@
-import { describe, expect, it, vi, afterEach } from 'vitest'
-import { envResourceAttributes } from '../src/env-config.js'
-import { resourceAttributes } from '../src/providers.js'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createTelemetry } from '../src/providers.js'
 
-describe('envResourceAttributes', () => {
-  it('takes OTEL_SERVICE_NAME over a service.name in OTEL_RESOURCE_ATTRIBUTES', () => {
-    expect(
-      envResourceAttributes({
-        OTEL_SERVICE_NAME: 'checkout',
-        OTEL_RESOURCE_ATTRIBUTES: 'service.name=other,deployment.environment=ci'
-      })
-    ).toEqual({ 'service.name': 'checkout', 'deployment.environment': 'ci' })
-  })
-})
-
-describe('resourceAttributes', () => {
+describe('createTelemetry', () => {
   afterEach(() => {
     vi.unstubAllEnvs()
+    vi.restoreAllMocks()
   })
 
-  it('reads no resource setting from process.env', () => {
-    vi.stubEnv('OTEL_SERVICE_NAME', 'from-process')
-    expect(resourceAttributes({}, {})).toEqual({
-      'service.name': 'devtools-tests'
+  it('applies CI metadata, then OTEL_SERVICE_NAME and OTEL_RESOURCE_ATTRIBUTES from process.env', async () => {
+    vi.stubEnv('GITHUB_ACTIONS', 'true')
+    vi.stubEnv('GITHUB_WORKFLOW', 'e2e')
+    vi.stubEnv('GITHUB_SHA', 'abc123')
+    vi.stubEnv('OTEL_SERVICE_NAME', 'checkout')
+    vi.stubEnv(
+      'OTEL_RESOURCE_ATTRIBUTES',
+      'service.name=other,cicd.pipeline.name=from-env,deployment.environment=ci'
+    )
+    const dir = vi.spyOn(console, 'dir').mockImplementation(() => {})
+    const telemetry = createTelemetry({
+      dryRun: true,
+      ignoreParentSampling: false
+    })
+    telemetry.tracer.startSpan('probe').end()
+    await telemetry.flush()
+    await telemetry.shutdown()
+    expect(dir.mock.calls[0][0]).toMatchObject({
+      resource: {
+        attributes: {
+          'service.name': 'checkout',
+          'cicd.pipeline.name': 'from-env',
+          'deployment.environment': 'ci',
+          'vcs.ref.head.revision': 'abc123'
+        }
+      }
     })
   })
 })

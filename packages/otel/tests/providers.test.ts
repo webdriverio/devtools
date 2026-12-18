@@ -5,11 +5,8 @@ import {
   TracerProvider,
   type SpanExporter
 } from '@opentelemetry/sdk-trace'
-import {
-  resourceAttributes,
-  SteppedExport,
-  telemetryWith
-} from '../src/providers.js'
+import { resourceFromAttributes } from '@opentelemetry/resources'
+import { SteppedExport, telemetryWith } from '../src/providers.js'
 
 const RECORDS = 5000
 const SPAN_COUNT = 20_000
@@ -22,7 +19,12 @@ function telemetryOver(
   ignoreParentSampling = false
 ) {
   const processor = new SteppedExport(exporter)
-  return telemetryWith(processor, processor, ci, ignoreParentSampling)
+  return telemetryWith(
+    processor,
+    processor,
+    resourceFromAttributes(ci),
+    ignoreParentSampling
+  )
 }
 
 describe('one flush per push', () => {
@@ -81,23 +83,6 @@ describe('telemetry wiring', () => {
     const telemetry = telemetryOver(refusing)
     telemetry.tracer.startSpan('s').end()
     await expect(telemetry.flush()).rejects.toThrow('refused')
-  })
-
-  it('an env resource attribute wins over the detected one', async () => {
-    const spans = new InMemorySpanExporter()
-    const telemetry = telemetryOver(
-      spans,
-      resourceAttributes(
-        { 'vcs.ref.head.revision': 'from-ci', 'cicd.pipeline.name': 'ci' },
-        { OTEL_RESOURCE_ATTRIBUTES: 'vcs.ref.head.revision=from-user' }
-      )
-    )
-    telemetry.tracer.startSpan('s').end()
-    await telemetry.flush()
-    expect(spans.getFinishedSpans()[0].resource.attributes).toMatchObject({
-      'vcs.ref.head.revision': 'from-user',
-      'cicd.pipeline.name': 'ci'
-    })
   })
 })
 

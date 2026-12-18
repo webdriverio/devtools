@@ -9,14 +9,14 @@ import {
   type SpanProcessor
 } from '@opentelemetry/sdk-trace'
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http'
-import { resourceFromAttributes } from '@opentelemetry/resources'
+import {
+  detectResources,
+  envDetector,
+  resourceFromAttributes,
+  type Resource
+} from '@opentelemetry/resources'
 import { TraceFlags, type Tracer } from '@opentelemetry/api'
 import { ciResourceAttributes } from './ci.js'
-import {
-  envResourceAttributes,
-  type Attributes,
-  type Env
-} from './env-config.js'
 import { PinnedIdGenerator } from './span-ids.js'
 
 const SCOPE_NAME = '@wdio/opentelemetry'
@@ -109,25 +109,13 @@ export interface Telemetry {
   oldestEndMs(): number | undefined
 }
 
-export function resourceAttributes(
-  ciAttributes: Attributes,
-  env: Env
-): Attributes {
-  return {
-    'service.name': DEFAULT_SERVICE_NAME,
-    ...ciAttributes,
-    ...envResourceAttributes(env)
-  }
-}
-
 // A TRACEPARENT recorded unsampled drops its spans unless the caller asks for everything.
 export function telemetryWith(
   spanProcessor: SpanProcessor,
   count: ExportCount,
-  attributes: Attributes,
+  resource: Resource,
   ignoreParentSampling: boolean
 ): Telemetry {
-  const resource = resourceFromAttributes(attributes)
   const ids = new PinnedIdGenerator()
   const root = new AlwaysOnSampler()
   const tracerProvider = new TracerProvider({
@@ -154,15 +142,16 @@ export function createTelemetry(options: {
   dryRun: boolean
   ignoreParentSampling: boolean
 }): Telemetry {
-  const attributes = resourceAttributes(
-    ciResourceAttributes(process.env),
-    process.env
-  )
+  // The later resource wins on merge, so OTEL_* settings override the CI metadata.
+  const resource = resourceFromAttributes({
+    'service.name': DEFAULT_SERVICE_NAME,
+    ...ciResourceAttributes(process.env)
+  }).merge(detectResources({ detectors: [envDetector] }))
   if (options.dryRun) {
     return telemetryWith(
       new SimpleSpanProcessor({ exporter: new ConsoleSpanExporter() }),
       { pending: 0, exported: 0, oldestEndMs: undefined },
-      attributes,
+      resource,
       options.ignoreParentSampling
     )
   }
@@ -170,7 +159,7 @@ export function createTelemetry(options: {
   return telemetryWith(
     processor,
     processor,
-    attributes,
+    resource,
     options.ignoreParentSampling
   )
 }
