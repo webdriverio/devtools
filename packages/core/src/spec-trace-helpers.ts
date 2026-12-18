@@ -48,6 +48,10 @@ export interface SpecRange {
    *  boundaries or awaits its captures inline (the WDIO service), where the
    *  wait is a no-op either way. */
   captureStartIdx?: number
+  /** Wall-clock (epoch ms) when the slice opened; bounds what `releaseWrittenSlices` may free. */
+  openedAt?: number
+  /** Set once the slice's flush has finished, written or not, so the captures before it can be freed. */
+  written?: boolean
 }
 
 /**
@@ -331,7 +335,8 @@ function pushSliceRange(
     mutationStartIdx: ctx.capturer.mutations.length,
     traceLogStartIdx: ctx.capturer.traceLogs.length,
     orderStartIdx: ctx.capturer.orderEvents?.length ?? 0,
-    captureStartIdx: ctx.pendingCaptures?.length ?? 0
+    captureStartIdx: ctx.pendingCaptures?.length ?? 0,
+    openedAt: Date.now()
   })
 
   return prevRange

@@ -177,6 +177,7 @@ export class SessionRecorder {
       capturer: this.#sessionCapturer,
       actionSnapshots: this.#frames.snapshots,
       screencastFrames: this.#screencast.filmstripFramesForExport(),
+      accumulatedFrames: this.#screencast.accumulatedFrames,
       sessionId: browser.sessionId,
       fileStem: this.#instanceName
         ? `trace-${this.#instanceName}-${browser.sessionId}`
