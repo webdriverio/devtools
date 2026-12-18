@@ -160,6 +160,31 @@ describe('traceSource', () => {
     expect(result.source.some((line) => line.startsWith('>60 |'))).toBe(true)
   })
 
+  it('cuts the marked line against its escaped length when it alone overruns the budget', async () => {
+    const handle = await openWritten({
+      commands: [
+        {
+          command: 'click',
+          args: [],
+          timestamp: 1_000,
+          startTime: 900,
+          callSource: '/spec.ts:1'
+        }
+      ],
+      sources: { '/spec.ts': '\u0001'.repeat(200) },
+      startTime: 0
+    })
+    const result = traceSource(handle, {
+      file: '/spec.ts',
+      line: 1,
+      contextLines: 0,
+      maxChars: 1_000
+    })
+    expect(JSON.stringify(result).length).toBeLessThanOrEqual(1_000)
+    expect(result.file).toBe('/spec.ts')
+    expect(result.source[0]).toMatch(/^>1 \| \u0001+… \(cut, 200 chars\)$/)
+  })
+
   it.each([-1, 51, 1.5])('refuses contextLines %s', async (contextLines) => {
     const handle = await openFixture(NIGHTWATCH)
     expect(() =>

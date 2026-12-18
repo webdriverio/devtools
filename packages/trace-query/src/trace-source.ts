@@ -1,7 +1,7 @@
 import { parseCallSource } from '@wdio/devtools-shared'
 import { contextLinesOf } from './action-detail.js'
 import { actionByCallId } from './actions.js'
-import { positiveInteger, queryBudgetOf } from './budget.js'
+import { fitted, positiveInteger, queryBudgetOf } from './budget.js'
 import { MAX_LIST_TEXT_CHARS, MAX_SOURCE_LINE_CHARS } from './constants.js'
 import { traceStateOf, type TraceState } from './open-trace.js'
 import { listed } from './output-folder.js'
@@ -54,7 +54,36 @@ function capturedFile(sources: Record<string, string>, file: string): string {
   )
 }
 
-/** The test source around an action's call site, or around a line of a file the trace captured, `>` marking the line; context lines are dropped until it fits `maxChars`. */
+interface SourceSite {
+  state: TraceState
+  file: string
+  line: number
+}
+
+function sourceResult(
+  { state, file, line }: SourceSite,
+  lines: number,
+  textChars: number
+): TraceSource {
+  const shown = returnedText(file, {
+    state,
+    kind: 'call-site',
+    maxChars: Math.min(MAX_LIST_TEXT_CHARS, textChars)
+  })
+  const source = sourceAround(
+    state.data.trace.sources,
+    `${file}:${line}`,
+    lines,
+    Math.min(MAX_SOURCE_LINE_CHARS, textChars),
+    (text, maxChars) => returnedText(text, { state, kind: 'source', maxChars })
+  )
+  if (!source) {
+    throw new Error(`${shown} line ${line} cannot be shown`)
+  }
+  return { file: shown, line, source }
+}
+
+/** The test source around an action's call site, or around a line of a file the trace captured, `>` marking the line; context lines are dropped until it fits `maxChars`, then the line itself is cut. */
 export function traceSource(
   handle: TraceHandle,
   request: TraceSourceRequest
@@ -69,26 +98,13 @@ export function traceSource(
   if (site.line > total) {
     throw new Error(`${file} has no line ${site.line}; it has ${total}`)
   }
-  const shownFile = returnedText(file, {
-    state,
-    kind: 'call-site',
-    maxChars: MAX_LIST_TEXT_CHARS
-  })
-  for (let lines = contextLines; ; lines--) {
-    const source = sourceAround(
-      sources,
-      `${file}:${site.line}`,
-      lines,
-      MAX_SOURCE_LINE_CHARS,
-      (text, maxChars) =>
-        returnedText(text, { state, kind: 'source', maxChars })
-    )
-    if (!source) {
-      throw new Error(`${shownFile} line ${site.line} cannot be shown`)
-    }
-    const result = { file: shownFile, line: site.line, source }
-    if (lines === 0 || JSON.stringify(result).length <= budget) {
+  const at = { state, file, line: site.line }
+  for (let lines = contextLines; lines > 0; lines--) {
+    const result = sourceResult(at, lines, MAX_LIST_TEXT_CHARS)
+    if (JSON.stringify(result).length <= budget) {
       return result
     }
   }
+  // Escaping can grow a capped line sixfold, so the marked line and the file are cut against the serialized result.
+  return fitted((cut) => sourceResult(at, 0, cut), MAX_LIST_TEXT_CHARS, budget)
 }

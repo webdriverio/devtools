@@ -236,6 +236,30 @@ describe('listTraces over artifacts manifests', () => {
     expect(JSON.stringify(page).length).toBeLessThanOrEqual(1_000)
     expect(page.items[0]!.title).toMatch(/… \(cut, 5000 chars\)$/)
   })
+  it('refuses a test whose whole identifiers overrun the budget, naming the budget that fits', async () => {
+    const dir = path.join(root, 'long-spec')
+    const specFile = `specs/${'s'.repeat(1_000)}.ts`
+    put(
+      path.join(dir, 'devtools-artifacts-l.json'),
+      JSON.stringify({
+        manifestVersion: ARTIFACTS_MANIFEST_VERSION,
+        sessionId: 'l',
+        tests: [test('u-long-spec', { specFile })],
+        artifacts: []
+      })
+    )
+    const refusal = await listTraces(dir, OPTIONS, { maxChars: 1_000 }).then(
+      () => '',
+      (error: Error) => error.message
+    )
+    expect(refusal).toMatch(
+      /^A test's uid, specFile, sessionId or zip does not fit maxChars 1000; ask with a maxChars of at least \d+$/
+    )
+    const needed = Number(/\d+$/.exec(refusal)![0])
+    const page = await listTraces(dir, OPTIONS, { maxChars: needed })
+    expect(JSON.stringify(page).length).toBeLessThanOrEqual(needed)
+    expect(page.items[0]!.specFile).toBe(specFile)
+  })
 })
 
 describe('listTraces over a manifest naming a zip outside the folder', () => {

@@ -51,7 +51,7 @@ export interface TraceSourceRequest {
   line?: number
   /** Lines on each side of the line asked for. */
   contextLines?: number
-  /** Characters the whole result may take; context lines are dropped until it fits. */
+  /** Characters the whole result may take; context lines are dropped, then the marked line is cut, until it fits. */
   maxChars?: number
 }
 

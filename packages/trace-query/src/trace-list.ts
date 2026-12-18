@@ -137,7 +137,7 @@ export async function listTraces(
   options: OpenTraceOptions = {},
   request: PageRequest = {}
 ): Promise<Page<ListedTest>> {
-  queryBudgetOf(request.maxChars)
+  const maxChars = queryBudgetOf(request.maxChars)
   const dir = await guardedRealPath(folder, options.allowedRoots ?? [])
   if (!(await fs.stat(dir)).isDirectory()) {
     throw new Error(`${folder} is not a folder: open a zip with openTrace`)
@@ -152,5 +152,13 @@ export async function listTraces(
   const items = listed.map((test) =>
     fitted((cut) => cutTo(test, cut), MAX_LIST_TEXT_CHARS, budget)
   )
-  return pageOf(items, request, { scope })
+  const page = pageOf(items, request, { scope })
+  // Only a page's first item can overrun, and its identifiers stay whole, so it is refused rather than cut.
+  const over = JSON.stringify(page.items[0] ?? null).length - budget
+  if (over > 0) {
+    throw new Error(
+      `A test's uid, specFile, sessionId or zip does not fit maxChars ${maxChars}; ask with a maxChars of at least ${maxChars + over}`
+    )
+  }
+  return page
 }
