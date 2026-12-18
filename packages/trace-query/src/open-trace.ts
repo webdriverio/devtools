@@ -9,7 +9,8 @@ import {
 } from '@wdio/devtools-trace/trace-reader'
 import {
   DEFAULT_MAX_INFLATED_BYTES,
-  DEFAULT_MAX_ZIP_BYTES
+  DEFAULT_MAX_ZIP_BYTES,
+  URL_SCHEME
 } from './constants.js'
 import { describeUrl, downloadTrace, httpsGet } from './download.js'
 import { checkedFile, fileZipSource } from './file-source.js'
@@ -38,7 +39,13 @@ type ReadOptions = Pick<OpenTraceOptions, 'maxInflatedBytes' | 'redact'>
 // The payload's shape follows shared, so it stays behind the handle rather than on the published API.
 const states = new WeakMap<TraceHandle, TraceState>()
 
-const URL_SCHEME = /^[a-z][a-z\d+.-]*:\/\//i
+/** A manifest's test as a trace shows it: the run wrote its title, so it is redacted like the trace. */
+export function redactedTest(
+  test: TraceSelection,
+  redactor: TraceRedactor | undefined
+): TraceSelection {
+  return redactor ? { ...test, title: redactor.text(test.title) } : test
+}
 
 async function handleFor(
   source: ZipSource,
@@ -53,9 +60,7 @@ async function handleFor(
   const handle = Object.freeze({}) as TraceHandle
   const redactor =
     options.redact === false ? undefined : traceRedactor(data.trace)
-  // The manifest the title came from was written by the run, so it is redacted like the trace.
-  const shownTest =
-    test && redactor ? { ...test, title: redactor.text(test.title) } : test
+  const shownTest = test && redactedTest(test, redactor)
   states.set(handle, {
     data,
     archive,
