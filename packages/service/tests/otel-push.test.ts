@@ -61,7 +61,8 @@ describe('pushRunManifests', () => {
     otel = {
       loadManifests: vi.fn((files: string[]) => ({
         loaded: files.map((file) => entry(file)),
-        problems: []
+        problems: [],
+        skipped: []
       })),
       pushManifests: vi.fn(async () => ({
         summary: 'pushed 1 test',
@@ -145,7 +146,8 @@ describe('pushRunManifests', () => {
   it('pushes only manifests of this run', async () => {
     otel.loadManifests.mockReturnValue({
       loaded: [entry('foreign', 'run-other')],
-      problems: []
+      problems: [],
+      skipped: []
     })
 
     await run()
@@ -198,7 +200,8 @@ describe('pushRunManifests', () => {
     const good = entry(path.join(dir, MANIFEST))
     otel.loadManifests.mockReturnValue({
       loaded: [good],
-      problems: ['bad manifest: unexpected token']
+      problems: ['bad manifest: unexpected token'],
+      skipped: []
     })
 
     await run()
@@ -207,6 +210,42 @@ describe('pushRunManifests', () => {
     expect(otel.pushManifests).toHaveBeenCalledWith(
       expect.objectContaining({ manifests: [good] })
     )
+  })
+
+  it('warns each manifest skipped as newer and still pushes the loaded ones', async () => {
+    const good = entry(path.join(dir, MANIFEST))
+    const newer =
+      'newer.json: manifest version 3 was written by a newer devtools than this reader supports (max 2); upgrade @wdio/opentelemetry or the tool reading it'
+    otel.loadManifests.mockReturnValue({
+      loaded: [good],
+      problems: [],
+      skipped: [newer]
+    })
+
+    await run()
+
+    expect(log.warn).toHaveBeenCalledWith(newer)
+    expect(otel.pushManifests).toHaveBeenCalledWith(
+      expect.objectContaining({ manifests: [good] })
+    )
+  })
+
+  it('warns once that nothing was pushed when every manifest is newer', async () => {
+    const newer =
+      'newer.json: manifest version 3 was written by a newer devtools than this reader supports (max 2); upgrade @wdio/opentelemetry or the tool reading it'
+    otel.loadManifests.mockReturnValue({
+      loaded: [],
+      problems: [],
+      skipped: [newer]
+    })
+
+    await run()
+
+    expect(log.warn).toHaveBeenCalledWith(
+      'nothing pushed; 1 manifest(s) are newer than this @wdio/opentelemetry'
+    )
+    expect(log.info).not.toHaveBeenCalled()
+    expect(otel.pushManifests).not.toHaveBeenCalled()
   })
 
   it('warns when the push rejects', async () => {
