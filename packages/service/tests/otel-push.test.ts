@@ -88,14 +88,49 @@ describe('pushRunManifests', () => {
   })
 
   it('warns with the install command when @wdio/opentelemetry is missing', async () => {
-    const missing = Object.assign(new Error('not found'), {
-      code: 'ERR_MODULE_NOT_FOUND'
-    })
+    const missing = Object.assign(
+      new Error(
+        "Cannot find package '@wdio/opentelemetry' imported from /app/wdio.conf.ts"
+      ),
+      { code: 'ERR_MODULE_NOT_FOUND' }
+    )
 
     await run({ load: () => Promise.reject(missing) })
 
     expect(log.warn).toHaveBeenCalledWith(
       'otel is set but @wdio/opentelemetry is not installed: npm i -D @wdio/opentelemetry'
+    )
+    expect(otel.pushManifests).not.toHaveBeenCalled()
+  })
+
+  it('warns with the install command when the CJS loader cannot find @wdio/opentelemetry', async () => {
+    const missing = Object.assign(
+      new Error("Cannot find module '@wdio/opentelemetry'"),
+      {
+        code: 'MODULE_NOT_FOUND'
+      }
+    )
+
+    await run({ load: () => Promise.reject(missing) })
+
+    expect(log.warn).toHaveBeenCalledWith(
+      'otel is set but @wdio/opentelemetry is not installed: npm i -D @wdio/opentelemetry'
+    )
+    expect(otel.pushManifests).not.toHaveBeenCalled()
+  })
+
+  it('reports a missing dependency of @wdio/opentelemetry as a failed push, not as a missing package', async () => {
+    const missing = Object.assign(
+      new Error(
+        "Cannot find package 'fflate' imported from /app/node_modules/@wdio/opentelemetry/dist/index.js"
+      ),
+      { code: 'ERR_MODULE_NOT_FOUND' }
+    )
+
+    await run({ load: () => Promise.reject(missing) })
+
+    expect(log.warn).toHaveBeenCalledWith(
+      `OpenTelemetry push failed: ${missing.message}`
     )
     expect(otel.pushManifests).not.toHaveBeenCalled()
   })

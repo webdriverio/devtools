@@ -176,8 +176,10 @@ async function loadOtelModule(
   try {
     loaded = await load()
   } catch (err) {
+    const error = err as NodeJS.ErrnoException
     if (
-      MISSING_PACKAGE_CODES.includes((err as NodeJS.ErrnoException).code ?? '')
+      MISSING_PACKAGE_CODES.includes(error.code ?? '') &&
+      error.message.includes(`'${OTEL_SPECIFIER}'`)
     ) {
       log.warn(
         'otel is set but @wdio/opentelemetry is not installed: npm i -D @wdio/opentelemetry'
