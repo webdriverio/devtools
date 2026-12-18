@@ -9,6 +9,7 @@ import {
   type RunnerRequestBody
 } from '@wdio/devtools-shared'
 
+import { escapeFilterRegex } from '../src/framework-filters.js'
 import type * as BinResolver from '../src/bin-resolver.js'
 
 vi.mock('node:child_process')
@@ -662,6 +663,118 @@ describe('TestRunner', () => {
 
       expect(spawnedArgs()).toContain('--grep')
       expect(spawnedArgs()).toContain('Login \\(failing\\)')
+    })
+
+    it('keeps a name as one argument whether the template quotes its slot with single quotes or not at all', async () => {
+      for (const rerunCommand of [
+        "npx mocha --grep '{{testName}}'",
+        'npx mocha --grep {{testName}}'
+      ]) {
+        vi.mocked(spawn).mockClear()
+        await testRunner.run({
+          uid: 'some-uid',
+          entryType: 'test',
+          label: 'it\'s a "test" $(touch /tmp/x)',
+          rerunCommand
+        })
+        expect(spawnedArgs()).toEqual([
+          'mocha',
+          '--grep',
+          'it\'s a "test" \\$\\(touch /tmp/x\\)'
+        ])
+      }
+    })
+
+    it('keeps a name holding a double quote as one argument, so it cannot add options', async () => {
+      await testRunner.run({
+        uid: 'some-uid',
+        entryType: 'test',
+        label: 'x" --require /tmp/evil.js "',
+        rerunCommand: `npx mocha --grep "${'{{testName}}'}" specs/a.js`
+      })
+
+      expect(spawnedArgs()).toEqual([
+        'mocha',
+        '--grep',
+        'x" --require /tmp/evil\\.js "',
+        'specs/a.js'
+      ])
+    })
+
+    it.each([
+      [
+        'npx mocha --grep "^{{testName}}$"',
+        'x" --require /tmp/evil.js "',
+        ['mocha', '--grep', '^x" --require /tmp/evil\\.js "$']
+      ],
+      [
+        "npx mocha --grep '^{{testName}}$'",
+        'x --require /tmp/evil.js',
+        ['mocha', '--grep', '^x --require /tmp/evil\\.js$']
+      ],
+      ['npx jest -t "Suite {{testName}}"', 'a b', ['jest', '-t', 'Suite a b']]
+    ])(
+      'keeps a name one argument when the template quotes text around its slot: %s',
+      async (rerunCommand, label, expected) => {
+        await testRunner.run({
+          uid: 'u',
+          entryType: 'test',
+          label,
+          rerunCommand
+        })
+        expect(spawnedArgs()).toEqual(expected)
+      }
+    )
+
+    const awkwardTitles = [
+      'say "hi"',
+      "it's",
+      '$HOME and ${HOME}',
+      'run `id`',
+      'back\\slash',
+      'wow!',
+      "it's wow!",
+      "it's `id`",
+      'line\nbreak',
+      'a#b * c'
+    ]
+    const slotStates = [
+      ['npx mocha --grep {{testName}}', ''],
+      ['npx mocha --grep "^{{testName}}$"', '^%$'],
+      ["npx mocha --grep '^{{testName}}$'", '^%$']
+    ]
+    it.each(
+      slotStates.flatMap(([rerunCommand, shape]) =>
+        awkwardTitles.map((label) => [rerunCommand, label, shape])
+      )
+    )(
+      'passes the regex-escaped name intact in %s for %j',
+      async (rerunCommand, label, shape) => {
+        await testRunner.run({
+          uid: 'u',
+          entryType: 'test',
+          label,
+          rerunCommand
+        })
+        const escaped = escapeFilterRegex(label)
+        expect(spawnedArgs()).toEqual([
+          'mocha',
+          '--grep',
+          shape ? shape.replaceAll('%', () => escaped) : escaped
+        ])
+      }
+    )
+
+    it('escapes a leading dash so a bare slot cannot be read as an option', async () => {
+      await testRunner.run({
+        uid: 'u',
+        entryType: 'test',
+        label: '--require x',
+        rerunCommand: 'npx mocha --grep {{testName}}'
+      })
+
+      expect(spawnedArgs()).toEqual(['mocha', '--grep', '\\--require x'])
+      expect(new RegExp(spawnedArgs()[2]).test('--require x')).toBe(true)
     })
   })
 
