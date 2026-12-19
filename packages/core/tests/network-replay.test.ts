@@ -43,6 +43,7 @@ function fakeTransport(intercept = 'icpt-1') {
     addIntercept: vi.fn(async (_params: unknown): Promise<string> => intercept),
     onBlockedRequest: vi.fn((cb: (blocked: BlockedRequest) => void) => {
       listener = cb
+      return () => undefined
     }),
     removeIntercept: vi.fn(async () => undefined),
     provideResponse: vi.fn(async () => undefined),
@@ -242,6 +243,7 @@ describe('armNetworkReplay', () => {
     let listener: ((blocked: BlockedRequest) => void) | undefined
     transport.onBlockedRequest.mockImplementation((cb) => {
       listener = cb
+      return () => undefined
     })
     const page = 'https://site.test/'
     const responder = new ReplayResponder([

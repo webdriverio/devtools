@@ -5,6 +5,8 @@ import type { HookStats } from '@wdio/reporter'
 // backwards compatibility with existing service-internal imports.
 export { SCREENCAST_DEFAULTS } from '@wdio/devtools-shared'
 
+export const PROPAGATION_TIMEOUT_MS = 5000
+
 export const PAGE_TRANSITION_COMMANDS: string[] = [
   'url',
   'navigateTo',

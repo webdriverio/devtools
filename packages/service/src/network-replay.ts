@@ -19,12 +19,14 @@ export function wdioInterceptTransport(
       return intercept
     },
     onBlockedRequest(listener) {
-      browser.on('network.beforeRequestSent', (event) => {
+      const onEvent = (event: Parameters<typeof blockedRequestOf>[0]) => {
         const blocked = blockedRequestOf(event)
         if (blocked) {
           listener(blocked)
         }
-      })
+      }
+      browser.on('network.beforeRequestSent', onEvent)
+      return () => browser.off('network.beforeRequestSent', onEvent)
     },
     removeIntercept: (intercept) =>
       browser.networkRemoveIntercept({ intercept }),

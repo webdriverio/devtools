@@ -22,7 +22,13 @@ export type PropagationTransport = Pick<
   continueRequest(params: ContinueRequestParams): Promise<unknown>
 }
 
-export type PropagationStop = () => Promise<void>
+export interface PropagationStopOptions {
+  sessionGone?: boolean
+}
+
+export type PropagationStop = (
+  options?: PropagationStopOptions
+) => Promise<void>
 
 export interface CdpRequestPaused {
   requestId: string
@@ -151,14 +157,14 @@ async function continueTraced<Header>(
   }
 }
 
-function once(stop: () => Promise<void>): PropagationStop {
+function once(stop: PropagationStop): PropagationStop {
   let done = false
-  return async () => {
+  return async (options) => {
     if (done) {
       return
     }
     done = true
-    await stop()
+    await stop(options)
   }
 }
 
@@ -186,7 +192,7 @@ export async function propagateTraceContext(
       log
     )
 
-  transport.onBlockedRequest((request) => {
+  const stopListening = transport.onBlockedRequest((request) => {
     intercept.then(
       (id) => {
         if (request.intercepts.includes(id)) {
@@ -197,7 +203,11 @@ export async function propagateTraceContext(
     )
   })
   const id = await intercept
-  return once(async () => {
+  return once(async (options) => {
+    stopListening()
+    if (options?.sessionGone) {
+      return
+    }
     await transport
       .removeIntercept(id)
       .catch((err: unknown) =>
@@ -247,8 +257,11 @@ export async function propagateTraceContextViaCdp(
     session.off('Fetch.requestPaused', listener)
     throw err
   }
-  return once(async () => {
+  return once(async (options) => {
     session.off('Fetch.requestPaused', listener)
+    if (options?.sessionGone) {
+      return
+    }
     await session
       .send('Fetch.disable')
       .catch((err: unknown) =>

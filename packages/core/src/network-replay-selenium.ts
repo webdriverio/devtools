@@ -10,7 +10,10 @@ import type { OrderPage } from './ordered-replay.js'
 interface SeleniumBidi {
   send(command: { method: string; params: unknown }): Promise<unknown>
   subscribe(events: string | string[]): Promise<unknown>
-  socket: { on(event: 'message', listener: (raw: unknown) => void): void }
+  socket: {
+    on(event: 'message', listener: (raw: unknown) => void): void
+    off(event: 'message', listener: (raw: unknown) => void): void
+  }
 }
 
 function isSeleniumBidi(value: unknown): value is SeleniumBidi {
@@ -75,7 +78,7 @@ export async function seleniumInterceptTransport(
       return intercept
     },
     onBlockedRequest(listener) {
-      bidi.socket.on('message', (raw) => {
+      const onMessage = (raw: unknown) => {
         let frame: { method?: string; params?: unknown }
         try {
           frame = JSON.parse(String(raw))
@@ -89,7 +92,11 @@ export async function seleniumInterceptTransport(
         if (blocked) {
           listener(blocked)
         }
-      })
+      }
+      bidi.socket.on('message', onMessage)
+      return () => {
+        bidi.socket.off('message', onMessage)
+      }
     },
     removeIntercept: (intercept) =>
       sendOrThrow(bidi, 'network.removeIntercept', { intercept }),
