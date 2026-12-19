@@ -68,6 +68,14 @@ export function parseTraceparent(
   }
 }
 
+/** The `traceparent` header for `ids`, with `flags` as its trace-flags byte. */
+export function formatTraceparent(
+  ids: Pick<TestTraceContext, 'traceId' | 'spanId'>,
+  flags: number
+): string {
+  return `${VERSION_00}-${ids.traceId}-${ids.spanId}-${flags.toString(16).padStart(2, '0')}`
+}
+
 // Web Crypto, so this module stays usable in the browser. An all-zero id, the one invalid draw, has odds of 2^-64 or less.
 function randomHex(bytes: number): string {
   const buffer = new Uint8Array(bytes)

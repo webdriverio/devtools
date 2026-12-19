@@ -2,11 +2,18 @@ import { replayUrlParts, type ReplayResponse } from '@wdio/devtools-shared'
 
 import { networkRowId } from './network-row-id.js'
 
+/** A BiDi request header, in the shape `network.continueRequest` takes back. */
+export interface BidiHeader {
+  name: string
+  value: { type: 'string'; value: string } | { type: 'base64'; value: string }
+}
+
 /** A request the browser holds at `beforeRequestSent` until an intercept answers it. */
 export interface BlockedRequest {
   request: string
   method: string
   url: string
+  headers?: BidiHeader[]
   intercepts: readonly string[]
   /** The network row this hop lands on (`networkRowId`), so an answer from the recording can mark it. */
   rowId: string
@@ -22,7 +29,7 @@ export type InterceptUrlPattern =
       protocol: string
       hostname: string
       port?: string
-      pathname: string
+      pathname?: string
     }
 
 /** BiDi `network.addIntercept` parameters. */
@@ -97,7 +104,12 @@ export function blockedRequestOf(params: unknown): BlockedRequest | undefined {
     intercepts?: string[]
     redirectCount?: number
     navigation?: string | null
-    request?: { request?: string; method?: string; url?: string }
+    request?: {
+      request?: string
+      method?: string
+      url?: string
+      headers?: BidiHeader[]
+    }
   }
   if (!event?.isBlocked || !event.request?.request) {
     return undefined
@@ -106,6 +118,7 @@ export function blockedRequestOf(params: unknown): BlockedRequest | undefined {
     request: event.request.request,
     method: event.request.method || 'GET',
     url: event.request.url ?? '',
+    ...(event.request.headers ? { headers: event.request.headers } : {}),
     intercepts: event.intercepts ?? [],
     rowId: networkRowId(event.request.request, event.redirectCount),
     ...(event.navigation ? { navigation: true } : {})

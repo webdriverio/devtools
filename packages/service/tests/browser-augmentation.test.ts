@@ -16,9 +16,15 @@ describe('WebdriverIO.Browser augmentation', () => {
     >()
   })
 
+  it('exposes getTraceparent on the global Browser', () => {
+    expectTypeOf<WebdriverIO.Browser['getTraceparent']>().toEqualTypeOf<
+      () => Promise<string | undefined>
+    >()
+  })
+
   // An optional override clashes with WDIO's own command, an error skipLibCheck hides here and a consumer sees.
   it('leaves getPuppeteer as WebdriverIO declares it', () => {
-    expectTypeOf<undefined>().not.toMatchTypeOf<
+    expectTypeOf<undefined>().not.toExtend<
       WebdriverIO.Browser['getPuppeteer']
     >()
   })

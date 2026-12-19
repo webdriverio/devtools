@@ -43,6 +43,7 @@ function fakeTransport(intercept = 'icpt-1') {
     addIntercept: vi.fn(async (_params: unknown): Promise<string> => intercept),
     onBlockedRequest: vi.fn((cb: (blocked: BlockedRequest) => void) => {
       listener = cb
+      return () => undefined
     }),
     removeIntercept: vi.fn(async () => undefined),
     provideResponse: vi.fn(async () => undefined),
@@ -90,6 +91,16 @@ describe('provideResponseParams / blockedRequestOf', () => {
     ).toBe('r1#2')
     expect(blockedRequestOf({ isBlocked: false, request })).toBeUndefined()
     expect(blockedRequestOf(undefined)).toBeUndefined()
+    const headers = [
+      { name: 'accept', value: { type: 'string', value: '*/*' } }
+    ]
+    expect(
+      blockedRequestOf({
+        isBlocked: true,
+        intercepts: ['i'],
+        request: { ...request, headers }
+      })?.headers
+    ).toEqual(headers)
   })
 })
 
@@ -232,6 +243,7 @@ describe('armNetworkReplay', () => {
     let listener: ((blocked: BlockedRequest) => void) | undefined
     transport.onBlockedRequest.mockImplementation((cb) => {
       listener = cb
+      return () => undefined
     })
     const page = 'https://site.test/'
     const responder = new ReplayResponder([
