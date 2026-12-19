@@ -16,6 +16,7 @@ import { normalizeSelector } from '@wdio/devtools-trace/action-key'
 import type { ParsedManifestTest } from '@wdio/devtools-trace/artifacts-manifest-reader'
 import * as attr from './attributes.js'
 import {
+  actionEnd,
   actionStart,
   capLength,
   STATE_FAILED,
@@ -81,14 +82,15 @@ function startActionSpan(
     },
     parent
   )
+  const end = new Date(actionEnd(command))
   if (info.failure) {
     span.setStatus({
       code: SpanStatusCode.ERROR,
       message: info.failure.message
     })
-    span.recordException({ message: info.failure.message })
+    span.recordException({ message: info.failure.message }, end)
   }
-  span.end(new Date(Math.max(command.timestamp, actionStart(command))))
+  span.end(end)
   return span
 }
 

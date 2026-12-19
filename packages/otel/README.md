@@ -11,7 +11,7 @@ wdio-otel push out/devtools-artifacts-*.json \
 
 | Option | Meaning |
 |---|---|
-| `--artifact-base-url <url>` | Base URL the trace zips are served from. Each zip's `devtools.artifact.url` is this joined with the artifact path in its manifest. Needs no zip to be read. |
+| `--artifact-base-url <url>` | Base URL the trace zips are served from. Each zip's `devtools.artifact.url` is this base with the artifact path appended to its path, and a query on the base (e.g. a container-wide SAS token) is kept on every link. Needs no zip to be read. |
 | `--run-id <id>` | Run identity stamped as `devtools.run.id` on every manifest's spans. Default: each manifest's `runId`, else its `sessionId` (with a warning). |
 | `--trace-zips` | Read each test's final-attempt trace zip and push its actions as child spans. Off by default, so the CLI reads no zip. A zip that is missing or unreadable warns and skips that test's actions; the rest of the push goes ahead, and the CLI then exits 1 naming each unreadable zip. |
 | `--console-messages` | Push console warnings and errors as span events, with their text. Needs `--trace-zips`; without it the flag has no effect and the CLI warns. Off by default. See the console note under Telemetry. |
@@ -148,7 +148,7 @@ Each attempt is one root span named after the test. A retried test therefore has
 
 A failed root's status description carries the attempt's error message: for a failed final attempt, the test's error when the manifest has one, else the final attempt record's error, else the first failing action's error (with `--trace-zips`). An earlier attempt carries the error its own record kept, if any. Mocha under `@wdio/selenium-devtools` hands a plugin no error for an attempt it is about to retry, so that attempt is pushed as failed with no message. A passing test never takes an error from a caught or retried command. A longer message is truncated to 4096 characters followed by `…`; the same applies to a failing action span's status and exception message.
 
-Only the final attempt gets `devtools.artifact.url`. The URL is built from the zip's path relative to the manifest's directory, so a results folder can be unpacked anywhere and pushed, provided the zips are published under `--artifact-base-url` at the same relative paths.
+Only the final attempt gets `devtools.artifact.url`. The URL is built from the zip's path relative to the manifest's directory, so a results folder can be unpacked anywhere and pushed, provided the zips are published under `--artifact-base-url` at the same relative paths. A per-object pre-signed URL cannot be the base, since its signature covers one object's path.
 
 With `--trace-zips`, a failed action's span carries status `ERROR` and an exception event. A failure is decided by the same rule the rest of devtools uses: a poll that a passing wait retried past is not an error, and a wait that resolves `false` is one. A wait's polls are child spans of the wait's span.
 
@@ -159,7 +159,7 @@ With `--trace-zips`, the root span also carries these span events, each kind cap
 | `console` (`warn` and `error` lines, with `--console-messages`) | `devtools.console.type`, `devtools.console.message` |
 | `http.request.failed` (status 0 or 400+, or a request the browser gave up on whatever status it was answered with) | `url.path` (the pathname only, no origin, query or fragment), `http.request.method`, `http.response.status_code` (omitted when the status is 0, no response), `error.type` (the browser's reason, such as `net::ERR_ABORTED`, when it gave one) |
 
-What is exported is not redacted. By default and without any flag, a failed root's status description carries the test's error message, from the manifest's `error` or the final attempt record's. A failed action's message is added only with `--trace-zips`, as is each action span: its name is the action's title (its command name when it has none), and it carries `devtools.action.selector` and `devtools.action.key`, which hold the selector the command ran on. A title or selector can hold what the command was called with, such as a navigated URL. Failed requests' URL paths and the `devtools.failed_action` key are also `--trace-zips` output, and console text needs `--console-messages` on top of it.
+What is exported is not redacted. By default and without any flag, a failed root's status description carries the test's error message, from the manifest's `error` or the final attempt record's. A failed action's message is added only with `--trace-zips`, as is each action span: its name is the action's title (its command name when it has none), and it carries `devtools.action.selector` and `devtools.action.key`, which hold the selector the command ran on. A title or selector can hold what the command was called with, such as a navigated URL. Failed requests' URL paths and the `devtools.failed_action` key are also `--trace-zips` output, and console text needs `--console-messages` on top of it. A query on `--artifact-base-url` is exported in every `devtools.artifact.url`.
 
 Cucumber steps are not tests: the writer leaves a step out of `tests[]` when its scenario is listed there, so a step gets no span of its own, and a scenario zip that also lists its step uids counts as that one scenario's zip. The reader does not filter steps; a manifest of any other version, including one from an earlier adapter, is rejected rather than read.
 
@@ -167,7 +167,7 @@ A test the run started but never finished has no recorded outcome. It is pushed 
 
 ## Timestamps
 
-A root span starts and ends at its attempt's `startTime` and `endTime` in the manifest. A test whose manifest entry carries no `attempts` uses the test's own timing instead: its `startTime`, `endTime` and `durationMs`. Under `--trace-zips`, a root is widened to cover the zip's actions, so every action falls inside its root. A root with no timing at all is zero-width at the manifest file's mtime. The SDK never stamps push time.
+A root span starts and ends at its attempt's `startTime` and `endTime` in the manifest. A test whose manifest entry carries no `attempts` uses the test's own timing instead: its `startTime`, `endTime` and `durationMs`. Under `--trace-zips`, a root is widened to cover the zip's actions, so every action falls inside its root. A root with no timing at all is zero-width at the manifest file's mtime. The SDK never stamps push time. A failed action's exception event is stamped at the action's end.
 
 Because spans keep the test's own times, a push made after the run sends spans that are already minutes or hours old, and the backend has to accept them. Tempo 3 drops spans older than `live_store.wal.ingestion_time_range_slack` (2 minutes by default) from TraceQL metrics, so a dashboard counts nothing for a run pushed later than that, while the trace still opens by id. `examples/o11y` raises that setting to 24 hours. A search needs a time range that covers the test's own time, not the push time. Other backends were not tested. When the oldest span pushed ended more than an hour ago, the CLI prints a warning with its age.
 
