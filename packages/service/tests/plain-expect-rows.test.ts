@@ -358,7 +358,8 @@ describe('AssertionTracker: a plain-value failure after the session was replaced
 
     tracker.recordPlainMatcher(failure)
     await tracker.handleOutcome(
-      new Error('\u001b[2mexpect(received).toMatch(expected)\u001b[22m')
+      new Error('\u001b[2mexpect(received).toMatch(expected)\u001b[22m'),
+      true
     )
 
     expect(capturer.captureExpectCommand).toHaveBeenCalledTimes(1)

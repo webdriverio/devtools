@@ -29,11 +29,13 @@ export function wdioRunnerId(browser: WebdriverIO.Browser): TestRunnerId {
 export function stampRunnerMetadata(
   capturer: { metadata?: Metadata },
   browser: WebdriverIO.Browser,
-  type: TraceType
+  type: TraceType,
+  instanceName?: string
 ): void {
   capturer.metadata = {
     type,
     ...capturer.metadata,
-    runner: wdioRunnerId(browser)
+    runner: wdioRunnerId(browser),
+    ...(instanceName ? { instanceName } : {})
   }
 }

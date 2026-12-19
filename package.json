@@ -14,6 +14,7 @@
     "demo:wdio:mobile": "wdio run ./examples/wdio/mobile/wdio.conf.ts",
     "demo:wdio:retention": "DEVTOOLS_MODE=trace DEVTOOLS_SPECS=all DEVTOOLS_TRACE_GRANULARITY=spec DEVTOOLS_TRACE_POLICY=retain-on-failure wdio run ./examples/wdio/cucumber/wdio.conf.ts",
     "demo:wdio:mocha": "wdio run ./examples/wdio/mocha/wdio.conf.ts",
+    "demo:wdio:multiremote": "wdio run ./examples/wdio/mocha/wdio.multiremote.conf.ts",
     "demo:wdio:retry": "wdio run ./examples/wdio/mocha/wdio.retry.conf.ts",
     "demo:wdio:replay": "wdio run ./examples/wdio/mocha/wdio.replay.conf.ts",
     "demo:wdio:race": "wdio run ./examples/wdio/mocha/wdio.race.conf.ts",

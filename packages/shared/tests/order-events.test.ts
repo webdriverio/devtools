@@ -63,7 +63,7 @@ describe('isOrderEvent', () => {
     ).toBe(false)
   })
 
-  it("reads back a replay's place and a strict replay's footprint", () => {
+  it("reads back a replay's place and a recorded page footprint", () => {
     expect(
       isOrderEvent({
         doc: 1,

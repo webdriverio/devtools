@@ -14,6 +14,7 @@ import { DEFAULT_LAUNCH_CAPS } from './constants.js'
 import { configPathFromArgv, detectInvocationSpecs } from './invocation-args.js'
 import type { ServiceOptions, ExtendedCapabilities } from './types.js'
 import { WarmReruns } from './warm-reruns.js'
+import { isMultiremoteCapabilities, w3cCapabilities } from './multiremote.js'
 
 const log = logger('@wdio/devtools-service:Launcher')
 
@@ -146,7 +147,8 @@ export class DevToolsAppLauncher {
       !configFile ||
       runner !== 'local' ||
       !Array.isArray(caps) ||
-      caps.length !== 1
+      caps.length !== 1 ||
+      isMultiremoteCapabilities(caps[0])
     ) {
       return
     }
@@ -194,14 +196,7 @@ export class DevToolsAppLauncher {
     // Inherited by every worker this launcher forks, which is all a watch-mode rerun's worker has to find it by.
     process.env[RUNNER_ENV.DASHBOARD_HOST] = devtoolsApp.hostname || 'localhost'
     process.env[RUNNER_ENV.DASHBOARD_PORT] = String(devtoolsApp.port)
-    /**
-     * we don't support multiremote yet
-     */
-    if (!Array.isArray(caps)) {
-      return
-    }
-
-    for (const cap of caps) {
+    for (const cap of w3cCapabilities(caps)) {
       cap['wdio:devtoolsOptions'] = {
         port: devtoolsApp.port,
         hostname: devtoolsApp.hostname || 'localhost'

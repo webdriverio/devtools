@@ -43,6 +43,16 @@ export class LiveFollow {
     }
   }
 
+  /** The shown session changed: the next list is watched as a run that starts, as after a first capture. */
+  reset(): void {
+    this.#on = false
+    this.#pinned = false
+    this.#watching = true
+    this.#through = -1
+    this.#first = undefined
+    this.#target = undefined
+  }
+
   /** A row or mutation was selected: the preview stays on it until the next run. */
   stop(): void {
     this.#on = false

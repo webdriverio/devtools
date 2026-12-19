@@ -207,6 +207,43 @@ describe('DevToolsAppLauncher', () => {
       })
     })
 
+    it.each([
+      [
+        'a multiremote object',
+        (a: object, b: object) => ({
+          a: { capabilities: a },
+          b: { capabilities: b }
+        })
+      ],
+      [
+        'parallel multiremote objects',
+        (a: object, b: object) => [
+          { a: { capabilities: a } },
+          { b: { capabilities: b } }
+        ]
+      ]
+    ])('stamps every instance of %s', async (_, shape) => {
+      vi.mocked(backend.start).mockResolvedValue({
+        server: mockServer,
+        port: 3000
+      } as any)
+      vi.mocked(remote).mockResolvedValue(mockBrowser as any)
+      const a: Record<string, unknown> = { browserName: 'chrome' }
+      const b: Record<string, unknown> = { browserName: 'firefox' }
+
+      await new DevToolsAppLauncher({ port: 3000 }).onPrepare(
+        undefined as never,
+        shape(a, b) as any
+      )
+
+      for (const cap of [a, b]) {
+        expect(cap['wdio:devtoolsOptions']).toEqual({
+          port: 3000,
+          hostname: 'localhost'
+        })
+      }
+    })
+
     it('should pass devtoolsCapabilities to remote', async () => {
       vi.mocked(backend.start).mockResolvedValue({
         server: mockServer,
@@ -330,6 +367,14 @@ describe('DevToolsAppLauncher', () => {
         config,
         Array.from({ length: count }, () => ({ browserName: 'chrome' }))
       )
+
+      expect(backend.setWarmRerunHandler).not.toHaveBeenCalled()
+    })
+
+    it('leaves every rerun cold for one parallel multiremote entry', async () => {
+      await prepare({}, { runner: 'local' }, [
+        { a: { capabilities: { browserName: 'chrome' } } }
+      ])
 
       expect(backend.setWarmRerunHandler).not.toHaveBeenCalled()
     })

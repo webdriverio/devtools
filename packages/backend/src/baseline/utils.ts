@@ -1,5 +1,6 @@
 import {
   ACTION_SNAPSHOT_PAGE_SOURCE_KEY,
+  type BaselinePreserveRequest,
   isNativePlatform,
   orderEventTime,
   type ActionSnapshot,
@@ -7,17 +8,19 @@ import {
   type TestStatus
 } from '@wdio/devtools-shared'
 
-import type { ActiveRun, TimeWindowNode } from './types.js'
+import type { ActiveRun, SessionStreams, TimeWindowNode } from './types.js'
 
 export function freshRun(): ActiveRun {
+  return { ...freshStreams(), nodes: new Map(), startedAt: Date.now() }
+}
+
+export function freshStreams(): SessionStreams {
   return {
     commands: [],
     consoleLogs: [],
     networkRequests: [],
     mutations: [],
     sources: {},
-    nodes: new Map(),
-    startedAt: Date.now(),
     traceLogs: [],
     screencastFrames: [],
     actionSnapshots: [],
@@ -25,6 +28,26 @@ export function freshRun(): ActiveRun {
     resourceReReads: [],
     orderEvents: []
   }
+}
+
+/** A session id from untrusted wire or request data: anything but a non-empty string names none. */
+export function sessionIdOf(value: unknown): string | undefined {
+  return typeof value === 'string' && value ? value : undefined
+}
+
+/** The preserve request in an untrusted body, or undefined when it is malformed. */
+export function preserveRequestOf(
+  body: Partial<BaselinePreserveRequest> | undefined
+): BaselinePreserveRequest | undefined {
+  const { testUid, scope } = body || {}
+  const sessionId = sessionIdOf(body?.sessionId)
+  if (!testUid || (scope !== 'test' && scope !== 'suite')) {
+    return undefined
+  }
+  if (sessionId !== body?.sessionId) {
+    return undefined
+  }
+  return { testUid, scope, ...(sessionId ? { sessionId } : {}) }
 }
 
 /** Coerce a Date | ISO string | number from the WS payload into ms-since-epoch. */

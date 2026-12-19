@@ -60,15 +60,16 @@ Want a portable artifact instead of a live UI (CI / agent diffing)? Switch to **
 | Run, Rerun and Run all from the dashboard | ◐ ³ | ◐ ³ | ◐ ³ | ✓ |
 | Preserve & Rerun (compare a failed run with its rerun) | ✓ | ✓ | ✓ | ✓ |
 | Reruns reuse an open browser session | ◐ ⁴ | ✕ ⁵ | ✕ ⁵ | ✕ ⁵ |
+| Multiremote (one session per instance in a test) | ◐ ⁶ | ✕ ⁷ | ✕ ⁷ | ✕ ⁷ |
 | Replay a failed run with its recorded network responses (WebDriver BiDi) | ✓ | ✓ | ✓ | ✓ |
 | Replay keeps fetch and XHR requests the recording does not have from the server | ✓ | ✓ | ✓ | ✓ |
 | Record the order of page events and test commands (`recordOrder`) | ✓ | ✓ | ✓ | ✓ |
 | Replay network in the recorded order (`recordOrder`) | ✓ | ✓ | ✓ | ✓ |
-| Replay network says whether it followed the recording | ✓ | ✓ | ✓ | ◐ ⁶ |
-| Dashboard window opens by itself in live mode, and can be turned off | ◐ ⁷ | ✓ ⁸ | ◐ ⁹ | ✓ ¹⁰ |
-| Turn off per-command screenshots (`captureScreenshots`) | ✕ ¹¹ | ✓ | ✕ ¹² | ✕ ¹³ |
-| Force the test browser headless (`headless`) | ✕ ¹⁴ | ◐ ¹⁵ | ✕ ¹⁴ | ✕ ¹⁴ |
-| Safari kept frontmost so input lands (live mode) | ◐ ¹⁶ | ✓ ¹⁷ | ◐ ¹⁶ | ◐ ¹⁶ |
+| Replay network says whether it followed the recording | ✓ | ✓ | ✓ | ◐ ⁸ |
+| Dashboard window opens by itself in live mode, and can be turned off | ◐ ⁹ | ✓ ¹⁰ | ◐ ¹¹ | ✓ ¹² |
+| Turn off per-command screenshots (`captureScreenshots`) | ✕ ¹³ | ✓ | ✕ ¹⁴ | ✕ ¹⁵ |
+| Force the test browser headless (`headless`) | ✕ ¹⁶ | ◐ ¹⁷ | ✕ ¹⁶ | ✕ ¹⁶ |
+| Safari kept frontmost so input lands (live mode) | ◐ ¹⁸ | ✓ ¹⁹ | ◐ ¹⁸ | ◐ ¹⁸ |
 
 ✓ supported. ◐ partial. ✕ not supported. A number points to its note below the table. Each supported cell is backed by the cross-adapter conformance suite, a named test or a manual check, listed in [the feature list](https://github.com/webdriverio/devtools/blob/main/packages/conformance/src/features.ts).
 
@@ -82,29 +83,33 @@ Want a portable artifact instead of a live UI (CI / agent diffing)? Switch to **
 
 ⁵ Every rerun starts the test command, its driver and a new browser.
 
-⁶ Reports the recorded responses it served and the recorded events and commands it followed, but compares no pages with the recording: its scheduler has no page checks.
+⁶ A replayed rerun serves one instance's recorded responses to every instance, a test keeps one preserved run so preserving the other instance replaces it, and Compare's latest side is empty once a new run connects.
 
-⁷ The service always opens the dashboard in live mode; `devtoolsCapabilities` picks its browser but cannot skip it.
+⁷ The adapter drives one browser session per test run, with no multiremote equivalent.
 
-⁸ Turn it off with `openUi: false`.
+⁸ Reports the recorded responses it served and the recorded events and commands it followed, but compares no pages with the recording: its scheduler has no page checks.
 
-⁹ Nightwatch always opens the dashboard in live mode.
+⁹ The service always opens the dashboard in live mode; `devtoolsCapabilities` picks its browser but cannot skip it.
 
-¹⁰ Turn it off with `DEVTOOLS_OPEN=0`.
+¹⁰ Turn it off with `openUi: false`.
 
-¹¹ No option: every command row takes a screenshot, except on Appium, where only native sessions in live mode do.
+¹¹ Nightwatch always opens the dashboard in live mode.
 
-¹² No option: every command row takes a screenshot.
+¹² Turn it off with `DEVTOOLS_OPEN=0`.
 
-¹³ No option: in live mode every command row takes a screenshot; in trace mode every row of a page-changing command does.
+¹³ No option: every command row takes a screenshot, except on Appium, where only native sessions in live mode do.
 
-¹⁴ No option: set headless in the browser capabilities, as for any run.
+¹⁴ No option: every command row takes a screenshot.
 
-¹⁵ The option adds `--headless=old` to `goog:chromeOptions` only, so other browsers stay headed; set their own headless capability.
+¹⁵ No option: in live mode every command row takes a screenshot; in trace mode every row of a page-changing command does.
 
-¹⁶ Brings Safari to the front once after the session starts (live mode, local macOS), so a click issued after another window took the front can still land nowhere.
+¹⁶ No option: set headless in the browser capabilities, as for any run.
 
-¹⁷ Brings Safari to the front before each element click, type, clear and submit.
+¹⁷ The option adds `--headless=old` to `goog:chromeOptions` only, so other browsers stay headed; set their own headless capability.
+
+¹⁸ Brings Safari to the front once after the session starts (live mode, local macOS), so a click issued after another window took the front can still land nowhere.
+
+¹⁹ Brings Safari to the front before each element click, type, clear and submit.
 
 <!-- capability-matrix:readme-dashboard:end -->
 
@@ -670,6 +675,8 @@ Common options (all optional):
 | `maskInputs` | `boolean` | `true` | Mask password fields in the replayed page and redact typed passwords, credential headers and cookies from what is sent and written; `false` turns both off |
 | `maskSelectors` | `string[]` | `[]` | Also mask text and value under these selectors in the replayed page |
 | `secrets` | `Array<string \| { env: string }>` | `[]` | Values redacted from the dashboard and the trace |
+
+**Multiremote** (WebdriverIO): each instance records on its own. Trace mode writes one trace per instance, named `trace-[<instance>-]<hash>-<sessionId>` (the instance name made filename-safe, left out when nothing of it survives, plus a short hash of it so similar names stay apart); the dashboard's session selector, labelled by instance name, switches commands, network, console and DOM between instances. Reruns work but always start new browsers: a multiremote run keeps no session for warm reruns. Known gaps with Preserve & Rerun: a replayed rerun serves one instance's recorded responses to every instance, a test keeps one preserved run so preserving the other instance replaces it, and Compare's latest side is empty once a new run connects. Try it with `pnpm demo:wdio:multiremote`.
 
 **Full option reference:** [`@wdio/devtools-service` README](./packages/service/README.md#reference) — plus the [Nightwatch](./packages/nightwatch-devtools/README.md#reference) and [Selenium](./packages/selenium-devtools/README.md#reference) references.
 

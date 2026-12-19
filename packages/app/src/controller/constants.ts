@@ -7,6 +7,7 @@ export const CACHE_ID = 'wdio-trace-cache'
 export const HOSTED_PLAYER = import.meta.env.MODE === 'hosted'
 export const TRACE_OPEN_EVENT = 'app-trace-open'
 export const TRACE_RUN_SELECT_EVENT = 'app-trace-run-select'
+export const SESSION_SELECT_EVENT = 'app-session-select'
 export const TRACE_FILE_ACCEPT = '.zip,application/zip'
 /** The player's dock announces it has built its tabs, then each tab opened since (label as detail). */
 export const DOCK_TABS_READY_EVENT = 'app-dock-tabs-ready'
