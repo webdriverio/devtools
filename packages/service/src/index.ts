@@ -527,9 +527,12 @@ export default class DevToolsHookService implements Services.ServiceInstance {
   // The listeners add no protocol traffic (WDIO subscribed already); a replayed rerun also adds its intercept.
   async #attachBidi(browser: WebdriverIO.Browser, capturer: SessionCapturer) {
     if (!browser.isBidi) {
-      if (this.#propagateTo()?.length) {
+      if (this.#canPropagate(browser)) {
+        await this.#armPropagation(browser, capturer)
+      } else if (this.#propagateTo()?.length) {
+        const browserName = browser.capabilities.browserName ?? 'this browser'
         log.warn(
-          'otel.propagateTo needs WebDriver BiDi; no traceparent is injected in this session'
+          `otel.propagateTo cannot add traceparent in this session: ${browserName} without WebDriver BiDi has no way to modify requests. Run on Chrome or Edge, or on Firefox with BiDi (off when wdio:enforceWebDriverClassic is set).`
         )
       }
       return
@@ -539,6 +542,11 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     }
     await this.#armReplay(browser, capturer)
     await this.#armPropagation(browser, capturer)
+  }
+
+  // Chromium holds fetch and XHR over CDP without BiDi; no other browser without BiDi can modify a request.
+  #canPropagate(browser: WebdriverIO.Browser) {
+    return browser.isBidi || !replaysPageLoads(browser.capabilities)
   }
 
   // Live mode ignores `otel`, so it neither propagates nor warns about BiDi.
@@ -1556,7 +1564,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     }
     await this.#nativeNetwork?.start(this.#browser)
     await restartBidiCapture(this.#browser)
-    if (this.#browser?.isBidi) {
+    if (this.#browser && this.#canPropagate(this.#browser)) {
       this.#propagationGeneration++
       const staleStop = this.#propagationStop
       this.#propagationStop = undefined
