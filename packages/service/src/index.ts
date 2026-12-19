@@ -131,9 +131,14 @@ export const launcher = DevToolsAppLauncher
 const log = logger('@wdio/devtools-service')
 
 function detachQuietly(session: CdpSessionLike) {
-  return Promise.resolve()
-    .then(() => session.detach?.())
-    .catch(() => undefined)
+  return withTimeout(
+    Promise.resolve()
+      .then(() => session.detach?.())
+      .catch(() => undefined),
+    SCREENCAST_HANDSHAKE_TIMEOUT_MS,
+    undefined,
+    () => log.debug('otel.propagateTo: a CDP session did not detach in time')
+  )
 }
 
 /** Core returns a screenshot with no elements when the page source times out; replaying that frame would show an empty page. */
@@ -609,7 +614,13 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     }
     return async () => {
       try {
-        await stop()
+        await withTimeout(
+          stop(),
+          SCREENCAST_HANDSHAKE_TIMEOUT_MS,
+          undefined,
+          () =>
+            log.debug('otel.propagateTo: a CDP intercept did not stop in time')
+        )
       } finally {
         await detachQuietly(session)
       }
@@ -644,7 +655,12 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     const stop = this.#propagationStop
     this.#propagationStop = undefined
     try {
-      await stop?.()
+      await withTimeout(
+        stop?.() ?? Promise.resolve(),
+        SCREENCAST_HANDSHAKE_TIMEOUT_MS,
+        undefined,
+        () => log.debug('otel.propagateTo: an intercept did not stop in time')
+      )
     } catch (err) {
       log.warn(
         `otel.propagateTo: removing its intercept failed (${errorMessage(err)})`

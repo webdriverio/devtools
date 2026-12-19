@@ -1271,6 +1271,59 @@ describe('DevtoolsService - trace propagation', () => {
     expect(cdpSession.detach).toHaveBeenCalledTimes(1)
   })
 
+  it('resolves teardown when the CDP intercept never stops, and still detaches', async () => {
+    vi.useFakeTimers()
+    try {
+      const stop = vi.fn(() => new Promise<void>(() => {}))
+      vi.mocked(propagateTraceContextViaCdp).mockResolvedValueOnce(stop)
+      const service = telemetry()
+      await service.before({} as any, [], chrome)
+      const ending = service.after()
+      await vi.waitFor(() => expect(stop).toHaveBeenCalled())
+      await vi.advanceTimersByTimeAsync(SCREENCAST_HANDSHAKE_TIMEOUT_MS)
+      await ending
+      expect(cdpSession.detach).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('resolves teardown when the CDP session never detaches', async () => {
+    vi.useFakeTimers()
+    try {
+      const stop = vi.fn(async () => {})
+      vi.mocked(propagateTraceContextViaCdp).mockResolvedValueOnce(stop)
+      cdpSession.detach.mockImplementationOnce(
+        () => new Promise<undefined>(() => {})
+      )
+      const service = telemetry()
+      await service.before({} as any, [], chrome)
+      const ending = service.after()
+      await vi.waitFor(() => expect(cdpSession.detach).toHaveBeenCalled())
+      await vi.advanceTimersByTimeAsync(SCREENCAST_HANDSHAKE_TIMEOUT_MS)
+      await ending
+      expect(stop).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('resolves teardown when the BiDi intercept never stops', async () => {
+    vi.useFakeTimers()
+    try {
+      const stop = vi.fn(() => new Promise<void>(() => {}))
+      vi.mocked(propagateTraceContext).mockResolvedValueOnce(stop)
+      const service = telemetry()
+      await service.before({} as any, [], browser)
+      const ending = service.after()
+      await vi.waitFor(() => expect(stop).toHaveBeenCalled())
+      await vi.advanceTimersByTimeAsync(SCREENCAST_HANDSHAKE_TIMEOUT_MS)
+      await ending
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('removes the intercept even when an earlier teardown step throws', async () => {
     const { stopNetworkReplay } = await import('@wdio/devtools-core')
     const stop = vi.fn(async () => {})
