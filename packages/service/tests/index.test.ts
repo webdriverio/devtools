@@ -1162,6 +1162,17 @@ describe('DevtoolsService - trace propagation', () => {
     expect(propagateTraceContext).not.toHaveBeenCalled()
   })
 
+  it('arms the intercept over CDP on classic Chrome, without BiDi', async () => {
+    await telemetry().before({} as any, [], { ...chrome, isBidi: false })
+    expect(propagateTraceContextViaCdp).toHaveBeenCalledWith(
+      cdpSession,
+      propagateTo,
+      expect.any(Function),
+      expect.any(Function)
+    )
+    expect(propagateTraceContext).not.toHaveBeenCalled()
+  })
+
   it('detaches the CDP session and rethrows when arming the intercept fails', async () => {
     vi.mocked(propagateTraceContextViaCdp).mockRejectedValueOnce(
       new Error('bad origin')
@@ -1201,6 +1212,26 @@ describe('DevtoolsService - trace propagation', () => {
     await service.after()
     expect(stop).toHaveBeenCalledTimes(1)
     expect(cdpSession.detach).toHaveBeenCalledTimes(1)
+  })
+
+  it('stops the classic Chrome CDP intercept and detaches its session when the worker run ends', async () => {
+    const stop = vi.fn(async () => {})
+    vi.mocked(propagateTraceContextViaCdp).mockResolvedValueOnce(stop)
+    const service = telemetry()
+    await service.before({} as any, [], { ...chrome, isBidi: false })
+    await service.after()
+    expect(stop).toHaveBeenCalledTimes(1)
+    expect(cdpSession.detach).toHaveBeenCalledTimes(1)
+  })
+
+  it('re-arms the classic Chrome CDP intercept after a reload, and retires the old one', async () => {
+    const stop = vi.fn(async () => {})
+    vi.mocked(propagateTraceContextViaCdp).mockResolvedValueOnce(stop)
+    const service = telemetry()
+    await service.before({} as any, [], { ...chrome, isBidi: false })
+    await service.onReload('old-session', 'new-session')
+    expect(propagateTraceContextViaCdp).toHaveBeenCalledTimes(2)
+    expect(stop).toHaveBeenCalledTimes(1)
   })
 
   it('does not hold a reload on the previous intercept, and calls it once', async () => {
@@ -1417,12 +1448,11 @@ describe('DevtoolsService - trace propagation', () => {
     expect(propagateTraceContext).not.toHaveBeenCalled()
   })
 
-  it('stays off without BiDi', async () => {
-    await new DevToolsHookService({
-      mode: 'telemetry',
-      otel: { propagateTo }
-    }).before({} as any, [], { ...browser, isBidi: false })
+  it('stays off on Firefox without BiDi, which has no way to modify requests', async () => {
+    await telemetry().before({} as any, [], { ...browser, isBidi: false })
+    expect(openPageCdpSession).not.toHaveBeenCalled()
     expect(propagateTraceContext).not.toHaveBeenCalled()
+    expect(propagateTraceContextViaCdp).not.toHaveBeenCalled()
   })
 
   it('stays off in a replayed rerun, whose intercept already holds the requests', async () => {
@@ -1511,14 +1541,14 @@ describe('DevtoolsService - trace propagation', () => {
       otel: { propagateTo }
     }).before({} as any, [], { ...browser, isBidi: false })
     expect(warn).not.toHaveBeenCalledWith(
-      expect.stringContaining('otel.propagateTo needs WebDriver BiDi')
+      expect.stringContaining('otel.propagateTo cannot add traceparent')
     )
     await new DevToolsHookService({
       mode: 'telemetry',
       otel: { propagateTo }
     }).before({} as any, [], { ...browser, isBidi: false })
     expect(warn).toHaveBeenCalledWith(
-      expect.stringContaining('otel.propagateTo needs WebDriver BiDi')
+      'otel.propagateTo cannot add traceparent in this session: firefox without WebDriver BiDi has no way to modify requests. Run on Chrome or Edge, or on Firefox with BiDi (off when wdio:enforceWebDriverClassic is set).'
     )
   })
 

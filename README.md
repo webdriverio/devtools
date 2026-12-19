@@ -267,7 +267,7 @@ The Python adapter (`selenium-devtools-py`) writes the same archive through the 
 | Unpacked trace output (`traceFormat: 'ndjson-directory'`) | ✓ | ✓ | ✓ | ✕ ²⁰ |
 | Artifacts manifest for CI and reporters (`emitArtifactsManifest`) | ✓ | ✓ | ◐ ²¹ | ✕ ²² |
 | Push artifacts manifests to OpenTelemetry at end of run (`otel`) | ✓ | ✕ ²³ | ✕ ²³ | ✕ ²² |
-| Traceparent injected into requests to `otel.propagateTo` origins (WebDriver BiDi) | ✓ | ✕ ²⁴ | ✕ ²⁴ | ✕ ²⁵ |
+| Traceparent injected into requests to `otel.propagateTo` origins (Chrome and Edge over CDP, Firefox over BiDi) | ✓ | ✕ ²⁴ | ✕ ²⁴ | ✕ ²⁵ |
 | Prints where each kept trace was written | ✓ ²⁶ | ◐ ²⁷ | ◐ ²⁷ | ◐ ²⁸ |
 | Network without BiDi (Safari, Appium mobile browsers) | ◐ ²⁹ | ◐ ²⁹ | ◐ ²⁹ | ◐ ²⁹ |
 

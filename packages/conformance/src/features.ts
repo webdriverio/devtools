@@ -531,7 +531,7 @@ export const FEATURES = [
   },
   {
     id: 'otel-propagation',
-    name: 'Traceparent injected into requests to `otel.propagateTo` origins (WebDriver BiDi)',
+    name: 'Traceparent injected into requests to `otel.propagateTo` origins (Chrome and Edge over CDP, Firefox over BiDi)',
     tables: ['readme-trace', 'cross-framework'],
     cells: {
       'devtools-service': covered(`${WDIO}index.test.ts`),
