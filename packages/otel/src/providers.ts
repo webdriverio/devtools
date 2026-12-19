@@ -49,7 +49,7 @@ type TraceExporterConfig = ConstructorParameters<typeof OTLPTraceExporter>[0]
 export function traceExporterConfig(
   env: Record<string, string | undefined>
 ): TraceExporterConfig {
-  if (TLS_ENV_VARS.some((name) => env[name] !== undefined)) {
+  if (TLS_ENV_VARS.some((name) => env[name]?.trim())) {
     return undefined
   }
   return {
@@ -185,6 +185,7 @@ export function createTelemetry(options: {
   ignoreParentSampling: boolean
   env: Record<string, string | undefined>
 }): Telemetry {
+  // The exporter reads process.env itself, so options.env must be process.env for the timeout and TLS check to agree.
   const ci = ciResourceAttributes(options.env)
   if (options.dryRun) {
     return telemetryWith(

@@ -115,9 +115,7 @@ describe('trace exporter config', () => {
     })
 
   it('bounds the connect at 10 s by default', () => {
-    expect(traceExporterConfig({})).toEqual({
-      httpAgentOptions: { keepAlive: true, timeout: 10_000 }
-    })
+    expectTimeout({}, 10_000)
   })
 
   it('takes OTEL_EXPORTER_OTLP_TRACES_TIMEOUT over OTEL_EXPORTER_OTLP_TIMEOUT', () => {
@@ -140,6 +138,11 @@ describe('trace exporter config', () => {
     )
     expectTimeout({ OTEL_EXPORTER_OTLP_TIMEOUT: 'soon' }, 10_000)
     expectTimeout({ OTEL_EXPORTER_OTLP_TIMEOUT: '0' }, 10_000)
+  })
+
+  it('treats an empty or whitespace TLS variable as unset', () => {
+    expectTimeout({ OTEL_EXPORTER_OTLP_CERTIFICATE: '  ' }, 10_000)
+    expectTimeout({ OTEL_EXPORTER_OTLP_CLIENT_KEY: '' }, 10_000)
   })
 
   it.each([
