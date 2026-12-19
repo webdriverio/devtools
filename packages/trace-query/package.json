@@ -37,6 +37,6 @@
   "devDependencies": {
     "@wdio/devtools-shared": "workspace:^",
     "@wdio/devtools-trace": "workspace:^",
-    "tsup": "^8.5.1"
+    "tsup": "^9.0.0"
   }
 }
