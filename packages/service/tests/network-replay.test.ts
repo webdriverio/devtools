@@ -19,10 +19,23 @@ describe('wdioInterceptTransport', () => {
       networkContinueRequest: vi.fn(async () => ({})),
       on: vi.fn((_event: string, cb: (event: unknown) => void) => {
         handlers.push(cb)
-      })
+      }),
+      off: vi.fn()
     }
     return { browser, handlers }
   }
+
+  it('removes its beforeRequestSent listener when the disposer runs', () => {
+    const { browser } = fakeBrowser()
+    const unlisten = wdioInterceptTransport(browser as never).onBlockedRequest(
+      () => {}
+    )
+    unlisten()
+    expect(browser.off).toHaveBeenCalledWith(
+      'network.beforeRequestSent',
+      browser.on.mock.calls[0]![1]
+    )
+  })
 
   it('drives replay through WebdriverIO’s own BiDi commands and events', async () => {
     const { browser, handlers } = fakeBrowser()

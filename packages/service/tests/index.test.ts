@@ -1,12 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import type * as DevtoolsCore from '@wdio/devtools-core'
 import { openPageCdpSession } from '../src/cdp-session.js'
+import { PROPAGATION_TIMEOUT_MS } from '../src/constants.js'
 import {
   captureMask,
   configureInputMasking,
   propagateTraceContext,
   propagateTraceContextViaCdp,
-  SCREENCAST_HANDSHAKE_TIMEOUT_MS,
   configureSecretRedaction,
   DRIVER_ACTIVITY_MAX_HOLD_MS,
   isDriverBusy,
@@ -20,6 +20,7 @@ import {
 } from '@wdio/devtools-core'
 import { formatTraceparent } from '@wdio/devtools-shared'
 import logger from '@wdio/logger'
+import { SevereServiceError } from 'webdriverio'
 import DevToolsHookService from '../src/index.js'
 import { SessionCapturer } from '../src/session.js'
 import {
@@ -1147,40 +1148,65 @@ describe('DevtoolsService - trace propagation', () => {
     expect(openPageCdpSession).not.toHaveBeenCalled()
   })
 
-  it('arms the intercept over CDP on Chrome, and not over BiDi', async () => {
-    await telemetry().before({} as any, [], chrome)
-    expect(openPageCdpSession).toHaveBeenCalledWith(
-      chrome,
-      SCREENCAST_HANDSHAKE_TIMEOUT_MS
-    )
-    expect(propagateTraceContextViaCdp).toHaveBeenCalledWith(
-      cdpSession,
-      propagateTo,
-      expect.any(Function),
-      expect.any(Function)
-    )
-    expect(propagateTraceContext).not.toHaveBeenCalled()
-  })
+  it.each([true, false])(
+    'arms the intercept over CDP on Chrome, and not over BiDi (isBidi: %s)',
+    async (isBidi) => {
+      await telemetry().before({} as any, [], { ...chrome, isBidi })
+      expect(openPageCdpSession).toHaveBeenCalledWith(
+        { ...chrome, isBidi },
+        PROPAGATION_TIMEOUT_MS
+      )
+      expect(propagateTraceContextViaCdp).toHaveBeenCalledWith(
+        cdpSession,
+        propagateTo,
+        expect.any(Function),
+        expect.any(Function)
+      )
+      expect(propagateTraceContext).not.toHaveBeenCalled()
+    }
+  )
 
-  it('arms the intercept over CDP on classic Chrome, without BiDi', async () => {
-    await telemetry().before({} as any, [], { ...chrome, isBidi: false })
-    expect(propagateTraceContextViaCdp).toHaveBeenCalledWith(
-      cdpSession,
-      propagateTo,
-      expect.any(Function),
-      expect.any(Function)
-    )
-    expect(propagateTraceContext).not.toHaveBeenCalled()
-  })
-
-  it('detaches the CDP session and rethrows when arming the intercept fails', async () => {
+  it('warns and continues when arming the CDP intercept fails, and detaches the session', async () => {
+    const log = logger('@wdio/devtools-service')
+    const warn = vi.spyOn(log, 'warn')
     vi.mocked(propagateTraceContextViaCdp).mockRejectedValueOnce(
-      new Error('bad origin')
+      new Error('Fetch.enable rejected')
     )
-    await expect(telemetry().before({} as any, [], chrome)).rejects.toThrow(
-      'bad origin'
+    await telemetry().before({} as any, [], chrome)
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('Fetch.enable rejected')
     )
     expect(cdpSession.detach).toHaveBeenCalledTimes(1)
+    expect(browser.addCommand).toHaveBeenCalledWith(
+      'getTraceparent',
+      expect.any(Function)
+    )
+  })
+
+  it('warns and continues when the BiDi intercept is refused, and still registers getTraceparent', async () => {
+    const log = logger('@wdio/devtools-service')
+    const warn = vi.spyOn(log, 'warn')
+    vi.mocked(propagateTraceContext).mockRejectedValueOnce(
+      new Error('addIntercept refused')
+    )
+    await telemetry().before({} as any, [], browser)
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('addIntercept refused')
+    )
+    expect(browser.addCommand).toHaveBeenCalledWith(
+      'getTraceparent',
+      expect.any(Function)
+    )
+  })
+
+  it('rejects a bad propagateTo entry when the service is constructed', () => {
+    expect(
+      () =>
+        new DevToolsHookService({
+          mode: 'telemetry',
+          otel: { propagateTo: ['http://test.com/path'] }
+        })
+    ).toThrow(SevereServiceError)
   })
 
   it('warns and arms nothing on Chrome when puppeteer-core is missing', async () => {
@@ -1204,37 +1230,31 @@ describe('DevtoolsService - trace propagation', () => {
     expect(stop).toHaveBeenCalledTimes(1)
   })
 
-  it('stops the CDP intercept and detaches its session when the worker run ends', async () => {
-    const stop = vi.fn(async () => {})
-    vi.mocked(propagateTraceContextViaCdp).mockResolvedValueOnce(stop)
-    const service = telemetry()
-    await service.before({} as any, [], chrome)
-    await service.after()
-    expect(stop).toHaveBeenCalledTimes(1)
-    expect(cdpSession.detach).toHaveBeenCalledTimes(1)
-  })
+  it.each([true, false])(
+    'stops the CDP intercept and detaches its session when the worker run ends (isBidi: %s)',
+    async (isBidi) => {
+      const stop = vi.fn(async () => {})
+      vi.mocked(propagateTraceContextViaCdp).mockResolvedValueOnce(stop)
+      const service = telemetry()
+      await service.before({} as any, [], { ...chrome, isBidi })
+      await service.after()
+      expect(stop).toHaveBeenCalledTimes(1)
+      expect(cdpSession.detach).toHaveBeenCalledTimes(1)
+    }
+  )
 
-  it('stops the classic Chrome CDP intercept and detaches its session when the worker run ends', async () => {
-    const stop = vi.fn(async () => {})
-    vi.mocked(propagateTraceContextViaCdp).mockResolvedValueOnce(stop)
-    const service = telemetry()
-    await service.before({} as any, [], { ...chrome, isBidi: false })
-    await service.after()
-    expect(stop).toHaveBeenCalledTimes(1)
-    expect(cdpSession.detach).toHaveBeenCalledTimes(1)
-  })
-
-  it('re-arms the classic Chrome CDP intercept after a reload, and retires the old one', async () => {
+  it('re-arms the classic Chrome CDP intercept after a reload, and stops the old one as gone', async () => {
     const stop = vi.fn(async () => {})
     vi.mocked(propagateTraceContextViaCdp).mockResolvedValueOnce(stop)
     const service = telemetry()
     await service.before({} as any, [], { ...chrome, isBidi: false })
     await service.onReload('old-session', 'new-session')
     expect(propagateTraceContextViaCdp).toHaveBeenCalledTimes(2)
-    expect(stop).toHaveBeenCalledTimes(1)
+    expect(stop).toHaveBeenCalledWith({ sessionGone: true })
+    expect(cdpSession.detach).not.toHaveBeenCalled()
   })
 
-  it('does not hold a reload on the previous intercept, and calls it once', async () => {
+  it('does not hold a reload on the previous intercept', async () => {
     const stop = vi.fn(() => new Promise<void>(() => {}))
     vi.mocked(propagateTraceContext).mockResolvedValueOnce(stop)
     const service = telemetry()
@@ -1244,16 +1264,15 @@ describe('DevtoolsService - trace propagation', () => {
       new Promise((resolve) => setTimeout(() => resolve('held'), 100))
     ])
     expect(outcome).toBe('resolved')
-    expect(stop).toHaveBeenCalledTimes(1)
+    expect(stop).toHaveBeenCalledWith({ sessionGone: true })
     await service.after()
     expect(stop).toHaveBeenCalledTimes(1)
     expect(propagateTraceContext).toHaveBeenCalledTimes(2)
   })
 
-  it('logs a rejected stop of the previous intercept at debug, since the old session is gone', async () => {
+  it('stops the previous intercept as gone on reload, and logs no warning', async () => {
     const log = logger('@wdio/devtools-service')
     const warn = vi.spyOn(log, 'warn')
-    const debug = vi.spyOn(log, 'debug')
     const stop = vi.fn(async () => {
       throw new Error('session gone')
     })
@@ -1261,11 +1280,7 @@ describe('DevtoolsService - trace propagation', () => {
     const service = telemetry()
     await service.before({} as any, [], browser)
     await service.onReload('old-session', 'new-session')
-    await vi.waitFor(() =>
-      expect(debug).toHaveBeenCalledWith(
-        expect.stringContaining('otel.propagateTo')
-      )
-    )
+    expect(stop).toHaveBeenCalledWith({ sessionGone: true })
     expect(warn).not.toHaveBeenCalledWith(
       expect.stringContaining('otel.propagateTo')
     )
@@ -1285,6 +1300,7 @@ describe('DevtoolsService - trace propagation', () => {
     land(oldStop)
     await starting
     expect(oldStop).toHaveBeenCalledTimes(1)
+    expect(oldStop).toHaveBeenCalledWith({ sessionGone: true })
     await service.after()
     expect(newStop).toHaveBeenCalledTimes(1)
     expect(oldStop).toHaveBeenCalledTimes(1)
@@ -1311,7 +1327,7 @@ describe('DevtoolsService - trace propagation', () => {
       await service.before({} as any, [], chrome)
       const ending = service.after()
       await vi.waitFor(() => expect(stop).toHaveBeenCalled())
-      await vi.advanceTimersByTimeAsync(SCREENCAST_HANDSHAKE_TIMEOUT_MS)
+      await vi.advanceTimersByTimeAsync(PROPAGATION_TIMEOUT_MS)
       await ending
       expect(cdpSession.detach).toHaveBeenCalledTimes(1)
     } finally {
@@ -1331,7 +1347,7 @@ describe('DevtoolsService - trace propagation', () => {
       await service.before({} as any, [], chrome)
       const ending = service.after()
       await vi.waitFor(() => expect(cdpSession.detach).toHaveBeenCalled())
-      await vi.advanceTimersByTimeAsync(SCREENCAST_HANDSHAKE_TIMEOUT_MS)
+      await vi.advanceTimersByTimeAsync(PROPAGATION_TIMEOUT_MS)
       await ending
       expect(stop).toHaveBeenCalledTimes(1)
     } finally {
@@ -1348,7 +1364,7 @@ describe('DevtoolsService - trace propagation', () => {
       await service.before({} as any, [], browser)
       const ending = service.after()
       await vi.waitFor(() => expect(stop).toHaveBeenCalled())
-      await vi.advanceTimersByTimeAsync(SCREENCAST_HANDSHAKE_TIMEOUT_MS)
+      await vi.advanceTimersByTimeAsync(PROPAGATION_TIMEOUT_MS)
       await ending
     } finally {
       vi.useRealTimers()
@@ -1380,11 +1396,12 @@ describe('DevtoolsService - trace propagation', () => {
       const starting = service.before({} as any, [], browser)
       await vi.waitFor(() => expect(propagateTraceContext).toHaveBeenCalled())
       const ending = service.after()
-      await vi.advanceTimersByTimeAsync(SCREENCAST_HANDSHAKE_TIMEOUT_MS)
+      await vi.advanceTimersByTimeAsync(PROPAGATION_TIMEOUT_MS)
       await ending
       land(stop)
       await starting
       await vi.waitFor(() => expect(stop).toHaveBeenCalledTimes(1))
+      expect(stop).toHaveBeenCalledWith(undefined)
     } finally {
       vi.useRealTimers()
     }
@@ -1420,7 +1437,7 @@ describe('DevtoolsService - trace propagation', () => {
       await vi.waitFor(() =>
         expect(teardownWait).toHaveBeenCalledWith(
           expect.any(Function),
-          SCREENCAST_HANDSHAKE_TIMEOUT_MS
+          PROPAGATION_TIMEOUT_MS
         )
       )
       land(stop)

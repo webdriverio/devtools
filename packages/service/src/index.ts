@@ -17,9 +17,11 @@ import {
   mapCommandToAction,
   attemptTraceContext,
   orderedReplay,
+  originPatterns,
   propagateTraceContext,
   propagateTraceContextViaCdp,
-  SCREENCAST_HANDSHAKE_TIMEOUT_MS,
+  type PropagationStop,
+  type PropagationStopOptions,
   startNetworkReplay,
   stopNetworkReplay,
   stepMetadataUid,
@@ -100,7 +102,8 @@ import {
   HOOKS_SETTLE_TIMEOUT_MS,
   INTERNAL_COMMANDS,
   LOCATOR_COMMANDS,
-  PAGE_TRANSITION_COMMANDS
+  PAGE_TRANSITION_COMMANDS,
+  PROPAGATION_TIMEOUT_MS
 } from './constants.js'
 import { inPageProbesDeadlock, isAppiumSession } from './mobile.js'
 import { resolveSessionMetadata } from './session-metadata.js'
@@ -135,7 +138,7 @@ function detachQuietly(session: CdpSessionLike) {
     Promise.resolve()
       .then(() => session.detach?.())
       .catch(() => undefined),
-    SCREENCAST_HANDSHAKE_TIMEOUT_MS,
+    PROPAGATION_TIMEOUT_MS,
     undefined,
     () => log.debug('otel.propagateTo: a CDP session did not detach in time')
   )
@@ -179,6 +182,11 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     this.#options = serviceOptions
     this.#resetsReusedSession = resetsReusedSession(config)
     this.#applyOptions(serviceOptions)
+    try {
+      originPatterns(this.#propagateTo() ?? [])
+    } catch (err) {
+      throw new SevereServiceError(errorMessage(err))
+    }
     this.#sessionCapturer = new SessionCapturer({
       captureOutput: observesPage(serviceOptions.mode)
     })
@@ -247,9 +255,10 @@ export default class DevToolsHookService implements Services.ServiceInstance {
   #currentTestUid?: string
   /** The test whose attempt the browser's requests carry: set at each test's start, cleared at its end. */
   #attemptUid?: string
-  #propagationStop?: () => Promise<void>
+  #propagationStop?: PropagationStop
   #propagationArm?: Promise<void>
   #propagationGeneration = 0
+  #reloadGeneration = -1
   /** Current Cucumber step UID, set in beforeStep(), used by afterCommand() to
    *  nest commands under the step in the trace group tree (C2). */
   #currentStepUid?: string
@@ -562,7 +571,13 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     capturer: SessionCapturer
   ) {
     this.#propagationArm = this.#replacePropagation(browser, capturer)
-    await this.#propagationArm
+    try {
+      await this.#propagationArm
+    } catch (err) {
+      log.warn(
+        `otel.propagateTo: requests in this session will not carry traceparent (${errorMessage(err)})`
+      )
+    }
   }
 
   async #replacePropagation(
@@ -590,25 +605,28 @@ export default class DevToolsHookService implements Services.ServiceInstance {
         )
       : await this.#armCdpPropagation(browser, origins)
     if (generation !== this.#propagationGeneration) {
-      this.#retirePropagation(stop)
+      this.#retirePropagation(
+        stop,
+        generation < this.#reloadGeneration ? { sessionGone: true } : undefined
+      )
       return
     }
     this.#propagationStop = stop
   }
 
   // BiDi cannot exclude page loads on ChromeDriver, and a held page load deadlocks a classic click, so Chromium holds requests over CDP.
-  async #armCdpPropagation(browser: WebdriverIO.Browser, origins: string[]) {
-    const session = await openPageCdpSession(
-      browser,
-      SCREENCAST_HANDSHAKE_TIMEOUT_MS
-    )
+  async #armCdpPropagation(
+    browser: WebdriverIO.Browser,
+    origins: string[]
+  ): Promise<PropagationStop | undefined> {
+    const session = await openPageCdpSession(browser, PROPAGATION_TIMEOUT_MS)
     if (!session) {
       log.warn(
         'otel.propagateTo on Chrome and Edge needs a CDP session: puppeteer-core is missing (npm install -D puppeteer-core) or the session could not be opened'
       )
       return undefined
     }
-    let stop: () => Promise<void>
+    let stop: PropagationStop
     try {
       stop = await propagateTraceContextViaCdp(
         session,
@@ -620,17 +638,19 @@ export default class DevToolsHookService implements Services.ServiceInstance {
       await detachQuietly(session)
       throw err
     }
-    return async () => {
+    return async (options) => {
       try {
         await withTimeout(
-          stop(),
-          SCREENCAST_HANDSHAKE_TIMEOUT_MS,
+          stop(options),
+          PROPAGATION_TIMEOUT_MS,
           undefined,
           () =>
             log.debug('otel.propagateTo: a CDP intercept did not stop in time')
         )
       } finally {
-        await detachQuietly(session)
+        if (!options?.sessionGone) {
+          await detachQuietly(session)
+        }
       }
     }
   }
@@ -638,7 +658,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
   async #removePropagation() {
     await withTimeout(
       (this.#propagationArm ?? Promise.resolve()).catch(() => undefined),
-      SCREENCAST_HANDSHAKE_TIMEOUT_MS,
+      PROPAGATION_TIMEOUT_MS,
       undefined,
       () =>
         log.debug(
@@ -649,9 +669,9 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     await this.#stopPropagation()
   }
 
-  #retirePropagation(stop?: () => Promise<void>) {
+  #retirePropagation(stop?: PropagationStop, options?: PropagationStopOptions) {
     Promise.resolve()
-      .then(() => stop?.())
+      .then(() => stop?.(options))
       .catch((err) =>
         log.debug(
           `otel.propagateTo: a superseded intercept was not removed (${errorMessage(err)})`
@@ -665,7 +685,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     try {
       await withTimeout(
         stop?.() ?? Promise.resolve(),
-        SCREENCAST_HANDSHAKE_TIMEOUT_MS,
+        PROPAGATION_TIMEOUT_MS,
         undefined,
         () => log.debug('otel.propagateTo: an intercept did not stop in time')
       )
@@ -1565,13 +1585,18 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     await this.#nativeNetwork?.start(this.#browser)
     await restartBidiCapture(this.#browser)
     if (this.#browser && this.#canPropagate(this.#browser)) {
-      this.#propagationGeneration++
-      const staleStop = this.#propagationStop
-      this.#propagationStop = undefined
-      this.#propagationArm = undefined
-      this.#retirePropagation(staleStop)
+      const propagating = Boolean(this.#propagateTo()?.length)
+      if (propagating) {
+        this.#retirePropagation(this.#propagationStop, { sessionGone: true })
+        this.#propagationGeneration++
+        this.#reloadGeneration = this.#propagationGeneration
+        this.#propagationStop = undefined
+        this.#propagationArm = undefined
+      }
       await this.#armReplay(this.#browser, this.#sessionCapturer)
-      await this.#armPropagation(this.#browser, this.#sessionCapturer)
+      if (propagating) {
+        await this.#armPropagation(this.#browser, this.#sessionCapturer)
+      }
     }
 
     await this.#screencast.handleReload(oldSessionId)

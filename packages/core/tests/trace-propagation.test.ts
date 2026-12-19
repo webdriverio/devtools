@@ -32,6 +32,7 @@ function fakeTransport(intercept = 'i1') {
     addIntercept: vi.fn(async () => intercept),
     onBlockedRequest: vi.fn((cb: (request: BlockedRequest) => void) => {
       listener = cb
+      return () => undefined
     }),
     continueRequest: vi.fn(async () => ({})),
     removeIntercept: vi.fn(async () => undefined)
@@ -290,6 +291,35 @@ describe('propagateTraceContext stop', () => {
     expect(transport.removeIntercept).toHaveBeenCalledTimes(1)
   })
 
+  it('stops listening for blocked requests when stopped', async () => {
+    const { transport } = fakeTransport()
+    const unlisten = vi.fn()
+    transport.onBlockedRequest.mockReturnValueOnce(unlisten)
+    const stop = await propagateTraceContext(
+      transport as PropagationTransport,
+      [ORIGIN],
+      () => CONTEXT,
+      vi.fn()
+    )
+    await stop()
+    expect(unlisten).toHaveBeenCalledTimes(1)
+  })
+
+  it('with sessionGone, stops listening without removing the intercept', async () => {
+    const { transport } = fakeTransport()
+    const unlisten = vi.fn()
+    transport.onBlockedRequest.mockReturnValueOnce(unlisten)
+    const stop = await propagateTraceContext(
+      transport as PropagationTransport,
+      [ORIGIN],
+      () => CONTEXT,
+      vi.fn()
+    )
+    await stop({ sessionGone: true })
+    expect(unlisten).toHaveBeenCalledTimes(1)
+    expect(transport.removeIntercept).not.toHaveBeenCalled()
+  })
+
   it('logs and resolves when the browser refuses the removal', async () => {
     const log = vi.fn()
     const { transport } = fakeTransport()
@@ -478,6 +508,24 @@ describe('propagateTraceContextViaCdp', () => {
     expect(
       session.send.mock.calls.filter(([m]) => m === 'Fetch.disable')
     ).toHaveLength(1)
+  })
+
+  it('with sessionGone, removes the listener without disabling Fetch', async () => {
+    const { session } = fakeCdpSession()
+    const stop = await propagateTraceContextViaCdp(
+      session as CdpFetchSession,
+      [ORIGIN],
+      () => CONTEXT,
+      vi.fn()
+    )
+    await stop({ sessionGone: true })
+    expect(session.off).toHaveBeenCalledWith(
+      'Fetch.requestPaused',
+      session.on.mock.calls[0][1]
+    )
+    expect(
+      session.send.mock.calls.filter(([m]) => m === 'Fetch.disable')
+    ).toHaveLength(0)
   })
 
   it('logs and resolves when disabling Fetch fails', async () => {

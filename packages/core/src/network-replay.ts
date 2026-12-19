@@ -37,7 +37,7 @@ export type { ReplayMatch } from './replay-responder.js'
 export interface InterceptTransport {
   addIntercept(params: AddInterceptParams): Promise<string>
   removeIntercept(intercept: string): Promise<unknown>
-  onBlockedRequest(listener: (blocked: BlockedRequest) => void): void
+  onBlockedRequest(listener: (blocked: BlockedRequest) => void): () => void
   provideResponse(params: ProvideResponseParams): Promise<unknown>
   continueRequest(request: string): Promise<unknown>
   /** BiDi `network.failRequest`, where the client has it; an ordered replay fails a request the recorded run saw fail. */
