@@ -5,6 +5,9 @@ import type { BidiHeader, BlockedRequest } from '../src/network-replay-bidi.js'
 import {
   originPatterns,
   propagateTraceContext,
+  propagateTraceContextViaCdp,
+  type CdpFetchSession,
+  type CdpRequestPaused,
   type PropagationTransport
 } from '../src/trace-propagation.js'
 
@@ -30,7 +33,8 @@ function fakeTransport(intercept = 'i1') {
     onBlockedRequest: vi.fn((cb: (request: BlockedRequest) => void) => {
       listener = cb
     }),
-    continueRequest: vi.fn(async () => ({}))
+    continueRequest: vi.fn(async () => ({})),
+    removeIntercept: vi.fn(async () => undefined)
   }
   const hold = (request: Partial<BlockedRequest> = {}) =>
     listener({
@@ -43,6 +47,28 @@ function fakeTransport(intercept = 'i1') {
       ...request
     })
   return { transport, hold }
+}
+
+function fakeCdpSession() {
+  let listener: (event: CdpRequestPaused) => void = () => {}
+  const session = {
+    send: vi.fn(async (..._args: unknown[]) => ({})),
+    on: vi.fn(
+      (
+        _event: 'Fetch.requestPaused',
+        cb: (event: CdpRequestPaused) => void
+      ) => {
+        listener = cb
+      }
+    ),
+    off: vi.fn()
+  }
+  const pause = (request: Partial<CdpRequestPaused['request']> = {}) =>
+    listener({
+      requestId: 'f1',
+      request: { url: URL, headers: { accept: '*/*' }, ...request }
+    })
+  return { session, pause }
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
@@ -235,6 +261,254 @@ describe('propagateTraceContext', () => {
       expect.stringContaining('request gone')
     )
     expect(log).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('propagateTraceContext stop', () => {
+  it('removes the intercept it added', async () => {
+    const { transport } = fakeTransport()
+    const stop = await propagateTraceContext(
+      transport as PropagationTransport,
+      [ORIGIN],
+      () => CONTEXT,
+      vi.fn()
+    )
+    await stop()
+    expect(transport.removeIntercept).toHaveBeenCalledWith('i1')
+  })
+
+  it('removes the intercept once across repeated calls', async () => {
+    const { transport } = fakeTransport()
+    const stop = await propagateTraceContext(
+      transport as PropagationTransport,
+      [ORIGIN],
+      () => CONTEXT,
+      vi.fn()
+    )
+    await stop()
+    await stop()
+    expect(transport.removeIntercept).toHaveBeenCalledTimes(1)
+  })
+
+  it('logs and resolves when the browser refuses the removal', async () => {
+    const log = vi.fn()
+    const { transport } = fakeTransport()
+    const stop = await propagateTraceContext(
+      transport as PropagationTransport,
+      [ORIGIN],
+      () => CONTEXT,
+      log
+    )
+    transport.removeIntercept.mockRejectedValueOnce(new Error('session gone'))
+    await expect(stop()).resolves.toBeUndefined()
+    expect(log).toHaveBeenCalledWith(
+      'warn',
+      expect.stringContaining('session gone')
+    )
+  })
+})
+
+describe('propagateTraceContextViaCdp', () => {
+  it('holds XHR and Fetch requests per origin, at the request stage', async () => {
+    const { session } = fakeCdpSession()
+    await propagateTraceContextViaCdp(
+      session as CdpFetchSession,
+      [ORIGIN, 'https://cdn.test/'],
+      () => CONTEXT,
+      vi.fn()
+    )
+    expect(session.send).toHaveBeenCalledWith('Fetch.enable', {
+      patterns: [
+        {
+          urlPattern: 'https://app.test/*',
+          resourceType: 'XHR',
+          requestStage: 'Request'
+        },
+        {
+          urlPattern: 'https://app.test/*',
+          resourceType: 'Fetch',
+          requestStage: 'Request'
+        },
+        {
+          urlPattern: 'https://cdn.test/*',
+          resourceType: 'XHR',
+          requestStage: 'Request'
+        },
+        {
+          urlPattern: 'https://cdn.test/*',
+          resourceType: 'Fetch',
+          requestStage: 'Request'
+        }
+      ]
+    })
+  })
+
+  it('escapes glob characters in the origin', async () => {
+    const { session } = fakeCdpSession()
+    await propagateTraceContextViaCdp(
+      session as CdpFetchSession,
+      ['https://a*b.test'],
+      () => CONTEXT,
+      vi.fn()
+    )
+    expect(session.send).toHaveBeenCalledWith('Fetch.enable', {
+      patterns: [
+        {
+          urlPattern: 'https://a\\*b.test/*',
+          resourceType: 'XHR',
+          requestStage: 'Request'
+        },
+        {
+          urlPattern: 'https://a\\*b.test/*',
+          resourceType: 'Fetch',
+          requestStage: 'Request'
+        }
+      ]
+    })
+  })
+
+  it('continues a paused request with its own headers plus the attempt’s traceparent', async () => {
+    const log = vi.fn()
+    const { session, pause } = fakeCdpSession()
+    await propagateTraceContextViaCdp(
+      session as CdpFetchSession,
+      [ORIGIN],
+      () => CONTEXT,
+      log
+    )
+    pause()
+    await settle()
+    expect(session.send).toHaveBeenLastCalledWith('Fetch.continueRequest', {
+      requestId: 'f1',
+      headers: [
+        { name: 'accept', value: '*/*' },
+        { name: 'traceparent', value: TRACEPARENT }
+      ]
+    })
+    expect(log).not.toHaveBeenCalled()
+  })
+
+  it('keeps a traceparent the page already sent, whatever the case of its name', async () => {
+    const { session, pause } = fakeCdpSession()
+    await propagateTraceContextViaCdp(
+      session as CdpFetchSession,
+      [ORIGIN],
+      () => CONTEXT,
+      vi.fn()
+    )
+    pause({ headers: { TraceParent: 'page-set' } })
+    await settle()
+    expect(session.send).toHaveBeenLastCalledWith('Fetch.continueRequest', {
+      requestId: 'f1'
+    })
+  })
+
+  it('continues unchanged when no attempt is running', async () => {
+    const { session, pause } = fakeCdpSession()
+    await propagateTraceContextViaCdp(
+      session as CdpFetchSession,
+      [ORIGIN],
+      () => undefined,
+      vi.fn()
+    )
+    pause()
+    await settle()
+    expect(session.send).toHaveBeenLastCalledWith('Fetch.continueRequest', {
+      requestId: 'f1'
+    })
+  })
+
+  it('retries unchanged when continuing with headers fails, and logs', async () => {
+    const log = vi.fn()
+    const { session, pause } = fakeCdpSession()
+    await propagateTraceContextViaCdp(
+      session as CdpFetchSession,
+      [ORIGIN],
+      () => CONTEXT,
+      log
+    )
+    session.send
+      .mockRejectedValueOnce(new Error('bad header'))
+      .mockResolvedValueOnce({})
+    pause()
+    await settle()
+    expect(session.send).toHaveBeenLastCalledWith('Fetch.continueRequest', {
+      requestId: 'f1'
+    })
+    expect(log).toHaveBeenCalledWith(
+      'warn',
+      expect.stringContaining('bad header')
+    )
+  })
+
+  it('logs and does not throw when the retry fails too', async () => {
+    const log = vi.fn()
+    const { session, pause } = fakeCdpSession()
+    await propagateTraceContextViaCdp(
+      session as CdpFetchSession,
+      [ORIGIN],
+      () => CONTEXT,
+      log
+    )
+    session.send.mockRejectedValue(new Error('request gone'))
+    pause()
+    await settle()
+    expect(log).toHaveBeenCalledWith(
+      'warn',
+      expect.stringContaining('request gone')
+    )
+    expect(log).toHaveBeenCalledTimes(2)
+  })
+
+  it('stops by removing the listener and disabling Fetch, once', async () => {
+    const { session } = fakeCdpSession()
+    const stop = await propagateTraceContextViaCdp(
+      session as CdpFetchSession,
+      [ORIGIN],
+      () => CONTEXT,
+      vi.fn()
+    )
+    await stop()
+    await stop()
+    expect(session.off).toHaveBeenCalledTimes(1)
+    expect(session.off).toHaveBeenCalledWith(
+      'Fetch.requestPaused',
+      session.on.mock.calls[0][1]
+    )
+    expect(
+      session.send.mock.calls.filter(([m]) => m === 'Fetch.disable')
+    ).toHaveLength(1)
+  })
+
+  it('logs and resolves when disabling Fetch fails', async () => {
+    const log = vi.fn()
+    const { session } = fakeCdpSession()
+    const stop = await propagateTraceContextViaCdp(
+      session as CdpFetchSession,
+      [ORIGIN],
+      () => CONTEXT,
+      log
+    )
+    session.send.mockRejectedValueOnce(new Error('session gone'))
+    await expect(stop()).resolves.toBeUndefined()
+    expect(log).toHaveBeenCalledWith(
+      'warn',
+      expect.stringContaining('session gone')
+    )
+  })
+
+  it('adds no listener for a bad origin, and names it', async () => {
+    const { session } = fakeCdpSession()
+    await expect(
+      propagateTraceContextViaCdp(
+        session as CdpFetchSession,
+        [ORIGIN, URL],
+        () => CONTEXT,
+        vi.fn()
+      )
+    ).rejects.toThrow(`"${URL}"`)
+    expect(session.on).not.toHaveBeenCalled()
+    expect(session.send).not.toHaveBeenCalled()
   })
 })
 
