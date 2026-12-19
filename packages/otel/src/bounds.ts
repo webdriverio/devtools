@@ -1,11 +1,16 @@
 import type { TraceActionChild } from '@wdio/devtools-shared'
 import type { ParsedManifestTest } from '@wdio/devtools-trace/artifacts-manifest-reader'
-import { actionStart, type ActionInfo, type Bounds } from './prepared.js'
+import {
+  actionEnd,
+  actionStart,
+  type ActionInfo,
+  type Bounds
+} from './prepared.js'
 
 function actionBounds(action: ActionInfo): Bounds {
   return {
     startMs: actionStart(action.command),
-    endMs: Math.max(action.command.timestamp, actionStart(action.command))
+    endMs: actionEnd(action.command)
   }
 }
 

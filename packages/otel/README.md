@@ -167,7 +167,7 @@ A test the run started but never finished has no recorded outcome. It is pushed 
 
 ## Timestamps
 
-A root span starts and ends at its attempt's `startTime` and `endTime` in the manifest. A test whose manifest entry carries no `attempts` uses the test's own timing instead: its `startTime`, `endTime` and `durationMs`. Under `--trace-zips`, a root is widened to cover the zip's actions, so every action falls inside its root. A root with no timing at all is zero-width at the manifest file's mtime. The SDK never stamps push time.
+A root span starts and ends at its attempt's `startTime` and `endTime` in the manifest. A test whose manifest entry carries no `attempts` uses the test's own timing instead: its `startTime`, `endTime` and `durationMs`. Under `--trace-zips`, a root is widened to cover the zip's actions, so every action falls inside its root. A root with no timing at all is zero-width at the manifest file's mtime. The SDK never stamps push time. A failed action's exception event is stamped at the action's end.
 
 Because spans keep the test's own times, a push made after the run sends spans that are already minutes or hours old, and the backend has to accept them. Tempo 3 drops spans older than `live_store.wal.ingestion_time_range_slack` (2 minutes by default) from TraceQL metrics, so a dashboard counts nothing for a run pushed later than that, while the trace still opens by id. `examples/o11y` raises that setting to 24 hours. A search needs a time range that covers the test's own time, not the push time. Other backends were not tested. When the oldest span pushed ended more than an hour ago, the CLI prints a warning with its age.
 

@@ -57,6 +57,10 @@ export function actionStart(command: CommandLog): number {
   return command.startTime ?? command.timestamp
 }
 
+export function actionEnd(command: CommandLog): number {
+  return Math.max(command.timestamp, actionStart(command))
+}
+
 export function capLength(message: string, limit: number): string {
   return message.length > limit ? `${message.slice(0, limit)}…` : message
 }
