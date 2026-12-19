@@ -1,9 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import type * as DevtoolsCore from '@wdio/devtools-core'
+import { openPageCdpSession } from '../src/cdp-session.js'
 import {
   captureMask,
   configureInputMasking,
   propagateTraceContext,
+  propagateTraceContextViaCdp,
+  SCREENCAST_HANDSHAKE_TIMEOUT_MS,
   configureSecretRedaction,
   DRIVER_ACTIVITY_MAX_HOLD_MS,
   isDriverBusy,
@@ -85,6 +88,10 @@ const mockSessionCapturerInstance = {
   metadata: { url: 'http://test.com', viewport: {} }
 }
 
+vi.mock('../src/cdp-session.js', () => ({
+  openPageCdpSession: vi.fn()
+}))
+
 vi.mock('../src/bidi-listeners.js', () => ({
   attachBidiListeners: vi.fn(),
   subscribeResponseStarted: vi.fn(),
@@ -127,6 +134,7 @@ vi.mock('@wdio/devtools-core', async (importOriginal) => {
     ...actual,
     startNetworkReplay: vi.fn().mockResolvedValue(undefined),
     propagateTraceContext: vi.fn().mockResolvedValue(undefined),
+    propagateTraceContextViaCdp: vi.fn(async () => async () => undefined),
     orderedReplay: orderedReplayMock,
     stopNetworkReplay: vi.fn().mockResolvedValue(undefined),
     prepareReplayPages: vi.fn().mockResolvedValue(undefined),
@@ -1092,7 +1100,7 @@ describe('DevtoolsService - trace propagation', () => {
   const browser = {
     isBidi: true,
     sessionId: 'session-propagation',
-    capabilities: { browserName: 'chrome' },
+    capabilities: { browserName: 'firefox' },
     addCommand: vi.fn(),
     on: vi.fn(),
     emit: vi.fn(),
@@ -1114,17 +1122,233 @@ describe('DevtoolsService - trace propagation', () => {
     vi.clearAllMocks()
   })
 
-  it('starts propagation for otel.propagateTo in telemetry mode', async () => {
-    await new DevToolsHookService({
-      mode: 'telemetry',
-      otel: { propagateTo }
-    }).before({} as any, [], browser)
+  const chrome = { ...browser, capabilities: { browserName: 'chrome' } }
+  const cdpSession = {
+    send: vi.fn(),
+    on: vi.fn(),
+    off: vi.fn(),
+    detach: vi.fn(async () => undefined)
+  }
+  const telemetry = () =>
+    new DevToolsHookService({ mode: 'telemetry', otel: { propagateTo } })
+
+  beforeEach(() => {
+    vi.mocked(openPageCdpSession).mockResolvedValue(cdpSession)
+  })
+
+  it('starts propagation for otel.propagateTo on a Firefox session, over BiDi', async () => {
+    await telemetry().before({} as any, [], browser)
     expect(propagateTraceContext).toHaveBeenCalledWith(
       expect.any(Object),
       propagateTo,
       expect.any(Function),
       expect.any(Function)
     )
+    expect(openPageCdpSession).not.toHaveBeenCalled()
+  })
+
+  it('arms the intercept over CDP on Chrome, and not over BiDi', async () => {
+    await telemetry().before({} as any, [], chrome)
+    expect(openPageCdpSession).toHaveBeenCalledWith(
+      chrome,
+      SCREENCAST_HANDSHAKE_TIMEOUT_MS
+    )
+    expect(propagateTraceContextViaCdp).toHaveBeenCalledWith(
+      cdpSession,
+      propagateTo,
+      expect.any(Function),
+      expect.any(Function)
+    )
+    expect(propagateTraceContext).not.toHaveBeenCalled()
+  })
+
+  it('detaches the CDP session and rethrows when arming the intercept fails', async () => {
+    vi.mocked(propagateTraceContextViaCdp).mockRejectedValueOnce(
+      new Error('bad origin')
+    )
+    await expect(telemetry().before({} as any, [], chrome)).rejects.toThrow(
+      'bad origin'
+    )
+    expect(cdpSession.detach).toHaveBeenCalledTimes(1)
+  })
+
+  it('warns and arms nothing on Chrome when puppeteer-core is missing', async () => {
+    const log = logger('@wdio/devtools-service')
+    const warn = vi.spyOn(log, 'warn')
+    vi.mocked(openPageCdpSession).mockResolvedValueOnce(undefined)
+    await telemetry().before({} as any, [], chrome)
+    expect(warn).toHaveBeenCalledWith(
+      'otel.propagateTo on Chrome and Edge needs a CDP session: puppeteer-core is missing (npm install -D puppeteer-core) or the session could not be opened'
+    )
+    expect(propagateTraceContextViaCdp).not.toHaveBeenCalled()
+    expect(propagateTraceContext).not.toHaveBeenCalled()
+  })
+
+  it('removes the intercept when the worker run ends', async () => {
+    const stop = vi.fn(async () => {})
+    vi.mocked(propagateTraceContext).mockResolvedValueOnce(stop)
+    const service = telemetry()
+    await service.before({} as any, [], browser)
+    await service.after()
+    expect(stop).toHaveBeenCalledTimes(1)
+  })
+
+  it('stops the CDP intercept and detaches its session when the worker run ends', async () => {
+    const stop = vi.fn(async () => {})
+    vi.mocked(propagateTraceContextViaCdp).mockResolvedValueOnce(stop)
+    const service = telemetry()
+    await service.before({} as any, [], chrome)
+    await service.after()
+    expect(stop).toHaveBeenCalledTimes(1)
+    expect(cdpSession.detach).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not hold a reload on the previous intercept, and calls it once', async () => {
+    const stop = vi.fn(() => new Promise<void>(() => {}))
+    vi.mocked(propagateTraceContext).mockResolvedValueOnce(stop)
+    const service = telemetry()
+    await service.before({} as any, [], browser)
+    const outcome = await Promise.race([
+      service.onReload('old-session', 'new-session').then(() => 'resolved'),
+      new Promise((resolve) => setTimeout(() => resolve('held'), 100))
+    ])
+    expect(outcome).toBe('resolved')
+    expect(stop).toHaveBeenCalledTimes(1)
+    await service.after()
+    expect(stop).toHaveBeenCalledTimes(1)
+    expect(propagateTraceContext).toHaveBeenCalledTimes(2)
+  })
+
+  it('logs a rejected stop of the previous intercept at debug, since the old session is gone', async () => {
+    const log = logger('@wdio/devtools-service')
+    const warn = vi.spyOn(log, 'warn')
+    const debug = vi.spyOn(log, 'debug')
+    const stop = vi.fn(async () => {
+      throw new Error('session gone')
+    })
+    vi.mocked(propagateTraceContext).mockResolvedValueOnce(stop)
+    const service = telemetry()
+    await service.before({} as any, [], browser)
+    await service.onReload('old-session', 'new-session')
+    await vi.waitFor(() =>
+      expect(debug).toHaveBeenCalledWith(
+        expect.stringContaining('otel.propagateTo')
+      )
+    )
+    expect(warn).not.toHaveBeenCalledWith(
+      expect.stringContaining('otel.propagateTo')
+    )
+  })
+
+  it('stops an intercept that lands after a reload superseded its arm, and keeps the new one', async () => {
+    const oldStop = vi.fn(async () => {})
+    const newStop = vi.fn(async () => {})
+    let land!: (stop: () => Promise<void>) => void
+    vi.mocked(propagateTraceContext)
+      .mockImplementationOnce(() => new Promise((resolve) => (land = resolve)))
+      .mockResolvedValueOnce(newStop)
+    const service = telemetry()
+    const starting = service.before({} as any, [], browser)
+    await vi.waitFor(() => expect(propagateTraceContext).toHaveBeenCalled())
+    await service.onReload('old-session', 'new-session')
+    land(oldStop)
+    await starting
+    expect(oldStop).toHaveBeenCalledTimes(1)
+    await service.after()
+    expect(newStop).toHaveBeenCalledTimes(1)
+    expect(oldStop).toHaveBeenCalledTimes(1)
+  })
+
+  it('detaches the CDP session even when its intercept fails to stop', async () => {
+    const stop = vi.fn(async () => {
+      throw new Error('target closed')
+    })
+    vi.mocked(propagateTraceContextViaCdp).mockResolvedValueOnce(stop)
+    const service = telemetry()
+    await service.before({} as any, [], chrome)
+    await service.after()
+    expect(stop).toHaveBeenCalledTimes(1)
+    expect(cdpSession.detach).toHaveBeenCalledTimes(1)
+  })
+
+  it('removes the intercept even when an earlier teardown step throws', async () => {
+    const { stopNetworkReplay } = await import('@wdio/devtools-core')
+    const stop = vi.fn(async () => {})
+    vi.mocked(propagateTraceContext).mockResolvedValueOnce(stop)
+    vi.mocked(stopNetworkReplay).mockRejectedValueOnce(
+      new Error('replay teardown failed')
+    )
+    const service = telemetry()
+    await service.before({} as any, [], browser)
+    await expect(service.after()).rejects.toThrow('replay teardown failed')
+    expect(stop).toHaveBeenCalledTimes(1)
+  })
+
+  it('resolves teardown when an arm never lands, and retires the intercept once it does', async () => {
+    vi.useFakeTimers()
+    try {
+      const stop = vi.fn(async () => {})
+      let land!: (stop: () => Promise<void>) => void
+      vi.mocked(propagateTraceContext).mockImplementationOnce(
+        () => new Promise((resolve) => (land = resolve))
+      )
+      const service = telemetry()
+      const starting = service.before({} as any, [], browser)
+      await vi.waitFor(() => expect(propagateTraceContext).toHaveBeenCalled())
+      const ending = service.after()
+      await vi.advanceTimersByTimeAsync(SCREENCAST_HANDSHAKE_TIMEOUT_MS)
+      await ending
+      land(stop)
+      await starting
+      await vi.waitFor(() => expect(stop).toHaveBeenCalledTimes(1))
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('removes the previous intercept before a replayed rerun skips propagation', async () => {
+    const stop = vi.fn(async () => {})
+    vi.mocked(propagateTraceContext).mockResolvedValueOnce(stop)
+    const service = telemetry()
+    await service.before({} as any, [], browser)
+    vi.mocked(startNetworkReplay).mockResolvedValueOnce({} as any)
+    await service.before({} as any, [], browser)
+    expect(stop).toHaveBeenCalledTimes(1)
+    expect(propagateTraceContext).toHaveBeenCalledTimes(1)
+  })
+
+  it('awaits the stop of an intercept that lands while the run is ending', async () => {
+    let release!: () => void
+    const stop = vi.fn(
+      () => new Promise<void>((resolve) => (release = resolve))
+    )
+    let land!: (stop: () => Promise<void>) => void
+    vi.mocked(propagateTraceContext).mockImplementationOnce(
+      () => new Promise((resolve) => (land = resolve))
+    )
+    const service = telemetry()
+    const starting = service.before({} as any, [], browser)
+    await vi.waitFor(() => expect(propagateTraceContext).toHaveBeenCalled())
+    const teardownWait = vi.spyOn(globalThis, 'setTimeout')
+    let ended = false
+    try {
+      const ending = service.after().then(() => (ended = true))
+      await vi.waitFor(() =>
+        expect(teardownWait).toHaveBeenCalledWith(
+          expect.any(Function),
+          SCREENCAST_HANDSHAKE_TIMEOUT_MS
+        )
+      )
+      land(stop)
+      await vi.waitFor(() => expect(stop).toHaveBeenCalled())
+      expect(ended).toBe(false)
+      release()
+      await Promise.all([starting, ending])
+      expect(ended).toBe(true)
+      expect(stop).toHaveBeenCalledTimes(1)
+    } finally {
+      teardownWait.mockRestore()
+    }
   })
 
   it('stays off without propagateTo, and in live mode where otel is ignored', async () => {

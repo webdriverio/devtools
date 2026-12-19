@@ -63,7 +63,7 @@ export interface ServiceOptions extends BaseDevToolsOptions {
     traceZips?: boolean
     pushTimeoutMs?: number
     /**
-     * Origins (`https://api.example.com`, `http://127.0.0.1:5000`) whose requests carry the running test attempt's `traceparent`, so the app's backend spans parent to the attempt span. Each is a scheme, host and optional port, with no path, query or hash. Absent means off: a matching request is held until it is continued, which adds latency, and a header to a third party would leak the trace ids, so the list names only the app's own origins. WebdriverIO with BiDi only.
+     * Origins (`https://api.example.com`, `http://127.0.0.1:5000`) whose requests carry the running test attempt's `traceparent`, so the app's backend spans parent to the attempt span. Each is a scheme, host and optional port, with no path, query or hash. Absent means off: a matching request is held until it is continued, which adds latency, and a header to a third party would leak the trace ids, so the list names only the app's own origins. WebdriverIO with BiDi only. On Chrome and Edge the requests are held over CDP instead, which needs the optional peer `puppeteer-core`; only fetch and XHR carry the header there (page loads and navigations do not), and only the first tab is covered.
      */
     propagateTo?: string[]
   }

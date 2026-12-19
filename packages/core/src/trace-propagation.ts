@@ -17,9 +17,28 @@ export interface ContinueRequestParams {
 
 export type PropagationTransport = Pick<
   InterceptTransport,
-  'addIntercept' | 'onBlockedRequest'
+  'addIntercept' | 'onBlockedRequest' | 'removeIntercept'
 > & {
   continueRequest(params: ContinueRequestParams): Promise<unknown>
+}
+
+export type PropagationStop = () => Promise<void>
+
+export interface CdpRequestPaused {
+  requestId: string
+  request: { url: string; headers: Record<string, string> }
+}
+
+export interface CdpFetchSession {
+  send(method: string, params?: Record<string, unknown>): Promise<unknown>
+  on(
+    event: 'Fetch.requestPaused',
+    listener: (event: CdpRequestPaused) => void
+  ): unknown
+  off(
+    event: 'Fetch.requestPaused',
+    listener: (event: CdpRequestPaused) => void
+  ): unknown
 }
 
 const TRACEPARENT = 'traceparent'
@@ -67,27 +86,80 @@ export function attemptTraceContext(ids: AttemptIds): TestTraceContext {
   }
 }
 
-function traceparentHeaders(
+function traceparentValue(
+  context: TestTraceContext | undefined,
+  presentNames: string[]
+): string | undefined {
+  if (
+    !context ||
+    presentNames.some((name) => name.toLowerCase() === TRACEPARENT)
+  ) {
+    return undefined
+  }
+  return formatTraceparent(context, context.traceFlags)
+}
+
+function bidiHeaders(
   request: BlockedRequest,
   context: TestTraceContext | undefined
 ): BidiHeader[] | undefined {
   const headers = request.headers ?? []
-  if (
-    !context ||
-    headers.some((header) => header.name.toLowerCase() === TRACEPARENT)
-  ) {
-    return undefined
+  const value = traceparentValue(
+    context,
+    headers.map((header) => header.name)
+  )
+  return value === undefined
+    ? undefined
+    : [...headers, { name: TRACEPARENT, value: { type: 'string', value } }]
+}
+
+function cdpHeaders(
+  headers: Record<string, string>,
+  context: TestTraceContext | undefined
+): { name: string; value: string }[] | undefined {
+  const value = traceparentValue(context, Object.keys(headers))
+  return value === undefined
+    ? undefined
+    : [
+        ...Object.entries(headers).map(([name, headerValue]) => ({
+          name,
+          value: headerValue
+        })),
+        { name: TRACEPARENT, value }
+      ]
+}
+
+async function continueTraced<Header>(
+  target: string,
+  headersOf: () => Header[] | undefined,
+  continueWith: (headers: Header[] | undefined) => Promise<unknown>,
+  log: CaptureCallLog
+): Promise<void> {
+  try {
+    await continueWith(headersOf())
+  } catch (err) {
+    log(
+      'warn',
+      `trace propagation: ${target} continued without traceparent (${errorMessage(err)})`
+    )
+    await continueWith(undefined).catch((again: unknown) =>
+      log(
+        'warn',
+        `trace propagation: ${target} not continued (${errorMessage(again)})`
+      )
+    )
   }
-  return [
-    ...headers,
-    {
-      name: TRACEPARENT,
-      value: {
-        type: 'string',
-        value: formatTraceparent(context, context.traceFlags)
-      }
+}
+
+function once(stop: () => Promise<void>): PropagationStop {
+  let done = false
+  return async () => {
+    if (done) {
+      return
     }
-  ]
+    done = true
+    await stop()
+  }
 }
 
 /** Holds the requests to `origins` and continues each with the running attempt's `traceparent`. */
@@ -96,34 +168,23 @@ export async function propagateTraceContext(
   origins: readonly string[],
   currentContext: () => TestTraceContext | undefined,
   log: CaptureCallLog
-): Promise<void> {
+): Promise<PropagationStop> {
   const intercept = transport.addIntercept({
     phases: ['beforeRequestSent'],
     urlPatterns: originPatterns(origins)
   })
 
-  const answer = async (request: BlockedRequest): Promise<void> => {
-    try {
-      const headers = traceparentHeaders(request, currentContext())
-      await transport.continueRequest({
-        request: request.request,
-        ...(headers ? { headers } : {})
-      })
-    } catch (err) {
-      log(
-        'warn',
-        `trace propagation: ${request.method} ${request.url} continued without traceparent (${errorMessage(err)})`
-      )
-      await transport
-        .continueRequest({ request: request.request })
-        .catch((again: unknown) =>
-          log(
-            'warn',
-            `trace propagation: ${request.method} ${request.url} not continued (${errorMessage(again)})`
-          )
-        )
-    }
-  }
+  const answer = (request: BlockedRequest): Promise<void> =>
+    continueTraced(
+      `${request.method} ${request.url}`,
+      () => bidiHeaders(request, currentContext()),
+      (headers) =>
+        transport.continueRequest({
+          request: request.request,
+          ...(headers ? { headers } : {})
+        }),
+      log
+    )
 
   transport.onBlockedRequest((request) => {
     intercept.then(
@@ -135,5 +196,70 @@ export async function propagateTraceContext(
       () => undefined
     )
   })
-  await intercept
+  const id = await intercept
+  return once(async () => {
+    await transport
+      .removeIntercept(id)
+      .catch((err: unknown) =>
+        log(
+          'warn',
+          `trace propagation: could not remove intercept ${id} (${errorMessage(err)})`
+        )
+      )
+  })
+}
+
+/**
+ * Holds the requests to `origins` through CDP's Fetch domain and continues each with the running attempt's `traceparent`.
+ * Used on Chromium: a request held over BiDi deadlocks a classic click on ChromeDriver and EdgeDriver.
+ */
+export async function propagateTraceContextViaCdp(
+  session: CdpFetchSession,
+  origins: readonly string[],
+  currentContext: () => TestTraceContext | undefined,
+  log: CaptureCallLog
+): Promise<PropagationStop> {
+  const patterns = origins.flatMap((origin) => {
+    const urlPattern = `${escapeGlob(parseOrigin(origin).origin)}/*`
+    return ['XHR', 'Fetch'].map((resourceType) => ({
+      urlPattern,
+      resourceType,
+      requestStage: 'Request'
+    }))
+  })
+
+  const listener = (event: CdpRequestPaused): void => {
+    void continueTraced(
+      event.request.url,
+      () => cdpHeaders(event.request.headers, currentContext()),
+      (headers) =>
+        session.send('Fetch.continueRequest', {
+          requestId: event.requestId,
+          ...(headers ? { headers } : {})
+        }),
+      log
+    )
+  }
+  session.on('Fetch.requestPaused', listener)
+  try {
+    await session.send('Fetch.enable', { patterns })
+  } catch (err) {
+    session.off('Fetch.requestPaused', listener)
+    throw err
+  }
+  return once(async () => {
+    session.off('Fetch.requestPaused', listener)
+    await session
+      .send('Fetch.disable')
+      .catch((err: unknown) =>
+        log(
+          'warn',
+          `trace propagation: could not disable Fetch (${errorMessage(err)})`
+        )
+      )
+  })
+}
+
+function escapeGlob(text: string): string {
+  return text.replace(/[*?\\]/g, '\\$&')
 }

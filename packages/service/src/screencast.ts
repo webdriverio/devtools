@@ -6,24 +6,11 @@ import {
   withTimeout,
   SCREENCAST_HANDSHAKE_TIMEOUT_MS
 } from '@wdio/devtools-core'
+import { openPageCdpSession, type CdpSessionLike } from './cdp-session.js'
 
 const log = logger('@wdio/devtools-service:ScreencastRecorder')
 
 const CDP_TIMEOUT = Symbol('cdp-timeout')
-
-interface CdpSessionLike {
-  send(method: string, params?: Record<string, unknown>): Promise<unknown>
-  on(event: string, handler: (event: unknown) => void | Promise<void>): void
-  detach?(): Promise<void>
-}
-
-interface PuppeteerPageLike {
-  createCDPSession(): Promise<CdpSessionLike>
-}
-
-interface PuppeteerLike {
-  pages(): Promise<PuppeteerPageLike[]>
-}
 
 /**
  * WDIO-specific screencast recorder. Inherits the frame buffer, polling
@@ -49,32 +36,11 @@ export class ScreencastRecorder extends ScreencastRecorderBase<WebdriverIO.Brows
    * to latch onto.
    */
   async #openCdpSession(): Promise<CdpSessionLike | undefined> {
-    // WDIO types the result with puppeteer-core, which the service does not install, so narrow it locally.
-    const raw = await withTimeout(
-      Promise.resolve(this.driver?.getPuppeteer?.()),
-      SCREENCAST_HANDSHAKE_TIMEOUT_MS,
-      undefined
-    )
-    if (!raw) {
-      return undefined
-    }
-    const pages = await withTimeout(
-      (raw as PuppeteerLike).pages(),
-      SCREENCAST_HANDSHAKE_TIMEOUT_MS,
-      []
-    )
-    if (!pages.length) {
-      return undefined
-    }
-
-    const sessionPromise = pages[0].createCDPSession()
-    const session = await withTimeout<CdpSessionLike | undefined>(
-      sessionPromise,
-      SCREENCAST_HANDSHAKE_TIMEOUT_MS,
-      undefined
+    const session = await openPageCdpSession(
+      this.driver,
+      SCREENCAST_HANDSHAKE_TIMEOUT_MS
     )
     if (!session) {
-      this.#detachWhenItLands(sessionPromise)
       return undefined
     }
 
@@ -108,12 +74,6 @@ export class ScreencastRecorder extends ScreencastRecorderBase<WebdriverIO.Brows
     } catch {
       // best-effort — the session may already be gone
     }
-  }
-
-  /** A session that completes after the ceiling belongs to nobody — detach it
-   *  when it lands so it cannot linger for the page's life. */
-  #detachWhenItLands(session: Promise<CdpSessionLike>): void {
-    session.then((late) => late?.detach?.()).catch(() => undefined)
   }
 
   protected override async tryStartCdp(): Promise<boolean> {

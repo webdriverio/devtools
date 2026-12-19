@@ -101,6 +101,7 @@
     "@wdio/protocols": "^9.30.1 || ^10.0.0",
     "@wdio/reporter": "^9.19.1 || ^10.0.0",
     "@wdio/types": "^9.19.1 || ^10.0.0",
+    "puppeteer-core": ">=24 <26",
     "webdriverio": "^9.19.1 || ^10.0.0"
   },
   "peerDependenciesMeta": {
@@ -108,6 +109,9 @@
       "optional": true
     },
     "@wdio/opentelemetry": {
+      "optional": true
+    },
+    "puppeteer-core": {
       "optional": true
     }
   }

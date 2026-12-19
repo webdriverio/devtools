@@ -18,15 +18,19 @@ import {
   attemptTraceContext,
   orderedReplay,
   propagateTraceContext,
+  propagateTraceContextViaCdp,
+  SCREENCAST_HANDSHAKE_TIMEOUT_MS,
   startNetworkReplay,
   stopNetworkReplay,
   stepMetadataUid,
   TestAttemptTracker,
   upsertRichestSnapshot,
+  withTimeout,
   type TraceArtifact,
   type TraceExportContext,
   restoreBrowserFocus
 } from '@wdio/devtools-core'
+import { openPageCdpSession, type CdpSessionLike } from './cdp-session.js'
 import { TypedInputReads } from './typed-input.js'
 import { getAllureSink } from './allure.js'
 import {
@@ -125,6 +129,12 @@ export * from './types.js'
 export const launcher = DevToolsAppLauncher
 
 const log = logger('@wdio/devtools-service')
+
+function detachQuietly(session: CdpSessionLike) {
+  return Promise.resolve()
+    .then(() => session.detach?.())
+    .catch(() => undefined)
+}
 
 /** Core returns a screenshot with no elements when the page source times out; replaying that frame would show an empty page. */
 function isCompleteFrame(
@@ -232,6 +242,9 @@ export default class DevToolsHookService implements Services.ServiceInstance {
   #currentTestUid?: string
   /** The test whose attempt the browser's requests carry: set at each test's start, cleared at its end. */
   #attemptUid?: string
+  #propagationStop?: () => Promise<void>
+  #propagationArm?: Promise<void>
+  #propagationGeneration = 0
   /** Current Cucumber step UID, set in beforeStep(), used by afterCommand() to
    *  nest commands under the step in the trace group tree (C2). */
   #currentStepUid?: string
@@ -535,6 +548,16 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     browser: WebdriverIO.Browser,
     capturer: SessionCapturer
   ) {
+    this.#propagationArm = this.#replacePropagation(browser, capturer)
+    await this.#propagationArm
+  }
+
+  async #replacePropagation(
+    browser: WebdriverIO.Browser,
+    capturer: SessionCapturer
+  ) {
+    const generation = this.#propagationGeneration
+    await this.#stopPropagation()
     const origins = this.#propagateTo()
     if (!origins?.length) {
       return
@@ -545,12 +568,88 @@ export default class DevToolsHookService implements Services.ServiceInstance {
       )
       return
     }
-    await propagateTraceContext(
-      wdioPropagationTransport(browser),
-      origins,
-      () => this.#attemptContext(),
-      (level, message) => log[level](message)
+    const stop = replaysPageLoads(browser.capabilities)
+      ? await propagateTraceContext(
+          wdioPropagationTransport(browser),
+          origins,
+          () => this.#attemptContext(),
+          (level, message) => log[level](message)
+        )
+      : await this.#armCdpPropagation(browser, origins)
+    if (generation !== this.#propagationGeneration) {
+      this.#retirePropagation(stop)
+      return
+    }
+    this.#propagationStop = stop
+  }
+
+  // BiDi cannot exclude page loads on ChromeDriver, and a held page load deadlocks a classic click, so Chromium holds requests over CDP.
+  async #armCdpPropagation(browser: WebdriverIO.Browser, origins: string[]) {
+    const session = await openPageCdpSession(
+      browser,
+      SCREENCAST_HANDSHAKE_TIMEOUT_MS
     )
+    if (!session) {
+      log.warn(
+        'otel.propagateTo on Chrome and Edge needs a CDP session: puppeteer-core is missing (npm install -D puppeteer-core) or the session could not be opened'
+      )
+      return undefined
+    }
+    let stop: () => Promise<void>
+    try {
+      stop = await propagateTraceContextViaCdp(
+        session,
+        origins,
+        () => this.#attemptContext(),
+        (level, message) => log[level](message)
+      )
+    } catch (err) {
+      await detachQuietly(session)
+      throw err
+    }
+    return async () => {
+      try {
+        await stop()
+      } finally {
+        await detachQuietly(session)
+      }
+    }
+  }
+
+  async #removePropagation() {
+    await withTimeout(
+      (this.#propagationArm ?? Promise.resolve()).catch(() => undefined),
+      SCREENCAST_HANDSHAKE_TIMEOUT_MS,
+      undefined,
+      () =>
+        log.debug(
+          'otel.propagateTo: an intercept still arming was not awaited at teardown'
+        )
+    )
+    this.#propagationGeneration++
+    await this.#stopPropagation()
+  }
+
+  #retirePropagation(stop?: () => Promise<void>) {
+    Promise.resolve()
+      .then(() => stop?.())
+      .catch((err) =>
+        log.debug(
+          `otel.propagateTo: a superseded intercept was not removed (${errorMessage(err)})`
+        )
+      )
+  }
+
+  async #stopPropagation() {
+    const stop = this.#propagationStop
+    this.#propagationStop = undefined
+    try {
+      await stop?.()
+    } catch (err) {
+      log.warn(
+        `otel.propagateTo: removing its intercept failed (${errorMessage(err)})`
+      )
+    }
   }
 
   #attemptContext() {
@@ -1382,19 +1481,23 @@ export default class DevToolsHookService implements Services.ServiceInstance {
       return
     }
 
-    // The last action's result is captured by the NEXT action's pre-capture, so
-    // a session that ends without one — a standalone run has no per-test hook to
-    // finalize on — would lose it. A framework run has already finalized per
-    // test; there this only re-captures the same timestamp and merges.
-    await this.#finalizePerScenario()
-    await this.#nativeNetwork?.forward()
+    try {
+      // The last action's result is captured by the NEXT action's pre-capture, so
+      // a session that ends without one — a standalone run has no per-test hook to
+      // finalize on — would lose it. A framework run has already finalized per
+      // test; there this only re-captures the same timestamp and merges.
+      await this.#finalizePerScenario()
+      await this.#nativeNetwork?.forward()
 
-    // Stop and encode the screencast for the current session.
-    await this.#screencast.finalize(this.#browser.sessionId)
+      // Stop and encode the screencast for the current session.
+      await this.#screencast.finalize(this.#browser.sessionId)
 
-    await finalizeTraceExport(this.#traceContext(this.#browser))
-    // A kept session (watch mode, warm reruns) outlives this worker; an intercept left on it would hold the next run's requests.
-    await stopNetworkReplay((level, message) => log[level](message))
+      await finalizeTraceExport(this.#traceContext(this.#browser))
+      // A kept session (watch mode, warm reruns) outlives this worker; an intercept left on it would hold the next run's requests.
+      await stopNetworkReplay((level, message) => log[level](message))
+    } finally {
+      await this.#removePropagation()
+    }
     // Its collector preload too: each new document runs every preload still registered, and the first collector stays.
     await this.#sessionCapturer.removePreload(this.#browser)
 
@@ -1438,6 +1541,11 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     await this.#nativeNetwork?.start(this.#browser)
     await restartBidiCapture(this.#browser)
     if (this.#browser?.isBidi) {
+      this.#propagationGeneration++
+      const staleStop = this.#propagationStop
+      this.#propagationStop = undefined
+      this.#propagationArm = undefined
+      this.#retirePropagation(staleStop)
       await this.#armReplay(this.#browser, this.#sessionCapturer)
       await this.#armPropagation(this.#browser, this.#sessionCapturer)
     }
