@@ -5,7 +5,11 @@ import {
   TracerProvider,
   type SpanExporter
 } from '@opentelemetry/sdk-trace'
-import { SteppedExport, telemetryWith } from '../src/providers.js'
+import {
+  SteppedExport,
+  telemetryWith,
+  traceExporterConfig
+} from '../src/providers.js'
 
 const RECORDS = 5000
 const SPAN_COUNT = 20_000
@@ -101,6 +105,52 @@ describe('telemetry wiring', () => {
         process.env.OTEL_RESOURCE_ATTRIBUTES = previous
       }
     }
+  })
+})
+
+describe('trace exporter config', () => {
+  const expectTimeout = (env: Record<string, string>, timeout: number) =>
+    expect(traceExporterConfig(env)).toEqual({
+      httpAgentOptions: { keepAlive: true, timeout }
+    })
+
+  it('bounds the connect at 10 s by default', () => {
+    expect(traceExporterConfig({})).toEqual({
+      httpAgentOptions: { keepAlive: true, timeout: 10_000 }
+    })
+  })
+
+  it('takes OTEL_EXPORTER_OTLP_TRACES_TIMEOUT over OTEL_EXPORTER_OTLP_TIMEOUT', () => {
+    expectTimeout(
+      {
+        OTEL_EXPORTER_OTLP_TRACES_TIMEOUT: '3000',
+        OTEL_EXPORTER_OTLP_TIMEOUT: '2000'
+      },
+      3000
+    )
+  })
+
+  it('ignores a timeout that is not a finite number above 0', () => {
+    expectTimeout(
+      {
+        OTEL_EXPORTER_OTLP_TRACES_TIMEOUT: '-1',
+        OTEL_EXPORTER_OTLP_TIMEOUT: '2000'
+      },
+      2000
+    )
+    expectTimeout({ OTEL_EXPORTER_OTLP_TIMEOUT: 'soon' }, 10_000)
+    expectTimeout({ OTEL_EXPORTER_OTLP_TIMEOUT: '0' }, 10_000)
+  })
+
+  it.each([
+    'OTEL_EXPORTER_OTLP_CERTIFICATE',
+    'OTEL_EXPORTER_OTLP_TRACES_CERTIFICATE',
+    'OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE',
+    'OTEL_EXPORTER_OTLP_TRACES_CLIENT_CERTIFICATE',
+    'OTEL_EXPORTER_OTLP_CLIENT_KEY',
+    'OTEL_EXPORTER_OTLP_TRACES_CLIENT_KEY'
+  ])('leaves the exporter to build its own agent when %s is set', (name) => {
+    expect(traceExporterConfig({ [name]: '/etc/tls.pem' })).toBeUndefined()
   })
 })
 
