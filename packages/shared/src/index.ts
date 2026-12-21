@@ -1,6 +1,7 @@
 // Single source of truth for types, constants, and HTTP/WS contracts shared
 // across @wdio/devtools-* packages. See ARCHITECTURE.md § Packages and CLAUDE.md § Layering.
 
+export * from './accessibility-roles.js'
 export * from './action-mapping.js'
 export * from './artifacts-manifest.js'
 export * from './baseline.js'

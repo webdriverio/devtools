@@ -29,11 +29,9 @@ import {
 } from '@wdio/devtools-shared'
 
 import { isEagerEntry, storedEntry } from './trace-reader-entries.js'
+import { claimPageText } from './trace-reader-foreign-snapshots.js'
 import { pageResourcesOf } from './trace-reader-page-resources.js'
-import {
-  buildSnapshotSources,
-  buildSnapshotTextByCallId
-} from './trace-reader-snapshots.js'
+import { buildSnapshotTextByCallId } from './trace-reader-snapshots.js'
 import {
   openZip,
   ZIP_MAX_INFLATED_BYTES,
@@ -558,8 +556,8 @@ export function parseTraceEntries(files: TraceEntries): TracePlayerData {
     sorted.filter((name) => name.endsWith(suffix))
   const merged = parseAndMergeEventStreams(entries, sorted)
   const { frames, maxTime: frameMax } = buildFrames(names, merged.frameEvents)
-  const built = buildCommands(merged, entries)
-  const { commands } = built
+  const { commands, ...built } = buildCommands(merged, entries)
+  const sources = claimPageText(commands, merged, names)
   const groups = buildActionTree(
     merged.befores,
     merged.afters,
@@ -597,7 +595,7 @@ export function parseTraceEntries(files: TraceEntries): TracePlayerData {
       pageResources: pageResources.length ? pageResources : undefined,
       groups,
       transcript: transcript || undefined,
-      snapshotSources: buildSnapshotSources(merged.frameSnapshots, names)
+      snapshotSources: sources
     })
   }
 }
