@@ -129,6 +129,10 @@ export const API_IMAGE_MAX_EDGE = 1568
 /** Typed passwords one trace may teach the redactor: each adds about ten patterns, and a real run types a handful, so a trace typing more is refused while redaction is on rather than redacted in part. */
 export const MAX_TYPED_PASSWORDS = 1_000
 
+/** Entries one list of `redactPatterns` may hold, and the characters each may take: every entry joins one search that runs over each returned text. */
+export const MAX_REDACT_PATTERNS = 100
+export const MAX_REDACT_PATTERN_CHARS = 256
+
 /** Characters of text whose redacted form one opened trace remembers, so paging a listing does not redact the whole trace again. */
 export const REDACTION_CACHE_CHARS = 32 * 1024 * 1024
 

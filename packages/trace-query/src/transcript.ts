@@ -1,7 +1,7 @@
 import { itemBudget, pageOf, queryBudgetOf } from './budget.js'
 import { PAGE_SCOPE } from './constants.js'
 import { traceStateOf, type TraceState } from './open-trace.js'
-import { returnedText } from './returned-text.js'
+import { matchedText, returnedText } from './returned-text.js'
 import type { Page, PageRequest, TraceHandle } from './types.js'
 
 // A page always holds one line, so a line is cut until its JSON form, quotes and escapes included, fits the page.
@@ -28,7 +28,8 @@ export function traceTranscript(
   if (transcript === undefined) {
     return undefined
   }
-  const lines = transcript.split('\n')
+  // Redacted whole first, so a field whose value runs onto later lines is masked with them.
+  const lines = matchedText(state, transcript).split('\n')
   const budget = Math.max(
     1,
     itemBudget(lines.length, request.maxChars, PAGE_SCOPE.TRANSCRIPT)
