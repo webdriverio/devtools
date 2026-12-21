@@ -259,6 +259,52 @@ describe('wdio-trace-summary on an output folder with artifacts manifests', () =
   })
 })
 
+describe('wdio-trace-summary on a folder with a manifest it cannot read', () => {
+  const dir = path.join(base, 'stale-run')
+  put(path.join(dir, 'failing', 'trace.zip'), fixtureBytes(FAILED_WDIO))
+  put(
+    path.join(dir, 'devtools-artifacts-s1.json'),
+    JSON.stringify({
+      manifestVersion: ARTIFACTS_MANIFEST_VERSION,
+      sessionId: 's1',
+      tests: [
+        {
+          uid: 'u-fail',
+          title: 'title of u-fail',
+          specFile: 'specs/fail.ts',
+          state: 'failed',
+          attempt: 0
+        }
+      ],
+      artifacts: [
+        {
+          kind: 'trace',
+          path: 'failing/trace.zip',
+          scope: 'test',
+          testUids: ['u-fail'],
+          retained: true
+        }
+      ]
+    })
+  )
+  put(
+    path.join(dir, 'devtools-artifacts-old.json'),
+    JSON.stringify({ sessionId: 'old', tests: [], note: 'stale-manifest-text' })
+  )
+
+  it('summarizes the tests the other manifests list, and lists the skipped one as not read', async () => {
+    const report = await json([dir], base)
+    expect(report.failedTests).toHaveLength(1)
+    expect(report.unreadable).toEqual([
+      {
+        trace: 'stale-run/devtools-artifacts-old.json',
+        error: 'not an artifacts manifest this reader reads'
+      }
+    ])
+    expect(JSON.stringify(report)).not.toContain('stale-manifest-text')
+  })
+})
+
 describe('wdio-trace-summary on a test the manifest marks failed whose trace records no failure', () => {
   const dir = path.join(base, 'hook-failure')
   put(path.join(dir, 'hook', 'trace.zip'), fixtureBytes(PASSED_WDIO))

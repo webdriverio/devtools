@@ -137,6 +137,26 @@ put(path.join(mixed, 'a-python.zip'), fixtureBytes(PYTHON_ZIP))
 put(path.join(mixed, 'b-nightwatch.zip'), fixtureBytes(NIGHTWATCH_ZIP))
 put(path.join(outside, 'devtools-artifacts-x.json'), '{}')
 
+const stale = path.join(root, 'stale')
+const staleOnly = path.join(root, 'stale-only')
+put(
+  path.join(stale, 'devtools-artifacts-s1.json'),
+  JSON.stringify({
+    manifestVersion: ARTIFACTS_MANIFEST_VERSION,
+    sessionId: 's1',
+    tests: [test('u-pass')],
+    artifacts: []
+  })
+)
+// An older run's manifest: no version, and text a reason must not repeat.
+for (const dir of [stale, staleOnly]) {
+  put(
+    path.join(dir, 'devtools-artifacts-old.json'),
+    JSON.stringify({ sessionId: 'old', tests: [], note: 'stale-manifest-text' })
+  )
+}
+put(path.join(staleOnly, 'one.zip'), fixtureBytes(PYTHON_ZIP))
+
 afterAll(() => fs.rmSync(base, { recursive: true, force: true }))
 
 describe('listTraces over artifacts manifests', () => {
@@ -281,6 +301,31 @@ describe('listTraces over artifacts manifests', () => {
     const page = await listTraces(dir, OPTIONS, { maxChars: needed })
     expect(JSON.stringify(page).length).toBeLessThanOrEqual(needed)
     expect(page.items[0]!.specFile).toBe(specFile)
+  })
+})
+
+describe('listTraces over a manifest it cannot read', () => {
+  const SKIPPED = {
+    manifest: 'devtools-artifacts-old.json',
+    outcome: 'unreadable',
+    reason: 'not an artifacts manifest this reader reads'
+  }
+
+  it('lists the tests the other manifests record, and the skipped one by name', async () => {
+    const page = await listTraces(stale, OPTIONS)
+    expect(page.items).toEqual([
+      expect.objectContaining({ uid: 'u-pass', outcome: 'passed' }),
+      SKIPPED
+    ])
+    expect(JSON.stringify(page)).not.toContain('stale-manifest-text')
+  })
+
+  it('reads the zips of a folder whose only manifest it cannot read', async () => {
+    const page = await listTraces(staleOnly, OPTIONS)
+    expect(page.items.at(-1)).toEqual(SKIPPED)
+    expect(
+      page.items.slice(0, -1).every((item) => item.zip === 'one.zip')
+    ).toBe(true)
   })
 })
 

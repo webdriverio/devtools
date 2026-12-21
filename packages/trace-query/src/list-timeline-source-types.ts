@@ -15,7 +15,7 @@ export interface ListedTest {
   title?: string
   specFile?: string
   sessionId?: string
-  /** The manifest's state of the final attempt; read from a zip's rows, `passed`, `failed` or `unknown`; `unreadable` for a zip that could not be opened. */
+  /** The manifest's state of the final attempt; read from a zip's rows, `passed`, `failed` or `unknown`; `unreadable` for a zip that could not be opened or a manifest that could not be read. */
   outcome: string
   /** Attempts the manifest records, the final one included. */
   attempts?: number
@@ -23,7 +23,9 @@ export interface ListedTest {
   zip?: string
   /** For a test read from a zip's rows: its `callId`, which `traceActions` takes as `group`. */
   callId?: string
-  /** Why a zip listed as `unreadable` could not be opened. */
+  /** A manifest listed as `unreadable`: its file name in the folder. */
+  manifest?: string
+  /** Why a zip or manifest listed as `unreadable` could not be read. */
   reason?: string
 }
 

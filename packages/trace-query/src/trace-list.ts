@@ -157,11 +157,18 @@ export async function listTraces(
   const patterns = checkedRedactPatterns(options.redactPatterns)
   const redactor =
     options.redact === false ? undefined : patterns && patternRedactor(patterns)
-  const tests = await manifestTestsIn(dir)
+  const { tests, unreadable } = await manifestTestsIn(dir)
   const listed = failedFirst(
-    tests
-      ? tests.map((test) => fromManifest(test, redactor))
-      : await testsInZips(dir, options),
+    [
+      ...(tests
+        ? tests.map((test) => fromManifest(test, redactor))
+        : await testsInZips(dir, options)),
+      ...unreadable.map(({ file, reason }) => ({
+        manifest: path.basename(file),
+        outcome: UNREADABLE,
+        reason
+      }))
+    ],
     (test) => test.outcome
   )
   const scope = JSON.stringify([PAGE_SCOPE.LIST, dir])

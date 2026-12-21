@@ -120,6 +120,36 @@ fs.symlinkSync(
   path.join(root, 'planted', 'devtools-artifacts-planted.json')
 )
 
+const reruns = path.join(root, 'reruns')
+for (const sessionId of ['r1', 'r2']) {
+  put(
+    path.join(reruns, `devtools-artifacts-${sessionId}.json`),
+    JSON.stringify({
+      manifestVersion: ARTIFACTS_MANIFEST_VERSION,
+      sessionId,
+      tests: [test('u-login'), test(`u-dropped-${sessionId}`)],
+      artifacts: [
+        zip(`${sessionId}/trace.zip`, ['u-login'], 'test', 'u-login'),
+        {
+          ...zip('dropped/trace.zip', [`u-dropped-${sessionId}`], 'test'),
+          retained: false
+        }
+      ]
+    })
+  )
+  put(path.join(reruns, sessionId, 'trace.zip'))
+}
+// An older run's manifest beside the current ones: no version, and text a reason must not repeat.
+put(
+  path.join(reruns, 'devtools-artifacts-old.json'),
+  JSON.stringify({ sessionId: 'old', tests: [], note: 'stale-manifest-text' })
+)
+put(
+  path.join(root, 'stale', 'devtools-artifacts-old.json'),
+  JSON.stringify({ sessionId: 'old', tests: [] })
+)
+put(path.join(root, 'stale', 'only.zip'))
+
 afterAll(() => fs.rmSync(base, { recursive: true, force: true }))
 
 const OPTIONS = { allowedRoots: [root] }
@@ -251,10 +281,52 @@ describe('openTrace from an output folder with manifests', () => {
     )
   })
 
-  it('names a manifest that is not JSON', async () => {
+  it('names a manifest that is not JSON, which it skips', async () => {
     await expect(openTrace(path.join(root, 'broken'), OPTIONS)).rejects.toThrow(
-      'devtools-artifacts-s9.json is not a JSON artifacts manifest'
+      'holds no artifacts manifest and no trace zip\nSkipped devtools-artifacts-s9.json: not valid JSON'
     )
+  })
+
+  it('skips a manifest it cannot read and opens the test the others record', async () => {
+    const opened = await openTrace(reruns, OPTIONS, {
+      uid: 'u-login',
+      sessionId: 'r2'
+    })
+    expect(opened.source).toBe(path.join(reruns, 'r2', 'trace.zip'))
+  })
+
+  it('opens a folder whose only manifest it cannot read as one without a manifest', async () => {
+    const opened = await openTrace(path.join(root, 'stale'), OPTIONS)
+    expect(opened.source).toBe(path.join(root, 'stale', 'only.zip'))
+  })
+
+  it('names the skipped manifest when the test it finds kept no zip or lacks the attempt', async () => {
+    const NOTE =
+      '\nSkipped devtools-artifacts-old.json: not an artifacts manifest this reader reads'
+    const dropped = openTrace(reruns, OPTIONS, { uid: 'u-dropped-r1' })
+    await expect(dropped).rejects.toThrow('kept no trace zip')
+    await expect(dropped).rejects.toThrow(NOTE)
+    await expect(
+      openTrace(reruns, OPTIONS, {
+        uid: 'u-login',
+        sessionId: 'r1',
+        attempt: 3
+      })
+    ).rejects.toThrow(NOTE)
+  })
+
+  it('asks for the session alone when the spec file is given, naming the skipped manifest', async () => {
+    const failure = openTrace(reruns, OPTIONS, {
+      uid: 'u-login',
+      specFile: 'specs/login.ts'
+    })
+    await expect(failure).rejects.toThrow(
+      `uid u-login in specs/login.ts names 2 tests in ${reruns}, one per session; give the session:`
+    )
+    await expect(failure).rejects.toThrow(
+      '\nSkipped devtools-artifacts-old.json: not an artifacts manifest this reader reads'
+    )
+    await expect(failure).rejects.not.toThrow('stale-manifest-text')
   })
 })
 
