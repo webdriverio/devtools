@@ -23,8 +23,10 @@ import { createWorkerMessageHandler } from './worker-message-handler.js'
 import { resolveByteRange } from './video-range.js'
 import { registerTraceRoutes, type TraceServe } from './trace-routes.js'
 import { IdleExit, type IdleExitOptions } from './idle-exit.js'
+import { onlyLocalCallers } from './local-caller.js'
 import {
   BASELINE_API,
+  TESTS_API,
   BASELINE_WS_SCOPE,
   COLLECTOR_API,
   COLLECTOR_CONTENT_TYPE,
@@ -234,12 +236,12 @@ function registerTestRoutes(
   port: number
 ): void {
   s.post(
-    '/api/tests/run',
+    TESTS_API.run,
     (request: FastifyRequest<{ Body: RunnerRequestBody }>, reply) =>
       handleTestRun(request.body, host, port, reply)
   )
 
-  s.post('/api/tests/stop', async (_request, reply) => {
+  s.post(TESTS_API.stop, async (_request, reply) => {
     testRunner.stop()
     broadcastTestStopped()
     reply.send({ ok: true })
@@ -580,6 +582,9 @@ export async function start(
     return payload
   })
 
+  // Run starts a process from its body, and a baseline holds the run's data: only this machine may call them.
+  const local = [...Object.values(TESTS_API), ...Object.values(BASELINE_API)]
+  server.addHook('onRequest', onlyLocalCallers(host, local))
   registerTraceRoutes(server, opts)
   registerCollectorRoute(server, collectorSource)
   registerElementScriptsRoute(server)
