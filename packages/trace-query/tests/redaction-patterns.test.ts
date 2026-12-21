@@ -37,9 +37,7 @@ const PATTERNS: RedactPatterns = {
 const SIGNED_URL = `${ORIGIN}/api/items?access_token=${ACCESS_TOKEN}&page=2`
 const CALLBACK_URL = `${ORIGIN}/login?next=${encodeURIComponent(`/cb?access_token=${NESTED_TOKEN}&x=1`)}`
 
-function openPatternTrace(
-  options: { redact?: boolean; redactPatterns?: RedactPatterns } = {}
-): Promise<TraceHandle> {
+function openPatternTrace(options: PatternOptions = {}): Promise<TraceHandle> {
   return openWritten(
     {
       commands: [
@@ -167,27 +165,29 @@ const PATTERN_SECRETS = [
 ]
 const DEFAULT_SECRETS = [PASSWORD, BEARER]
 
-const results = (handle: TraceHandle) => everyResult(handle, ACCOUNT)
+type PatternOptions = { redact?: boolean; redactPatterns?: RedactPatterns }
+
+/** Every result for the pattern trace, a copy parted at each action included, both read with `options`. */
+const results = async (options: PatternOptions = {}) =>
+  everyResult(await openPatternTrace(options), ACCOUNT, (commands) =>
+    openWritten({ commands, startTime: START }, options)
+  )
 
 describe('redaction patterns', () => {
   it('leaves every named value in place without patterns, so the trace exercises each one', async () => {
-    const unpatterned = await results(await openPatternTrace())
+    const unpatterned = await results()
     expect(leaked(unpatterned, PATTERN_SECRETS)).toEqual(PATTERN_SECRETS)
     expect(leaked(unpatterned, DEFAULT_SECRETS)).toEqual([])
   })
 
   it('returns none of the named values, nor the defaults, from any query', async () => {
-    const masked = await results(
-      await openPatternTrace({ redactPatterns: PATTERNS })
-    )
+    const masked = await results({ redactPatterns: PATTERNS })
     expect(leaked(masked, [...PATTERN_SECRETS, ...DEFAULT_SECRETS])).toEqual([])
     expect(JSON.stringify(masked)).toContain('page=2')
   })
 
   it('turns everything off with redact: false, patterns included', async () => {
-    const raw = await results(
-      await openPatternTrace({ redact: false, redactPatterns: PATTERNS })
-    )
+    const raw = await results({ redact: false, redactPatterns: PATTERNS })
     expect(leaked(raw, [...PATTERN_SECRETS, ...DEFAULT_SECRETS])).toEqual([
       ...PATTERN_SECRETS,
       ...DEFAULT_SECRETS

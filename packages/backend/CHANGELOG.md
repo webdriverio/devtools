@@ -1,5 +1,14 @@
 # @wdio/devtools-backend
 
+## 2.4.1
+
+### Patch Changes
+
+- 28a038b: `start({ port: 0 })` now binds a free port the operating system picks, as `listen(0)` does. It used to treat 0 as no port and ask for 3000, so two backends started with port 0 at the same time could both try 3000 and one would fail with "address already in use". The `devtools-backend` command is unchanged: `--port 0` still falls back to its default.
+- 7bc8df8: The Selenium adapter's DevTools backend now exits once its run is over and the dashboard is closed. It runs as a separate process so it outlives the test runner, and nothing stopped it before, so every live run left one behind holding a port, and each new run started on the next port up. A run with `openUi: false`, where no dashboard ever connects, still leaves its backend serving, so its URL can be opened after the run.
+
+  `start()` in `@wdio/devtools-backend` takes an optional `idleExit: { afterMs, onIdle }`: once a dashboard has connected, and then no dashboard and no test process stay connected for `afterMs`, it calls `onIdle`. The Selenium adapter waits 5 seconds, so reloading the dashboard does not end it.
+
 ## 2.4.0
 
 ### Minor Changes

@@ -54,7 +54,7 @@ type DetailTextKind = Extract<
 >
 
 /** Text and values cut to `maxChars` through the one exit, so each is redacted first. */
-function clipsFor(state: TraceState) {
+export function clipsFor(state: TraceState) {
   const text = (value: string, kind: DetailTextKind, maxChars: number) =>
     returnedText(value, { state, kind, maxChars })
   const value = (captured: unknown, maxChars: number) =>
@@ -64,7 +64,8 @@ function clipsFor(state: TraceState) {
 
 type Clips = ReturnType<typeof clipsFor>
 
-function errorOf(
+/** Why the row failed, with a failed assertion's expected and actual, each cut to `text`. */
+export function errorOf(
   clip: Clips,
   command: CommandLog,
   text: number
@@ -135,7 +136,10 @@ function sourceOf(
   }
 }
 
-function contextLinesOf(options: ActionDetailOptions): number {
+/** The source lines to show on each side, refused outside 0 to MAX_SOURCE_CONTEXT_LINES. */
+export function contextLinesOf(
+  options: Pick<ActionDetailOptions, 'contextLines'>
+): number {
   const lines = options.contextLines ?? DEFAULT_SOURCE_CONTEXT_LINES
   if (
     !Number.isInteger(lines) ||

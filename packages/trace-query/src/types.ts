@@ -500,3 +500,21 @@ export interface BlankScreens {
   /** Actions whose image could not be checked, and why the first one could not. */
   unreadable?: { actions: number; reason: string }
 }
+
+export type {
+  TraceCompareRequest,
+  ComparedAction,
+  ComparedSide,
+  DivergenceRest,
+  TraceDivergence,
+  TraceComparison
+} from './compare-types.js'
+
+export type {
+  ListedTest,
+  TimelineEntry,
+  TimelinePage,
+  TimelineQuery,
+  TraceSource,
+  TraceSourceRequest
+} from './list-timeline-source-types.js'

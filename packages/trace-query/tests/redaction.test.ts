@@ -9,7 +9,12 @@ import { traceNetworkRequest } from '../src/network-request.js'
 import { traceStateOf } from '../src/open-trace.js'
 import { traceSnapshot } from '../src/trace-snapshot.js'
 import type { TraceHandle } from '../src/types.js'
-import { everyResult as resultsEchoing, leaked } from './every-result.js'
+import {
+  everyResult as resultsEchoing,
+  leaked,
+  partedAtEachAction,
+  type OpenCopy
+} from './every-result.js'
 import { capture } from './page-state-traces.js'
 import { fixtures, openFixture, openWritten } from './traces.js'
 
@@ -140,7 +145,11 @@ function openLoginTrace(redact?: boolean): Promise<TraceHandle> {
   )
 }
 
-const everyResult = (handle: TraceHandle) => resultsEchoing(handle, PASSWORD)
+const openCopy: OpenCopy = (commands) =>
+  openWritten({ commands, startTime: START })
+
+const everyResult = (handle: TraceHandle) =>
+  resultsEchoing(handle, PASSWORD, openCopy)
 
 const SECRETS = [PASSWORD, TOKEN, '9f8e7d6c5b4a3210']
 
@@ -148,6 +157,17 @@ describe('default redaction', () => {
   it('returns every secret when redaction is off, so the trace exercises each one', async () => {
     const results = await everyResult(await openLoginTrace(false))
     expect(leaked(results, SECRETS)).toEqual(SECRETS)
+  })
+
+  it('sweeps comparisons that part at each action, so their text is checked too', async () => {
+    const parted = await partedAtEachAction(
+      await openLoginTrace(false),
+      openCopy
+    )
+    expect(parted.map((result) => result.divergence?.a.action?.callId)).toEqual(
+      ['call@1', 'call@2', 'call@3']
+    )
+    expect(leaked(parted, [PASSWORD])).toEqual([PASSWORD])
   })
 
   it('returns no typed password, token or cookie from any query', async () => {

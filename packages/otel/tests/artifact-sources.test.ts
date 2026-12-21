@@ -9,7 +9,11 @@ import {
 import { tmpdir } from 'node:os'
 import { describe, expect, it, vi } from 'vitest'
 import path from 'node:path'
-import { relativeWithin, zipReader } from '../src/artifact-sources.js'
+import {
+  artifactUrlFor,
+  relativeWithin,
+  zipReader
+} from '../src/artifact-sources.js'
 
 describe('relativeWithin', () => {
   const dir = path.resolve('run-dir')
@@ -136,5 +140,43 @@ describe('zipReader containment', () => {
     } finally {
       rmSync(root, { recursive: true, force: true })
     }
+  })
+})
+
+describe('artifactUrlFor', () => {
+  const dir = path.resolve('run-dir')
+  const warn = vi.fn()
+  const urlFor = (base: string, file = 'a.zip') =>
+    artifactUrlFor(dir, path.join(dir, 'traces', file), base, warn)
+
+  it('appends the artifact path to the base path and keeps its query', () => {
+    expect(urlFor('https://bucket.example/run-1?sv=2024&sig=a%2Bb')).toBe(
+      'https://bucket.example/run-1/traces/a.zip?sv=2024&sig=a%2Bb'
+    )
+  })
+
+  it('keeps the query when the base path ends with a slash', () => {
+    expect(urlFor('https://bucket.example/run-1/?sig=x')).toBe(
+      'https://bucket.example/run-1/traces/a.zip?sig=x'
+    )
+  })
+
+  it('keeps the fragment of the base', () => {
+    expect(urlFor('https://bucket.example/run-1#f')).toBe(
+      'https://bucket.example/run-1/traces/a.zip#f'
+    )
+  })
+
+  it('encodes the artifact path and keeps the query', () => {
+    expect(urlFor('https://bucket.example/run-1?token=abc', 's1 #2.zip')).toBe(
+      'https://bucket.example/run-1/traces/s1%20%232.zip?token=abc'
+    )
+  })
+
+  it('leaves a non-https scheme and a bare host without a trailing path', () => {
+    expect(urlFor('s3://bucket/run-1')).toBe('s3://bucket/run-1/traces/a.zip')
+    expect(urlFor('https://bucket.example')).toBe(
+      'https://bucket.example/traces/a.zip'
+    )
   })
 })
