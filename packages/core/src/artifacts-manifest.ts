@@ -147,7 +147,9 @@ export function buildArtifactsManifest(input: {
   browserName?: string
   browserVersion?: string
   platformName?: string
-}): ArtifactsManifest {
+}): ArtifactsManifest & {
+  manifestVersion: typeof ARTIFACTS_MANIFEST_VERSION
+} {
   const tests: ArtifactManifestTest[] = []
   for (const [uid, meta] of input.testMetadata) {
     if (!isStepEntry(uid, meta, input.testMetadata)) {

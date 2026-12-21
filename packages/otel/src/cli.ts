@@ -23,9 +23,18 @@ async function main(argv: string[]): Promise<number> {
       `wdio-otel: --artifact-base-url ${args.artifactBaseUrl} is not http(s), so artifact links are recorded but a browser cannot open them for replay\n`
     )
   }
-  const { loaded, problems } = loadManifests(args.manifests)
+  const { loaded, problems, skipped } = loadManifests(args.manifests)
+  for (const message of skipped) {
+    process.stderr.write(`wdio-otel: ${message}\n`)
+  }
   if (problems.length > 0) {
     reportProblems(`nothing pushed, ${problems.length} problem(s):`, problems)
+    return 1
+  }
+  if (loaded.length === 0 && skipped.length > 0) {
+    process.stderr.write(
+      `wdio-otel: nothing pushed; all ${skipped.length} manifest(s) are newer than this reader\n`
+    )
     return 1
   }
   if (args.consoleMessages && !args.traceZips) {
