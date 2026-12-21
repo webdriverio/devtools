@@ -256,6 +256,13 @@ describe('pushRun span tree', () => {
     }
   })
 
+  it("stamps a failed action's exception event at the action's end", async () => {
+    const { spans } = await push()
+    const wait = byName(spans, 'Element.waitForDisplayed')
+    const exception = wait.events.find((event) => event.name === 'exception')
+    expect(exception?.time).toEqual(wait.endTime)
+  })
+
   it('marks the failing action and the root with ERROR and records the exception', async () => {
     const { spans } = await push()
     const wait = byName(spans, 'Element.waitForDisplayed')

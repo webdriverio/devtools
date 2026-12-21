@@ -25,10 +25,49 @@ const DEFAULT_SERVICE_NAME = 'devtools-tests'
 const EXPORT_SUCCESS_CODE = 0
 // The collector refuses more than a handful of concurrent exports, so the batches go out one after another.
 const EXPORT_BATCH_SPANS = 512
+const DEFAULT_EXPORT_TIMEOUT_MS = 10_000
+const EXPORT_TIMEOUT_ENV_VARS = [
+  'OTEL_EXPORTER_OTLP_TRACES_TIMEOUT',
+  'OTEL_EXPORTER_OTLP_TIMEOUT'
+] as const
+const TLS_ENV_VARS = [
+  'OTEL_EXPORTER_OTLP_CERTIFICATE',
+  'OTEL_EXPORTER_OTLP_TRACES_CERTIFICATE',
+  'OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE',
+  'OTEL_EXPORTER_OTLP_TRACES_CLIENT_CERTIFICATE',
+  'OTEL_EXPORTER_OTLP_CLIENT_KEY',
+  'OTEL_EXPORTER_OTLP_TRACES_CLIENT_KEY'
+] as const
 
 // Events are capped per kind before they are added; the SDK's own limit of 128 per span would drop the oldest of a
 // root's up to 200, so a test's first console errors vanished behind its failed requests.
 export const SPAN_LIMITS = { eventCountLimit: Number.POSITIVE_INFINITY }
+
+type TraceExporterConfig = ConstructorParameters<typeof OTLPTraceExporter>[0]
+
+// Works around open-telemetry/opentelemetry-js#7243: the exporter does not bound the TCP connect by its timeout.
+// Drop once the exporter bounds the connect. Skipped under TLS env, because httpAgentOptions replaces the agent that
+// the exporter builds from those files.
+export function traceExporterConfig(
+  env: Record<string, string | undefined>
+): TraceExporterConfig {
+  if (TLS_ENV_VARS.some((name) => env[name]?.trim())) {
+    return undefined
+  }
+  return {
+    httpAgentOptions: { keepAlive: true, timeout: exportTimeoutMs(env) }
+  }
+}
+
+function exportTimeoutMs(env: Record<string, string | undefined>): number {
+  for (const name of EXPORT_TIMEOUT_ENV_VARS) {
+    const ms = Number(env[name])
+    if (Number.isFinite(ms) && ms > 0) {
+      return ms
+    }
+  }
+  return DEFAULT_EXPORT_TIMEOUT_MS
+}
 
 export interface ExportCount {
   readonly pending: number
@@ -160,7 +199,9 @@ export function createTelemetry(options: {
       options.ignoreParentSampling
     )
   }
-  const processor = new SteppedExport(new OTLPTraceExporter())
+  const processor = new SteppedExport(
+    new OTLPTraceExporter(traceExporterConfig(process.env))
+  )
   return telemetryWith(
     processor,
     processor,

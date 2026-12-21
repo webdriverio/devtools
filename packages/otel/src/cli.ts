@@ -20,7 +20,7 @@ async function main(argv: string[]): Promise<number> {
   }
   if (args.artifactBaseUrl && !isBrowserFetchable(args.artifactBaseUrl)) {
     process.stderr.write(
-      `wdio-otel: --artifact-base-url ${args.artifactBaseUrl} is not http(s), so artifact links are recorded but a browser cannot open them for replay\n`
+      'wdio-otel: --artifact-base-url is not http(s), so artifact links are recorded but a browser cannot open them for replay\n'
     )
   }
   const { loaded, problems, skipped } = loadManifests(args.manifests)
