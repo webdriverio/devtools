@@ -15,7 +15,7 @@ export interface FoundTraces {
   /** The real folder every trace must resolve inside: the folder given, or a zip's own folder. */
   root: string
   traces: SummaryInput[]
-  /** Zips left out without being read, and why. */
+  /** Zips and manifests left out without being read, and why. */
   skipped: { location: string; error: string }[]
   notFailedTests: number
 }
@@ -24,18 +24,22 @@ const SYMLINK_SKIPPED =
   'It is a symbolic link, which a folder is not read through; give the zip it points to'
 
 async function inFolder(real: string): Promise<FoundTraces> {
-  const found = { location: real, root: real, skipped: [], notFailedTests: 0 }
-  const manifests = await readManifests(real)
+  const { manifests, unreadable } = await readManifests(real)
+  const skipped = unreadable.map(({ file, reason }) => ({
+    location: file,
+    error: reason
+  }))
+  const found = { location: real, root: real, notFailedTests: 0 }
   if (manifests.length === 0) {
     const symlinks: string[] = []
     const zips = await zipsUnder(real, symlinks)
     return {
       ...found,
       traces: zips.map((zip) => ({ location: zip })),
-      skipped: symlinks.map((location) => ({
-        location,
-        error: SYMLINK_SKIPPED
-      }))
+      skipped: [
+        ...symlinks.map((location) => ({ location, error: SYMLINK_SKIPPED })),
+        ...skipped
+      ]
     }
   }
   const tests = manifests.flatMap(({ sessionId, tests }) =>
@@ -48,6 +52,7 @@ async function inFolder(real: string): Promise<FoundTraces> {
   return {
     ...found,
     traces: failed.map(({ input }) => input),
+    skipped,
     notFailedTests: tests.length - failed.length
   }
 }
