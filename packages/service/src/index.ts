@@ -15,16 +15,24 @@ import {
   finalizeTraceExport,
   lastRenderedScreenshot,
   mapCommandToAction,
+  attemptTraceContext,
   orderedReplay,
+  originPatterns,
+  propagateTraceContext,
+  propagateTraceContextViaCdp,
+  type PropagationStop,
+  type PropagationStopOptions,
   startNetworkReplay,
   stopNetworkReplay,
   stepMetadataUid,
   TestAttemptTracker,
   upsertRichestSnapshot,
+  withTimeout,
   type TraceArtifact,
   type TraceExportContext,
   restoreBrowserFocus
 } from '@wdio/devtools-core'
+import { openPageCdpSession, type CdpSessionLike } from './cdp-session.js'
 import { TypedInputReads } from './typed-input.js'
 import { getAllureSink } from './allure.js'
 import {
@@ -61,7 +69,8 @@ import {
   startsBackend,
   type ActionSnapshot,
   type TestMetadataMap,
-  observesPage
+  observesPage,
+  formatTraceparent
 } from '@wdio/devtools-shared'
 import { SevereServiceError } from 'webdriverio'
 import type { Services, Capabilities, Options, Reporters } from '@wdio/types'
@@ -82,7 +91,10 @@ import {
   restartBidiCapture,
   subscribeResponseStarted
 } from './bidi-listeners.js'
-import { wdioInterceptTransport } from './network-replay.js'
+import {
+  wdioInterceptTransport,
+  wdioPropagationTransport
+} from './network-replay.js'
 import { type ServiceOptions, TraceType } from './types.js'
 import type { GetSnapshotOptions, GetSnapshotResult } from '@wdio/elements'
 import {
@@ -90,7 +102,8 @@ import {
   HOOKS_SETTLE_TIMEOUT_MS,
   INTERNAL_COMMANDS,
   LOCATOR_COMMANDS,
-  PAGE_TRANSITION_COMMANDS
+  PAGE_TRANSITION_COMMANDS,
+  PROPAGATION_TIMEOUT_MS
 } from './constants.js'
 import { inPageProbesDeadlock, isAppiumSession } from './mobile.js'
 import { resolveSessionMetadata } from './session-metadata.js'
@@ -119,6 +132,17 @@ export * from './types.js'
 export const launcher = DevToolsAppLauncher
 
 const log = logger('@wdio/devtools-service')
+
+function detachQuietly(session: CdpSessionLike) {
+  return withTimeout(
+    Promise.resolve()
+      .then(() => session.detach?.())
+      .catch(() => undefined),
+    PROPAGATION_TIMEOUT_MS,
+    undefined,
+    () => log.debug('otel.propagateTo: a CDP session did not detach in time')
+  )
+}
 
 /** Core returns a screenshot with no elements when the page source times out; replaying that frame would show an empty page. */
 function isCompleteFrame(
@@ -158,6 +182,11 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     this.#options = serviceOptions
     this.#resetsReusedSession = resetsReusedSession(config)
     this.#applyOptions(serviceOptions)
+    try {
+      originPatterns(this.#propagateTo() ?? [])
+    } catch (err) {
+      throw new SevereServiceError(errorMessage(err))
+    }
     this.#sessionCapturer = new SessionCapturer({
       captureOutput: observesPage(serviceOptions.mode)
     })
@@ -224,6 +253,12 @@ export default class DevToolsHookService implements Services.ServiceInstance {
 
   /** Current test UID, set in beforeTest(), used by afterCommand() to tag commands. */
   #currentTestUid?: string
+  /** The test whose attempt the browser's requests carry: set at each test's start, cleared at its end. */
+  #attemptUid?: string
+  #propagationStop?: PropagationStop
+  #propagationArm?: Promise<void>
+  #propagationGeneration = 0
+  #reloadGeneration = -1
   /** Current Cucumber step UID, set in beforeStep(), used by afterCommand() to
    *  nest commands under the step in the trace group tree (C2). */
   #currentStepUid?: string
@@ -413,6 +448,20 @@ export default class DevToolsHookService implements Services.ServiceInstance {
         }
       }
     )
+
+    browser.addCommand(
+      'getTraceparent',
+      async (): Promise<string | undefined> => {
+        // Live mode ignores `otel`, so an id given out here would reach no manifest.
+        if (startsBackend(this.#options.mode)) {
+          return undefined
+        }
+        const context = this.#attemptContext()
+        return context
+          ? formatTraceparent(context, context.traceFlags)
+          : undefined
+      }
+    )
   }
 
   /** Resolve what the session can state about itself and both store and publish
@@ -487,12 +536,181 @@ export default class DevToolsHookService implements Services.ServiceInstance {
   // The listeners add no protocol traffic (WDIO subscribed already); a replayed rerun also adds its intercept.
   async #attachBidi(browser: WebdriverIO.Browser, capturer: SessionCapturer) {
     if (!browser.isBidi) {
+      if (this.#canPropagate(browser)) {
+        await this.#armPropagation(browser, capturer)
+      } else if (this.#propagateTo()?.length) {
+        const browserName = browser.capabilities.browserName ?? 'this browser'
+        log.warn(
+          `otel.propagateTo cannot add traceparent in this session: ${browserName} without WebDriver BiDi has no way to modify requests. Run on Chrome or Edge, or on Firefox with BiDi (off when wdio:enforceWebDriverClassic is set).`
+        )
+      }
       return
     }
     if (observesPage(this.#options.mode)) {
       await attachBidiListeners(browser, capturer)
     }
     await this.#armReplay(browser, capturer)
+    await this.#armPropagation(browser, capturer)
+  }
+
+  // Chromium holds fetch and XHR over CDP without BiDi; no other browser without BiDi can modify a request.
+  #canPropagate(browser: WebdriverIO.Browser) {
+    return browser.isBidi || !replaysPageLoads(browser.capabilities)
+  }
+
+  // Live mode ignores `otel`, so it neither propagates nor warns about BiDi.
+  #propagateTo() {
+    return startsBackend(this.#options.mode)
+      ? undefined
+      : this.#options.otel?.propagateTo
+  }
+
+  // A replayed rerun holds the same requests, so a second intercept would answer each one twice.
+  async #armPropagation(
+    browser: WebdriverIO.Browser,
+    capturer: SessionCapturer
+  ) {
+    const arm = this.#replacePropagation(browser, capturer)
+    this.#propagationArm = arm
+    try {
+      await withTimeout(arm, PROPAGATION_TIMEOUT_MS, undefined, () => {
+        if (this.#propagationArm !== arm) {
+          return
+        }
+        this.#propagationGeneration++
+        this.#propagationArm = undefined
+        log.warn(
+          `otel.propagateTo: requests in this session will not carry traceparent (setting up the intercept took longer than ${PROPAGATION_TIMEOUT_MS} ms)`
+        )
+      })
+    } catch (err) {
+      log.warn(
+        `otel.propagateTo: requests in this session will not carry traceparent (${errorMessage(err)})`
+      )
+    }
+  }
+
+  async #replacePropagation(
+    browser: WebdriverIO.Browser,
+    capturer: SessionCapturer
+  ) {
+    const generation = this.#propagationGeneration
+    await this.#stopPropagation()
+    const origins = this.#propagateTo()
+    if (!origins?.length) {
+      return
+    }
+    if (capturer.networkReplay) {
+      log.warn(
+        'otel.propagateTo is skipped in a replayed rerun; its requests already go to the recording'
+      )
+      return
+    }
+    const stop = replaysPageLoads(browser.capabilities)
+      ? await propagateTraceContext(
+          wdioPropagationTransport(browser),
+          origins,
+          () => this.#attemptContext(),
+          (level, message) => log[level](message)
+        )
+      : await this.#armCdpPropagation(browser, origins)
+    if (generation !== this.#propagationGeneration) {
+      this.#retirePropagation(
+        stop,
+        generation < this.#reloadGeneration ? { sessionGone: true } : undefined
+      )
+      return
+    }
+    this.#propagationStop = stop
+  }
+
+  // BiDi cannot exclude page loads on ChromeDriver, and a held page load deadlocks a classic click, so Chromium holds requests over CDP.
+  async #armCdpPropagation(
+    browser: WebdriverIO.Browser,
+    origins: string[]
+  ): Promise<PropagationStop | undefined> {
+    const session = await openPageCdpSession(browser, PROPAGATION_TIMEOUT_MS)
+    if (!session) {
+      log.warn(
+        'otel.propagateTo on Chrome and Edge needs a CDP session: puppeteer-core is missing (npm install -D puppeteer-core) or the session could not be opened'
+      )
+      return undefined
+    }
+    let stop: PropagationStop
+    try {
+      stop = await propagateTraceContextViaCdp(
+        session,
+        origins,
+        () => this.#attemptContext(),
+        (level, message) => log[level](message)
+      )
+    } catch (err) {
+      await detachQuietly(session)
+      throw err
+    }
+    return async (options) => {
+      try {
+        await withTimeout(
+          stop(options),
+          PROPAGATION_TIMEOUT_MS,
+          undefined,
+          () =>
+            log.debug('otel.propagateTo: a CDP intercept did not stop in time')
+        )
+      } finally {
+        if (!options?.sessionGone) {
+          await detachQuietly(session)
+        }
+      }
+    }
+  }
+
+  async #removePropagation() {
+    await withTimeout(
+      (this.#propagationArm ?? Promise.resolve()).catch(() => undefined),
+      PROPAGATION_TIMEOUT_MS,
+      undefined,
+      () =>
+        log.debug(
+          'otel.propagateTo: an intercept still arming was not awaited at teardown'
+        )
+    )
+    this.#propagationGeneration++
+    await this.#stopPropagation()
+  }
+
+  #retirePropagation(stop?: PropagationStop, options?: PropagationStopOptions) {
+    Promise.resolve()
+      .then(() => stop?.(options))
+      .catch((err) =>
+        log.debug(
+          `otel.propagateTo: a superseded intercept was not removed (${errorMessage(err)})`
+        )
+      )
+  }
+
+  async #stopPropagation() {
+    const stop = this.#propagationStop
+    this.#propagationStop = undefined
+    try {
+      await withTimeout(
+        stop?.() ?? Promise.resolve(),
+        PROPAGATION_TIMEOUT_MS,
+        undefined,
+        () => log.debug('otel.propagateTo: an intercept did not stop in time')
+      )
+    } catch (err) {
+      log.warn(
+        `otel.propagateTo: removing its intercept failed (${errorMessage(err)})`
+      )
+    }
+  }
+
+  #attemptContext() {
+    const uid = this.#attemptUid
+    const ids =
+      uid === undefined ? undefined : this.#attemptTracker.latestTraceFor(uid)
+    return ids && attemptTraceContext(ids)
   }
 
   // A reloaded session needs its own intercept; the count lives on the process's one responder.
@@ -539,6 +757,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     // ── Test identity for command tagging ──
     if (uid && scenarioName && featureFile) {
       this.#currentTestUid = uid
+      this.#attemptUid = uid
       this.#attemptTracker.recordStart(uid, featureFile)
       this.#testMetadata.set(uid, {
         title: scenarioName,
@@ -565,6 +784,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
 
     if (uid && testTitle) {
       this.#currentTestUid = uid
+      this.#attemptUid = uid
       this.#attemptTracker.recordStart(uid, test?.file)
       this.#testMetadata.set(uid, {
         title: testTitle,
@@ -643,6 +863,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
   ) {
     // Read before the hook settle below, which is the service's teardown, not the scenario's.
     const endTime = Date.now()
+    this.#attemptUid = undefined
     await this.#orderedReplay.endTest(this.#sessionCapturer, () =>
       this.#drainPage()
     )
@@ -669,6 +890,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     result?: TestOutcomeResult
   ) {
     const endTime = Date.now()
+    this.#attemptUid = undefined
     await this.#orderedReplay.endTest(this.#sessionCapturer, () =>
       this.#drainPage()
     )
@@ -1313,19 +1535,23 @@ export default class DevToolsHookService implements Services.ServiceInstance {
       return
     }
 
-    // The last action's result is captured by the NEXT action's pre-capture, so
-    // a session that ends without one — a standalone run has no per-test hook to
-    // finalize on — would lose it. A framework run has already finalized per
-    // test; there this only re-captures the same timestamp and merges.
-    await this.#finalizePerScenario()
-    await this.#nativeNetwork?.forward()
+    try {
+      // The last action's result is captured by the NEXT action's pre-capture, so
+      // a session that ends without one — a standalone run has no per-test hook to
+      // finalize on — would lose it. A framework run has already finalized per
+      // test; there this only re-captures the same timestamp and merges.
+      await this.#finalizePerScenario()
+      await this.#nativeNetwork?.forward()
 
-    // Stop and encode the screencast for the current session.
-    await this.#screencast.finalize(this.#browser.sessionId)
+      // Stop and encode the screencast for the current session.
+      await this.#screencast.finalize(this.#browser.sessionId)
 
-    await finalizeTraceExport(this.#traceContext(this.#browser))
-    // A kept session (watch mode, warm reruns) outlives this worker; an intercept left on it would hold the next run's requests.
-    await stopNetworkReplay((level, message) => log[level](message))
+      await finalizeTraceExport(this.#traceContext(this.#browser))
+      // A kept session (watch mode, warm reruns) outlives this worker; an intercept left on it would hold the next run's requests.
+      await stopNetworkReplay((level, message) => log[level](message))
+    } finally {
+      await this.#removePropagation()
+    }
     // Its collector preload too: each new document runs every preload still registered, and the first collector stays.
     await this.#sessionCapturer.removePreload(this.#browser)
 
@@ -1368,8 +1594,19 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     }
     await this.#nativeNetwork?.start(this.#browser)
     await restartBidiCapture(this.#browser)
-    if (this.#browser) {
+    if (this.#browser && this.#canPropagate(this.#browser)) {
+      const propagating = Boolean(this.#propagateTo()?.length)
+      if (propagating) {
+        this.#retirePropagation(this.#propagationStop, { sessionGone: true })
+        this.#propagationGeneration++
+        this.#reloadGeneration = this.#propagationGeneration
+        this.#propagationStop = undefined
+        this.#propagationArm = undefined
+      }
       await this.#armReplay(this.#browser, this.#sessionCapturer)
+      if (propagating) {
+        await this.#armPropagation(this.#browser, this.#sessionCapturer)
+      }
     }
 
     await this.#screencast.handleReload(oldSessionId)

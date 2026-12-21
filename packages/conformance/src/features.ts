@@ -530,6 +530,17 @@ export const FEATURES = [
     }
   },
   {
+    id: 'otel-propagation',
+    name: 'Traceparent injected into requests to `otel.propagateTo` origins (Chrome and Edge over CDP, Firefox over BiDi)',
+    tables: ['readme-trace', 'cross-framework'],
+    cells: {
+      'devtools-service': covered(`${WDIO}index.test.ts`),
+      'selenium-devtools': unsupported(REASONS.PROPAGATION_NOT_IMPLEMENTED),
+      'nightwatch-devtools': unsupported(REASONS.PROPAGATION_NOT_IMPLEMENTED),
+      'selenium-devtools-py': unsupported(REASONS.PYTHON_NO_PROPAGATION)
+    }
+  },
+  {
     id: 'trace-path-printed',
     name: 'Prints where each kept trace was written',
     tables: ['readme-trace', 'cross-framework'],

@@ -270,3 +270,20 @@ describe('TestAttemptTracker', () => {
     })
   })
 })
+
+describe('TestAttemptTracker.latestTraceFor', () => {
+  it('reads the latest attempt’s ids, and nothing for a test that never started', () => {
+    const t = new TestAttemptTracker()
+    expect(t.latestTraceFor('a')).toBeUndefined()
+    t.recordStart('a')
+    const first = t.latestTraceFor('a')
+    t.recordStart('a')
+    const second = t.latestTraceFor('a')
+    expect(second).toBeDefined()
+    expect(second).not.toEqual(first)
+    expect(t.attemptsFor('a').at(-1)).toMatchObject({
+      traceId: second?.traceId,
+      spanId: second?.spanId
+    })
+  })
+})

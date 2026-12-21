@@ -1,8 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import type * as DevtoolsCore from '@wdio/devtools-core'
+import { openPageCdpSession } from '../src/cdp-session.js'
+import { PROPAGATION_TIMEOUT_MS } from '../src/constants.js'
 import {
   captureMask,
   configureInputMasking,
+  propagateTraceContext,
+  propagateTraceContextViaCdp,
   configureSecretRedaction,
   DRIVER_ACTIVITY_MAX_HOLD_MS,
   isDriverBusy,
@@ -11,8 +15,12 @@ import {
   endReplayedTest,
   rememberReadValue,
   secretRedactor,
-  selectorForReadValue
+  selectorForReadValue,
+  startNetworkReplay
 } from '@wdio/devtools-core'
+import { formatTraceparent } from '@wdio/devtools-shared'
+import logger from '@wdio/logger'
+import { SevereServiceError } from 'webdriverio'
 import DevToolsHookService from '../src/index.js'
 import { SessionCapturer } from '../src/session.js'
 import {
@@ -81,6 +89,10 @@ const mockSessionCapturerInstance = {
   metadata: { url: 'http://test.com', viewport: {} }
 }
 
+vi.mock('../src/cdp-session.js', () => ({
+  openPageCdpSession: vi.fn()
+}))
+
 vi.mock('../src/bidi-listeners.js', () => ({
   attachBidiListeners: vi.fn(),
   subscribeResponseStarted: vi.fn(),
@@ -122,6 +134,8 @@ vi.mock('@wdio/devtools-core', async (importOriginal) => {
   return {
     ...actual,
     startNetworkReplay: vi.fn().mockResolvedValue(undefined),
+    propagateTraceContext: vi.fn().mockResolvedValue(undefined),
+    propagateTraceContextViaCdp: vi.fn(async () => async () => undefined),
     orderedReplay: orderedReplayMock,
     stopNetworkReplay: vi.fn().mockResolvedValue(undefined),
     prepareReplayPages: vi.fn().mockResolvedValue(undefined),
@@ -1078,6 +1092,660 @@ describe('DevtoolsService - Screencast Integration', () => {
         vi.unstubAllEnvs()
         configureSecretRedaction()
       }
+    })
+  })
+})
+
+describe('DevtoolsService - trace propagation', () => {
+  const propagateTo = ['http://test.com']
+  const browser = {
+    isBidi: true,
+    sessionId: 'session-propagation',
+    capabilities: { browserName: 'firefox' },
+    addCommand: vi.fn(),
+    on: vi.fn(),
+    emit: vi.fn(),
+    waitUntil: vi.fn().mockResolvedValue(true),
+    pause: vi.fn().mockResolvedValue(undefined),
+    getUrl: vi.fn().mockResolvedValue('http://test.com'),
+    getTitle: vi.fn().mockResolvedValue('title'),
+    execute: vi.fn().mockResolvedValue({
+      width: 1200,
+      height: 800,
+      offsetLeft: 0,
+      offsetTop: 0
+    }),
+    takeScreenshot: vi.fn().mockResolvedValue('screenshot'),
+    scriptAddPreloadScript: vi.fn().mockResolvedValue(undefined)
+  } as any
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  const chrome = { ...browser, capabilities: { browserName: 'chrome' } }
+  const cdpSession = {
+    send: vi.fn(),
+    on: vi.fn(),
+    off: vi.fn(),
+    detach: vi.fn(async () => undefined)
+  }
+  const telemetry = () =>
+    new DevToolsHookService({ mode: 'telemetry', otel: { propagateTo } })
+
+  beforeEach(() => {
+    vi.mocked(openPageCdpSession).mockResolvedValue(cdpSession)
+  })
+
+  it('starts propagation for otel.propagateTo on a Firefox session, over BiDi', async () => {
+    await telemetry().before({} as any, [], browser)
+    expect(propagateTraceContext).toHaveBeenCalledWith(
+      expect.any(Object),
+      propagateTo,
+      expect.any(Function),
+      expect.any(Function)
+    )
+    expect(openPageCdpSession).not.toHaveBeenCalled()
+  })
+
+  it.each([true, false])(
+    'arms the intercept over CDP on Chrome, and not over BiDi (isBidi: %s)',
+    async (isBidi) => {
+      await telemetry().before({} as any, [], { ...chrome, isBidi })
+      expect(openPageCdpSession).toHaveBeenCalledWith(
+        { ...chrome, isBidi },
+        PROPAGATION_TIMEOUT_MS
+      )
+      expect(propagateTraceContextViaCdp).toHaveBeenCalledWith(
+        cdpSession,
+        propagateTo,
+        expect.any(Function),
+        expect.any(Function)
+      )
+      expect(propagateTraceContext).not.toHaveBeenCalled()
+    }
+  )
+
+  it('warns and continues when arming the CDP intercept fails, and detaches the session', async () => {
+    const log = logger('@wdio/devtools-service')
+    const warn = vi.spyOn(log, 'warn')
+    vi.mocked(propagateTraceContextViaCdp).mockRejectedValueOnce(
+      new Error('Fetch.enable rejected')
+    )
+    await telemetry().before({} as any, [], chrome)
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('Fetch.enable rejected')
+    )
+    expect(cdpSession.detach).toHaveBeenCalledTimes(1)
+    expect(browser.addCommand).toHaveBeenCalledWith(
+      'getTraceparent',
+      expect.any(Function)
+    )
+  })
+
+  it('warns and continues when the BiDi intercept is refused, and still registers getTraceparent', async () => {
+    const log = logger('@wdio/devtools-service')
+    const warn = vi.spyOn(log, 'warn')
+    vi.mocked(propagateTraceContext).mockRejectedValueOnce(
+      new Error('addIntercept refused')
+    )
+    await telemetry().before({} as any, [], browser)
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('addIntercept refused')
+    )
+    expect(browser.addCommand).toHaveBeenCalledWith(
+      'getTraceparent',
+      expect.any(Function)
+    )
+  })
+
+  it('rejects a bad propagateTo entry when the service is constructed', () => {
+    expect(
+      () =>
+        new DevToolsHookService({
+          mode: 'telemetry',
+          otel: { propagateTo: ['http://test.com/path'] }
+        })
+    ).toThrow(SevereServiceError)
+  })
+
+  it('warns and arms nothing on Chrome when puppeteer-core is missing', async () => {
+    const log = logger('@wdio/devtools-service')
+    const warn = vi.spyOn(log, 'warn')
+    vi.mocked(openPageCdpSession).mockResolvedValueOnce(undefined)
+    await telemetry().before({} as any, [], chrome)
+    expect(warn).toHaveBeenCalledWith(
+      'otel.propagateTo on Chrome and Edge needs a CDP session: puppeteer-core is missing (npm install -D puppeteer-core) or the session could not be opened'
+    )
+    expect(propagateTraceContextViaCdp).not.toHaveBeenCalled()
+    expect(propagateTraceContext).not.toHaveBeenCalled()
+  })
+
+  it('removes the intercept when the worker run ends', async () => {
+    const stop = vi.fn(async () => {})
+    vi.mocked(propagateTraceContext).mockResolvedValueOnce(stop)
+    const service = telemetry()
+    await service.before({} as any, [], browser)
+    await service.after()
+    expect(stop).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([true, false])(
+    'stops the CDP intercept and detaches its session when the worker run ends (isBidi: %s)',
+    async (isBidi) => {
+      const stop = vi.fn(async () => {})
+      vi.mocked(propagateTraceContextViaCdp).mockResolvedValueOnce(stop)
+      const service = telemetry()
+      await service.before({} as any, [], { ...chrome, isBidi })
+      await service.after()
+      expect(stop).toHaveBeenCalledTimes(1)
+      expect(cdpSession.detach).toHaveBeenCalledTimes(1)
+    }
+  )
+
+  it('re-arms the classic Chrome CDP intercept after a reload, and stops the old one as gone', async () => {
+    const stop = vi.fn(async () => {})
+    vi.mocked(propagateTraceContextViaCdp).mockResolvedValueOnce(stop)
+    const service = telemetry()
+    await service.before({} as any, [], { ...chrome, isBidi: false })
+    await service.onReload('old-session', 'new-session')
+    expect(propagateTraceContextViaCdp).toHaveBeenCalledTimes(2)
+    expect(stop).toHaveBeenCalledWith({ sessionGone: true })
+    expect(cdpSession.detach).not.toHaveBeenCalled()
+  })
+
+  it('does not hold a reload on the previous intercept', async () => {
+    const stop = vi.fn(() => new Promise<void>(() => {}))
+    vi.mocked(propagateTraceContext).mockResolvedValueOnce(stop)
+    const service = telemetry()
+    await service.before({} as any, [], browser)
+    const outcome = await Promise.race([
+      service.onReload('old-session', 'new-session').then(() => 'resolved'),
+      new Promise((resolve) => setTimeout(() => resolve('held'), 100))
+    ])
+    expect(outcome).toBe('resolved')
+    expect(stop).toHaveBeenCalledWith({ sessionGone: true })
+    await service.after()
+    expect(stop).toHaveBeenCalledTimes(1)
+    expect(propagateTraceContext).toHaveBeenCalledTimes(2)
+  })
+
+  it('stops the previous intercept as gone on reload, and logs no warning', async () => {
+    const log = logger('@wdio/devtools-service')
+    const warn = vi.spyOn(log, 'warn')
+    const stop = vi.fn(async () => {
+      throw new Error('session gone')
+    })
+    vi.mocked(propagateTraceContext).mockResolvedValueOnce(stop)
+    const service = telemetry()
+    await service.before({} as any, [], browser)
+    await service.onReload('old-session', 'new-session')
+    expect(stop).toHaveBeenCalledWith({ sessionGone: true })
+    expect(warn).not.toHaveBeenCalledWith(
+      expect.stringContaining('otel.propagateTo')
+    )
+  })
+
+  it('stops an intercept that lands after a reload superseded its arm, and keeps the new one', async () => {
+    const oldStop = vi.fn(async () => {})
+    const newStop = vi.fn(async () => {})
+    let land!: (stop: () => Promise<void>) => void
+    vi.mocked(propagateTraceContext)
+      .mockImplementationOnce(() => new Promise((resolve) => (land = resolve)))
+      .mockResolvedValueOnce(newStop)
+    const service = telemetry()
+    const starting = service.before({} as any, [], browser)
+    await vi.waitFor(() => expect(propagateTraceContext).toHaveBeenCalled())
+    await service.onReload('old-session', 'new-session')
+    land(oldStop)
+    await starting
+    expect(oldStop).toHaveBeenCalledTimes(1)
+    expect(oldStop).toHaveBeenCalledWith({ sessionGone: true })
+    await service.after()
+    expect(newStop).toHaveBeenCalledTimes(1)
+    expect(oldStop).toHaveBeenCalledTimes(1)
+  })
+
+  it('detaches the CDP session even when its intercept fails to stop', async () => {
+    const stop = vi.fn(async () => {
+      throw new Error('target closed')
+    })
+    vi.mocked(propagateTraceContextViaCdp).mockResolvedValueOnce(stop)
+    const service = telemetry()
+    await service.before({} as any, [], chrome)
+    await service.after()
+    expect(stop).toHaveBeenCalledTimes(1)
+    expect(cdpSession.detach).toHaveBeenCalledTimes(1)
+  })
+
+  it('resolves teardown when the CDP intercept never stops, and still detaches', async () => {
+    vi.useFakeTimers()
+    try {
+      const stop = vi.fn(() => new Promise<void>(() => {}))
+      vi.mocked(propagateTraceContextViaCdp).mockResolvedValueOnce(stop)
+      const service = telemetry()
+      await service.before({} as any, [], chrome)
+      const ending = service.after()
+      await vi.waitFor(() => expect(stop).toHaveBeenCalled())
+      await vi.advanceTimersByTimeAsync(PROPAGATION_TIMEOUT_MS)
+      await ending
+      expect(cdpSession.detach).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('resolves teardown when the CDP session never detaches', async () => {
+    vi.useFakeTimers()
+    try {
+      const stop = vi.fn(async () => {})
+      vi.mocked(propagateTraceContextViaCdp).mockResolvedValueOnce(stop)
+      cdpSession.detach.mockImplementationOnce(
+        () => new Promise<undefined>(() => {})
+      )
+      const service = telemetry()
+      await service.before({} as any, [], chrome)
+      const ending = service.after()
+      await vi.waitFor(() => expect(cdpSession.detach).toHaveBeenCalled())
+      await vi.advanceTimersByTimeAsync(PROPAGATION_TIMEOUT_MS)
+      await ending
+      expect(stop).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('resolves teardown when the BiDi intercept never stops', async () => {
+    vi.useFakeTimers()
+    try {
+      const stop = vi.fn(() => new Promise<void>(() => {}))
+      vi.mocked(propagateTraceContext).mockResolvedValueOnce(stop)
+      const service = telemetry()
+      await service.before({} as any, [], browser)
+      const ending = service.after()
+      await vi.waitFor(() => expect(stop).toHaveBeenCalled())
+      await vi.advanceTimersByTimeAsync(PROPAGATION_TIMEOUT_MS)
+      await ending
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('removes the intercept even when an earlier teardown step throws', async () => {
+    const { stopNetworkReplay } = await import('@wdio/devtools-core')
+    const stop = vi.fn(async () => {})
+    vi.mocked(propagateTraceContext).mockResolvedValueOnce(stop)
+    vi.mocked(stopNetworkReplay).mockRejectedValueOnce(
+      new Error('replay teardown failed')
+    )
+    const service = telemetry()
+    await service.before({} as any, [], browser)
+    await expect(service.after()).rejects.toThrow('replay teardown failed')
+    expect(stop).toHaveBeenCalledTimes(1)
+  })
+
+  it('resolves teardown when an arm never lands, and retires the intercept once it does', async () => {
+    vi.useFakeTimers()
+    try {
+      const stop = vi.fn(async () => {})
+      let land!: (stop: () => Promise<void>) => void
+      vi.mocked(propagateTraceContext).mockImplementationOnce(
+        () => new Promise((resolve) => (land = resolve))
+      )
+      const service = telemetry()
+      const starting = service.before({} as any, [], browser)
+      await vi.waitFor(() => expect(propagateTraceContext).toHaveBeenCalled())
+      const ending = service.after()
+      await vi.advanceTimersByTimeAsync(PROPAGATION_TIMEOUT_MS)
+      await ending
+      land(stop)
+      await starting
+      await vi.waitFor(() => expect(stop).toHaveBeenCalledTimes(1))
+      expect(stop).toHaveBeenCalledWith(undefined)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('stops waiting for a BiDi intercept that never arms, and warns', async () => {
+    vi.useFakeTimers()
+    try {
+      const warn = vi.spyOn(logger('@wdio/devtools-service'), 'warn')
+      vi.mocked(propagateTraceContext).mockImplementationOnce(
+        () => new Promise(() => {})
+      )
+      const service = telemetry()
+      const starting = service.before({} as any, [], browser)
+      await vi.advanceTimersByTimeAsync(PROPAGATION_TIMEOUT_MS)
+      await starting
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining('will not carry traceparent')
+      )
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('stops waiting for a CDP intercept that never arms', async () => {
+    vi.useFakeTimers()
+    try {
+      vi.mocked(propagateTraceContextViaCdp).mockImplementationOnce(
+        () => new Promise(() => {})
+      )
+      const service = telemetry()
+      const starting = service.before({} as any, [], chrome)
+      await vi.advanceTimersByTimeAsync(PROPAGATION_TIMEOUT_MS)
+      await starting
+      expect(propagateTraceContextViaCdp).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('retires an intercept that lands after its arm timed out', async () => {
+    vi.useFakeTimers()
+    try {
+      const stop = vi.fn(async () => {})
+      let land!: (stop: () => Promise<void>) => void
+      vi.mocked(propagateTraceContext).mockImplementationOnce(
+        () => new Promise((resolve) => (land = resolve))
+      )
+      const service = telemetry()
+      const starting = service.before({} as any, [], browser)
+      await vi.advanceTimersByTimeAsync(PROPAGATION_TIMEOUT_MS)
+      await starting
+      land(stop)
+      await vi.waitFor(() => expect(stop).toHaveBeenCalledTimes(1))
+      expect(stop).toHaveBeenCalledWith(undefined)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('stops an intercept that lands after its arm timed out and a reload, as gone', async () => {
+    vi.useFakeTimers()
+    try {
+      const stop = vi.fn(async () => {})
+      let land!: (stop: () => Promise<void>) => void
+      vi.mocked(propagateTraceContext)
+        .mockImplementationOnce(
+          () => new Promise((resolve) => (land = resolve))
+        )
+        .mockResolvedValueOnce(vi.fn(async () => {}))
+      const service = telemetry()
+      const starting = service.before({} as any, [], browser)
+      await vi.advanceTimersByTimeAsync(PROPAGATION_TIMEOUT_MS)
+      await starting
+      await service.onReload('old-session', 'new-session')
+      land(stop)
+      await vi.waitFor(() => expect(stop).toHaveBeenCalledTimes(1))
+      expect(stop).toHaveBeenCalledWith({ sessionGone: true })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('does not wait a second timeout at teardown on an arm that already timed out', async () => {
+    vi.useFakeTimers()
+    try {
+      vi.mocked(propagateTraceContext).mockImplementationOnce(
+        () => new Promise(() => {})
+      )
+      const service = telemetry()
+      const starting = service.before({} as any, [], browser)
+      await vi.advanceTimersByTimeAsync(PROPAGATION_TIMEOUT_MS)
+      await starting
+      let tornDown = false
+      void service.after().then(() => (tornDown = true))
+      await vi.advanceTimersByTimeAsync(PROPAGATION_TIMEOUT_MS - 1)
+      expect(tornDown).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('keeps the intercept a reload armed when the arm it replaced times out', async () => {
+    vi.useFakeTimers()
+    try {
+      const stop = vi.fn(async () => {})
+      let land!: (value: typeof stop) => void
+      vi.mocked(propagateTraceContext)
+        .mockImplementationOnce(() => new Promise(() => {}))
+        .mockImplementationOnce(
+          () => new Promise((resolve) => (land = resolve))
+        )
+      const service = telemetry()
+      const starting = service.before({} as any, [], browser)
+      await vi.advanceTimersByTimeAsync(PROPAGATION_TIMEOUT_MS / 2)
+      const reloading = service.onReload('old-session', 'new-session')
+      await vi.advanceTimersByTimeAsync(PROPAGATION_TIMEOUT_MS / 2 + 1)
+      await starting
+      land(stop)
+      await reloading
+      expect(stop).not.toHaveBeenCalled()
+      await service.after()
+      expect(stop).toHaveBeenCalledOnce()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('removes the previous intercept before a replayed rerun skips propagation', async () => {
+    const stop = vi.fn(async () => {})
+    vi.mocked(propagateTraceContext).mockResolvedValueOnce(stop)
+    const service = telemetry()
+    await service.before({} as any, [], browser)
+    vi.mocked(startNetworkReplay).mockResolvedValueOnce({} as any)
+    await service.before({} as any, [], browser)
+    expect(stop).toHaveBeenCalledTimes(1)
+    expect(propagateTraceContext).toHaveBeenCalledTimes(1)
+  })
+
+  it('awaits the stop of an intercept that lands while the run is ending', async () => {
+    let release!: () => void
+    const stop = vi.fn(
+      () => new Promise<void>((resolve) => (release = resolve))
+    )
+    let land!: (stop: () => Promise<void>) => void
+    vi.mocked(propagateTraceContext).mockImplementationOnce(
+      () => new Promise((resolve) => (land = resolve))
+    )
+    const service = telemetry()
+    const starting = service.before({} as any, [], browser)
+    await vi.waitFor(() => expect(propagateTraceContext).toHaveBeenCalled())
+    const teardownWait = vi.spyOn(globalThis, 'setTimeout')
+    let ended = false
+    try {
+      const ending = service.after().then(() => (ended = true))
+      await vi.waitFor(() =>
+        expect(teardownWait).toHaveBeenCalledWith(
+          expect.any(Function),
+          PROPAGATION_TIMEOUT_MS
+        )
+      )
+      land(stop)
+      await vi.waitFor(() => expect(stop).toHaveBeenCalled())
+      expect(ended).toBe(false)
+      release()
+      await Promise.all([starting, ending])
+      expect(ended).toBe(true)
+      expect(stop).toHaveBeenCalledTimes(1)
+    } finally {
+      teardownWait.mockRestore()
+    }
+  })
+
+  it('stays off without propagateTo, and in live mode where otel is ignored', async () => {
+    await new DevToolsHookService({ mode: 'telemetry', otel: {} }).before(
+      {} as any,
+      [],
+      browser
+    )
+    await new DevToolsHookService({
+      mode: 'live',
+      otel: { propagateTo }
+    }).before({} as any, [], browser)
+    expect(propagateTraceContext).not.toHaveBeenCalled()
+  })
+
+  it('stays off on Firefox without BiDi, which has no way to modify requests', async () => {
+    await telemetry().before({} as any, [], { ...browser, isBidi: false })
+    expect(openPageCdpSession).not.toHaveBeenCalled()
+    expect(propagateTraceContext).not.toHaveBeenCalled()
+    expect(propagateTraceContextViaCdp).not.toHaveBeenCalled()
+  })
+
+  it('stays off in a replayed rerun, whose intercept already holds the requests', async () => {
+    vi.mocked(startNetworkReplay).mockResolvedValueOnce({} as any)
+    await new DevToolsHookService({
+      mode: 'telemetry',
+      otel: { propagateTo }
+    }).before({} as any, [], browser)
+    expect(propagateTraceContext).not.toHaveBeenCalled()
+  })
+
+  it('hands the running test’s attempt context to the intercept, and none between tests', async () => {
+    const service = new DevToolsHookService({
+      mode: 'telemetry',
+      otel: { propagateTo }
+    })
+    await service.before({} as any, [], browser)
+    const context = vi.mocked(propagateTraceContext).mock.calls[0]![2]
+    expect(context()).toBeUndefined()
+
+    const test = { file: '/specs/a.spec.ts', title: 't', fullTitle: 't' }
+    service.beforeTest(test as any, undefined)
+    expect(context()).toEqual({
+      traceId: expect.stringMatching(/^[0-9a-f]{32}$/),
+      spanId: expect.stringMatching(/^[0-9a-f]{16}$/),
+      traceFlags: 1
+    })
+
+    await service.afterTest(test as any, undefined, {} as any)
+    expect(context()).toBeUndefined()
+  })
+
+  it('hands a cucumber scenario’s attempt context to the intercept, and none after it', async () => {
+    const service = new DevToolsHookService({
+      mode: 'telemetry',
+      otel: { propagateTo }
+    })
+    await service.before({} as any, [], browser)
+    const context = vi.mocked(propagateTraceContext).mock.calls[0]![2]
+    expect(context()).toBeUndefined()
+
+    const scenario = { pickle: { uri: '/features/a.feature', name: 's' } }
+    service.beforeScenario(scenario as any)
+    expect(context()).toEqual({
+      traceId: expect.stringMatching(/^[0-9a-f]{32}$/),
+      spanId: expect.stringMatching(/^[0-9a-f]{16}$/),
+      traceFlags: 1
+    })
+
+    await service.afterScenario(scenario as any, {} as any)
+    expect(context()).toBeUndefined()
+  })
+
+  it('gives a retry of the same test a new attempt span for the intercept', async () => {
+    const service = new DevToolsHookService({
+      mode: 'telemetry',
+      otel: { propagateTo }
+    })
+    await service.before({} as any, [], browser)
+    const context = vi.mocked(propagateTraceContext).mock.calls[0]![2]
+
+    const test = { file: '/specs/a.spec.ts', title: 't', fullTitle: 't' }
+    service.beforeTest(test as any, undefined)
+    const firstSpanId = context()?.spanId
+    service.beforeTest(test as any, undefined)
+    expect(context()?.spanId).toMatch(/^[0-9a-f]{16}$/)
+    expect(context()?.spanId).not.toBe(firstSpanId)
+  })
+
+  it('arms propagation again on the reloaded session, whose intercept the old one took with it', async () => {
+    const service = new DevToolsHookService({
+      mode: 'telemetry',
+      otel: { propagateTo }
+    })
+    await service.before({} as any, [], browser)
+    expect(propagateTraceContext).toHaveBeenCalledTimes(1)
+    await service.onReload('old-session', 'new-session')
+    expect(propagateTraceContext).toHaveBeenCalledTimes(2)
+  })
+
+  it('warns about BiDi for propagateTo in a non-live mode only', async () => {
+    const log = logger('@wdio/devtools-service')
+    const warn = vi.spyOn(log, 'warn')
+    await new DevToolsHookService({
+      mode: 'live',
+      otel: { propagateTo }
+    }).before({} as any, [], { ...browser, isBidi: false })
+    expect(warn).not.toHaveBeenCalledWith(
+      expect.stringContaining('otel.propagateTo cannot add traceparent')
+    )
+    await new DevToolsHookService({
+      mode: 'telemetry',
+      otel: { propagateTo }
+    }).before({} as any, [], { ...browser, isBidi: false })
+    expect(warn).toHaveBeenCalledWith(
+      'otel.propagateTo cannot add traceparent in this session: firefox without WebDriver BiDi has no way to modify requests. Run on Chrome or Edge, or on Firefox with BiDi (off when wdio:enforceWebDriverClassic is set).'
+    )
+  })
+
+  describe('getTraceparent', () => {
+    const TRACEPARENT = /^00-[0-9a-f]{32}-[0-9a-f]{16}-0[01]$/
+    const test = { file: '/specs/a.spec.ts', title: 't', fullTitle: 't' }
+    const traceparent = (): Promise<string | undefined> =>
+      browser.addCommand.mock.calls.find(
+        ([name]: [string]) => name === 'getTraceparent'
+      )![1]()
+
+    it('is undefined outside a test, and the attempt traceparent inside one', async () => {
+      const service = new DevToolsHookService({ mode: 'telemetry' })
+      await service.before({} as any, [], browser)
+      expect(await traceparent()).toBeUndefined()
+
+      service.beforeTest(test as any, undefined)
+      expect(await traceparent()).toMatch(TRACEPARENT)
+
+      await service.afterTest(test as any, undefined, {} as any)
+      expect(await traceparent()).toBeUndefined()
+    })
+
+    it('is the header the propagation intercept injects for the attempt', async () => {
+      const service = new DevToolsHookService({
+        mode: 'telemetry',
+        otel: { propagateTo }
+      })
+      await service.before({} as any, [], browser)
+      const context = vi.mocked(propagateTraceContext).mock.calls[0]![2]
+      service.beforeTest(test as any, undefined)
+      const ids = context()!
+      expect(await traceparent()).toBe(formatTraceparent(ids, ids.traceFlags))
+    })
+
+    it('gives a retry of the same test a new span in the same trace', async () => {
+      const service = new DevToolsHookService({ mode: 'telemetry' })
+      await service.before({} as any, [], browser)
+      service.beforeTest(test as any, undefined)
+      const first = (await traceparent())!.split('-')
+      service.beforeTest(test as any, undefined)
+      const second = (await traceparent())!.split('-')
+      expect(second[1]).toBe(first[1])
+      expect(second[2]).not.toBe(first[2])
+    })
+
+    it('works without propagateTo or BiDi, and in live mode', async () => {
+      const live = new DevToolsHookService({ mode: 'live' })
+      await live.before({} as any, [], { ...browser, isBidi: false })
+      live.beforeTest(test as any, undefined)
+      expect(await traceparent()).toBeUndefined()
+
+      browser.addCommand.mockClear()
+      const trace = new DevToolsHookService({ mode: 'trace' })
+      await trace.before({} as any, [], { ...browser, isBidi: false })
+      trace.beforeTest(test as any, undefined)
+      expect(await traceparent()).toMatch(TRACEPARENT)
     })
   })
 })

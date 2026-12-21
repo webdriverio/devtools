@@ -62,6 +62,10 @@ export interface ServiceOptions extends BaseDevToolsOptions {
     artifactBaseUrl?: string
     traceZips?: boolean
     pushTimeoutMs?: number
+    /**
+     * Origins (`https://api.example.com`, `http://127.0.0.1:5000`) whose requests carry the running test attempt's `traceparent`, so the app's backend spans parent to the attempt span. Each is a scheme, host and optional port, with no path, query or hash. Absent means off: a matching request is held until it is continued, which adds latency, and a header to a third party would leak the trace ids, so the list names only the app's own origins. Which requests carry it depends on the browser: on Firefox with WebDriver BiDi every request to the origins is held, page loads included; Chrome and Edge hold fetch and XHR over CDP instead, which needs the optional peer `puppeteer-core`. Other browsers without BiDi cannot add the header, and the run warns.
+     */
+    propagateTo?: string[]
   }
   /**
    * capabilities used to launch the devtools application
@@ -84,6 +88,7 @@ declare global {
       // Runtime DOM snapshot for agent auto-healing. Added by
       // @wdio/devtools-service in the before hook.
       getSnapshot(options?: GetSnapshotOptions): Promise<GetSnapshotResult>
+      getTraceparent(): Promise<string | undefined>
     }
   }
 }

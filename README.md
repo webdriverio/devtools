@@ -232,7 +232,7 @@ The dashboard runs in one of **three modes**, set per adapter via the shared `mo
 - **`trace`** — a headless capture path that writes a portable trace archive, opened later in the **trace player**.
 - **`telemetry`** — no backend, dashboard or per-action capture, and no trace zips: it writes only the `devtools-artifacts-<sessionId>.json` manifest, which carries each test's lifecycle, the run id and each attempt's trace and span ids. Feed it to the `wdio-otel push` CLI (`packages/otel`) to export to OpenTelemetry. Zips stay opt-in through trace mode.
 
-To export telemetry, install [`@wdio/opentelemetry`](packages/otel/README.md) and set `OTEL_EXPORTER_OTLP_ENDPOINT`. WebdriverIO pushes the run's manifests itself through the service's `otel` option (`services: [['devtools', { mode: 'telemetry', otel: {} }]]`; `artifactBaseUrl` and `traceZips` are optional). Nightwatch, Selenium and custom pipelines push after the run with `npx --package=@wdio/opentelemetry wdio-otel push test-results/devtools-artifacts-*.json`. Each test attempt becomes a span. Its attributes let you slice the spans by commit and branch, CI pipeline (detected on GitHub Actions and GitLab CI, or set in `OTEL_RESOURCE_ATTRIBUTES`), browser, spec and session.
+To export telemetry, install [`@wdio/opentelemetry`](packages/otel/README.md) and set `OTEL_EXPORTER_OTLP_ENDPOINT`. WebdriverIO pushes the run's manifests itself through the service's `otel` option (`services: [['devtools', { mode: 'telemetry', otel: {} }]]`; `artifactBaseUrl` and `traceZips` are optional; `otel.propagateTo` adds the test attempt's `traceparent` to the app's requests, and `browser.getTraceparent()` returns it, see [packages/service/README.md](packages/service/README.md)). Nightwatch, Selenium and custom pipelines push after the run with `npx --package=@wdio/opentelemetry wdio-otel push test-results/devtools-artifacts-*.json`. Each test attempt becomes a span. Its attributes let you slice the spans by commit and branch, CI pipeline (detected on GitHub Actions and GitLab CI, or set in `OTEL_RESOURCE_ATTRIBUTES`), browser, spec and session.
 
 The manifest is format version 2 (`manifestVersion: 2`). Artifact paths are relative to the manifest's directory, so the directory can move; a path on another Windows drive stays absolute. The attempt that decided a test carries `final: true`. There is no `cwd` field; a `specFile` under the run's working directory is stored relative to it, and one outside it stays as the adapter reported it, so it can still be absolute. Without a `TRACEPARENT`, every attempt of one test shares a trace id derived from `DEVTOOLS_RUN_ID` and the test's uid. Field-level reference: [packages/shared/src/artifacts-manifest.ts](packages/shared/src/artifacts-manifest.ts).
 
@@ -267,8 +267,9 @@ The Python adapter (`selenium-devtools-py`) writes the same archive through the 
 | Unpacked trace output (`traceFormat: 'ndjson-directory'`) | ✓ | ✓ | ✓ | ✕ ²⁰ |
 | Artifacts manifest for CI and reporters (`emitArtifactsManifest`) | ✓ | ✓ | ◐ ²¹ | ✕ ²² |
 | Push artifacts manifests to OpenTelemetry at end of run (`otel`) | ✓ | ✕ ²³ | ✕ ²³ | ✕ ²² |
-| Prints where each kept trace was written | ✓ ²⁴ | ◐ ²⁵ | ◐ ²⁵ | ◐ ²⁶ |
-| Network without BiDi (Safari, Appium mobile browsers) | ◐ ²⁷ | ◐ ²⁷ | ◐ ²⁷ | ◐ ²⁷ |
+| Traceparent injected into requests to `otel.propagateTo` origins (Chrome and Edge over CDP, Firefox over BiDi) | ✓ | ✕ ²⁴ | ✕ ²⁴ | ✕ ²⁵ |
+| Prints where each kept trace was written | ✓ ²⁶ | ◐ ²⁷ | ◐ ²⁷ | ◐ ²⁸ |
+| Network without BiDi (Safari, Appium mobile browsers) | ◐ ²⁹ | ◐ ²⁹ | ◐ ²⁹ | ◐ ²⁹ |
 
 ✓ supported. ◐ partial. ✕ not supported. A number points to its note below the table. Each supported cell is backed by the cross-adapter conformance suite, a named test or a manual check, listed in [the feature list](https://github.com/webdriverio/devtools/blob/main/packages/conformance/src/features.ts).
 
@@ -318,13 +319,17 @@ The Python adapter (`selenium-devtools-py`) writes the same archive through the 
 
 ²³ Not wired into this adapter; push with the wdio-otel CLI after the run.
 
-²⁴ Printed to stdout whatever the `logLevel`.
+²⁴ Not implemented yet: the adapter does not inject `traceparent` into the app's requests.
 
-²⁵ Logs the path at info level through the adapter's logger rather than printing it, so a run that hides info messages does not show it.
+²⁵ The Python adapter does not inject `traceparent` into the app's requests.
 
-²⁶ Logs the path (the folder, for per-test traces) at info level through Python's `logging`, which hides info messages unless the run enables them (`--log-cli-level=INFO` under pytest).
+²⁶ Printed to stdout whatever the `logLevel`.
 
-²⁷ Fetch and XHR calls carry headers and bodies; every other load comes from the page's Resource Timing buffer, with timing and size but no headers or body, and no status on Safari.
+²⁷ Logs the path at info level through the adapter's logger rather than printing it, so a run that hides info messages does not show it.
+
+²⁸ Logs the path (the folder, for per-test traces) at info level through Python's `logging`, which hides info messages unless the run enables them (`--log-cli-level=INFO` under pytest).
+
+²⁹ Fetch and XHR calls carry headers and bodies; every other load comes from the page's Resource Timing buffer, with timing and size but no headers or body, and no status on Safari.
 
 <!-- capability-matrix:readme-trace:end -->
 
