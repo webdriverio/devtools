@@ -152,6 +152,7 @@ class _MetadataRequired(TypedDict):
 
 
 class Metadata(_MetadataRequired, total=False):
+    instanceName: str
     url: str
     options: Any
     capabilities: Any
@@ -331,6 +332,7 @@ class PreservedAttempt(_PreservedAttemptRequired, total=False):
     steps: List[PreservedStep]
     orderEvents: List[OrderEvent]
     browserName: str
+    sessionId: str
     networkReplayed: bool
     rerunOutcomes: RerunOutcomes
 

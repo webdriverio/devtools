@@ -13,6 +13,7 @@ import { DragController, Direction } from './utils/DragController.js'
 import {
   HOSTED_PLAYER,
   TRACE_RUN_SELECT_EVENT,
+  SESSION_SELECT_EVENT,
   SIDEBAR_MIN_WIDTH,
   SIDEBAR_DEFAULT_WIDTH
 } from './controller/constants.js'
@@ -142,6 +143,7 @@ export class WebdriverIODevtoolsApplication extends Element {
     // previously selected test's baseline after clicking a different test.
     this.addEventListener('app-test-select', this.#onTestSelect)
     this.addEventListener(TRACE_RUN_SELECT_EVENT, this.#onTraceRunSelect)
+    this.addEventListener(SESSION_SELECT_EVENT, this.#onSessionSelect)
     window.addEventListener('show-command', this.#onShowCommand)
     window.addEventListener(KBD.step, this.#onKbdStep)
     window.addEventListener(KBD.jump, this.#onKbdJump)
@@ -160,6 +162,7 @@ export class WebdriverIODevtoolsApplication extends Element {
     super.disconnectedCallback()
     this.removeEventListener('app-test-select', this.#onTestSelect)
     this.removeEventListener(TRACE_RUN_SELECT_EVENT, this.#onTraceRunSelect)
+    this.removeEventListener(SESSION_SELECT_EVENT, this.#onSessionSelect)
     window.removeEventListener('show-command', this.#onShowCommand)
     window.removeEventListener(KBD.step, this.#onKbdStep)
     window.removeEventListener(KBD.jump, this.#onKbdJump)
@@ -167,6 +170,10 @@ export class WebdriverIODevtoolsApplication extends Element {
 
   #onTestSelect = (event: Event): void => {
     this.dataManager.setSelectedTestUid((event as CustomEvent<string>).detail)
+  }
+
+  #onSessionSelect = (event: Event): void => {
+    this.dataManager.setSelectedSession((event as CustomEvent<string>).detail)
   }
 
   #onTraceRunSelect = (event: CustomEvent<number>): void => {

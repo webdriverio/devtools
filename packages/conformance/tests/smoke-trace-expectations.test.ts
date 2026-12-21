@@ -797,13 +797,14 @@ describe('trace size budget', () => {
 describe('shipped expectation files', () => {
   const files = fs.readdirSync(EXPECTATIONS_DIR)
 
-  it('covers one example per adapter, and WebdriverIO Cucumber', () => {
+  it('covers one example per adapter, WebdriverIO Cucumber and multiremote', () => {
     expect(files.sort()).toEqual([
       'nightwatch-bdd.json',
       'python-pytest.json',
       'selenium-mocha.json',
       'wdio-cucumber.json',
-      'wdio-mocha.json'
+      'wdio-mocha.json',
+      'wdio-multiremote.json'
     ])
   })
 

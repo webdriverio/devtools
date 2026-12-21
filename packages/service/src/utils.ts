@@ -64,7 +64,7 @@ export function getBrowserObject(scope: BrowserScope): WebdriverIO.Browser {
   if (held.browser) {
     return held.browser
   }
-  // Multiremote is refused at session start, so a parent is never that browser here.
+  // Callers pass a recorder's browser, which in multiremote is an instance, so the chain never reaches the multiremote browser.
   return held.parent
     ? getBrowserObject(held.parent as BrowserScope)
     : (scope as WebdriverIO.Browser)

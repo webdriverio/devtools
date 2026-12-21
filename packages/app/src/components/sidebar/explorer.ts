@@ -7,7 +7,8 @@ import { repeat } from 'lit/directives/repeat.js'
 import {
   baselineContext,
   suiteContext,
-  metadataContext
+  metadataContext,
+  shownSessionContext
 } from '../../controller/context.js'
 import type {
   SuiteStatsFragment,
@@ -112,6 +113,9 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
   /** The preserved runs, whose last rerun kind (Compare's Replay network / Rerun live) Preserve & Rerun follows. */
   @consume({ context: baselineContext, subscribe: true })
   baselines: Map<string, PreservedAttempt> | undefined = undefined
+
+  @consume({ context: shownSessionContext, subscribe: true })
+  shownSession: string | undefined = undefined
 
   updated(changedProperties: Map<string | number | symbol, unknown>) {
     super.updated(changedProperties)
@@ -247,7 +251,7 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
     const previous = this.baselines?.get(detail.uid)
     const replay = previous?.networkReplayed !== false
     // Snapshot the current run BEFORE the rerun clears live data.
-    if (!(await preserveRun(detail))) {
+    if (!(await preserveRun(detail, this.shownSession))) {
       return
     }
     this.#showComparison(detail.uid)

@@ -1,8 +1,10 @@
 import type { Metadata, MetadataBySession } from '@wdio/devtools-shared'
 
+import { SESSION_SELECT_EVENT } from '@/controller/constants.js'
 import {
   metadataBySessionContext,
-  metadataContext
+  metadataContext,
+  selectedSessionContext
 } from '@/controller/context.js'
 import { PENDING_SESSION_KEY } from '@/controller/contextUpdates.js'
 import '@components/workbench/metadata.js'
@@ -58,7 +60,12 @@ async function mountMetadata(
 ): Promise<DevtoolsMetadata> {
   const panel = await mountWithContext<DevtoolsMetadata>(PANEL, [
     { context: metadataContext, value: active },
-    { context: metadataBySessionContext, value: bySession }
+    { context: metadataBySessionContext, value: bySession },
+    {
+      context: selectedSessionContext,
+      value: undefined,
+      setOn: SESSION_SELECT_EVENT
+    }
   ])
   await settle(panel)
   return panel

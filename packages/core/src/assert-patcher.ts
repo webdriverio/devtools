@@ -6,6 +6,7 @@ import {
 } from '@wdio/devtools-shared'
 import { getCallSourceFromStack, isAssertFromUserCode } from './stack.js'
 import { toError } from './error.js'
+import type { AssertTarget } from './read-value-locators.js'
 import { stripAnsi } from '@wdio/devtools-shared'
 
 export { TRACKED_ASSERT_METHODS }
@@ -37,7 +38,14 @@ export interface CapturedAssert {
    *  Lands on `CommandLog.selector` so the player's overlay boxes the target the
    *  way it does for a folded matcher row. */
   selector?: string
+  /** The session whose read produced the asserted value, when the adapter's lookup names one. */
+  owner?: string
 }
+
+/** Names the element an assertion was about, from its raw args; each adapter has its own lookup. */
+export type AssertTargetResolver = (
+  args: unknown[]
+) => string | AssertTarget | undefined
 
 /**
  * JSON-safe stringify of an assert argument. Non-serialisable inputs degrade
@@ -158,7 +166,7 @@ export interface AssertionCall {
 export function assertionEmitters(
   call: AssertionCall,
   onCommand: (cmd: CapturedAssert) => void,
-  resolveAssertTarget?: (args: unknown[]) => string | undefined
+  resolveAssertTarget?: AssertTargetResolver
 ): AssertEmitters {
   const { callerStack } = call
   const callInfo = getCallSourceFromStack(callerStack)
@@ -172,7 +180,9 @@ export function assertionEmitters(
   // Resolved from the RAW args: sanitizing loses the object identity an element
   // handle is recognised by. After the user-code gate, so a dropped assert
   // doesn't pay for it.
-  const selector = resolveAssertTarget?.(call.targetArgs ?? call.args)
+  const target = resolveAssertTarget?.(call.targetArgs ?? call.args)
+  const { selector, owner }: AssertTarget =
+    typeof target === 'string' ? { selector: target } : (target ?? {})
   const sanitizedArgs = call.args.map(safeSerializeAssertArg)
   let emitted = false
   const emit = (result: CapturedAssert['result'], error: Error | undefined) => {
@@ -190,6 +200,9 @@ export function assertionEmitters(
     }
     if (selector) {
       cmd.selector = selector
+    }
+    if (owner) {
+      cmd.owner = owner
     }
     onCommand(cmd)
   }
@@ -212,7 +225,7 @@ function makePatchedAssertMethod(
   assertObj: Record<string | symbol, unknown>,
   original: (...a: unknown[]) => unknown,
   onCommand: (cmd: CapturedAssert) => void,
-  resolveAssertTarget?: (args: unknown[]) => string | undefined,
+  resolveAssertTarget?: AssertTargetResolver,
   isActive?: () => boolean
 ): (...args: unknown[]) => unknown {
   return function patchedAssert(this: unknown, ...args: unknown[]) {
@@ -348,7 +361,7 @@ export function matcherAssertionToCommandLog(
 function patchAssertNamespace(
   nsObj: Record<string | symbol, unknown>,
   onCommand: (cmd: CapturedAssert) => void,
-  resolveAssertTarget?: (args: unknown[]) => string | undefined,
+  resolveAssertTarget?: AssertTargetResolver,
   isActive?: () => boolean
 ): number {
   let count = 0
@@ -395,7 +408,7 @@ function patchAssertNamespace(
 export function patchNodeAssert(
   onCommand: (cmd: CapturedAssert) => void,
   onLog?: (level: 'info' | 'warn', message: string) => void,
-  resolveAssertTarget?: (args: unknown[]) => string | undefined,
+  resolveAssertTarget?: AssertTargetResolver,
   isActive?: () => boolean
 ): boolean {
   const log = (level: 'info' | 'warn', message: string) =>

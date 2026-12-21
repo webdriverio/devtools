@@ -20,12 +20,24 @@ const MAX_READ_VALUES = 200
  *  result too. */
 const MAX_READ_VALUE_LENGTH = 256
 
-// Value → the locator of the element whose read produced it, or null when the
-// most recent producer was a driver-level read that no element owns. The null is
-// load-bearing: a page-title assertion would otherwise inherit the locator of an
-// element that happened to have the same text (measured on the selenium mocha
-// example, where `h1` and the document title are both "Example Domain").
-const selectorByReadValue = new Map<unknown, string | null>()
+interface ReadValueProducer {
+  // The locator of the element whose read produced the value, or null when the
+  // most recent producer was a driver-level read that no element owns. The null is
+  // load-bearing: a page-title assertion would otherwise inherit the locator of an
+  // element that happened to have the same text (measured on the selenium mocha
+  // example, where `h1` and the document title are both "Example Domain").
+  selector: string | null
+  /** The session that read it; null once two sessions read the same value, so neither claims an assertion on it. */
+  owner: string | null | undefined
+}
+
+/** Who an assertion was about: the element's locator and the session whose read produced the value. */
+export interface AssertTarget {
+  selector?: string
+  owner?: string
+}
+
+const producerByReadValue = new Map<unknown, ReadValueProducer>()
 
 // Only primitives: an object result is compared by identity, which no assertion
 // on a read value relies on, and holding one would pin it for the run.
@@ -42,32 +54,37 @@ function isRememberableValue(value: unknown): boolean {
  *  than leaving an older element's claim standing. */
 export function rememberReadValue(
   value: unknown,
-  selector: string | undefined
+  selector: string | undefined,
+  owner?: string
 ): void {
   if (!isRememberableValue(value)) {
     return
   }
+  const previous = producerByReadValue.get(value)
   // Delete before set so map order is recency order: the newest producer of a
   // value wins the lookup, and the least recent is what eviction drops.
-  selectorByReadValue.delete(value)
-  selectorByReadValue.set(value, selector ?? null)
-  if (selectorByReadValue.size > MAX_READ_VALUES) {
-    const oldest = selectorByReadValue.keys().next()
+  producerByReadValue.delete(value)
+  producerByReadValue.set(value, {
+    selector: selector ?? null,
+    owner: previous === undefined || previous.owner === owner ? owner : null
+  })
+  if (producerByReadValue.size > MAX_READ_VALUES) {
+    const oldest = producerByReadValue.keys().next()
     if (!oldest.done) {
-      selectorByReadValue.delete(oldest.value)
+      producerByReadValue.delete(oldest.value)
     }
   }
 }
 
 /** Called at each test start: an earlier test's read would otherwise box its element for a later `assert.ok(true)`. */
 export function clearReadValues(): void {
-  selectorByReadValue.clear()
+  producerByReadValue.clear()
 }
 
 /** The element locator this value was read from — undefined when an element read
  *  wasn't its most recent producer. */
 export function selectorForReadValue(value: unknown): string | undefined {
-  return selectorByReadValue.get(value) ?? undefined
+  return producerByReadValue.get(value)?.selector ?? undefined
 }
 
 /**
@@ -81,15 +98,27 @@ export function resolveAssertTargetFromArgs(
   args: unknown[],
   fromHandle?: (arg: unknown) => string | undefined
 ): string | undefined {
+  return assertTargetFromArgs(args, fromHandle).selector
+}
+
+/** `resolveAssertTargetFromArgs` with the session that read the deciding value; a handle names no session. */
+export function assertTargetFromArgs(
+  args: unknown[],
+  fromHandle?: (arg: unknown) => string | undefined
+): AssertTarget {
   for (const arg of args) {
     const handle = fromHandle?.(arg)
     if (handle) {
-      return handle
+      return { selector: handle }
     }
     // A value no element owns ends the search: `notEqual(title, 'Welcome')` must not box an element that once read 'Welcome'.
-    if (selectorByReadValue.has(arg)) {
-      return selectorByReadValue.get(arg) ?? undefined
+    const producer = producerByReadValue.get(arg)
+    if (producer) {
+      return {
+        selector: producer.selector ?? undefined,
+        owner: producer.owner ?? undefined
+      }
     }
   }
-  return undefined
+  return {}
 }

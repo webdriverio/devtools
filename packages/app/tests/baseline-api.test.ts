@@ -56,6 +56,22 @@ describe('preserveRun', () => {
     expect(shown).toEqual([])
   })
 
+  it('names the session to keep in a run that tags its sessions', async () => {
+    const fetch = respond(200, { ok: true })
+    vi.stubGlobal('fetch', fetch)
+    expect(await preserveRun(entry, 'session-b')).toBe(true)
+    expect(fetch).toHaveBeenCalledWith(
+      BASELINE_API.preserve,
+      expect.objectContaining({
+        body: JSON.stringify({
+          testUid: 'spec::flaky',
+          scope: 'test',
+          sessionId: 'session-b'
+        })
+      })
+    )
+  })
+
   it('shows why the backend refused to preserve, and stops the rerun', async () => {
     vi.stubGlobal('fetch', respond(409, { error: 'No captured data' }))
     expect(await preserveRun(entry)).toBe(false)

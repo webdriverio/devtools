@@ -88,6 +88,27 @@ describe('LiveFollow', () => {
     expect(follow.following).toBe(true)
   })
 
+  it('follows the list shown after a reset, even when a selection had pinned the last one', () => {
+    const follow = watching(['doc'])
+    follow.stop()
+    follow.reset()
+    const shown = [{ run: 'b' }]
+    follow.observe(shown, true)
+    expect(follow.following).toBe(true)
+    expect(follow.next(shown, frame)).toEqual({
+      rebuild: true,
+      from: 0,
+      to: 0
+    })
+  })
+
+  it('does not follow after a reset when the trace is not live', () => {
+    const follow = watching(['doc'])
+    follow.reset()
+    follow.observe(['doc', 'a'], false)
+    expect(follow.following).toBe(false)
+  })
+
   it('stops once a row is selected, and follows again when the next run starts from empty', () => {
     const doc = { run: 1 }
     const follow = watching([doc])

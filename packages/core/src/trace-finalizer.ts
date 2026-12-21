@@ -80,6 +80,10 @@ export interface TraceExportContext {
    *  with a written slice. The live recorder's buffer is capped by itself. */
   accumulatedFrames?: ScreencastFrame[]
   sessionId: string
+  /** Names the session trace file; absent → `trace-<sessionId>`. */
+  fileStem?: string
+  /** A multiremote instance's name, added to its test slice folders. */
+  instanceName?: string
   capabilities?: unknown
   testMetadata: TestMetadataMap
   /** Recorded spec boundaries; empty for session granularity. */
@@ -346,8 +350,7 @@ async function writeRange(
     return artifact
   }
 
-  const writeSlice = isTestSlice ? writeTestSliceTrace : writeSpecTrace
-  artifact.path = await writeSlice({
+  artifact.path = await (isTestSlice ? writeTestSliceTrace : writeSpecTrace)({
     range,
     // Re-resolved AFTER the wait, which can span the start of the next test:
     // Nightwatch — and Selenium's cucumber hook — start the flush without
@@ -361,6 +364,7 @@ async function writeRange(
     actionSnapshots: ctx.actionSnapshots ?? [],
     screencastFrames: ctx.screencastFrames,
     sessionId: ctx.sessionId,
+    instanceName: ctx.instanceName,
     outputDir: ctx.resolveOutputDir(range),
     format: ctx.format,
     testMetadata: ctx.testMetadata,
@@ -423,6 +427,7 @@ async function writeSessionTrace(
   artifact.path = await writeTraceZip(ctx.capturer, {
     outputDir: ctx.resolveOutputDir(),
     sessionId: ctx.sessionId,
+    fileStem: ctx.fileStem,
     capabilities: ctx.capabilities,
     actionSnapshots: snapshots.length ? snapshots : undefined,
     screencastFrames: ctx.screencastFrames,

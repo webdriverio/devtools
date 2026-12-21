@@ -22,7 +22,7 @@ Run from repo root unless noted.
 | `pnpm test:coverage` | Run vitest with v8 coverage. Not a CI gate; see Known debt. |
 | `pnpm test:ui` | Component tests (`wdio run packages/app/wdio.conf.ts`). CI `component-tests` job. |
 | `pnpm lint` | Lint all packages in parallel, including `eslint-plugin-security`. |
-| `pnpm demo:wdio` / `:nightwatch` / `:selenium` / `:python:pytest` | Run the per-framework examples. Default modes and `DEVTOOLS_MODE` behaviour: examples/CLAUDE.md |
+| `pnpm demo:wdio` / `:wdio:multiremote` / `:nightwatch` / `:selenium` / `:python:pytest` | Run the per-framework examples. Default modes and `DEVTOOLS_MODE` behaviour: examples/CLAUDE.md |
 | `pnpm demo:wdio:mobile` / `:selenium:mobile` / `:nightwatch:mobile` / `:python:mobile` | The same against Appium. Details: examples/CLAUDE.md, examples/MOBILE.md |
 | `pnpm dev` | Run all packages in parallel dev mode. |
 | `pnpm smoke:fixtures [--port N]` | Serve the local fixture site the desktop examples drive (default `http://127.0.0.1:4567`). Details: .claude/rules/examples-smoke.md |

@@ -4,6 +4,7 @@ import type { CommandLog } from '@wdio/devtools-shared'
 
 import DevToolsHookService from '../src/index.js'
 import { SessionCapturer } from '../src/session.js'
+import { SPEC_FRAME_SEARCH_DEPTH } from '../src/constants.js'
 
 vi.mock('ws')
 vi.mock('node:fs/promises', () => ({
@@ -31,6 +32,18 @@ vi.mock('../src/intercepted-network.js', () => ({
   })
 }))
 
+const makeBrowser = (sessionId: string) =>
+  ({
+    isBidi: false,
+    sessionId,
+    options: {},
+    capabilities: { browserName: 'chrome' },
+    takeScreenshot: vi.fn().mockResolvedValue('SHOT'),
+    execute: vi.fn().mockResolvedValue(undefined),
+    on: vi.fn(),
+    emit: vi.fn(),
+    addCommand: vi.fn()
+  }) as unknown as WebdriverIO.Browser
 const browser = {
   isBidi: false,
   sessionId: 's1',
@@ -75,6 +88,63 @@ describe("a command's call site", () => {
       service.beforeCommand.bind(service, 'isExisting', [])
     )
     await service.afterCommand('isExisting' as never, [], true)
+    expect(rows.map((r) => [r.command, r.callSource])).toEqual([
+      ['isExisting', expect.stringContaining('command-call-site.test.ts')]
+    ])
+  })
+
+  // The deepest a spec line can sit below the hook WDIO calls: every library frame plus the spec's own within the limit.
+  const deepestLibraryDepth = SPEC_FRAME_SEARCH_DEPTH - 2
+
+  it('counts no service frame above the hook WDIO calls against the limit', async () => {
+    await throughLibrary(
+      deepestLibraryDepth,
+      service.beforeCommand.bind(service, 'isExisting', [])
+    )
+    await service.afterCommand('isExisting' as never, [], true)
+    expect(rows.map((r) => [r.command, r.callSource])).toEqual([
+      ['isExisting', expect.stringContaining('command-call-site.test.ts')]
+    ])
+  })
+
+  it("counts no service frame above a multiremote instance's hook against the limit", async () => {
+    const instances: Record<string, WebdriverIO.Browser> = {
+      a: makeBrowser('session-a'),
+      b: makeBrowser('session-b')
+    }
+    const shared = { beforeCommand: [vi.fn()], afterCommand: [vi.fn()] }
+    for (const instance of Object.values(instances)) {
+      Object.assign(instance.options, shared)
+    }
+    service = new DevToolsHookService()
+    await service.before(
+      {
+        a: { capabilities: { browserName: 'chrome' } },
+        b: { capabilities: { browserName: 'chrome' } }
+      } as never,
+      [],
+      {
+        isMultiRemote: true,
+        sessionId: '',
+        instances: ['a', 'b'],
+        getInstance: (name: string) => instances[name]
+      } as never
+    )
+    rows = []
+    const options = instances.a!.options as unknown as {
+      beforeCommand: ((command: string, args: string[]) => Promise<void>)[]
+      afterCommand: ((
+        command: string,
+        args: unknown[],
+        result: unknown
+      ) => Promise<void>)[]
+    }
+    // WDIO calls each hook of the array as a sibling (@wdio/utils executeHooksWithArgs), so the shared ones ahead of it add no frame.
+    await throughLibrary(
+      deepestLibraryDepth,
+      options.beforeCommand.at(-1)!.bind(null, 'isExisting', [])
+    )
+    await options.afterCommand.at(-1)!('isExisting', [], true)
     expect(rows.map((r) => [r.command, r.callSource])).toEqual([
       ['isExisting', expect.stringContaining('command-call-site.test.ts')]
     ])

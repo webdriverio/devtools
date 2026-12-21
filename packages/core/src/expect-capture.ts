@@ -1,14 +1,15 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
-import { assertionEmitters, type AssertEmitters } from './assert-patcher.js'
+import {
+  assertionEmitters,
+  type AssertEmitters,
+  type AssertTargetResolver
+} from './assert-patcher.js'
 import { runAssertion, type AssertionSink } from './assertion-scope.js'
 
 /** jest's `expect`, which expect-webdriverio's `expect` also is. */
 export type ExpectFn = ((...args: unknown[]) => unknown) & {
   getState?: () => { suppressedErrors?: unknown[] }
 }
-
-/** Names the element an assertion was about, from its raw args; each adapter has its own lookup. */
-export type AssertTargetResolver = (args: unknown[]) => string | undefined
 
 const WRAPPED = Symbol.for('@wdio/devtools-core/expect-captured')
 
