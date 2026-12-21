@@ -1,5 +1,6 @@
 import {
   ARTIFACTS_MANIFEST_VERSION,
+  MIN_ARTIFACTS_MANIFEST_VERSION,
   isSpanId,
   isTraceId,
   type ArtifactManifestTest,
@@ -40,6 +41,37 @@ type TestEntry = Omit<ParsedManifestTest, 'attempt'> & { attempt?: number }
 
 interface ManifestFile extends Omit<ParsedManifest, 'tests'> {
   tests: unknown[]
+}
+
+export interface ManifestVersionRange {
+  min: number
+  max: number
+}
+
+export type ManifestVersionStatus = 'supported' | 'newer' | 'unsupported'
+
+export const READ_MANIFEST_VERSIONS: ManifestVersionRange = {
+  min: MIN_ARTIFACTS_MANIFEST_VERSION,
+  max: ARTIFACTS_MANIFEST_VERSION
+}
+
+export function classifyManifestVersion(
+  version: unknown,
+  range: ManifestVersionRange
+): ManifestVersionStatus {
+  if (typeof version !== 'number' || !Number.isInteger(version)) {
+    return 'unsupported'
+  }
+  if (version > range.max) {
+    return 'newer'
+  }
+  return version >= range.min ? 'supported' : 'unsupported'
+}
+
+export function describeManifestVersions(range: ManifestVersionRange): string {
+  return range.min === range.max
+    ? `version ${range.min}`
+    : `versions ${range.min}-${range.max}`
 }
 
 const MANIFEST_KEYS = ['sessionId', 'artifacts', 'tests'] as const
@@ -174,7 +206,8 @@ function hasManifestShape(value: unknown): value is ManifestFile {
 function isManifestFile(value: unknown): value is ManifestFile {
   return (
     hasManifestShape(value) &&
-    value.manifestVersion === ARTIFACTS_MANIFEST_VERSION
+    classifyManifestVersion(value.manifestVersion, READ_MANIFEST_VERSIONS) ===
+      'supported'
   )
 }
 
@@ -282,7 +315,7 @@ function specificProblem(json: Record<string, unknown>): string | undefined {
 
 function versionProblem(found: unknown): string {
   const shown = found === undefined ? 'none' : String(found)
-  return `manifest version ${shown}, expected version ${ARTIFACTS_MANIFEST_VERSION}; record the run with a current devtools adapter`
+  return `manifest version ${shown}, expected ${describeManifestVersions(READ_MANIFEST_VERSIONS)}; record the run with a current devtools adapter`
 }
 
 function describeMalformedTest(tests: unknown[]): string | undefined {
@@ -296,7 +329,11 @@ function describeMalformedTest(tests: unknown[]): string | undefined {
 }
 
 function manifestProblem(json: unknown): string {
-  if (isRecord(json) && json.manifestVersion !== ARTIFACTS_MANIFEST_VERSION) {
+  if (
+    isRecord(json) &&
+    classifyManifestVersion(json.manifestVersion, READ_MANIFEST_VERSIONS) !==
+      'supported'
+  ) {
     return versionProblem(json.manifestVersion)
   }
   if (isRecord(json)) {
@@ -316,11 +353,22 @@ function manifestProblem(json: unknown): string {
   return `expected ${MANIFEST_KEYS.join(', ')} (artifacts and tests with their fields); found ${found}${malformedTest ? `; ${malformedTest}` : ''}`
 }
 
+export class ManifestTooNewError extends Error {}
+
 /** Validates at the file boundary; throws naming the first problem it can name. */
 export function parseArtifactsManifest(
   json: unknown,
   source: string
 ): ParsedManifest {
+  if (
+    isRecord(json) &&
+    classifyManifestVersion(json.manifestVersion, READ_MANIFEST_VERSIONS) ===
+      'newer'
+  ) {
+    throw new ManifestTooNewError(
+      `${source}: manifest version ${json.manifestVersion} was written by a newer devtools than this reader supports (max ${READ_MANIFEST_VERSIONS.max}); upgrade @wdio/opentelemetry or the tool reading it`
+    )
+  }
   if (!isManifestFile(json)) {
     throw new Error(
       `${source} is not an artifacts manifest: ${manifestProblem(json)}`
