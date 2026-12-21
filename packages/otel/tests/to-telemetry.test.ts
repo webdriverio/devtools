@@ -1,5 +1,6 @@
 import path from 'node:path'
 import { SpanStatusCode, TraceFlags } from '@opentelemetry/api'
+import { resourceFromAttributes } from '@opentelemetry/resources'
 import {
   InMemorySpanExporter,
   SimpleSpanProcessor,
@@ -2365,7 +2366,7 @@ describe('pushRun unsampled parent through the telemetry sampler', () => {
     const telemetry = telemetryWith(
       new SimpleSpanProcessor({ exporter }),
       { pending: 0, exported: 0, oldestEndMs: undefined },
-      {},
+      resourceFromAttributes({}),
       ignoreParentSampling
     )
     const plan = planPush({

@@ -5,7 +5,7 @@ Pushes the results of a devtools run to an OpenTelemetry collector, so test hist
 ## Usage
 
 ```sh
-wdio-otel push out/devtools-artifacts-*.json \
+npx --package=@wdio/opentelemetry wdio-otel push out/devtools-artifacts-*.json \
   --artifact-base-url https://bucket.example/run-1
 ```
 
@@ -18,7 +18,7 @@ wdio-otel push out/devtools-artifacts-*.json \
 | `--ignore-parent-sampling` | Push manifests recorded under an unsampled `TRACEPARENT` anyway. By default such a manifest is skipped with a warning. |
 | `--dry-run` | Print spans to stdout instead of exporting. Needs no collector. |
 
-The package is `@wdio/opentelemetry` and installs the `wdio-otel` bin. Each manifest keeps its own run: its `runId`, or its `sessionId` with a warning when it has none. `--run-id` names every manifest's run instead. Manifests that share a run id form one run: every span of that run carries the same `devtools.run.id`. An input problem that stops the whole push (a manifest that cannot be read, is not JSON, is not an artifacts manifest, or not manifest version 2) fails before anything is exported: every problem is listed and the exit is non-zero.
+The package is `@wdio/opentelemetry` and installs the `wdio-otel` bin. Each manifest keeps its own run: its `runId`, or its `sessionId` with a warning when it has none. `--run-id` names every manifest's run instead. Manifests that share a run id form one run: every span of that run carries the same `devtools.run.id`. An input problem that stops the whole push (a manifest that cannot be read, is not JSON, is not an artifacts manifest, or not a manifest version the reader accepts) fails before anything is exported: every problem is listed and the exit is non-zero. A manifest newer than this reader is skipped with a warning; when every manifest is newer, nothing is pushed and the exit is 1.
 
 Spans are exported in sequential batches of 512, and the queue is flushed each time 4096 emitted spans are waiting, then once more at the end. A failed batch stops the push and exits 1 with a message of this form:
 
@@ -28,7 +28,55 @@ wdio-otel: export failed: <n> span(s) reached the collector, <m> emitted span(s)
 
 The `and tests ... were not sent` clause appears only when some tests had not been emitted yet. Batches sent before the failure stay on the collector, so the push can be partial. Rerunning after fixing the collector pushes the whole set again. For a manifest that carries attempt records the ids are the same on every push, so a backend that dedupes by span id keeps one copy; without attempt records the root ids are random and each push adds new roots.
 
+## Programmatic API
+
+Import `loadManifests` and `pushManifests` to push from code instead of the CLI. Their signatures, from `src/load-manifests.ts` and `src/push.ts`:
+
+```ts
+export function loadManifests(files: string[]): {
+  loaded: ManifestInput[]
+  problems: string[]
+  skipped: string[]
+}
+
+export async function pushManifests(options: PushManifestsOptions): Promise<PushResult>
+
+interface PushManifestsOptions {
+  manifests: ManifestInput[]
+  artifactBaseUrl?: string
+  traceZips?: boolean
+  consoleMessages?: boolean
+  ignoreParentSampling?: boolean
+  runId?: string
+  dryRun?: boolean
+  warn: (message: string) => void
+}
+
+interface PushResult {
+  summary: string
+  unreadable: string[]
+}
+```
+
+`ManifestInput` is `{ file, manifest, mtimeMs }`, as `loadManifests` returns it; `manifest` is opaque, so take it from `loadManifests` rather than building it. `loadManifests` reports unreadable or invalid files in `problems` and manifests newer than this reader in `skipped`, instead of throwing. `pushManifests` takes the options the CLI flags map to, reads the CI metadata, the service name and resource attributes, and the OpenTelemetry exporter settings from `process.env`, as the CLI does, so the push goes where that env says. It sends each warning to `warn`, and returns the `unreadable` paths of `--trace-zips` zips that could not be read; the CLI exits 1 when there are any.
+
+```ts
+const { loaded, problems, skipped } = loadManifests(['test-results/devtools-artifacts-run.json'])
+skipped.forEach((message) => console.warn(message))
+if (problems.length || !loaded.length) throw new Error(problems.join('\n') || 'no manifest loaded')
+const result = await pushManifests({
+  manifests: loaded,
+  artifactBaseUrl: 'https://bucket.example/run-1',
+  traceZips: true,
+  warn: console.warn
+})
+```
+
+Manifest versions: the reader accepts every version from the oldest it still reads through the current one. The rule for when a version bumps is in `packages/shared/src/artifacts-manifest.ts`. A manifest older than that range is an error. A manifest from a newer devtools is skipped with a warning, and the other manifests are still pushed; upgrade `@wdio/opentelemetry` to read it.
+
 ## Recording side
+
+WebdriverIO can push without the CLI: the service's `otel` option (`{ artifactBaseUrl, traceZips }`) pushes the run's manifests when the run ends, with this package's `OTEL_EXPORTER_OTLP_*` configuration. It applies in trace and telemetry modes; live mode ignores it with a warning.
 
 Record with `mode: 'telemetry'` when you want only the telemetry. It runs no backend, opens no window and captures no per-action state. It writes the artifacts manifest and no zips, which is all `wdio-otel` needs without `--trace-zips`.
 
@@ -36,11 +84,15 @@ Use `mode: 'trace'` with `traceGranularity: 'test'` when you also want the actio
 
 ## Configuration
 
-The collector is set with the standard OpenTelemetry variables, read by the OTLP exporter and the resource detector:
+The collector is set with the standard OpenTelemetry variables, which the CLI and `pushManifests` read from `process.env`:
 
 - `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS`: where and how to send
 - `OTEL_SERVICE_NAME`: service name (default `devtools-tests`)
 - `OTEL_RESOURCE_ATTRIBUTES`: resource attributes such as branch, commit and CI run id. Put low-cardinality run identity here.
+
+`OTEL_RESOURCE_ATTRIBUTES` is a comma-separated list of `key=value` pairs. Each value is URL-decoded, so a value containing a comma is written with `%2C` (and a literal `%` as `%25`). The `,` and `=` characters in keys and values must be percent-encoded, and one malformed entry drops every attribute in the variable (the CI and default values remain). Prefer the names from the [OpenTelemetry semantic conventions](https://opentelemetry.io/docs/specs/semconv/) (`service.*`, `deployment.environment.name`, `vcs.*`, `cicd.*`) over invented ones, so backends and dashboards recognise them. The attributes this package sets itself are listed below.
+
+With the WebdriverIO service, the push runs in the `wdio` launcher process at the end of the run, so set these variables on the process that runs `wdio`, not in a worker.
 
 ## CI metadata
 
@@ -98,7 +150,7 @@ To keep several projects apart in one organisation, use resource attributes:
 ```sh
 OTEL_SERVICE_NAME=shop-web-e2e \
 OTEL_RESOURCE_ATTRIBUTES=service.namespace=acme,deployment.environment.name=staging,vcs.ref.head.name=main \
-  wdio-otel push out/devtools-artifacts-*.json --artifact-base-url https://bucket.example/shop-web-e2e/run-1
+  npx --package=@wdio/opentelemetry wdio-otel push out/devtools-artifacts-*.json --artifact-base-url https://bucket.example/shop-web-e2e/run-1
 ```
 
 These become filterable resource attributes on every span. Give each project its own bucket prefix for `--artifact-base-url`, so one project's zips never sit under another's.
@@ -161,7 +213,7 @@ With `--trace-zips`, the root span also carries these span events, each kind cap
 
 What is exported is not redacted. By default and without any flag, a failed root's status description carries the test's error message, from the manifest's `error` or the final attempt record's. A failed action's message is added only with `--trace-zips`, as is each action span: its name is the action's title (its command name when it has none), and it carries `devtools.action.selector` and `devtools.action.key`, which hold the selector the command ran on. A title or selector can hold what the command was called with, such as a navigated URL. Failed requests' URL paths and the `devtools.failed_action` key are also `--trace-zips` output, and console text needs `--console-messages` on top of it. A query on `--artifact-base-url` is exported in every `devtools.artifact.url`.
 
-Cucumber steps are not tests: the writer leaves a step out of `tests[]` when its scenario is listed there, so a step gets no span of its own, and a scenario zip that also lists its step uids counts as that one scenario's zip. The reader does not filter steps; a manifest of any other version, including one from an earlier adapter, is rejected rather than read.
+Cucumber steps are not tests: the writer leaves a step out of `tests[]` when its scenario is listed there, so a step gets no span of its own, and a scenario zip that also lists its step uids counts as that one scenario's zip. The reader does not filter steps; manifests with a version from `MIN_ARTIFACTS_MANIFEST_VERSION` to `ARTIFACTS_MANIFEST_VERSION` are read, a newer one is skipped with a warning, and an older or invalid one is reported as a problem.
 
 A test the run started but never finished has no recorded outcome. It is pushed without `test.case.result.status`, and the CLI warns `N test(s) in <file> have no recorded outcome and are pushed without a status`.
 
@@ -183,7 +235,7 @@ A manifest recorded under `retain-on-failure` or `retain-on-first-failure` is pu
 
 ## Running in CI
 
-Add a step after the test step. The package must be installed in the project so `npx` finds the bin. Each adapter writes its manifests to a `test-results/` subfolder of the directory it resolves (the spec's or the config's folder), or of your `outputDir` when you set one, so adjust the glob to match. The CLI does not expand globs itself; the shell does, so leave the pattern unquoted. If nothing matches, the shell passes the pattern through and the CLI reports that it cannot read that file.
+Add a step after the test step. `npx --package=@wdio/opentelemetry` fetches the package when the project does not install it. Each adapter writes its manifests to a `test-results/` subfolder of the directory it resolves (the spec's or the config's folder), or of your `outputDir` when you set one, so adjust the glob to match. The CLI does not expand globs itself; the shell does, so leave the pattern unquoted. If nothing matches, the shell passes the pattern through and the CLI reports that it cannot read that file.
 
 ```yaml
 - name: Push test results to OpenTelemetry
@@ -193,7 +245,7 @@ Add a step after the test step. The package must be installed in the project so 
     # Optional: only when the collector needs a token
     OTEL_EXPORTER_OTLP_HEADERS: ${{ secrets.OTEL_EXPORTER_OTLP_HEADERS }}
     OTEL_SERVICE_NAME: shop-web-e2e
-  run: npx wdio-otel push test-results/devtools-artifacts-*.json --run-id ${{ github.run_id }} --artifact-base-url https://bucket.example/run-${{ github.run_id }}
+  run: npx --package=@wdio/opentelemetry wdio-otel push test-results/devtools-artifacts-*.json --run-id ${{ github.run_id }} --artifact-base-url https://bucket.example/run-${{ github.run_id }}
 ```
 
 ## Not included yet

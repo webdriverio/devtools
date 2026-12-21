@@ -1,5 +1,19 @@
 # @wdio/nightwatch-devtools
 
+## 2.4.1
+
+### Patch Changes
+
+- d23d56c: Trace mode with `traceGranularity: 'test'` or `'spec'` now frees what each written trace captured instead of keeping it until the session ends. A long run used to grow memory with every action, by about 115 KB per action on a simple page, until the process ran out of memory; it now holds about two traces' worth. `traceGranularity: 'session'` still holds the whole session until it ends.
+- ebee8cb: A Nightwatch run in live mode starts its first test as soon as the backend is up, about 10 seconds sooner. It no longer waits a fixed 10 seconds for the dashboard window: the window opens alongside the tests and the backend replays to it what the run sent before it connected, as the WebdriverIO service already does.
+- f728679: A test run's connection to the DevTools backend is retried when an attempt fails before it ever opened: up to four more attempts, 250 ms apart. Before, one refused attempt lost the whole run's capture in live mode, and the Selenium adapter then waited its full 12 seconds for a dashboard signal that could never arrive. Messages the run publishes while a retry is pending are held and sent once it connects.
+
+  The error logged when connecting fails now names the cause, for example `connect ECONNREFUSED ::1:3000; connect ECONNREFUSED 127.0.0.1:3000`, where it used to end in an empty message.
+
+- Updated dependencies [28a038b]
+- Updated dependencies [7bc8df8]
+  - @wdio/devtools-backend@2.4.1
+
 ## 2.4.0
 
 ### Minor Changes
