@@ -63,7 +63,7 @@ async function readManifest(file: string): Promise<ParsedManifest> {
 }
 
 // Only regular files: a manifest-named symlink could point anywhere, and only the folder was checked against the roots.
-async function readManifests(dir: string): Promise<ParsedManifest[]> {
+export async function readManifests(dir: string): Promise<ParsedManifest[]> {
   const entries = await fs.readdir(dir, { withFileTypes: true })
   return Promise.all(
     entries
@@ -191,8 +191,11 @@ async function zipOf(
   }
 }
 
-/** The zips under a folder, searched to MAX_FOLDER_DEPTH, sorted by path. */
-export async function zipsUnder(root: string): Promise<string[]> {
+/** The zips under a folder, searched to MAX_FOLDER_DEPTH and sorted by path; a symlinked zip is left out, and named in `symlinks` when the caller passes a list. */
+export async function zipsUnder(
+  root: string,
+  symlinks?: string[]
+): Promise<string[]> {
   const zips: string[] = []
   let visited = 0
   const walk = async (dir: string, depth: number): Promise<void> => {
@@ -205,8 +208,12 @@ export async function zipsUnder(root: string): Promise<string[]> {
       const full = path.join(dir, entry.name)
       if (entry.isDirectory() && depth > 0) {
         await walk(full, depth - 1)
-      } else if (entry.isFile() && entry.name.endsWith('.zip')) {
-        zips.push(full)
+      } else if (entry.name.endsWith('.zip')) {
+        if (entry.isFile()) {
+          zips.push(full)
+        } else if (entry.isSymbolicLink()) {
+          symlinks?.push(full)
+        }
       }
     }
   }
