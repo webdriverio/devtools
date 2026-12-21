@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { strToU8, zipSync } from 'fflate'
 
 import { parseTraceZip } from '../src/trace-reader.js'
+import { buildConsoleLogs } from '../src/trace-reader-utils.js'
 import {
   isEagerEntry,
   storedEntry,
@@ -292,5 +293,28 @@ describe('a runner step that wraps several browser calls', () => {
       ['Click once', 'first attempt timed out'],
       ['Click again', 'step failed']
     ])
+  })
+})
+
+describe('a console line whose text only the event carries', () => {
+  it('reads the text when the event lists no arguments, as for a message the browser wrote itself', () => {
+    expect(
+      buildConsoleLogs([
+        {
+          type: 'console',
+          messageType: 'error',
+          text: 'Failed to load resource: net::ERR_NAME_NOT_RESOLVED',
+          args: [],
+          time: 10
+        },
+        {
+          type: 'console',
+          messageType: 'log',
+          text: 'hi',
+          args: [{ preview: 'hi', value: 'hi' }],
+          time: 20
+        }
+      ]).map((log) => log.args)
+    ).toEqual([['Failed to load resource: net::ERR_NAME_NOT_RESOLVED'], ['hi']])
   })
 })

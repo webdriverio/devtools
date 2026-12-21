@@ -26,8 +26,11 @@ export { traceNetwork } from './network.js'
 export { traceNetworkRequest } from './network-request.js'
 export { openTrace, openTraceSource } from './open-trace.js'
 export { traceSummary } from './summary.js'
+export { traceTimeline } from './timeline.js'
+export { listTraces } from './trace-list.js'
 export { traceScreenshot } from './trace-screenshot.js'
 export { traceSnapshot } from './trace-snapshot.js'
+export { traceSource } from './trace-source.js'
 export {
   asTraceData,
   TRACE_DATA_ENVELOPE_CHARS,
@@ -55,6 +58,7 @@ export type {
   ConsoleQuery,
   ConsoleSource,
   DivergenceRest,
+  ListedTest,
   NetworkPage,
   NetworkQuery,
   NetworkRow,
@@ -69,6 +73,9 @@ export type {
   RequestType,
   SnapshotScope,
   TestNode,
+  TimelineEntry,
+  TimelinePage,
+  TimelineQuery,
   TraceCompareRequest,
   TraceComparison,
   TraceDivergence,
@@ -84,6 +91,8 @@ export type {
   TraceSelection,
   TraceSnapshot,
   TraceSnapshotRequest,
+  TraceSource,
+  TraceSourceRequest,
   TraceSummary,
   TraceSummaryRequest,
   TraceTarget,

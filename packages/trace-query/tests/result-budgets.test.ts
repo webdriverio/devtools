@@ -10,6 +10,8 @@ import { traceNetwork } from '../src/network.js'
 import { traceNetworkRequest } from '../src/network-request.js'
 import { traceStateOf } from '../src/open-trace.js'
 import { traceSnapshot } from '../src/trace-snapshot.js'
+import { traceSource } from '../src/trace-source.js'
+import { traceTimeline } from '../src/timeline.js'
 import { MIN_QUERY_CHARS } from '../src/constants.js'
 import type { TraceHandle } from '../src/types.js'
 import { capture } from './page-state-traces.js'
@@ -122,7 +124,9 @@ describe('results within their budget', () => {
       () => traceTranscript(handle, { maxChars }),
       () => traceConsole(handle, { maxChars }),
       () => traceNetwork(handle, { maxChars }),
-      () => traceSnapshot(handle, callId, { maxChars })
+      () => traceSnapshot(handle, callId, { maxChars }),
+      () => traceTimeline(handle, { maxChars }),
+      () => traceSource(handle, { file: SPEC, line: 1, maxChars })
     ]) {
       expect(query).toThrow(`maxChars must be at least ${MIN_QUERY_CHARS}`)
     }
@@ -247,6 +251,23 @@ describe('every query within every budget it accepts', () => {
             traceNetwork(handle, { maxChars, cursor })
           ).map(
             (page, at) => [`network page ${at}`, page] as [string, unknown]
+          ),
+          ...allPages((cursor) =>
+            traceTimeline(handle, { maxChars, cursor })
+          ).map(
+            (page, at) => [`timeline page ${at}`, page] as [string, unknown]
+          ),
+          ...Object.keys(traceStateOf(handle).data.trace.sources).map(
+            (file) =>
+              [
+                `source ${file}`,
+                traceSource(handle, {
+                  file,
+                  line: 1,
+                  contextLines: 50,
+                  maxChars
+                })
+              ] as [string, unknown]
           ),
           // A zip whose writer records no page text has no snapshot to page through.
           ...(hasSnapshot

@@ -14,6 +14,8 @@ import { traceNetworkRequest } from '../src/network-request.js'
 import { traceStateOf } from '../src/open-trace.js'
 import { traceSummary } from '../src/summary.js'
 import { traceSnapshot } from '../src/trace-snapshot.js'
+import { traceSource } from '../src/trace-source.js'
+import { traceTimeline } from '../src/timeline.js'
 import { traceTranscript } from '../src/transcript.js'
 import type { TraceComparison, TraceHandle } from '../src/types.js'
 import { capture } from './page-state-traces.js'
@@ -192,6 +194,10 @@ async function everyResult(handle: TraceHandle): Promise<unknown[]> {
       traceConsole(handle, { ...ROOMY, levels: [], cursor })
     ),
     ...network,
+    ...allPages((cursor) => traceTimeline(handle, { ...ROOMY, cursor })),
+    ...Object.keys(data.trace.sources).map((file) =>
+      traceSource(handle, { file, line: 1, contextLines: 50, ...ROOMY })
+    ),
     ...(await Promise.all(
       requestIds.map((id) =>
         traceNetworkRequest(handle, id, { ...ROOMY, body: true })

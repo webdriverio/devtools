@@ -496,3 +496,12 @@ export type {
   TraceDivergence,
   TraceComparison
 } from './compare-types.js'
+
+export type {
+  ListedTest,
+  TimelineEntry,
+  TimelinePage,
+  TimelineQuery,
+  TraceSource,
+  TraceSourceRequest
+} from './list-timeline-source-types.js'

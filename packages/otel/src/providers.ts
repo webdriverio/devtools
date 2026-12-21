@@ -11,8 +11,10 @@ import {
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http'
 import {
   detectResources,
-  envDetector,
-  resourceFromAttributes
+  resourceAttributesEnvDetector,
+  serviceNameEnvDetector,
+  resourceFromAttributes,
+  type Resource
 } from '@opentelemetry/resources'
 import { TraceFlags, type Tracer } from '@opentelemetry/api'
 import { ciResourceAttributes } from './ci.js'
@@ -112,13 +114,9 @@ export interface Telemetry {
 export function telemetryWith(
   spanProcessor: SpanProcessor,
   count: ExportCount,
-  ciAttributes: Record<string, string>,
+  resource: Resource,
   ignoreParentSampling: boolean
 ): Telemetry {
-  const resource = resourceFromAttributes({
-    'service.name': DEFAULT_SERVICE_NAME,
-    ...ciAttributes
-  }).merge(detectResources({ detectors: [envDetector] }))
   const ids = new PinnedIdGenerator()
   const root = new AlwaysOnSampler()
   const tracerProvider = new TracerProvider({
@@ -144,17 +142,29 @@ export function telemetryWith(
 export function createTelemetry(options: {
   dryRun: boolean
   ignoreParentSampling: boolean
-  env: Record<string, string | undefined>
 }): Telemetry {
-  const ci = ciResourceAttributes(options.env)
+  // The later resource wins on merge, so OTEL_* settings override the CI metadata.
+  const resource = resourceFromAttributes({
+    'service.name': DEFAULT_SERVICE_NAME,
+    ...ciResourceAttributes(process.env)
+  }).merge(
+    detectResources({
+      detectors: [resourceAttributesEnvDetector, serviceNameEnvDetector]
+    })
+  )
   if (options.dryRun) {
     return telemetryWith(
       new SimpleSpanProcessor({ exporter: new ConsoleSpanExporter() }),
       { pending: 0, exported: 0, oldestEndMs: undefined },
-      ci,
+      resource,
       options.ignoreParentSampling
     )
   }
   const processor = new SteppedExport(new OTLPTraceExporter())
-  return telemetryWith(processor, processor, ci, options.ignoreParentSampling)
+  return telemetryWith(
+    processor,
+    processor,
+    resource,
+    options.ignoreParentSampling
+  )
 }
