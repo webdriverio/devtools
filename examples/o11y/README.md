@@ -88,13 +88,13 @@ The Test results table has one row per test (at most 200 in the time range). Its
 - **Open replay in …** goes to `${player_base}/?trace=<zip URL>`.
 - **Download trace zip** goes to the zip itself, for dropping onto the player when the replay link fails.
 
-`player_base` is the dashboard's Replay host variable (see the replay host note below). Your browser fetches the zip straight from the bucket, so it never passes through Grafana. A test whose zip was dropped has an empty Replay cell. An `s3://` URL is shown but its link does not open. `wdio-otel push` warns when `--artifact-base-url` is not `http(s)://`.
+`player_base` is the dashboard's Replay host variable (see the replay host note below). Your browser fetches the zip straight from the bucket, so the zip itself never passes through Grafana. A test whose zip was dropped has an empty Replay cell. An `s3://` URL is shown but its link does not open. `wdio-otel push` warns when `--artifact-base-url` is not `http(s)://`.
 
 The hosted player downloads only `https:` zips or zips on its own origin, so replay needs an https bucket. The local bucket is `http://127.0.0.1:9000`, so Replay fails from `https://trace.webdriver.io` or a self-hosted player with `Could not open the trace URL: Only https URLs can be opened, and this one is http:`. Locally, use **Download trace zip** and drop the file on the player's landing screen (it accepts a dropped `.zip`). Use https in real deployments.
 
 The bucket must allow anonymous `GET` and CORS from the replay host. `s3-init` applies `s3/bucket-policy.json` and `s3/cors.json` locally. The CORS rule names `https://trace.webdriver.io`, so a different `player_base` needs its origin added to `s3/cors.json`.
 
-**Anyone who can reach the bucket host can download every trace in it, without credentials.** The local policy allows anonymous `s3:GetObject` on `traces/*`. A trace zip holds everything the run typed and displayed: typed input including passwords (in command rows and transcript), page text, DOM mutations, command arguments and test source. Span status descriptions are not scrubbed either; a failed test's status carries its error text unchanged. The example is safe only because every published port is bound to `127.0.0.1`. Do not copy this policy to a bucket reachable from a network you do not control. The push CLI builds plain URLs with no presigned-URL support, so a private bucket needs a gateway that authenticates the viewer.
+**Anyone who can reach the bucket host can download every trace in it, without credentials.** The local policy allows anonymous `s3:GetObject` on `traces/*`. A trace zip holds everything the run typed and displayed: typed input including passwords (in command rows and transcript), page text, DOM mutations, command arguments and test source. Span status descriptions are not scrubbed either; a failed test's status carries its error text unchanged. The example is safe only because every published port is bound to `127.0.0.1`. Do not copy this policy to a bucket reachable from a network you do not control. A query on the artifact base URL, such as a container-wide SAS token, is kept on every link, so it is exported in the `devtools.artifact.url` span attribute and reaches the telemetry backend, dashboard readers and the replay host; a per-object pre-signed URL cannot be the base. Otherwise a private bucket needs a gateway that authenticates the viewer.
 
 **The replay host is opt-in.** `player_base` (the dashboard's Replay host variable, `https://trace.webdriver.io` by default) chooses where Replay opens a zip. For a self-hosted player, run this from the repo root; it serves one at `http://localhost:4173`:
 
@@ -102,7 +102,7 @@ The bucket must allow anonymous `GET` and CORS from the replay host. `s3-init` a
 pnpm player:hosted
 ```
 
-Then set `player_base` to that origin. A chosen host gets CORS read access to the bucket and sees each zip URL (bucket host and path). Point `player_base` only at a viewer you trust with both. To change the default for everyone, edit the `player_base` variable in `grafana/devtools-dashboard.json`. This is POC-grade: for a private network, with no security review.
+Then set `player_base` to that origin. A chosen host gets CORS read access to the bucket and sees each zip URL (bucket host, path and any query on the base URL). Point `player_base` only at a viewer you trust with both. To change the default for everyone, edit the `player_base` variable in `grafana/devtools-dashboard.json`. This is POC-grade: for a private network, with no security review.
 
 Chrome may ask for local network access when the replay host fetches from `127.0.0.1` or a private IP. Allow it, or replay will not load.
 
