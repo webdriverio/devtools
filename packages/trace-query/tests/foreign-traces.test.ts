@@ -8,9 +8,15 @@ import { traceErrors } from '../src/errors.js'
 import { traceNetwork } from '../src/network.js'
 import { traceNetworkRequest } from '../src/network-request.js'
 import { traceScreenshot } from '../src/trace-screenshot.js'
+import { traceSnapshot } from '../src/trace-snapshot.js'
 import { traceSummary } from '../src/summary.js'
 import type { TestNode } from '../src/types.js'
 import { fixtures, openFixture } from './traces.js'
+
+// The elements the fixture spec acted on, as the tree built from that tool's DOM snapshots locates them.
+const HEADING = 'heading[3] "Checkboxes"  →  //h3[contains(., "Checkboxes")]'
+const FIRST_CHECKBOX = '#checkboxes > input:nth-of-type(1)'
+const SECOND_CHECKBOX = '#checkboxes > input:nth-of-type(2)'
 
 const FOREIGN = fixtures
   .map(({ zipName }) => zipName)
@@ -128,6 +134,57 @@ describe('a trace another tool wrote', () => {
         body: true
       })
       expect(detail.body).toContain('Checkboxes')
+    })
+
+    it('returns the page tree at every action from the page load on, and none before it', async () => {
+      const handle = await openFixture(zipName)
+      const rows = traceActions(handle).items
+      const loaded = rows.findIndex((row) => row.title.startsWith('Navigate'))
+      expect(loaded).toBeGreaterThan(0)
+      for (const row of rows.slice(0, loaded)) {
+        expect(traceSnapshot(handle, row.callId)).toBeUndefined()
+      }
+      for (const row of rows.slice(loaded)) {
+        const snapshot = traceSnapshot(handle, row.callId)
+        expect(snapshot?.header).toBe(
+          '[Page: The Internet — https://the-internet.herokuapp.com/checkboxes]'
+        )
+        expect(snapshot?.items.map((line) => line.trim())).toEqual(
+          expect.arrayContaining([
+            HEADING,
+            `checkbox ∈ "Checkboxes"  →  ${FIRST_CHECKBOX}`,
+            `checkbox ∈ "Checkboxes"  →  ${SECOND_CHECKBOX}`
+          ])
+        )
+      }
+    })
+
+    it('shows an action the page after it, and one with no capture of its own the latest earlier one', async () => {
+      const handle = await openFixture(zipName)
+      const rows = traceActions(handle).items
+      const check = rows.find((row) => row.title.startsWith('Check '))!
+      expect(traceSnapshot(handle, check.callId)?.capture).toMatchObject({
+        callId: check.callId,
+        own: true
+      })
+      const closing = rows.find((row) => row.title === 'Close context')!
+      expect(traceSnapshot(handle, closing.callId)?.capture).toMatchObject({
+        own: false
+      })
+    })
+
+    it('narrows the tree to a locator or a text', async () => {
+      const handle = await openFixture(zipName)
+      const failed = traceSummary(handle).firstError!.callId!
+      expect(
+        traceSnapshot(handle, failed, { locator: SECOND_CHECKBOX })
+      ).toMatchObject({
+        matches: 1,
+        items: [`checkbox ∈ "Checkboxes"  →  ${SECOND_CHECKBOX}`]
+      })
+      expect(traceSnapshot(handle, failed, { text: 'fork me' })).toMatchObject({
+        matches: 1
+      })
     })
 
     it('shows the page at the failed action', async () => {

@@ -14,6 +14,7 @@ import {
   SCREENSHOT_URL_ORIGIN
 } from '../../../src/trace-reader-constants.js'
 
+import { rowsWithSnapshotText } from './describe-snapshot-text.js'
 import type { TraceFormatManifest } from './fixture-manifest.js'
 
 type Entries = Record<string, Uint8Array>
@@ -218,20 +219,6 @@ function describeCommands(
       action.stepId !== action.callId &&
       erroredIds.has(action.stepId))
   const actionIds = new Set(actions.map((action) => action.callId))
-  const withSnapshotText = new Set(
-    events
-      .filter((event) => event.type === 'frame-snapshot')
-      .map(
-        (event) =>
-          event.snapshot as { callId: string; pageId: string; wallTime: number }
-      )
-      .filter(
-        (snap) =>
-          actionIds.has(snap.callId) &&
-          `resources/${snap.pageId}-${snap.wallTime}-snapshot.txt` in entries
-      )
-      .map((snap) => snap.callId)
-  )
   const byId = beforesById(events)
   const callsPerStep = new Map<string, number>()
   for (const action of byId.values()) {
@@ -257,7 +244,7 @@ function describeCommands(
     count: actions.length,
     failed: actions.filter(failed).length,
     titles: actions.map(titled).sort(),
-    withSnapshotText: withSnapshotText.size,
+    withSnapshotText: rowsWithSnapshotText(events, entries, actionIds),
     withCallSource: actions.filter((action) => callFile(action, sidecar)).length
   }
 }

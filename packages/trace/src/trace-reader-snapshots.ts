@@ -5,6 +5,7 @@ import {
   TRACE_ZIP_ENTRIES,
   type TraceSnapshotSource
 } from '@wdio/devtools-shared'
+import { isRecord } from './is-record.js'
 import {
   FRAME_RESOURCE_SUFFIXES,
   SCREENSHOT_URL_ORIGIN
@@ -36,10 +37,6 @@ export function buildSnapshotTextByCallId(
 const AFTER_SNAPSHOT_PREFIX = 'after@'
 
 type FrameSnapshot = FrameSnapshotEvent['snapshot']
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null
-}
 
 /** The stored screenshot this writer's override names; a foreign zip's overrides name page resources, so only one at this writer's screenshot origin counts. */
 function overrideEntry(snapshot: FrameSnapshot): string | undefined {
@@ -86,15 +83,30 @@ function imageEntry(
   )
 }
 
+/** Whether a capture shows the page after its action: named `after@<callId>`, or, by another tool's newer layout, in phase `after`. */
+export function isAfterCapture(snapshot: FrameSnapshot): boolean {
+  return (
+    snapshot.snapshotName?.startsWith(AFTER_SNAPSHOT_PREFIX) === true ||
+    snapshot.phase === 'after'
+  )
+}
+
+/** Whether this writer took the capture: its document only shows a screenshot, named by an override or inlined. */
+export function isOwnCapture(snapshot: FrameSnapshot): boolean {
+  return (
+    overrideEntry(snapshot) !== undefined || inlinesScreenshot(snapshot.html)
+  )
+}
+
 /** The capture each action shows and its owner: the writer claims in action order, so a capture's first claimant is the action it was taken for, which the floored action times cannot say. */
 export function buildSnapshotSources(
-  frameSnapshots: FrameSnapshotEvent[],
+  frameSnapshots: readonly FrameSnapshotEvent[],
   names: ReadonlySet<string>
 ): Record<string, TraceSnapshotSource> | undefined {
   const owners = new Map<string, string>()
   const sources = new Map<string, TraceSnapshotSource>()
   for (const { snapshot } of frameSnapshots) {
-    if (!snapshot.snapshotName?.startsWith(AFTER_SNAPSHOT_PREFIX)) {
+    if (!isAfterCapture(snapshot)) {
       continue
     }
     const capture = `${snapshot.pageId}-${snapshot.wallTime}`

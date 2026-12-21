@@ -9,6 +9,16 @@
  * `@wdio/elements` — these are just the script bodies.
  */
 
+import {
+  ACCESSIBILITY_WALK_MAX_DEPTH,
+  ACCESSIBLE_NAME_MAX_CHARS,
+  ARIA_LABEL_LOCATOR_MAX_CHARS,
+  CONTAINER_ROLES,
+  INPUT_TYPE_ROLES,
+  POSITIONAL_LOCATOR_MAX_STEPS,
+  TAG_ROLES,
+  TEXT_LOCATOR_MAX_CHARS
+} from './accessibility-roles.js'
 import { MASKED_VALUE } from './input-mask.js'
 import { locatorDialect } from './locator-dialect.js'
 import type { LocatorDialect, TextLocatorDialect } from './locator-dialect.js'
@@ -108,7 +118,7 @@ const MASK_SCRIPT = `
       for (var i = 0; i < node.childNodes.length; i++) { text += unmaskedText(node.childNodes[i]) }
       return text
     }
-    function textName(el) { return isMasked(el) ? MASKED_NAME : (unmaskedText(el).trim().replace(/\\s+/g, ' ') || '').slice(0, 200) }
+    function textName(el) { return isMasked(el) ? MASKED_NAME : (unmaskedText(el).trim().replace(/\\s+/g, ' ') || '').slice(0, ${ACCESSIBLE_NAME_MAX_CHARS}) }
 `
 
 /** Naming steps both scripts share; null means none applied, which an empty alt or label does not. */
@@ -120,7 +130,7 @@ const EXPLICIT_NAME_SCRIPT = `
       var labelledBy = el.getAttribute('aria-labelledby')
       if (labelledBy) {
         var texts = labelledBy.split(/\\s+/).map(function(id) { var ref = document.getElementById(id); return ref ? unmaskedText(ref).trim() : '' }).filter(Boolean)
-        if (texts.length > 0) { return texts.join(' ').slice(0, 200) }
+        if (texts.length > 0) { return texts.join(' ').slice(0, ${ACCESSIBLE_NAME_MAX_CHARS}) }
       }
       var tag = el.tagName.toLowerCase()
       if (tag === 'img' || (tag === 'input' && el.getAttribute('type') === 'image')) {
@@ -175,7 +185,7 @@ const XPATH_TEXT_LITERAL_SCRIPT = `
 const SEMANTIC_CSS_SELECTOR_SCRIPT = `
     function semanticCssSelector(element, tag) {
       var ariaLabel = element.getAttribute('aria-label')
-      if (ariaLabel && ariaLabel.length <= 200) {
+      if (ariaLabel && ariaLabel.length <= ${ARIA_LABEL_LOCATOR_MAX_CHARS}) {
         var sel = '[aria-label="' + CSS.escape(ariaLabel) + '"]'
         if (document.querySelectorAll(sel).length === 1) { return sel }
       }
@@ -229,7 +239,7 @@ const POSITIONAL_SELECTOR_SCRIPT = `
         }
         path.unshift(seg)
         current = current.parentElement
-        if (path.length >= 4) { break }
+        if (path.length >= ${POSITIONAL_LOCATOR_MAX_STEPS}) { break }
       }
       return path.join(' > ')
     }
@@ -253,7 +263,7 @@ function textSelectorScript(dialect: TextLocatorDialect): string {
     function textSelector(element, tag) {
       if (isMasked(element) || holdsMasked(element)) { return null }
       var text = (element.textContent || '').trim().replace(/\\s+/g, ' ')
-      if (!text || text.length > 120) { return null }
+      if (!text || text.length > ${TEXT_LOCATOR_MAX_CHARS}) { return null }
       var sameTagElements = document.querySelectorAll(tag)
       var matchCount = 0
       sameTagElements.forEach(function(el) { if (el.textContent.includes(text)) { matchCount++ } })
@@ -301,50 +311,29 @@ export function accessibilityTreeScript(
   runner?: TestRunnerId
 ): string {
   return `(function () {
-    var INPUT_TYPE_ROLES = {
-      text: 'textbox', search: 'searchbox', email: 'textbox', url: 'textbox',
-      tel: 'textbox', password: 'textbox', number: 'spinbutton',
-      checkbox: 'checkbox', radio: 'radio', range: 'slider',
-      submit: 'button', reset: 'button', image: 'button', file: 'button', color: 'button'
-    }
-
-    var CONTAINER_ROLES = new Set([
-      'navigation', 'banner', 'contentinfo', 'complementary', 'main',
-      'form', 'region', 'group', 'list', 'listitem', 'table', 'row', 'rowgroup', 'generic'
-    ])
+    var INPUT_TYPE_ROLES = ${JSON.stringify(INPUT_TYPE_ROLES)}
+    var TAG_ROLES = ${JSON.stringify(TAG_ROLES)}
+    var CONTAINER_ROLES = new Set(${JSON.stringify(CONTAINER_ROLES)})
+    // An own key only, so a tag or type such as __proto__ reads no inherited property.
+    function ownRole(table, key) { return Object.prototype.hasOwnProperty.call(table, key) ? table[key] : undefined }
 
     function getRole(el) {
       var explicit = el.getAttribute('role')
       if (explicit) { return explicit.split(' ')[0] }
       var tag = el.tagName.toLowerCase()
       switch (tag) {
-        case 'button': return 'button'
         case 'a': return el.hasAttribute('href') ? 'link' : null
         case 'input': {
           var type = (el.getAttribute('type') || 'text').toLowerCase()
           if (type === 'hidden') { return null }
-          return INPUT_TYPE_ROLES[type] || 'textbox'
+          return ownRole(INPUT_TYPE_ROLES, type) || 'textbox'
         }
-        case 'select': return 'combobox'
-        case 'textarea': return 'textbox'
-        case 'h1': case 'h2': case 'h3': case 'h4': case 'h5': case 'h6': return 'heading'
-        case 'img': return 'img'
-        case 'nav': return 'navigation'
-        case 'main': return 'main'
         case 'header': return !el.closest('article,aside,main,nav,section') ? 'banner' : null
         case 'footer': return !el.closest('article,aside,main,nav,section') ? 'contentinfo' : null
-        case 'aside': return 'complementary'
-        case 'dialog': return 'dialog'
-        case 'form': return 'form'
         case 'section': return el.hasAttribute('aria-label') || el.hasAttribute('aria-labelledby') ? 'region' : null
-        case 'summary': return 'button'
-        case 'details': return 'group'
-        case 'progress': return 'progressbar'
-        case 'meter': return 'meter'
-        case 'ul': case 'ol': return 'list'
-        case 'li': return 'listitem'
-        case 'table': return 'table'
       }
+      var tagRole = ownRole(TAG_ROLES, tag)
+      if (tagRole) { return tagRole }
       if (el.contentEditable === 'true') { return 'textbox' }
       if (el.hasAttribute('tabindex') && parseInt(el.getAttribute('tabindex') || '-1', 10) >= 0) { return 'generic' }
       if (getDirectText(el)) { return 'statictext' }
@@ -407,7 +396,7 @@ export function accessibilityTreeScript(
     var result = []
 
     function walk(el, depth) {
-      if (depth > 200) { return }
+      if (depth > ${ACCESSIBILITY_WALK_MAX_DEPTH}) { return }
       if (!isVisible(el)) { return }
       var role = getRole(el)
       var inViewport = isInViewport(el)

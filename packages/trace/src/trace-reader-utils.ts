@@ -26,6 +26,7 @@ import {
 } from '@wdio/devtools-shared'
 
 import { headerContentType } from './content-type.js'
+import { isRecord } from './is-record.js'
 import { LOG_LEVEL_SET } from './trace-reader-constants.js'
 import type {
   BeforeEvent,
@@ -467,10 +468,6 @@ export function errorMessageOf(
   return typeof error?.message === 'string'
     ? stripAnsi(error.message)
     : undefined
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null
 }
 
 /** The text of a page error event: its stack, which opens with its message, else `name: message`. Read by shape, as writers wrap the error differently (`{ error: { error } }` or `{ error }`). */

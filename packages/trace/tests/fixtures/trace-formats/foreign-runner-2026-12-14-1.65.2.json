@@ -29,7 +29,7 @@
       "Uncheck getByRole('checkbox').nth(1)",
       "Wait for timeout"
     ],
-    "withSnapshotText": 0,
+    "withSnapshotText": 20,
     "withCallSource": 16
   },
   "consoleLogs": 7,
