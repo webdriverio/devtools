@@ -30,6 +30,7 @@
   },
   "bin": {
     "devtools-backend": "./dist/server.js",
+    "devtools-mcp": "./dist/mcp-stdio.js",
     "show-trace": "./dist/show-trace.js"
   },
   "types": "./dist/index.d.ts",
@@ -50,6 +51,7 @@
     "@fastify/rate-limit": "^11.2.0",
     "@fastify/static": "^10.1.5",
     "@fastify/websocket": "^11.3.1",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@wdio/devtools-app": "workspace:^",
     "@wdio/devtools-script": "workspace:^",
     "@wdio/logger": "^10.0.0",
@@ -62,7 +64,8 @@
     "tree-kill": "^1.2.2",
     "ws": "^8.23.0",
     "xpath": "^0.0.36",
-    "yazl": "^3.3.1"
+    "yazl": "^3.3.1",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/shell-quote": "^1.7.5",
@@ -70,6 +73,7 @@
     "@wdio/cli": "^10.2.0",
     "@wdio/devtools-shared": "workspace:^",
     "@wdio/devtools-trace": "workspace:^",
+    "@wdio/devtools-trace-query": "workspace:^",
     "nodemon": "^3.1.14",
     "tsup": "^8.5.1",
     "typescript": "6.0.3"

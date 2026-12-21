@@ -484,6 +484,10 @@ export interface BaseDevToolsOptions {
   /** `live` (default) launches the DevTools UI; `trace` writes zips; `telemetry`
    *  writes only the artifacts manifest. */
   mode?: DevToolsMode
+  /** In live mode, let an AI use the dashboard over MCP: read the run and each test, rerun, Preserve & Rerun,
+   *  Compare and stop, through `npx -y -p @wdio/devtools-backend devtools-mcp` (which finds the running dashboard on any port) or the
+   *  dashboard's own `/mcp` URL. Default false. */
+  mcp?: boolean
   /** Trace output layout — `zip` (default) writes a single archive,
    *  `ndjson-directory` unpacks into `trace-<id>/`. Only applies in trace mode. */
   traceFormat?: TraceFormat

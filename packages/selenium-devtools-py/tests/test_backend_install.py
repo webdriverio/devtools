@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest import mock
 
 from selenium_devtools import backend, backend_install, cli
+from selenium_devtools._contract import LIVE_STATUS_PATH
 from selenium_devtools.constants import (
     BACKEND_BIN_NAME,
     BACKEND_FETCH_TIMEOUT_S,
@@ -130,6 +131,26 @@ class TestResolutionPrefersTheInstalledBackend(unittest.TestCase):
         self.assertEqual(port, 4321)
         self.assertEqual(spawned[0][0], ["/usr/bin/node", str(installed)])
 
+    def test_mcp_asks_each_backend_command_for_the_dashboard_tools(self):
+        installed = Path("/cache/backend-1.11.0/dist/server.js")
+        spawned = []
+
+        def fake_spawn(cmd, timeout=BACKEND_SPAWN_TIMEOUT_S):
+            spawned.append(cmd)
+            return mock.Mock(), 4321
+
+        with mock.patch.object(backend, "require_node", return_value="/usr/bin/node"), \
+             mock.patch.object(backend, "_find_monorepo_backend", return_value=None), \
+             mock.patch.object(
+                 backend.backend_install, "installed_server", return_value=installed
+             ), \
+             mock.patch.object(backend, "_spawn_and_wait_for_port", fake_spawn):
+            backend.launch_or_attach(mcp=True)
+            backend.launch_or_attach()
+
+        self.assertEqual(spawned[0], ["/usr/bin/node", str(installed), "--mcp"])
+        self.assertEqual(spawned[1], ["/usr/bin/node", str(installed)])
+
     def test_npx_path_gets_the_fetch_budget_not_the_spawn_budget(self):
         # A cold npx downloads a dependency tree before the server it is timing
         # starts; judged by the spawn budget, a first run fails and the retry
@@ -230,6 +251,37 @@ class TestCli(unittest.TestCase):
             cli.backend_install, "install", side_effect=RuntimeError("npm said no")
         ):
             self.assertEqual(cli.main(["install-backend"]), 1)
+
+
+class TestServesMcp(unittest.TestCase):
+    """A backend older than the MCP tools ignores ``--mcp``; the run then prints no connect hint."""
+
+    def _serve(self, status):
+        import http.server
+        import threading
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):  # noqa: N802
+                self.send_response(status if self.path == LIVE_STATUS_PATH else 404)
+                self.end_headers()
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        return server.server_address[1]
+
+    def test_a_backend_serving_the_live_routes_serves_mcp(self):
+        self.assertTrue(backend.serves_mcp("127.0.0.1", self._serve(200)))
+
+    def test_a_backend_without_them_does_not(self):
+        self.assertFalse(backend.serves_mcp("127.0.0.1", self._serve(404)))
+
+    def test_nothing_listening_does_not(self):
+        self.assertFalse(backend.serves_mcp("127.0.0.1", 1))
 
 
 if __name__ == "__main__":

@@ -31,7 +31,9 @@ DevTools.configure({
   ...(MODE === 'trace'
     ? { traceGranularity: 'session', tracePolicy: 'retain-on-first-failure' }
     : {}),
-  headless: true
+  headless: true,
+  // DEVTOOLS_MODE=live DEVTOOLS_MCP=1 lets an AI use the dashboard over MCP.
+  mcp: process.env.DEVTOOLS_MCP === '1'
 })
 
 const BASE_URL = (

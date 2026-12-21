@@ -19,6 +19,7 @@ from selenium.webdriver.support import expected_conditions as EC
 
 from selenium_devtools import (
     _contract,
+    backend,
     bidi,
     capture_calls,
     capture_timing,
@@ -83,6 +84,7 @@ RUNNERS = {
     "replayGuard",
     "replayBlocked",
     "requestDestination",
+    "liveMcpHint",
     "networkTwin",
     "networkTwinPairing",
     "redirectTarget",
@@ -848,6 +850,13 @@ class TestOrderedReplayRelease(unittest.TestCase):
                 self.assertEqual(released, case["expect"])
                 if "report" in case:
                     self.assertEqual(ordered.take_report(), case["report"])
+
+
+class TestLiveMcpHint(unittest.TestCase):
+    def test_cases(self):
+        for case in _cases("liveMcpHint"):
+            with self.subTest(case["name"]):
+                self.assertEqual(backend.live_mcp_hint(case["url"]), case["expect"])
 
 
 if __name__ == "__main__":

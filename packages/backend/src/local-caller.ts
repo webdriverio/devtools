@@ -1,6 +1,5 @@
 import type { FastifyReply, FastifyRequest } from 'fastify'
-
-const LOOPBACK_HOSTS = ['localhost', '127.0.0.1', '[::1]']
+import { LIVE_LOOPBACK_HOSTS } from '@wdio/devtools-shared'
 
 /** Whether a peer address is this machine: 127.0.0.0/8, ::1, or 127.x in IPv4-mapped form. */
 export function isLoopbackAddress(address: string | undefined): boolean {
@@ -43,7 +42,7 @@ export function localCallerRefusal(
   }
   const host = request.headers.host ?? ''
   const bound = hostNameOf(hostname.includes(':') ? `[${hostname}]` : hostname)
-  const allowed = [...LOOPBACK_HOSTS, bound]
+  const allowed: (string | undefined)[] = [...LIVE_LOOPBACK_HOSTS, bound]
   if (!allowed.includes(hostNameOf(host) ?? '')) {
     return 'Only reachable as localhost'
   }

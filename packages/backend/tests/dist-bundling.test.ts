@@ -71,4 +71,17 @@ describe('backend dist bundling', () => {
       expect(inlining).toEqual([])
     }
   )
+
+  // Private, so npm cannot fetch it for a published backend.
+  it.skipIf(bundles.length === 0)(
+    'inlines the trace query library rather than importing it',
+    () => {
+      const importing = bundles.filter((file) =>
+        /(from|require\()\s*['"]@wdio\/devtools-trace-query['"]/.test(
+          fs.readFileSync(path.join(distDir, file), 'utf8')
+        )
+      )
+      expect(importing).toEqual([])
+    }
+  )
 })

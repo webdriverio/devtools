@@ -35,6 +35,9 @@ export interface TimeWindowNode {
   fullTitle?: string
   file?: string
   callSource?: string
+  /** Cucumber: the scenario's .feature file and line, which a rerun filters on. */
+  featureFile?: string
+  featureLine?: number
   start?: number
   end?: number
   state?: NodeState

@@ -147,3 +147,28 @@ export function orderEventsWithin(
     ? {}
     : { orderEvents: events.filter((event) => inWindow(orderEventTime(event))) }
 }
+
+export type NodeLabels = Pick<
+  TimeWindowNode,
+  'title' | 'fullTitle' | 'file' | 'callSource' | 'featureFile' | 'featureLine'
+>
+
+function textOr(value: unknown, kept: string | undefined): string | undefined {
+  return typeof value === 'string' ? value : kept
+}
+
+// A later frame that omits a label keeps the one an earlier frame sent.
+export function nodeLabels(
+  n: Record<string, unknown>,
+  existing: TimeWindowNode | undefined
+): NodeLabels {
+  return {
+    title: textOr(n.title, existing?.title),
+    fullTitle: textOr(n.fullTitle, existing?.fullTitle),
+    file: textOr(n.file, existing?.file),
+    callSource: textOr(n.callSource, existing?.callSource),
+    featureFile: textOr(n.featureFile, existing?.featureFile),
+    featureLine:
+      typeof n.featureLine === 'number' ? n.featureLine : existing?.featureLine
+  }
+}

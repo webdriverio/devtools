@@ -9,6 +9,7 @@
 //   DEVTOOLS_MODE=trace pnpm demo:wdio:mocha                one zip per run
 //   DEVTOOLS_MODE=trace DEVTOOLS_TRACE_GRANULARITY=test …   one zip per test
 //   … DEVTOOLS_TRACE_POLICY=retain-on-failure               keep only failures
+//   DEVTOOLS_MCP=1 pnpm demo:wdio:mocha                     live, and an AI can use the dashboard over MCP
 //
 // Retries are the one rung that needs its own config, because they change the
 // runner and not just the service: `pnpm demo:wdio:retry`.
@@ -74,7 +75,8 @@ export const config: WebdriverIO.Config = {
         // DEVTOOLS_EXAMPLE_SECRET='SuperSecretPassword!' redacts the demo password from the dashboard and the trace.
         secrets: process.env.DEVTOOLS_EXAMPLE_SECRET
           ? [{ env: 'DEVTOOLS_EXAMPLE_SECRET' }]
-          : []
+          : [],
+        mcp: process.env.DEVTOOLS_MCP === '1'
       }
     ]
   ],

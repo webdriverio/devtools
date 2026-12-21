@@ -9,6 +9,7 @@ const OPTION_KIND = {
   captureScreenshots: 'boolean',
   captureAssertions: 'boolean',
   recordOrder: 'boolean',
+  mcp: 'boolean',
   filmstrip: 'boolean',
   emitArtifactsManifest: 'boolean',
   maskInputs: 'boolean',

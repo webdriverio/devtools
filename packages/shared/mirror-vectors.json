@@ -3809,6 +3809,33 @@
           "expect": null
         }
       ]
+    },
+    "liveMcpHint": {
+      "mirrors": {
+        "ts": "shared/live.ts liveMcpHint",
+        "py": "backend.py live_mcp_hint"
+      },
+      "notes": "The lines a live run with mcp on prints, so the user can connect an AI to its dashboard: given the dashboard's url, expect is the lines in order.",
+      "cases": [
+        {
+          "name": "the default port",
+          "url": "http://localhost:3000",
+          "expect": [
+            "Ask an AI about this run: add the DevTools MCP server to your AI client once, it finds the running dashboard on any port.",
+            "  Claude Code: claude mcp add wdio-devtools -- npx -y -p @wdio/devtools-backend devtools-mcp",
+            "  Any other client: command `npx -y -p @wdio/devtools-backend devtools-mcp`, or the HTTP URL http://localhost:3000/mcp"
+          ]
+        },
+        {
+          "name": "a port taken because another was in use",
+          "url": "http://127.0.0.1:3002",
+          "expect": [
+            "Ask an AI about this run: add the DevTools MCP server to your AI client once, it finds the running dashboard on any port.",
+            "  Claude Code: claude mcp add wdio-devtools -- npx -y -p @wdio/devtools-backend devtools-mcp",
+            "  Any other client: command `npx -y -p @wdio/devtools-backend devtools-mcp`, or the HTTP URL http://127.0.0.1:3002/mcp"
+          ]
+        }
+      ]
     }
   }
 }

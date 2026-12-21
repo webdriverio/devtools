@@ -17,6 +17,7 @@ import type {
 import {
   baselineResponsesPath,
   requestDestination,
+  liveMcpHint,
   replaysPageLoads,
   captureMaskPrelude,
   createSecretRedactor,
@@ -167,7 +168,8 @@ const RUNNERS = [
   'orderedReplayRelease',
   'replayGuard',
   'replayBlocked',
-  'requestDestination'
+  'requestDestination',
+  'liveMcpHint'
 ]
 
 it('runs every section the vectors file declares', () => {
@@ -1160,6 +1162,16 @@ describe('orderedReplayRelease', () => {
       if (c.report) {
         expect(ordered.takeReport()).toEqual(c.report)
       }
+    })
+  }
+})
+
+describe('liveMcpHint', () => {
+  for (const c of section<Named & { url: string; expect: string[] }>(
+    'liveMcpHint'
+  ).cases) {
+    it(c.name, () => {
+      expect(liveMcpHint(c.url)).toEqual(c.expect)
     })
   }
 })

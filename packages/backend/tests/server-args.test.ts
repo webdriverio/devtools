@@ -62,3 +62,14 @@ describe('parseServerArgs', () => {
     }
   })
 })
+
+describe('--mcp', () => {
+  it('turns the dashboard tools on, and leaves them off unless named', () => {
+    expect(parseServerArgs(['--mcp', '--port', '3010'])).toEqual({
+      help: false,
+      port: 3010,
+      mcp: true
+    })
+    expect(parseServerArgs(['--port', '3010'])).not.toHaveProperty('mcp')
+  })
+})

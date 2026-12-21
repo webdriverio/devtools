@@ -7,7 +7,8 @@ import {
   assertDevToolsMode,
   REUSE_ENV,
   RUNNER_ENV,
-  startsBackend
+  startsBackend,
+  liveMcpLines
 } from '@wdio/devtools-shared'
 import { resolveRunId } from '@wdio/devtools-core'
 import { DEFAULT_LAUNCH_CAPS } from './constants.js'
@@ -111,10 +112,17 @@ export class DevToolsAppLauncher {
       }
       const { port } = await start({
         port: this.#options.port,
-        hostname: this.#options.hostname
+        hostname: this.#options.hostname,
+        mcp: this.#options.mcp
       })
       if (!port) {
         return console.log(`Failed to start server on port ${port}`)
+      }
+      // Written past the logger, so a config's `logLevel: 'warn'` cannot hide how to connect an AI.
+      if (this.#options.mcp) {
+        process.stdout.write(
+          `${liveMcpLines(this.#options.hostname, port).join('\n')}\n`
+        )
       }
       this.#updateCapabilities(caps, {
         port,
