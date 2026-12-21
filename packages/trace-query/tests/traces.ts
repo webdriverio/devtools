@@ -16,7 +16,7 @@ import type { TraceFormatManifest } from '../../trace/tests/fixtures/trace-forma
 import { openTraceSource } from '../src/open-trace.js'
 import type { OpenTraceOptions, TraceHandle } from '../src/types.js'
 
-type ReadOptions = Pick<OpenTraceOptions, 'redact'>
+type ReadOptions = Pick<OpenTraceOptions, 'redact' | 'redactPatterns'>
 
 const FIXTURE_DIR = new URL(
   '../../trace/tests/fixtures/trace-formats/',

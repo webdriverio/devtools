@@ -27,6 +27,11 @@ import {
   zipsUnder,
   type ManifestTest
 } from './output-folder.js'
+import {
+  checkedRedactPatterns,
+  patternRedactor,
+  type PatternRedactor
+} from './redact-patterns.js'
 import { testTree } from './steps.js'
 import type {
   ListedTest,
@@ -44,10 +49,17 @@ function zipIn(dir: string, artifact: ParsedManifestArtifact | undefined) {
     : {}
 }
 
-function fromManifest({ dir, manifest, test }: ManifestTest): ListedTest {
+// Only the title is masked: the uid, spec file and zip are what a caller passes back to open the test.
+function fromManifest(
+  { dir, manifest, test }: ManifestTest,
+  redactor: PatternRedactor | undefined
+): ListedTest {
   return {
     uid: test.uid,
-    title: test.title,
+    title:
+      redactor && test.title !== undefined
+        ? redactor.text(test.title)
+        : test.title,
     specFile: test.specFile,
     sessionId: manifest.sessionId,
     outcome: test.state ?? TRACE_OUTCOME.UNKNOWN,
@@ -142,9 +154,14 @@ export async function listTraces(
   if (!(await fs.stat(dir)).isDirectory()) {
     throw new Error(`${folder} is not a folder: open a zip with openTrace`)
   }
+  const patterns = checkedRedactPatterns(options.redactPatterns)
+  const redactor =
+    options.redact === false ? undefined : patterns && patternRedactor(patterns)
   const tests = await manifestTestsIn(dir)
   const listed = failedFirst(
-    tests ? tests.map(fromManifest) : await testsInZips(dir, options),
+    tests
+      ? tests.map((test) => fromManifest(test, redactor))
+      : await testsInZips(dir, options),
     (test) => test.outcome
   )
   const scope = JSON.stringify([PAGE_SCOPE.LIST, dir])

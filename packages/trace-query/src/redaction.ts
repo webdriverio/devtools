@@ -1,18 +1,24 @@
-// What a query masks before text leaves the library: credential headers, and every value the trace shows was typed into a password field.
+// What a query masks before text leaves the library: credential headers, every value the trace shows was typed into a password field, and what the caller's patterns name.
 
 import {
   assertTitleValue,
   createSecretRedactor,
+  isCredentialHeader,
+  walkRedaction,
   type TraceLog
 } from '@wdio/devtools-shared'
 import { REDACTION_CACHE_CHARS } from './constants.js'
+import { masked, patternRedactor } from './redact-patterns.js'
 import { typedPasswords, type TypedPassword } from './typed-passwords.js'
+import type { RedactPatterns } from './types.js'
 
 export interface TraceRedactor {
-  /** The text with every typed password, in each form it is captured in, replaced. */
+  /** The text with every typed password, in each form it is captured in, and what the patterns name replaced. */
   text(text: string): string
-  /** A copy of the value with credential headers, cookie values and typed passwords replaced; the value itself when nothing changed. */
+  /** A copy of the value with credential headers, cookie values and typed passwords replaced; the value itself when nothing changed. Pattern fields are not masked by key here: `returnedValue` runs `text` over the serialized result after. */
   value<T>(value: T): T
+  /** Whether a header's value is masked by its name. */
+  header(name: string): boolean
 }
 
 function listed(items: readonly string[]): string {
@@ -30,32 +36,44 @@ function capturedForms({ text, parts }: TypedPassword): string[] {
   ]
 }
 
-/** The redactor for an opened trace. A query redacts the same texts again for every page and every cut while it fits a budget, so redacted texts are remembered up to REDACTION_CACHE_CHARS. */
-export function traceRedactor(
-  trace: Pick<TraceLog, 'commands' | 'mutations'>
-): TraceRedactor {
-  const typed = typedPasswords(trace).flatMap(capturedForms)
-  const redactor = createSecretRedactor([], { authHeaders: true, typed })!
-  if (typed.length === 0) {
-    return { text: (text) => text, value: (value) => redactor.redact(value) }
-  }
+/** The text function remembering what it redacted: a query redacts the same texts again for every page and every cut while it fits a budget. */
+function remembered(
+  redact: (text: string) => string
+): (text: string) => string {
   const cache = new Map<string, string>()
   let cachedChars = 0
+  return (text) => {
+    const known = cache.get(text)
+    if (known !== undefined) {
+      return known
+    }
+    const redacted = redact(text)
+    if (cachedChars + text.length > REDACTION_CACHE_CHARS) {
+      cache.clear()
+      cachedChars = 0
+    }
+    cache.set(text, redacted)
+    cachedChars += text.length
+    return redacted
+  }
+}
+
+/** The redactor for an opened trace: the defaults and the caller's patterns, each found in the text as given and masked together, so neither can hide from the other what it names. Redacted texts are remembered up to REDACTION_CACHE_CHARS. */
+export function traceRedactor(
+  trace: Pick<TraceLog, 'commands' | 'mutations'>,
+  patterns: RedactPatterns = {}
+): TraceRedactor {
+  const typed = typedPasswords(trace).flatMap(capturedForms)
+  const defaults = createSecretRedactor([], { authHeaders: true, typed })!
+  const user = patternRedactor(patterns)
+  const active = typed.length > 0 || user !== undefined
+  const both = (text: string) =>
+    masked(text, [...defaults.spans(text), ...(user?.masks(text) ?? [])])
+  const text = active ? remembered(both) : both
   return {
-    text(text) {
-      const known = cache.get(text)
-      if (known !== undefined) {
-        return known
-      }
-      const redacted = redactor.redactString(text)
-      if (cachedChars + text.length > REDACTION_CACHE_CHARS) {
-        cache.clear()
-        cachedChars = 0
-      }
-      cache.set(text, redacted)
-      cachedChars += text.length
-      return redacted
-    },
-    value: (value) => redactor.redact(value)
+    text,
+    value: <T>(value: T): T =>
+      walkRedaction(value, { text, credentials: true, secrets: active }) as T,
+    header: (name) => isCredentialHeader(name) || user?.header(name) === true
   }
 }

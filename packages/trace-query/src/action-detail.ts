@@ -23,7 +23,12 @@ import {
   MAX_TITLE_CHARS
 } from './constants.js'
 import { traceStateOf, type TraceState } from './open-trace.js'
-import { returnedText, returnedValue, type TextKind } from './returned-text.js'
+import {
+  matchedText,
+  returnedText,
+  returnedValue,
+  type TextKind
+} from './returned-text.js'
 import { sourceAround } from './source-lines.js'
 import { stepPathOf } from './steps.js'
 import type {
@@ -118,7 +123,8 @@ function sourceOf(
       command.callSource,
       cut.contextLines,
       Math.min(cut.text, MAX_SOURCE_LINE_CHARS),
-      (line, maxChars) => clip.text(line, 'source', maxChars)
+      (line, maxChars) => clip.text(line, 'source', maxChars),
+      (text) => matchedText(state, text)
     )
   return {
     callSite: clip.text(
