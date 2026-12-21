@@ -10,6 +10,7 @@ export { traceActionDetail } from './action-detail.js'
 export { traceActions } from './action-list.js'
 export { traceBlankScreens } from './blank-screens.js'
 export { pageOf, truncateText } from './budget.js'
+export { traceCompare } from './compare.js'
 export {
   ACTION_STATUS,
   DEFAULT_MAX_CHARS,
@@ -49,11 +50,14 @@ export type {
   BlankRun,
   BlankScreens,
   CaptureSource,
+  ComparedAction,
+  ComparedSide,
   ConsoleLevel,
   ConsoleLine,
   ConsolePage,
   ConsoleQuery,
   ConsoleSource,
+  DivergenceRest,
   ListedTest,
   NetworkPage,
   NetworkQuery,
@@ -72,6 +76,9 @@ export type {
   TimelineEntry,
   TimelinePage,
   TimelineQuery,
+  TraceCompareRequest,
+  TraceComparison,
+  TraceDivergence,
   TraceError,
   TraceErrorKind,
   TraceHandle,

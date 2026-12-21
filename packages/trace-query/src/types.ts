@@ -489,6 +489,15 @@ export interface BlankScreens {
 }
 
 export type {
+  TraceCompareRequest,
+  ComparedAction,
+  ComparedSide,
+  DivergenceRest,
+  TraceDivergence,
+  TraceComparison
+} from './compare-types.js'
+
+export type {
   ListedTest,
   TimelineEntry,
   TimelinePage,
