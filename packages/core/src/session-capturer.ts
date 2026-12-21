@@ -187,7 +187,9 @@ export abstract class SessionCapturerBase implements ReleasableCapturer {
   }
 
   /** Per-test capture state for adapters that capture after each command. */
-  readonly testCapture = new TestCapture()
+  readonly testCapture = new TestCapture(() =>
+    this.hasDocument ? undefined : this.metadata?.sessionId
+  )
 
   resetTestCapture(): void {
     this.testCapture.reset()

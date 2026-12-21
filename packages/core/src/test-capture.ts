@@ -1,9 +1,10 @@
 import type { ActionSnapshot, CommandLog } from '@wdio/devtools-shared'
-import { mapCommandToAction } from '@wdio/devtools-shared'
+import { isWaitCommand, mapCommandToAction } from '@wdio/devtools-shared'
 import {
   supersedeSnapshotAt,
   upsertRichestSnapshot
 } from '@wdio/devtools-trace/trace-snapshots'
+import type { NativeFrameCheck } from './action-snapshot.js'
 import {
   capturedPageState,
   finalFrameStamp,
@@ -24,6 +25,35 @@ export class TestCapture {
   lastCapturedTimestamp: number | undefined = undefined
   startWallTime = 0
 
+  #end?: { session: string; generation: number; snapshot: ActionSnapshot }
+  #disabledSession?: string
+
+  constructor(
+    private readonly nativeSession: () => string | undefined = () => undefined
+  ) {}
+
+  forgetEndFrame(): void {
+    this.#end = undefined
+  }
+
+  #takeEndFrame(): NativeFrameCheck | undefined {
+    const end = this.#end
+    this.forgetEndFrame()
+    if (
+      !end ||
+      end.generation + 1 !== this.generation ||
+      end.session !== this.nativeSession()
+    ) {
+      return undefined
+    }
+    return {
+      snapshot: end.snapshot,
+      disable: () => {
+        this.#disabledSession = end.session
+      }
+    }
+  }
+
   reset(): void {
     this.awaitingInitialFrame = true
     this.initialFrameRetried = false
@@ -42,10 +72,14 @@ export class TestCapture {
     changesPage: boolean,
     snapshots: ActionSnapshot[],
     pending: Promise<void>[],
-    capture: () => Promise<ActionSnapshot | null>
+    capture: (previousEnd?: NativeFrameCheck) => Promise<ActionSnapshot | null>
   ): Promise<void> | undefined {
     const initialFrame =
       this.awaitingInitialFrame && !!mapCommandToAction(command)
+    // A wait can observe a change even between tests, when it queues no capture.
+    if (this.#end && (changesPage || isWaitCommand(command))) {
+      this.forgetEndFrame()
+    }
     if (!changesPage && !initialFrame) {
       return undefined
     }
@@ -54,7 +88,7 @@ export class TestCapture {
     }
     this.lastCapturedTimestamp = timestamp
     const generation = this.generation
-    const settled = capture().then((snap) => {
+    const settled = capture(this.#takeEndFrame()).then((snap) => {
       if (snap) {
         upsertRichestSnapshot(snapshots, snap)
       }
@@ -81,6 +115,8 @@ export class TestCapture {
     capture: (stamp: FinalFrameCommand) => Promise<ActionSnapshot | null>,
     onError: (err: unknown) => void
   ): Promise<void> {
+    this.forgetEndFrame()
+    const generation = this.generation
     await Promise.all(pending)
     const stamp = finalFrameStamp(
       commands,
@@ -91,9 +127,19 @@ export class TestCapture {
       return
     }
     try {
+      const session = this.nativeSession()
       const snap = await capture(stamp)
       if (snap && capturedPageState(snap)) {
         supersedeSnapshotAt(snapshots, snap)
+        if (
+          session &&
+          session !== this.#disabledSession &&
+          snap.elements?.length &&
+          this.generation === generation &&
+          session === this.nativeSession()
+        ) {
+          this.#end = { session, generation, snapshot: snap }
+        }
       }
     } catch (err) {
       onError(err)

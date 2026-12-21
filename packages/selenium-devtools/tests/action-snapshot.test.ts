@@ -25,6 +25,7 @@ import {
 } from '@wdio/devtools-core'
 import {
   CAPTURE_TIMING_ENV,
+  TraceType,
   type ActionSnapshot,
   type CaptureTimingRecord
 } from '@wdio/devtools-shared'
@@ -471,6 +472,45 @@ describe('the per-action snapshot on a native session', () => {
       expect(calls.executeScript).not.toHaveBeenCalled()
       expect(bag.actionSnapshots[0]?.snapshotText).toContain('[ios]')
       expect(bag.actionSnapshots[0]?.elements?.length).toBeGreaterThan(0)
+    } finally {
+      restore()
+    }
+  })
+
+  it('verifies an unchanged native frame before reusing it for a new test’s first read', async () => {
+    const { calls, restore } = probes(IOS_SOURCE)
+    try {
+      const {
+        ctx,
+        capturer: cap,
+        actionSnapshots,
+        snapshotCaptures
+      } = makeCtx(fakeDriver())
+      cap.metadata = {
+        type: TraceType.Testrunner,
+        sessionId: 'sess-1',
+        capabilities: {
+          platformName: 'iOS',
+          'appium:automationName': 'XCUITest',
+          'appium:app': '/Settings.app'
+        }
+      }
+      await handleOnCommand(ctx, cmd({ timestamp: 1 }))
+      await handleOnCommand(ctx, cmd({ command: 'getText', timestamp: 2 }))
+      await captureFinalFrame(ctx as unknown as SessionLifecycleCtx) // The hook only reads the fields provided by makeCtx.
+      expect(calls.getPageSource).toHaveBeenCalledTimes(2)
+      cap.resetTestCapture()
+      const timestamp = cap.testCapture.startWallTime
+      await handleOnCommand(ctx, cmd({ command: 'getText', timestamp }))
+      await Promise.all(snapshotCaptures)
+
+      expect(actionSnapshots.at(-1)).toEqual({
+        ...actionSnapshots[0],
+        command: 'getText',
+        timestamp
+      })
+      expect(calls.takeScreenshot).toHaveBeenCalledTimes(3)
+      expect(calls.getPageSource).toHaveBeenCalledTimes(2)
     } finally {
       restore()
     }

@@ -28,7 +28,13 @@ import {
 
 export type ScriptRunner = (scriptSrc: string) => Promise<unknown>
 
+export interface NativeFrameCheck {
+  snapshot: ActionSnapshot
+  disable(): void
+}
+
 export interface CaptureActionSnapshotInput {
+  previousEnd?: NativeFrameCheck
   command: string
   /** The logged command's timestamp. Export claims snapshots by exact equality
    * (`claimAfter`/`elementsAt`) and slices them by command time, so a snapshot
@@ -198,6 +204,33 @@ function readProbes(
   ])
 }
 
+async function checkNativeFrame(
+  input: CaptureActionSnapshotInput,
+  timestamp: number,
+  timer: CaptureTimer | undefined
+): Promise<ActionSnapshot | undefined> {
+  const end = input.previousEnd
+  if (!end || input.trigger !== 'action') {
+    return undefined
+  }
+  const shot = await timed(
+    timer,
+    'screenshot',
+    input.takeScreenshot,
+    probe(input.takeScreenshot, 'screenshot', input.onProbeTimeout)
+  )
+  if (!hasScreenshot(shot)) {
+    end.disable()
+    return undefined
+  }
+  ScreencastRecorderBase.offerCapturedFrame(shot, Date.now())
+  if (shot !== end.snapshot.screenshot) {
+    return undefined
+  }
+  timer?.finish(performance.now())
+  return { ...end.snapshot, command: input.command, timestamp }
+}
+
 export async function captureActionSnapshot(
   input: CaptureActionSnapshotInput
 ): Promise<ActionSnapshot | null> {
@@ -212,6 +245,12 @@ export async function captureActionSnapshot(
     const closeDriverWindow = beginDriverCapture()
     let probes: Awaited<ReturnType<typeof readProbes>>
     try {
+      if (isNativeMobile && input.previousEnd) {
+        const frame = await checkNativeFrame(input, timestamp, timer)
+        if (frame) {
+          return frame
+        }
+      }
       probes = await readProbes(input, isNativeMobile, timer)
     } finally {
       closeDriverWindow()

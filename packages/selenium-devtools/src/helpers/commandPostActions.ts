@@ -402,7 +402,11 @@ function queueActionSnapshot(
   error: unknown,
   trigger: CaptureTrigger
 ): void {
-  if (!capturesTrace(ctx.options.mode) || error || !ctx.driver) {
+  if (error) {
+    capturer.testCapture.forgetEndFrame()
+    return
+  }
+  if (!capturesTrace(ctx.options.mode) || !ctx.driver) {
     return
   }
   const driver = ctx.driver
@@ -412,14 +416,15 @@ function queueActionSnapshot(
     !skipsCapture(command),
     ctx.actionSnapshots,
     ctx.snapshotCaptures,
-    () =>
+    (previousEnd) =>
       captureActionSnapshot(
         driver,
         command,
         timestamp,
         capturer.nativeApp,
         trigger,
-        capturer.captureCalls
+        capturer.captureCalls,
+        previousEnd
       )
   )
 }

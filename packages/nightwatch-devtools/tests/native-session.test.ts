@@ -5,6 +5,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { reportCaptureTiming } from '@wdio/devtools-core'
 import {
   CAPTURE_TIMING_ENV,
+  TraceType,
   type CaptureTimingRecord
 } from '@wdio/devtools-shared'
 
@@ -191,6 +192,47 @@ describe('nightwatch per-action snapshot on a native session', () => {
 
       expect(cap.actionSnapshots[0]?.snapshotText).toContain('[ios]')
       expect(cap.actionSnapshots[0]?.elements?.length).toBeGreaterThan(0)
+    } finally {
+      cap.cleanup()
+    }
+  })
+
+  it('verifies an unchanged native frame before reusing it for a new test’s first read', async () => {
+    serving(IOS_SOURCE)
+    const cap = new SessionCapturer({}, browser())
+    try {
+      cap.traceMode = 'trace'
+      cap.metadata = {
+        type: TraceType.Testrunner,
+        sessionId: 'sess-1',
+        capabilities: {
+          platformName: 'iOS',
+          'appium:automationName': 'XCUITest',
+          'appium:app': '/Settings.app'
+        }
+      }
+      const count = (probe: string) =>
+        vi
+          .mocked(webdriverGet)
+          .mock.calls.filter(([, route]) => route === probe).length
+      const record = (command: string, timestamp: number) =>
+        cap.captureCommand(command, [], undefined, undefined, { timestamp })
+      await record('click', 1)
+      await record('getText', 2)
+      await cap.captureFinalFrame()
+      expect(count('source')).toBe(2)
+      cap.resetTestCapture()
+      const timestamp = cap.testCapture.startWallTime
+      await record('getText', timestamp)
+      await Promise.all(cap.snapshotCaptures)
+
+      expect(cap.actionSnapshots.at(-1)).toEqual({
+        ...cap.actionSnapshots[0],
+        command: 'getText',
+        timestamp
+      })
+      expect(count('screenshot')).toBe(3)
+      expect(count('source')).toBe(2)
     } finally {
       cap.cleanup()
     }
