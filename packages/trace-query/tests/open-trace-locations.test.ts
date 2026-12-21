@@ -127,8 +127,14 @@ for (const sessionId of ['r1', 'r2']) {
     JSON.stringify({
       manifestVersion: ARTIFACTS_MANIFEST_VERSION,
       sessionId,
-      tests: [test('u-login')],
-      artifacts: [zip(`${sessionId}/trace.zip`, ['u-login'], 'test', 'u-login')]
+      tests: [test('u-login'), test(`u-dropped-${sessionId}`)],
+      artifacts: [
+        zip(`${sessionId}/trace.zip`, ['u-login'], 'test', 'u-login'),
+        {
+          ...zip('dropped/trace.zip', [`u-dropped-${sessionId}`], 'test'),
+          retained: false
+        }
+      ]
     })
   )
   put(path.join(reruns, sessionId, 'trace.zip'))
@@ -292,6 +298,21 @@ describe('openTrace from an output folder with manifests', () => {
   it('opens a folder whose only manifest it cannot read as one without a manifest', async () => {
     const opened = await openTrace(path.join(root, 'stale'), OPTIONS)
     expect(opened.source).toBe(path.join(root, 'stale', 'only.zip'))
+  })
+
+  it('names the skipped manifest when the test it finds kept no zip or lacks the attempt', async () => {
+    const NOTE =
+      '\nSkipped devtools-artifacts-old.json: not an artifacts manifest this reader reads'
+    const dropped = openTrace(reruns, OPTIONS, { uid: 'u-dropped-r1' })
+    await expect(dropped).rejects.toThrow('kept no trace zip')
+    await expect(dropped).rejects.toThrow(NOTE)
+    await expect(
+      openTrace(reruns, OPTIONS, {
+        uid: 'u-login',
+        sessionId: 'r1',
+        attempt: 3
+      })
+    ).rejects.toThrow(NOTE)
   })
 
   it('asks for the session alone when the spec file is given, naming the skipped manifest', async () => {

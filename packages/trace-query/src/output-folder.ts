@@ -307,5 +307,13 @@ export async function traceInFolder(
     return zipWithoutManifest(dir, target, note)
   }
   const entry = pickTest(dir, tests, target, note)
-  return zipOf(entry, attemptOf(entry.test, target), allowedRoots)
+  try {
+    return await zipOf(entry, attemptOf(entry.test, target), allowedRoots)
+  } catch (error) {
+    // A skipped manifest may be the one that held the test's zip or attempt.
+    if (!note) {
+      throw error
+    }
+    throw new Error(`${(error as Error).message}${note}`, { cause: error })
+  }
 }
