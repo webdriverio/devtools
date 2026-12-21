@@ -1,6 +1,7 @@
 import { randomInt } from 'node:crypto'
 import fs from 'node:fs/promises'
 import { WebSocket } from 'ws'
+import { WorkerConnection } from './worker-connection.js'
 import type {
   CollectorDrainPayload,
   CommandLog,
@@ -41,6 +42,7 @@ import { PageResourceStore } from './page-resource-store.js'
 import { noteReplayBlocked, type ReplayResponder } from './network-replay.js'
 import { ReplayedRequests } from './replayed-requests.js'
 import { NetworkTwinLinker } from './network-twins.js'
+import type { ReleasableCapturer, ReleasePoint } from './slice-release.js'
 import {
   CONSOLE_METHODS,
   LOG_SOURCES,
@@ -79,11 +81,14 @@ export interface SessionCapturerOptions {
 
 type ConsoleMethod = (typeof CONSOLE_METHODS)[number]
 
-export abstract class SessionCapturerBase {
+export abstract class SessionCapturerBase implements ReleasableCapturer {
   /** Ceiling on messages held while the socket connects. High enough that a
    *  normal bringup never reaches it, low enough that a dashboard which never
    *  answers cannot retain a run's worth of traffic. */
   static readonly MAX_PENDING_UPSTREAM = 1000
+  /** Attempts after the first, a pause apart, while the worker socket has never opened. */
+  static readonly CONNECT_RETRIES = 4
+  static readonly CONNECT_RETRY_MS = 250
 
   // ── State (mostly private; subclasses access shared ws via `this.ws`) ────
   /**
@@ -92,6 +97,7 @@ export abstract class SessionCapturerBase {
    * on the socket directly. Default lifecycle is fully managed by the base.
    */
   protected ws: WebSocket | undefined
+  #connection: WorkerConnection | undefined
   #hasConnected = false
   #originalConsoleMethods: Record<ConsoleMethod, typeof console.log>
   #originalStdoutWrite = process.stdout.write.bind(process.stdout)
@@ -198,30 +204,39 @@ export abstract class SessionCapturerBase {
         [WORKER_WS_QUERY.runId]: resolveRunId(),
         ...(reconnect ? { [WORKER_WS_QUERY.reconnect]: '1' } : {})
       })
-      this.ws = new WebSocket(
-        `ws://${hostname}:${port}${WS_PATHS.worker}?${query}`
-      )
-      this.ws.on('open', () => {
-        this.#hasConnected = true
-        this.#flushPending()
-        this.onWsOpen()
-      })
-      this.ws.on('error', (err: unknown) => {
-        this.#discardPending()
-        this.onWsError(err)
-      })
-      this.ws.on('close', () => {
-        this.#discardPending()
-        this.onWsClose()
-      })
-      this.ws.on('message', (raw: Buffer | string) => {
-        try {
-          const parsed = JSON.parse(raw.toString())
-          this.onWsMessage(parsed)
-        } catch {
-          // ignore non-JSON
+      this.#connection = new WorkerConnection(
+        `ws://${hostname}:${port}${WS_PATHS.worker}?${query}`,
+        {
+          created: (ws) => {
+            this.ws = ws
+            this.onWsCreated(ws)
+          },
+          open: () => {
+            this.#hasConnected = true
+            this.#flushPending()
+            this.onWsOpen()
+          },
+          error: (err) => {
+            this.#discardPending()
+            this.onWsError(err)
+          },
+          closed: () => {
+            this.#discardPending()
+            this.onWsClose()
+          },
+          message: (raw) => {
+            try {
+              this.onWsMessage(JSON.parse(raw.toString()))
+            } catch {
+              // ignore non-JSON
+            }
+          }
+        },
+        {
+          retries: SessionCapturerBase.CONNECT_RETRIES,
+          retryMs: SessionCapturerBase.CONNECT_RETRY_MS
         }
-      })
+      )
     }
 
     this.#originalConsoleMethods = {
@@ -250,7 +265,11 @@ export abstract class SessionCapturerBase {
     // opens. Dropping them silently cost the live dashboard the whole run —
     // `metadata.type` gates the test-suite pane and `metadata.device` the
     // mobile layout, so both were simply absent with nothing logged.
-    if (this.ws.readyState === WebSocket.CONNECTING) {
+    // Between a failed attempt and the next one the socket is not lost either.
+    if (
+      this.ws.readyState === WebSocket.CONNECTING ||
+      this.#connection?.retrying
+    ) {
       this.#buffer(event, data)
       return
     }
@@ -603,7 +622,8 @@ export abstract class SessionCapturerBase {
       batch,
       (anchorOwnTime) =>
         anchorTimestamp ?? this.anchorOwnerTimestamp(anchorOwnTime),
-      this.mutations[this.mutations.length - 1]?.timestamp ?? 0
+      this.mutations[this.mutations.length - 1]?.timestamp ??
+        this.#releasedMutationsUntil
     )
     this.mutations.push(...batch)
     this.sendUpstream('mutations', batch)
@@ -641,24 +661,55 @@ export abstract class SessionCapturerBase {
     this.sendUpstream('networkRequests', rows)
   }
 
-  /** Row index by request id; checked against the row before use, since adapters also write rows by index. */
+  /** Row position by request id, counted from the session's first row so a release need not rewrite it; checked against the row before use, since adapters also write rows by index. */
   #networkRequestIndex = new Map<string, number>()
 
   #upsertNetworkRequest(req: NetworkRequest): void {
-    let at = req.id ? this.#networkRequestIndex.get(req.id) : undefined
+    const position = req.id ? this.#networkRequestIndex.get(req.id) : undefined
+    let at =
+      position === undefined ? undefined : position - this.released.network
+    // Its row went out with a written slice, where a late update could no longer have shown either.
+    if (at !== undefined && at < 0) {
+      return
+    }
     // A row moved since it was indexed: find it once, rather than list it twice.
     if (at !== undefined && this.networkRequests[at]?.id !== req.id) {
       at = this.networkRequests.findIndex((r) => r.id === req.id)
     }
     if (at !== undefined && at !== -1) {
       this.networkRequests[at] = req
-      this.#networkRequestIndex.set(req.id, at)
+      this.#networkRequestIndex.set(req.id, at + this.released.network)
       return
     }
     if (req.id) {
-      this.#networkRequestIndex.set(req.id, this.networkRequests.length)
+      this.#networkRequestIndex.set(
+        req.id,
+        this.networkRequests.length + this.released.network
+      )
     }
     this.networkRequests.push(req)
+  }
+
+  /** Newest timestamp among released mutations: the floor anchor inference keeps once they are gone. */
+  #releasedMutationsUntil = 0
+
+  /** How many entries each list has released, so a summary can still count the whole session. */
+  readonly released = { commands: 0, console: 0, network: 0 }
+
+  /** Drop the front of each list, which only already-written trace slices read (core `releaseWrittenSlices`). */
+  releaseBefore(point: ReleasePoint): void {
+    const lastReleased = this.mutations[point.mutations - 1]
+    if (lastReleased) {
+      this.#releasedMutationsUntil = lastReleased.timestamp
+    }
+    this.commandsLog.splice(0, point.commands)
+    this.consoleLogs.splice(0, point.console)
+    this.mutations.splice(0, point.mutations)
+    this.traceLogs.splice(0, point.traceLogs)
+    this.networkRequests.splice(0, point.network)
+    this.released.commands += point.commands
+    this.released.console += point.console
+    this.released.network += point.network
   }
 
   #acceptedNetworkRequests(
@@ -687,17 +738,17 @@ export abstract class SessionCapturerBase {
     if (this.ws.readyState === WebSocket.OPEN) {
       return true
     }
-    return new Promise((resolve) => {
-      const timeout = setTimeout(() => resolve(false), timeoutMs)
-      this.ws!.once('open', () => {
-        clearTimeout(timeout)
-        resolve(true)
-      })
-      this.ws!.once('error', () => {
-        clearTimeout(timeout)
-        resolve(false)
-      })
+    let timeout: NodeJS.Timeout | undefined
+    const timedOut = new Promise<boolean>((resolve) => {
+      timeout = setTimeout(() => resolve(false), timeoutMs)
     })
+    // The connection's outcome, not one attempt's: a refused first attempt is retried.
+    const opened = await Promise.race([
+      this.#connection?.settled ?? false,
+      timedOut
+    ])
+    clearTimeout(timeout)
+    return opened && this.isConnected()
   }
 
   /**
@@ -706,6 +757,11 @@ export abstract class SessionCapturerBase {
    * backend sees a clean close instead of an abrupt TCP reset.
    */
   async closeWebSocket(): Promise<void> {
+    // Between retries the failed socket's close was skipped, so what it held is released here.
+    if (this.#connection?.retrying) {
+      this.#discardPending()
+    }
+    this.#connection?.cancel()
     if (!this.ws || this.ws.readyState === WebSocket.CLOSED) {
       return
     }
@@ -874,10 +930,17 @@ export abstract class SessionCapturerBase {
     return isInternalStreamLine(line)
   }
 
+  /**
+   * Every socket the capturer attempts, including retries after a failed one.
+   * The first call runs inside the base constructor, before a subclass's fields
+   * are set: only register listeners here.
+   */
+  protected onWsCreated(_ws: WebSocket): void {}
+
   /** Hook: WS opened. Subclasses override to send a handshake, etc. */
   protected onWsOpen(): void {}
 
-  /** Hook: WS errored before opening (likely no backend listening). */
+  /** Hook: WS errored, or its last connection attempt failed (likely no backend listening). */
   protected onWsError(_err: unknown): void {}
 
   /** Hook: WS closed (after open, or as a result of cleanup). */

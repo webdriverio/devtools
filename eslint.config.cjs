@@ -150,6 +150,11 @@ module.exports = [
     }
   },
 
+  // The memory measuring spec configures the adapter with a top-level await, before mocha loads the tests.
+  {
+    files: ['examples/selenium-js/measure/**/*.js'],
+    languageOptions: { ecmaVersion: 2022, sourceType: 'module' }
+  },
   // TypeScript test files — turns off the size rules. MUST come AFTER the
   // production rules block above so the off-rule wins for matching files.
   {

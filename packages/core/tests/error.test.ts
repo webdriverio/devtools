@@ -57,6 +57,29 @@ describe('errorMessage', () => {
     expect(errorMessage(new TypeError('bad type'))).toBe('bad type')
   })
 
+  // Regression: a connection refused on every address of a host is named, not logged as an empty message.
+  it('names the inner failures of an AggregateError, which has no message', () => {
+    const refused = (address: string) =>
+      Object.assign(new Error(`connect ECONNREFUSED ${address}:3000`), {
+        code: 'ECONNREFUSED'
+      })
+    const err = Object.assign(
+      new AggregateError([refused('::1'), refused('127.0.0.1')]),
+      { code: 'ECONNREFUSED' }
+    )
+    expect(errorMessage(err)).toBe(
+      'connect ECONNREFUSED ::1:3000; connect ECONNREFUSED 127.0.0.1:3000'
+    )
+  })
+
+  // Callers such as the service's assertion rows put their own text in place of ''.
+  it('falls back to the code of an Error with no message, else stays empty', () => {
+    expect(
+      errorMessage(Object.assign(new Error(''), { code: 'ECONNRESET' }))
+    ).toBe('ECONNRESET')
+    expect(errorMessage(new TypeError(''))).toBe('')
+  })
+
   it('returns a thrown string unchanged', () => {
     expect(errorMessage('something broke')).toBe('something broke')
   })

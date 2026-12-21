@@ -1,6 +1,6 @@
 {
   "name": "@wdio/devtools-service",
-  "version": "11.4.0",
+  "version": "11.4.1",
   "engines": {
     "node": ">=22.23.4 <23 || >=24.22.1 <25 || >=26.12.1"
   },
@@ -84,6 +84,7 @@
     "@wdio/devtools-shared": "workspace:^",
     "@wdio/globals": "10.2.0",
     "@wdio/logger": "10.2.0",
+    "@wdio/opentelemetry": "workspace:^",
     "@wdio/protocols": "10.2.0",
     "@wdio/reporter": "10.2.0",
     "@wdio/types": "10.2.0",
@@ -96,6 +97,7 @@
   "peerDependencies": {
     "@wdio/allure-reporter": "^9.0.0 || ^10.0.0",
     "@wdio/logger": "^9.18.0 || ^10.0.0",
+    "@wdio/opentelemetry": ">=1.0.0 <2",
     "@wdio/protocols": "^9.30.1 || ^10.0.0",
     "@wdio/reporter": "^9.19.1 || ^10.0.0",
     "@wdio/types": "^9.19.1 || ^10.0.0",
@@ -103,6 +105,9 @@
   },
   "peerDependenciesMeta": {
     "@wdio/allure-reporter": {
+      "optional": true
+    },
+    "@wdio/opentelemetry": {
       "optional": true
     }
   }

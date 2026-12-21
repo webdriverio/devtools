@@ -45,6 +45,10 @@ import {
 } from '@wdio/devtools-trace/trace-retention'
 import type { RetryOutcomeView } from './attempt-tracker.js'
 import {
+  releaseWrittenSlices,
+  type ReleasableCapturer
+} from './slice-release.js'
+import {
   writeTraceZip,
   type TraceCapturer
 } from '@wdio/devtools-trace/trace-exporter'
@@ -65,11 +69,16 @@ export interface TraceExportContext {
   outcomes?: RetryOutcomeView
   granularity?: TraceGranularity
   format?: TraceFormat
-  capturer: TraceCapturer
+  /** With `releaseBefore` (every adapter's capturer), a written slice's captures are freed mid-run. */
+  capturer: TraceCapturer & Partial<ReleasableCapturer>
+  /** The adapter's own list, so a written slice's captures can be freed from it. */
   actionSnapshots?: ActionSnapshot[]
   /** Continuous screencast frame buffer for the dense filmstrip (filmstrip
    *  option on). Session write uses all; slice writes window per test. */
   screencastFrames?: readonly ScreencastFrame[]
+  /** The adapter's own store of frames drained from ended recorders, freed
+   *  with a written slice. The live recorder's buffer is capped by itself. */
+  accumulatedFrames?: ScreencastFrame[]
   sessionId: string
   capabilities?: unknown
   testMetadata: TestMetadataMap
@@ -85,7 +94,7 @@ export interface TraceExportContext {
   /** The captures alone, live by reference and in record order, so an eager
    *  flush can settle the ones from `SpecRange.captureStartIdx` on — its own —
    *  without waiting on another slice's. */
-  pendingCaptures?: readonly Promise<unknown>[]
+  pendingCaptures?: Promise<unknown>[]
   /** Session-wide work every slice depends on whatever its window: the metadata
    *  read (viewport, device, capabilities), captured once at session start and
    *  stamped on every trace written after it. Scoping cannot cover this — it
@@ -286,7 +295,27 @@ export async function flushRangeTrace(
     return undefined
   }
   ctx.flushed.add(range.key)
+  try {
+    return await writeRange(ctx, range, nextRange)
+  } finally {
+    // Also after a failed write: the key is flushed, so nothing reads this slice again.
+    range.written = true
+    releaseWrittenSlices({
+      ranges: ctx.ranges,
+      capturer: ctx.capturer,
+      actionSnapshots: ctx.actionSnapshots,
+      accumulatedFrames: ctx.accumulatedFrames,
+      pendingCaptures: ctx.pendingCaptures
+    })
+  }
+}
 
+/** Settle the slice's captures, apply retention and write it. */
+async function writeRange(
+  ctx: TraceExportContext,
+  range: SpecRange,
+  nextRange?: SpecRange
+): Promise<TraceArtifact> {
   // A slice is written from whatever the capturer holds RIGHT NOW, and the
   // adapters' DOM captures are fire-and-forget, so an eager flush has to settle
   // them or it writes a slice describing a page nobody has read yet. Cheap

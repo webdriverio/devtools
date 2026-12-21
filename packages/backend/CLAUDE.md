@@ -8,6 +8,7 @@ Framework-specific behavior is contained in `runner.ts` and `framework-filters.t
 
 - **Preserve & Rerun is gated on run capabilities, with no adapter code.** The button renders on `hasFailed && !runDisabled`, so an adapter advertising no run capabilities never shows it. `preserveBaseline` decides whether the rerun wipes the baseline it compares against; `packages/backend/tests/preserve-across-rerun.test.ts` holds it. Preserved attempts live in `#baselines`, outside the `#activeRun` accumulator. Preserving after a new run connects is a deliberate 409.
 - **A rerun does not travel down the worker socket.** `POST /api/tests/run` spawns a fresh process, and the socket carries only `clientConnected`/`clientDisconnected`. The single `workerSocket` limit is about which process owns dashboard state under `pytest -n`.
+- **A backend nothing else stops exits through `idleExit`.** The Selenium adapter starts it detached so it survives the runner's tree-kill; `start({ idleExit })` (`src/idle-exit.ts`) calls back once a dashboard has connected and then no dashboard or worker socket stays open for `afterMs`. Before the first dashboard it never fires, so a run with `openUi: false` still leaves the backend serving. In-process backends (WebdriverIO, Nightwatch) don't pass it.
 - Don't turn the `framework-filters` dispatch into a table lookup. It is a `switch` over `TestRunnerId` so CodeQL's `unvalidated-dynamic-method-call` query trusts the call site.
 
 ## Known debt

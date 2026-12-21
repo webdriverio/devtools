@@ -149,7 +149,7 @@ The JavaScript adapters do not write the manifest themselves. Each builds a `Tra
 
 Only the JS adapters produce telemetry mode and the manifest today. `selenium-devtools-py` has no `TraceExportContext`, no manifest writer and no telemetry mode. A non-JS adapter would write the file itself to the schema in `packages/shared/src/artifacts-manifest.ts`: `ArtifactsManifest` requires `manifestVersion`, `sessionId`, `format`, `artifacts` and `tests`, and takes `runId`, `parent`, `browserName`, `browserVersion` and `platformName` optionally. When a test carries `attempts`, exactly one record must have `final: true`, the attempt that decided the test. The shared type leaves `final` optional, but `wdio-otel` rejects the whole push when a non-empty `attempts` list has no final record or more than one. The filename `devtools-artifacts-<sessionId>.json` comes from `artifactsManifestFilename` in `packages/core/src/artifacts-manifest.ts`, not from shared.
 
-Readers check `manifestVersion` against `ARTIFACTS_MANIFEST_VERSION` (2, from `shared`) and reject any other value, as `wdio-otel` does. Field-level reference: `packages/shared/src/artifacts-manifest.ts`.
+Readers accept `manifestVersion` from `MIN_ARTIFACTS_MANIFEST_VERSION` through `ARTIFACTS_MANIFEST_VERSION` (from `shared`) and reject any other value. `wdio-otel` skips a newer manifest with a warning and rejects an older or invalid one. Field-level reference: `packages/shared/src/artifacts-manifest.ts`.
 
 ## 4. The wire contract
 

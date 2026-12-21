@@ -1,16 +1,16 @@
 # Observability example: devtools traces in Grafana
 
-This example pushes WebdriverIO devtools traces to an OTLP backend with `wdio-otel` (package `@wdio/opentelemetry`):
+This example pushes WebdriverIO devtools traces to an OTLP backend with the service's `otel` option, which uses the package `@wdio/opentelemetry`. The CLI does the same push by hand, for other frameworks and custom pipelines:
 
 ```sh
-npx --package=@wdio/opentelemetry wdio-otel push <manifest...> [--artifact-base-url <url>] [--run-id <id>] [--trace-zips] [--dry-run]
+npx --package=@wdio/opentelemetry wdio-otel push <manifest...> [--artifact-base-url <url>] [--run-id <id>] [--trace-zips] [--console-messages] [--ignore-parent-sampling] [--dry-run]
 ```
 
 For every attempt of every test it emits:
 
 - **One span in Tempo per attempt.** Without `TRACEPARENT` each attempt is a root span in its test's trace, which the attempts of a retried test share; when the run was launched under a `TRACEPARENT` (a CI job that propagates one), every attempt is a child of that job's span, so a job's attempts share its trace. The attempt span carries the trace and span ids the run recorded when the attempt started, so the same manifest pushed twice produces the same spans. It also carries the test's name, status, duration, run id and artifact URL as attributes, which the dashboard queries. Span attributes add the session id, the test uid, and the browser name, version and platform (`session.id`, `devtools.test.uid`, `devtools.browser.name`, `devtools.browser.version`, `devtools.platform.name`) where the run recorded them. On GitHub Actions and GitLab CI the pipeline and branch are resource attributes on every span (`vcs.ref.head.name`, `vcs.ref.head.revision`, `cicd.pipeline.name`, `cicd.pipeline.run.id`). `test.suite.name` is the spec file relative to the directory the tests ran in.
 - **Action spans, with `--trace-zips`.** Each action of the final attempt becomes a child span carrying `devtools.action.key` and `devtools.action.index`. The CLI reads the zip only with this flag.
-- **A link to the trace zip in your own bucket.** The zips never go to the OTLP backend. You upload them yourself, and `--artifact-base-url` tells the CLI where they live.
+- **A link to the trace zip in your own bucket.** The zips never go to the OTLP backend. You upload them yourself, and `otel.artifactBaseUrl` (the service option, or `--artifact-base-url` with the CLI) tells the links where they live.
 
 Two tests with the same full title in the same file share one test id, so the second is read as a retry of the first and the first is stamped failed. This is a known limitation.
 
@@ -21,15 +21,17 @@ Zips are optional. Without `--trace-zips` the CLI reads none; the replay link on
 The service needs these settings:
 
 ```ts
+process.env.DEVTOOLS_RUN_ID ??= `local-${Date.now()}`
 services: [['devtools', {
     mode: 'trace',
     traceGranularity: 'test',
     tracePolicy: 'on',
     emitArtifactsManifest: true,
+    otel: { artifactBaseUrl: `http://127.0.0.1:9000/traces/${process.env.DEVTOOLS_RUN_ID}`, traceZips: true },
 }]]
 ```
 
-`emitArtifactsManifest: true` is what makes the service write the artifacts manifest, `devtools-artifacts-<sessionId>.json`, in trace mode; without it only an Allure reporter in the config turns it on. The manifest and the trace zips land in `test-results/` under WDIO's `outputDir`, or under its `rootDir` (the config file's directory) when `outputDir` is unset. `wdio-otel push` reads these manifests, so run the commands below from that directory. `mode: 'telemetry'` writes the manifest with no zips, which is enough for the root spans but not for the failed action (see Top 10 failing actions below); add `--trace-zips` only when you have zips to read.
+`emitArtifactsManifest: true` is what makes the service write the artifacts manifest, `devtools-artifacts-<sessionId>.json`, in trace mode; without it only an Allure reporter in the config turns it on. The manifest and the trace zips land in `test-results/` under WDIO's `outputDir`, or under its `rootDir` (the config file's directory) when `outputDir` is unset. The service's push reads these manifests from that same place. `mode: 'telemetry'` writes the manifest with no zips, which is enough for the root spans but not for the failed action (see Top 10 failing actions below); set `traceZips` only when you have zips to read.
 
 ## Retain policies
 
@@ -42,16 +44,9 @@ services: [['devtools', {
    docker compose up -d
    ```
    `s3-init` creates the bucket `traces`, applies the read policy and CORS rule described under [One-click replay](#one-click-replay), and exits.
-2. Run your tests with the configuration above.
+2. Run your tests with the configuration above. The snippet sets `DEVTOOLS_RUN_ID` to `local-<timestamp>` when it is unset, and the launcher reuses an existing value, so the replay URL folder and `devtools.run.id` agree. Set it yourself (for example to the CI run id) to upload to a stable folder. The service pushes the telemetry when the run ends. The push reads the zips from disk, so it does not wait for the upload; only the replay link needs them in the bucket.
 3. Upload the output directory to the bucket (see the recipes below). Skip this when you only want the telemetry; the replay link and `--trace-zips` need the zips.
-4. Push the telemetry after the run:
-   ```sh
-   npx --package=@wdio/opentelemetry wdio-otel push test-results/devtools-artifacts-*.json \
-     --artifact-base-url http://127.0.0.1:9000/traces/<run-id> --run-id <run-id> --trace-zips
-   ```
-   `--trace-zips` adds the action spans from the zips you uploaded. Drop it when you did not upload them.
-   Add `--dry-run` first if you want to see what would be sent.
-5. Open Grafana at http://127.0.0.1:3001. The "WebdriverIO DevTools - Test Results" dashboard is provisioned automatically from `grafana/`. Grafana is on host port 3001 because the devtools live backend takes port 3000 by default.
+4. Open Grafana at http://127.0.0.1:3001. The "WebdriverIO DevTools - Test Results" dashboard is provisioned automatically from `grafana/`. Grafana is on host port 3001 because the devtools live backend takes port 3000 by default.
 
 The stack listens on IPv4 loopback only, so its addresses are written as `127.0.0.1`: a client that resolves `localhost` to `::1` first and does not fall back would be refused. The OTLP endpoints are `127.0.0.1:4317` (gRPC) and `127.0.0.1:4318` (HTTP). The local bucket is served by [RustFS](https://github.com/rustfs/rustfs), an S3-compatible store, because MinIO no longer publishes Docker images. Any S3-compatible store works in its place. Its S3 API is on `127.0.0.1:9000` with credentials `devtools` / `devtools-secret` (local use only).
 
@@ -69,7 +64,7 @@ The dashboard "WebdriverIO DevTools - Test Results" has a Test results table, wh
 
 The hosted player downloads only `https:` zip URLs, or URLs on its own origin, so one-click replay needs the bucket served over https. The local stack's bucket is `http://127.0.0.1:9000`, so the Replay link does not work there, from `https://trace.webdriver.io` or from a local `pnpm player:hosted`: the page shows `Could not open the trace URL: Only https URLs can be opened, and this one is http:`. For a local run, open the zip from its bucket URL, save it, and drop it onto the player's landing screen, which accepts a dropped `.zip`. Use https in real deployments. The bucket must allow anonymous `GET` and CORS from the replay host. `s3-init` sets both on the local stack from `s3/bucket-policy.json` and `s3/cors.json`; that CORS rule names `https://trace.webdriver.io`, so a different `player_base` needs its origin added to `s3/cors.json` as well.
 
-**Anyone who can reach the bucket host can download every trace in it, without credentials.** The local bucket's policy (`s3/bucket-policy.json`) allows anonymous `s3:GetObject` on `traces/*`. A trace zip holds everything the run typed and displayed: typed input (passwords included) in its command rows and transcript, page text, DOM mutations, command arguments and test source. Span attributes are not scrubbed either: `error.message` carries the test's error text unchanged. The example is safe only because every published port is bound to `127.0.0.1`. Do not copy this policy to a bucket reachable from a network you do not control. The push CLI builds plain URLs from `--artifact-base-url` and has no presigned-URL support, so a private bucket needs a gateway that authenticates the viewer.
+**Anyone who can reach the bucket host can download every trace in it, without credentials.** The local bucket's policy (`s3/bucket-policy.json`) allows anonymous `s3:GetObject` on `traces/*`. A trace zip holds everything the run typed and displayed: typed input (passwords included) in its command rows and transcript, page text, DOM mutations, command arguments and test source. Span status descriptions are not scrubbed either: a failed test's status description carries its error text unchanged. The example is safe only because every published port is bound to `127.0.0.1`. Do not copy this policy to a bucket reachable from a network you do not control. The push CLI builds plain URLs from `--artifact-base-url` and has no presigned-URL support, so a private bucket needs a gateway that authenticates the viewer.
 
 **The replay host is an opt-in.** `player_base` (the dashboard's "Replay host" variable, default `https://trace.webdriver.io`, the hosted WebdriverIO trace player) is the one setting that chooses where Replay opens a zip. To point it at a self-hosted player (`pnpm player:hosted` serves one at `http://localhost:4173`), set `player_base` to that origin. Choosing a host grants it two things: CORS read access to the bucket, so its page can fetch the zips, and the zip URL (bucket host and path) in its own URL, so the host sees every URL it is sent. Point `player_base` only at a viewer you trust with both. To change the default for everyone, edit the `player_base` variable in `grafana/devtools-dashboard.json`. This is POC-grade: it is meant for a private network and has had no security review.
 
@@ -100,6 +95,40 @@ aws s3 cp --recursive ./test-results/ s3://<bucket>/<run-id>/
 gcloud storage cp --recursive ./test-results/ gs://<bucket>/<run-id>/
 ```
 
+**From `wdio.conf.ts`** (AWS SDK v3, `npm i -D @aws-sdk/client-s3`). Add `onComplete: uploadRunArtifacts` to `config`. The keys are `<run-id>/<folder>/trace.zip` and `<run-id>/devtools-artifacts-<id>.json`, the paths `otel.artifactBaseUrl` resolves to. This is the local RustFS stack; for AWS drop `endpoint` and `forcePathStyle`, and set `AWS_REGION`.
+
+```ts
+import { readdir, readFile, stat } from 'node:fs/promises'
+import path from 'node:path'
+import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3'
+
+const BUCKET = 'traces'
+const MANIFEST_FILE = /^devtools-artifacts-.+\.json$/
+const s3 = new S3Client({ region: 'us-east-1', endpoint: 'http://127.0.0.1:9000', forcePathStyle: true })
+
+export async function uploadRunArtifacts(_exitCode: number, config: WebdriverIO.Config) {
+  const runId = process.env.DEVTOOLS_RUN_ID
+  if (!runId) throw new Error('DEVTOOLS_RUN_ID is unset: the upload needs it for the bucket folder')
+  const dir = path.join(config.outputDir || config.rootDir, 'test-results')
+  const runStartMs = Date.now() - process.uptime() * 1000
+  const names = await readdir(dir, { recursive: true }).catch((err: NodeJS.ErrnoException) => {
+    if (err.code === 'ENOENT') return []
+    throw err
+  })
+  const files = names
+    .map((name) => name.split(path.sep).join('/'))
+    .filter((rel) => rel.endsWith('.zip') || (!rel.includes('/') && MANIFEST_FILE.test(rel)))
+  for (const rel of files) {
+    const file = path.join(dir, rel)
+    if ((await stat(file)).mtimeMs < runStartMs) continue
+    const Body = await readFile(file)
+    await s3.send(new PutObjectCommand({ Bucket: BUCKET, Key: `${runId}/${rel}`, Body }))
+  }
+}
+```
+
+Run it with `AWS_ACCESS_KEY_ID=devtools AWS_SECRET_ACCESS_KEY=devtools-secret AWS_REGION=us-east-1` set. The SDK reads those variables when `credentials` is not given, so the same code works with any AWS credentials. The upload and the service's push can run in either order: the push reads the zips from disk, and only replay needs the bucket.
+
 ## GitHub Actions
 
 ```yaml
@@ -109,6 +138,8 @@ jobs:
     env:
       OTEL_EXPORTER_OTLP_ENDPOINT: ${{ secrets.OTEL_EXPORTER_OTLP_ENDPOINT }}
       OTEL_EXPORTER_OTLP_HEADERS: ${{ secrets.OTEL_EXPORTER_OTLP_HEADERS }}
+      DEVTOOLS_RUN_ID: ${{ github.run_id }}
+      DEVTOOLS_ARTIFACT_BASE_URL: https://traces.example.com/${{ github.run_id }}
     steps:
       - uses: actions/checkout@v4
       - run: npm ci
@@ -117,14 +148,11 @@ jobs:
       - name: Upload traces
         if: always()
         run: aws s3 cp --recursive test-results/ s3://bucket/${{ github.run_id }}/
-      - name: Push telemetry
-        if: always()
-        run: npx --package=@wdio/opentelemetry wdio-otel push test-results/devtools-artifacts-*.json --run-id ${{ github.run_id }} --artifact-base-url https://traces.internal.example/${{ github.run_id }}/ --trace-zips
 ```
 
-On GitHub Actions the CLI reads the branch, commit and run from the runner's own variables, so the job sets no `OTEL_RESOURCE_ATTRIBUTES`; a key set there replaces the detected one. `--run-id ${{ github.run_id }}` groups every manifest of the job under one run, and a re-run of the job reuses that id.
+On GitHub Actions the push reads the branch, commit and run from the runner's own variables, so the job sets no `OTEL_RESOURCE_ATTRIBUTES`; a key set there replaces the detected one. `DEVTOOLS_RUN_ID` is both the upload folder and the spans' `devtools.run.id`, so a re-run of the job reuses it.
 
-`--artifact-base-url` must be the https address that serves that bucket to your browser (with anonymous read and CORS for `https://trace.webdriver.io`, see One-click replay); an `s3://` URL is recorded but cannot be replayed. The upload step needs AWS credentials. Configure them in whatever way your organisation uses, for example `aws-actions/configure-aws-credentials`.
+In CI, set the service's `otel.artifactBaseUrl` to the bucket's address instead of the local RustFS one above. The job passes that address as `DEVTOOLS_ARTIFACT_BASE_URL`, so `artifactBaseUrl: process.env.DEVTOOLS_ARTIFACT_BASE_URL` makes replay links point at the bucket instead of `127.0.0.1`. It (or `--artifact-base-url` when you push with the CLI) must be the https address that serves that bucket to your browser (with anonymous read and CORS for `https://trace.webdriver.io`, see One-click replay); an `s3://` URL is recorded but cannot be replayed. The upload step needs AWS credentials. Configure them in whatever way your organisation uses, for example `aws-actions/configure-aws-credentials`.
 
 ## Grafana Cloud
 
