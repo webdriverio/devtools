@@ -1407,6 +1407,129 @@ describe('DevtoolsService - trace propagation', () => {
     }
   })
 
+  it('stops waiting for a BiDi intercept that never arms, and warns', async () => {
+    vi.useFakeTimers()
+    try {
+      const warn = vi.spyOn(logger('@wdio/devtools-service'), 'warn')
+      vi.mocked(propagateTraceContext).mockImplementationOnce(
+        () => new Promise(() => {})
+      )
+      const service = telemetry()
+      const starting = service.before({} as any, [], browser)
+      await vi.advanceTimersByTimeAsync(PROPAGATION_TIMEOUT_MS)
+      await starting
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining('will not carry traceparent')
+      )
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('stops waiting for a CDP intercept that never arms', async () => {
+    vi.useFakeTimers()
+    try {
+      vi.mocked(propagateTraceContextViaCdp).mockImplementationOnce(
+        () => new Promise(() => {})
+      )
+      const service = telemetry()
+      const starting = service.before({} as any, [], chrome)
+      await vi.advanceTimersByTimeAsync(PROPAGATION_TIMEOUT_MS)
+      await starting
+      expect(propagateTraceContextViaCdp).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('retires an intercept that lands after its arm timed out', async () => {
+    vi.useFakeTimers()
+    try {
+      const stop = vi.fn(async () => {})
+      let land!: (stop: () => Promise<void>) => void
+      vi.mocked(propagateTraceContext).mockImplementationOnce(
+        () => new Promise((resolve) => (land = resolve))
+      )
+      const service = telemetry()
+      const starting = service.before({} as any, [], browser)
+      await vi.advanceTimersByTimeAsync(PROPAGATION_TIMEOUT_MS)
+      await starting
+      land(stop)
+      await vi.waitFor(() => expect(stop).toHaveBeenCalledTimes(1))
+      expect(stop).toHaveBeenCalledWith(undefined)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('stops an intercept that lands after its arm timed out and a reload, as gone', async () => {
+    vi.useFakeTimers()
+    try {
+      const stop = vi.fn(async () => {})
+      let land!: (stop: () => Promise<void>) => void
+      vi.mocked(propagateTraceContext)
+        .mockImplementationOnce(
+          () => new Promise((resolve) => (land = resolve))
+        )
+        .mockResolvedValueOnce(vi.fn(async () => {}))
+      const service = telemetry()
+      const starting = service.before({} as any, [], browser)
+      await vi.advanceTimersByTimeAsync(PROPAGATION_TIMEOUT_MS)
+      await starting
+      await service.onReload('old-session', 'new-session')
+      land(stop)
+      await vi.waitFor(() => expect(stop).toHaveBeenCalledTimes(1))
+      expect(stop).toHaveBeenCalledWith({ sessionGone: true })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('does not wait a second timeout at teardown on an arm that already timed out', async () => {
+    vi.useFakeTimers()
+    try {
+      vi.mocked(propagateTraceContext).mockImplementationOnce(
+        () => new Promise(() => {})
+      )
+      const service = telemetry()
+      const starting = service.before({} as any, [], browser)
+      await vi.advanceTimersByTimeAsync(PROPAGATION_TIMEOUT_MS)
+      await starting
+      let tornDown = false
+      void service.after().then(() => (tornDown = true))
+      await vi.advanceTimersByTimeAsync(PROPAGATION_TIMEOUT_MS - 1)
+      expect(tornDown).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('keeps the intercept a reload armed when the arm it replaced times out', async () => {
+    vi.useFakeTimers()
+    try {
+      const stop = vi.fn(async () => {})
+      let land!: (value: typeof stop) => void
+      vi.mocked(propagateTraceContext)
+        .mockImplementationOnce(() => new Promise(() => {}))
+        .mockImplementationOnce(
+          () => new Promise((resolve) => (land = resolve))
+        )
+      const service = telemetry()
+      const starting = service.before({} as any, [], browser)
+      await vi.advanceTimersByTimeAsync(PROPAGATION_TIMEOUT_MS / 2)
+      const reloading = service.onReload('old-session', 'new-session')
+      await vi.advanceTimersByTimeAsync(PROPAGATION_TIMEOUT_MS / 2 + 1)
+      await starting
+      land(stop)
+      await reloading
+      expect(stop).not.toHaveBeenCalled()
+      await service.after()
+      expect(stop).toHaveBeenCalledOnce()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('removes the previous intercept before a replayed rerun skips propagation', async () => {
     const stop = vi.fn(async () => {})
     vi.mocked(propagateTraceContext).mockResolvedValueOnce(stop)

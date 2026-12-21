@@ -570,9 +570,19 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     browser: WebdriverIO.Browser,
     capturer: SessionCapturer
   ) {
-    this.#propagationArm = this.#replacePropagation(browser, capturer)
+    const arm = this.#replacePropagation(browser, capturer)
+    this.#propagationArm = arm
     try {
-      await this.#propagationArm
+      await withTimeout(arm, PROPAGATION_TIMEOUT_MS, undefined, () => {
+        if (this.#propagationArm !== arm) {
+          return
+        }
+        this.#propagationGeneration++
+        this.#propagationArm = undefined
+        log.warn(
+          `otel.propagateTo: requests in this session will not carry traceparent (setting up the intercept took longer than ${PROPAGATION_TIMEOUT_MS} ms)`
+        )
+      })
     } catch (err) {
       log.warn(
         `otel.propagateTo: requests in this session will not carry traceparent (${errorMessage(err)})`
