@@ -9,7 +9,6 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { LIVE_API } from '@wdio/devtools-shared'
 
 import { dashboardToolHandlers, type DashboardToolDeps } from './handlers.js'
-import { localCallerRefusal } from '../local-caller.js'
 import { createDashboardMcpServer } from './server.js'
 
 async function answer(
@@ -40,8 +39,7 @@ async function answer(
 
 export function registerMcpRoute(
   s: FastifyInstance,
-  deps: DashboardToolDeps,
-  port: number
+  deps: DashboardToolDeps
 ): void {
   // Stateless: no stream to open (GET) or session to end (DELETE), only requests (POST).
   s.route({
@@ -55,12 +53,6 @@ export function registerMcpRoute(
     url: LIVE_API.mcp,
     // An AI client calls in bursts; its own budget keeps it off the dashboard's.
     config: { rateLimit: { max: 600, timeWindow: '1 minute' } },
-    handler: async (request, reply) => {
-      const refused = localCallerRefusal(request, port)
-      if (refused) {
-        return reply.code(403).send({ error: refused })
-      }
-      await answer(request, reply, deps)
-    }
+    handler: async (request, reply) => answer(request, reply, deps)
   })
 }

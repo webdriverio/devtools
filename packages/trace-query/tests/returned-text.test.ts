@@ -27,6 +27,7 @@ vi.mock('../src/returned-text.js', async () => {
     `<<${clipText(text, context.maxChars)}>>`
   return {
     returnedText,
+    matchedText: (_state: unknown, text: string) => text,
     returnedValue: (value: unknown, context: TextContext) => {
       const json = JSON.stringify(value) as string | undefined
       return json === undefined ? undefined : returnedText(json, context)

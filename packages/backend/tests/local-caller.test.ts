@@ -1,4 +1,3 @@
-import Fastify from 'fastify'
 import { describe, expect, it } from 'vitest'
 
 import { isLoopbackAddress, localCallerRefusal } from '../src/local-caller.js'
@@ -20,30 +19,88 @@ describe('isLoopbackAddress', () => {
 })
 
 describe('localCallerRefusal', () => {
-  const PORT = 3000
-  const server = Fastify()
-  server.get('/', async (request, reply) => {
-    const refused = localCallerRefusal(request, PORT)
-    return refused ? reply.code(403).send({ error: refused }) : 'ok'
+  const ask = ({
+    remoteAddress = '127.0.0.1',
+    localAddress = '127.0.0.1',
+    host = 'localhost:3000',
+    origin,
+    hostname = 'localhost'
+  }: {
+    remoteAddress?: string
+    localAddress?: string
+    host?: string
+    origin?: string
+    hostname?: string
+  }) =>
+    localCallerRefusal(
+      {
+        socket: { remoteAddress, localAddress },
+        headers: { host, ...(origin ? { origin } : {}) }
+      },
+      hostname
+    )
+
+  it('answers a local tool, which sends no Origin', () => {
+    expect(ask({})).toBeUndefined()
+    expect(ask({ remoteAddress: '::1', host: '[::1]:3000' })).toBeUndefined()
+    expect(ask({ host: '127.0.0.1:3000' })).toBeUndefined()
   })
 
-  const ask = (remoteAddress: string, host = `localhost:${PORT}`) =>
-    server.inject({ url: '/', remoteAddress, headers: { host } })
-
-  it('answers a local tool', async () => {
-    expect((await ask('127.0.0.1')).statusCode).toBe(200)
-    expect((await ask('::1')).statusCode).toBe(200)
+  it('answers the dashboard this backend serves, which sends its own origin', () => {
+    expect(ask({ origin: 'http://localhost:3000' })).toBeUndefined()
+    expect(
+      ask({ host: '127.0.0.1:3000', origin: 'http://127.0.0.1:3000' })
+    ).toBeUndefined()
   })
 
-  it('refuses another machine that names localhost as its Host', async () => {
-    const response = await ask('192.168.1.10')
-    expect(response.statusCode).toBe(403)
-    expect(response.json()).toEqual({
-      error: 'Only reachable from this machine'
-    })
+  it('refuses a page served from another origin', () => {
+    expect(ask({ origin: 'http://attacker.example' })).toBe(
+      'Not callable from another web page'
+    )
+    expect(ask({ origin: 'http://localhost:5173' })).toBe(
+      'Not callable from another web page'
+    )
+    expect(ask({ origin: 'null' })).toBe('Not callable from another web page')
   })
 
-  it('refuses a Host that is not this machine, as DNS rebinding sends', async () => {
-    expect((await ask('127.0.0.1', 'attacker.example:80')).statusCode).toBe(403)
+  it('refuses a Host that is not this machine, as DNS rebinding sends', () => {
+    expect(
+      ask({
+        host: 'attacker.example:3000',
+        origin: 'http://attacker.example:3000'
+      })
+    ).toBe('Only reachable as localhost')
+    expect(ask({ host: 'attacker.example:3000' })).toBe(
+      'Only reachable as localhost'
+    )
+  })
+
+  it('refuses another machine that names localhost as its Host', () => {
+    expect(
+      ask({ remoteAddress: '192.168.1.10', localAddress: '192.168.1.5' })
+    ).toBe('Only reachable from this machine')
+  })
+
+  it('refuses a connection whose peer is unknown', () => {
+    expect(
+      localCallerRefusal(
+        { socket: {}, headers: { host: 'localhost:3000' } },
+        'localhost'
+      )
+    ).toBe('Only reachable from this machine')
+  })
+
+  it('answers this machine through the address the backend was bound to', () => {
+    expect(
+      ask({
+        remoteAddress: '192.168.1.5',
+        localAddress: '192.168.1.5',
+        host: '192.168.1.5:3000',
+        origin: 'http://192.168.1.5:3000',
+        hostname: '192.168.1.5'
+      })
+    ).toBeUndefined()
+    expect(ask({ host: '0.0.0.0:3000', hostname: '0.0.0.0' })).toBeUndefined()
+    expect(ask({ host: '[::]:3000', hostname: '::' })).toBeUndefined()
   })
 })

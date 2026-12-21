@@ -1,10 +1,11 @@
 import type { FastifyInstance } from 'fastify'
 import logger from '@wdio/logger'
-import { liveMcpHost, liveMcpLines } from '@wdio/devtools-shared'
+import { LIVE_API, liveMcpHost, liveMcpLines } from '@wdio/devtools-shared'
 
 import { recordLiveDashboard } from './discovery.js'
 import type { LiveRouteDeps } from '../live-actions.js'
 import { registerLiveRoutes } from '../live-routes.js'
+import { onlyLocalCallers } from '../local-caller.js'
 import type { DashboardToolDeps } from './handlers.js'
 import { registerMcpRoute } from './route.js'
 
@@ -28,16 +29,17 @@ export function enableDashboardMcp(
     log.warn(liveMcpLines(host, port).join(' '))
     return undefined
   }
-  registerLiveRoutes(server, run, workerConnected, port)
-  registerMcpRoute(
-    server,
-    {
-      activeRun: () => run.activeRun(),
-      get: (uid) => run.get(uid),
-      workerConnected,
-      server
-    },
-    port
+  // No web page reads the run or drives the dashboard's tools, whether it asks directly or through DNS rebinding.
+  server.addHook(
+    'onRequest',
+    onlyLocalCallers(host, [LIVE_API.status, LIVE_API.mcp])
   )
+  registerLiveRoutes(server, run, workerConnected)
+  registerMcpRoute(server, {
+    activeRun: () => run.activeRun(),
+    get: (uid) => run.get(uid),
+    workerConnected,
+    server
+  })
   return () => recordLiveDashboard(port, `http://${reachable}:${port}`)
 }

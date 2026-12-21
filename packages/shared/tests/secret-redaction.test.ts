@@ -49,6 +49,15 @@ describe('createSecretRedactor', () => {
     expect(redactor.redactString(`pw=${SECRET}`)).toBe(`pw=${MASKED_VALUE}`)
   })
 
+  it('says where it replaces text', () => {
+    const text = `a ${SECRET} b SuperSecretPassword%21`
+    expect(redactor.spans(text)).toEqual([
+      { start: 2, end: 2 + SECRET.length },
+      { start: text.length - 22, end: text.length }
+    ])
+    expect(redactor.spans('nothing here')).toEqual([])
+  })
+
   it('returns the value itself when nothing in it changed', () => {
     const value = { args: ['#username', 'tomsmith'], nested: [{ a: 1 }] }
     expect(redactor.redact(value)).toBe(value)

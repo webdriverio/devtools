@@ -2,7 +2,6 @@ import type { FastifyInstance } from 'fastify'
 import { LIVE_API } from '@wdio/devtools-shared'
 
 import type { LiveRouteDeps } from './live-actions.js'
-import { localCallerRefusal } from './local-caller.js'
 import { liveRunStatus } from './live-run.js'
 
 // Its own budget, so devtools-mcp listing the running dashboards never spends the dashboard's.
@@ -14,19 +13,8 @@ const LIVE_RATE_LIMIT = {
 export function registerLiveRoutes(
   s: FastifyInstance,
   deps: LiveRouteDeps,
-  workerConnected: () => boolean,
-  port: number
+  workerConnected: () => boolean
 ): void {
-  // No web page reads the run, whether it asks directly or through DNS rebinding.
-  s.addHook('onRequest', async (request, reply) => {
-    if (!request.url.startsWith('/api/live/')) {
-      return
-    }
-    const refused = localCallerRefusal(request, port)
-    if (refused) {
-      await reply.code(403).send({ error: refused })
-    }
-  })
   s.get(LIVE_API.status, LIVE_RATE_LIMIT, async (_request, reply) =>
     reply.send(
       liveRunStatus(

@@ -1,9 +1,9 @@
-import { isCredentialHeader, REDACTED_SECRET } from '@wdio/devtools-shared'
+import { REDACTED_SECRET } from '@wdio/devtools-shared'
 import { clipText } from './budget.js'
 import type { TraceState } from './open-trace.js'
 import type { HeaderField } from './types.js'
 
-/** What a returned text is. Redaction masks a credential header by its name and every other text by the values it holds; the kind names each call site's text, so a rule for one kind has one place to go. */
+/** What a returned text is. Redaction masks a credential or named header by its name and every other text by the values it holds; the kind names each call site's text, so a rule for one kind has one place to go. */
 export type TextKind =
   | { kind: 'console' }
   | { kind: 'console-source' }
@@ -39,7 +39,7 @@ function redacted(text: string, context: TextContext): string {
   if (!redactor) {
     return text
   }
-  if (context.kind === 'header' && isCredentialHeader(context.name)) {
+  if (context.kind === 'header' && redactor.header(context.name)) {
     return REDACTED_SECRET
   }
   return redactor.text(text)
