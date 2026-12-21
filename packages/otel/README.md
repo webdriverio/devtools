@@ -28,7 +28,50 @@ wdio-otel: export failed: <n> span(s) reached the collector, <m> emitted span(s)
 
 The `and tests ... were not sent` clause appears only when some tests had not been emitted yet. Batches sent before the failure stay on the collector, so the push can be partial. Rerunning after fixing the collector pushes the whole set again. For a manifest that carries attempt records the ids are the same on every push, so a backend that dedupes by span id keeps one copy; without attempt records the root ids are random and each push adds new roots.
 
+## Programmatic API
+
+Import `loadManifests` and `pushManifests` to push from code instead of the CLI. Their signatures, from `src/load-manifests.ts` and `src/push.ts`:
+
+```ts
+export function loadManifests(files: string[]): {
+  loaded: ManifestInput[]
+  problems: string[]
+}
+
+export async function pushManifests(options: PushManifestsOptions): Promise<PushResult>
+
+interface PushManifestsOptions {
+  manifests: ManifestInput[]
+  artifactBaseUrl?: string
+  traceZips?: boolean
+  consoleMessages?: boolean
+  ignoreParentSampling?: boolean
+  runId?: string
+  dryRun?: boolean
+  warn: (message: string) => void
+}
+
+interface PushResult {
+  summary: string
+  unreadable: string[]
+}
+```
+
+`ManifestInput` is `{ file, manifest, mtimeMs }`, as `loadManifests` returns it; `manifest` is opaque, so take it from `loadManifests` rather than building it. `loadManifests` reports unreadable or invalid files in `problems` instead of throwing. `pushManifests` takes the options the CLI flags map to, reads the CI metadata, the service name and resource attributes, and the OpenTelemetry exporter settings from `process.env`, as the CLI does, so the push goes where that env says. It sends each warning to `warn`, and returns the `unreadable` paths of `--trace-zips` zips that could not be read; the CLI exits 1 when there are any.
+
+```ts
+const { loaded, problems } = loadManifests(['test-results/devtools-artifacts-run.json'])
+const result = await pushManifests({
+  manifests: loaded,
+  artifactBaseUrl: 'https://bucket.example/run-1',
+  traceZips: true,
+  warn: console.warn
+})
+```
+
 ## Recording side
+
+WebdriverIO can push without the CLI: the service's `otel` option (`{ artifactBaseUrl, traceZips }`) pushes the run's manifests when the run ends, with this package's `OTEL_EXPORTER_OTLP_*` configuration. It applies in trace and telemetry modes; live mode ignores it with a warning.
 
 Record with `mode: 'telemetry'` when you want only the telemetry. It runs no backend, opens no window and captures no per-action state. It writes the artifacts manifest and no zips, which is all `wdio-otel` needs without `--trace-zips`.
 
@@ -36,11 +79,15 @@ Use `mode: 'trace'` with `traceGranularity: 'test'` when you also want the actio
 
 ## Configuration
 
-The collector is set with the standard OpenTelemetry variables, read by the OTLP exporter and the resource detector:
+The collector is set with the standard OpenTelemetry variables, which the CLI and `pushManifests` read from `process.env`:
 
 - `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS`: where and how to send
 - `OTEL_SERVICE_NAME`: service name (default `devtools-tests`)
 - `OTEL_RESOURCE_ATTRIBUTES`: resource attributes such as branch, commit and CI run id. Put low-cardinality run identity here.
+
+`OTEL_RESOURCE_ATTRIBUTES` is a comma-separated list of `key=value` pairs. Each value is URL-decoded, so a value containing a comma is written with `%2C` (and a literal `%` as `%25`). The `,` and `=` characters in keys and values must be percent-encoded, and one malformed entry drops every attribute in the variable (the CI and default values remain). Prefer the names from the [OpenTelemetry semantic conventions](https://opentelemetry.io/docs/specs/semconv/) (`service.*`, `deployment.environment.name`, `vcs.*`, `cicd.*`) over invented ones, so backends and dashboards recognise them. The attributes this package sets itself are listed below.
+
+With the WebdriverIO service, the push runs in the `wdio` launcher process at the end of the run, so set these variables on the process that runs `wdio`, not in a worker.
 
 ## CI metadata
 
@@ -193,7 +240,7 @@ Add a step after the test step. The package must be installed in the project so 
     # Optional: only when the collector needs a token
     OTEL_EXPORTER_OTLP_HEADERS: ${{ secrets.OTEL_EXPORTER_OTLP_HEADERS }}
     OTEL_SERVICE_NAME: shop-web-e2e
-  run: npx wdio-otel push test-results/devtools-artifacts-*.json --run-id ${{ github.run_id }} --artifact-base-url https://bucket.example/run-${{ github.run_id }}
+  run: npx --package=@wdio/opentelemetry wdio-otel push test-results/devtools-artifacts-*.json --run-id ${{ github.run_id }} --artifact-base-url https://bucket.example/run-${{ github.run_id }}
 ```
 
 ## Not included yet
