@@ -90,6 +90,17 @@ describe('a trace another tool wrote', () => {
       ).toBe(1)
     })
 
+    it('gives every console error its text, the messages the browser wrote itself included', async () => {
+      const page = traceConsole(await openFixture(zipName))
+      expect(page.items.length).toBeGreaterThan(0)
+      expect(page.items.filter((line) => line.text === '')).toEqual([])
+      expect(
+        page.items.some((line) =>
+          line.text.startsWith('Failed to load resource')
+        )
+      ).toBe(true)
+    })
+
     it('titles each action with what it acted on', async () => {
       const titles = traceActions(await openFixture(zipName)).items.map(
         (row) => row.title

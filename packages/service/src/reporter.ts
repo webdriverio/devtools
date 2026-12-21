@@ -22,9 +22,11 @@ import {
   descendants,
   exampleLine,
   failedHookRow,
+  forDashboard,
   isCucumberSuite,
   orderLast,
-  readFeatureScenarios
+  readFeatureScenarios,
+  type DashboardSuite
 } from './reporter-helpers.js'
 import type { FeatureScenario } from './types.js'
 import { specFileAttemptOf } from './test-metadata.js'
@@ -101,7 +103,7 @@ function generateStableUid(
 }
 
 export class TestReporter extends WebdriverIOReporter {
-  #report: (data: Record<string, SuiteStats>[]) => void
+  #report: (data: Record<string, DashboardSuite>[]) => void
   #loadSource: (location: string) => void
   #onRetry: (testStats: TestStats) => void
   /** Stable uid of each retried test, which its next attempt takes over. */
@@ -120,7 +122,7 @@ export class TestReporter extends WebdriverIOReporter {
 
   constructor(
     options: Reporters.Options,
-    report: (data: Record<string, SuiteStats>[]) => void,
+    report: (data: Record<string, DashboardSuite>[]) => void,
     loadSource: (location: string) => void = () => {},
     onRetry: (testStats: TestStats) => void = () => {},
     onSpecFileAttempt: (attempt: number) => void = () => {}
@@ -392,7 +394,7 @@ export class TestReporter extends WebdriverIOReporter {
       return
     }
 
-    const payload: Record<string, SuiteStats>[] = []
+    const payload: Record<string, DashboardSuite>[] = []
 
     // Use the suite's current UID (which we've set to stable) as the key.
     // The tree too: on 9.x a second same-named feature replaces the first in `this.suites`.
@@ -403,7 +405,7 @@ export class TestReporter extends WebdriverIOReporter {
     ]) {
       if (suite && !listed.has(suite)) {
         listed.add(suite)
-        payload.push({ [suite.uid]: suite })
+        payload.push({ [suite.uid]: forDashboard(suite) })
       }
     }
 

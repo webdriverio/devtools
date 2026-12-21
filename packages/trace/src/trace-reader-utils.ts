@@ -324,7 +324,10 @@ export function buildConsoleLogs(
     if (event.type === 'console') {
       return {
         type: fromTraceLevel(event.messageType),
-        args: event.args?.map((arg) => arg.value) ?? [event.text],
+        // A message the browser wrote itself, such as a failed load, carries its text with no arguments.
+        args: event.args?.length
+          ? event.args.map((arg) => arg.value)
+          : [event.text],
         timestamp: event.time,
         source: 'browser' as const
       }
