@@ -744,6 +744,9 @@ importers:
       '@wdio/logger':
         specifier: 10.2.0
         version: 10.2.0
+      '@wdio/opentelemetry':
+        specifier: workspace:^
+        version: link:../otel
       '@wdio/protocols':
         specifier: 10.2.0
         version: 10.2.0

@@ -43,6 +43,7 @@ export const SERVICE_OPTIONS: Record<OwnKeys<ServiceOptions>, OptionTarget> = {
   screenshot: { feature: 'per-test-artifacts' },
   video: { feature: 'per-test-artifacts' },
   devtoolsCapabilities: { feature: 'dashboard-window' },
+  otel: { feature: 'otel-push' },
   warmReruns: { feature: 'warm-reruns' }
 }
 

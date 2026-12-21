@@ -5,20 +5,20 @@ Pushes the results of a devtools run to an OpenTelemetry collector, so test hist
 ## Usage
 
 ```sh
-wdio-otel push out/devtools-artifacts-*.json \
+npx --package=@wdio/opentelemetry wdio-otel push out/devtools-artifacts-*.json \
   --artifact-base-url https://bucket.example/run-1
 ```
 
 | Option | Meaning |
 |---|---|
-| `--artifact-base-url <url>` | Base URL the trace zips are served from. Each zip's `devtools.artifact.url` is this joined with the artifact path in its manifest. Needs no zip to be read. |
+| `--artifact-base-url <url>` | Base URL the trace zips are served from. Each zip's `devtools.artifact.url` is this base with the artifact path appended to its path, and a query on the base (e.g. a container-wide SAS token) is kept on every link. Needs no zip to be read. |
 | `--run-id <id>` | Run identity stamped as `devtools.run.id` on every manifest's spans. Default: each manifest's `runId`, else its `sessionId` (with a warning). |
 | `--trace-zips` | Read each test's final-attempt trace zip and push its actions as child spans. Off by default, so the CLI reads no zip. A zip that is missing or unreadable warns and skips that test's actions; the rest of the push goes ahead, and the CLI then exits 1 naming each unreadable zip. |
 | `--console-messages` | Push console warnings and errors as span events, with their text. Needs `--trace-zips`; without it the flag has no effect and the CLI warns. Off by default. See the console note under Telemetry. |
 | `--ignore-parent-sampling` | Push manifests recorded under an unsampled `TRACEPARENT` anyway. By default such a manifest is skipped with a warning. |
 | `--dry-run` | Print spans to stdout instead of exporting. Needs no collector. |
 
-The package is `@wdio/opentelemetry` and installs the `wdio-otel` bin. Each manifest keeps its own run: its `runId`, or its `sessionId` with a warning when it has none. `--run-id` names every manifest's run instead. Manifests that share a run id form one run: every span of that run carries the same `devtools.run.id`. An input problem that stops the whole push (a manifest that cannot be read, is not JSON, is not an artifacts manifest, or not manifest version 2) fails before anything is exported: every problem is listed and the exit is non-zero.
+The package is `@wdio/opentelemetry` and installs the `wdio-otel` bin. Each manifest keeps its own run: its `runId`, or its `sessionId` with a warning when it has none. `--run-id` names every manifest's run instead. Manifests that share a run id form one run: every span of that run carries the same `devtools.run.id`. An input problem that stops the whole push (a manifest that cannot be read, is not JSON, is not an artifacts manifest, or not a manifest version the reader accepts) fails before anything is exported: every problem is listed and the exit is non-zero. A manifest newer than this reader is skipped with a warning; when every manifest is newer, nothing is pushed and the exit is 1.
 
 Spans are exported in sequential batches of 512, and the queue is flushed each time 4096 emitted spans are waiting, then once more at the end. A failed batch stops the push and exits 1 with a message of this form:
 
@@ -28,7 +28,55 @@ wdio-otel: export failed: <n> span(s) reached the collector, <m> emitted span(s)
 
 The `and tests ... were not sent` clause appears only when some tests had not been emitted yet. Batches sent before the failure stay on the collector, so the push can be partial. Rerunning after fixing the collector pushes the whole set again. For a manifest that carries attempt records the ids are the same on every push, so a backend that dedupes by span id keeps one copy; without attempt records the root ids are random and each push adds new roots.
 
+## Programmatic API
+
+Import `loadManifests` and `pushManifests` to push from code instead of the CLI. Their signatures, from `src/load-manifests.ts` and `src/push.ts`:
+
+```ts
+export function loadManifests(files: string[]): {
+  loaded: ManifestInput[]
+  problems: string[]
+  skipped: string[]
+}
+
+export async function pushManifests(options: PushManifestsOptions): Promise<PushResult>
+
+interface PushManifestsOptions {
+  manifests: ManifestInput[]
+  artifactBaseUrl?: string
+  traceZips?: boolean
+  consoleMessages?: boolean
+  ignoreParentSampling?: boolean
+  runId?: string
+  dryRun?: boolean
+  warn: (message: string) => void
+}
+
+interface PushResult {
+  summary: string
+  unreadable: string[]
+}
+```
+
+`ManifestInput` is `{ file, manifest, mtimeMs }`, as `loadManifests` returns it; `manifest` is opaque, so take it from `loadManifests` rather than building it. `loadManifests` reports unreadable or invalid files in `problems` and manifests newer than this reader in `skipped`, instead of throwing. `pushManifests` takes the options the CLI flags map to, reads the CI metadata, the service name and resource attributes, and the OpenTelemetry exporter settings from `process.env`, as the CLI does, so the push goes where that env says. It sends each warning to `warn`, and returns the `unreadable` paths of `--trace-zips` zips that could not be read; the CLI exits 1 when there are any.
+
+```ts
+const { loaded, problems, skipped } = loadManifests(['test-results/devtools-artifacts-run.json'])
+skipped.forEach((message) => console.warn(message))
+if (problems.length || !loaded.length) throw new Error(problems.join('\n') || 'no manifest loaded')
+const result = await pushManifests({
+  manifests: loaded,
+  artifactBaseUrl: 'https://bucket.example/run-1',
+  traceZips: true,
+  warn: console.warn
+})
+```
+
+Manifest versions: the reader accepts every version from the oldest it still reads through the current one. The rule for when a version bumps is in `packages/shared/src/artifacts-manifest.ts`. A manifest older than that range is an error. A manifest from a newer devtools is skipped with a warning, and the other manifests are still pushed; upgrade `@wdio/opentelemetry` to read it.
+
 ## Recording side
+
+WebdriverIO can push without the CLI: the service's `otel` option (`{ artifactBaseUrl, traceZips }`) pushes the run's manifests when the run ends, with this package's `OTEL_EXPORTER_OTLP_*` configuration. It applies in trace and telemetry modes; live mode ignores it with a warning.
 
 Record with `mode: 'telemetry'` when you want only the telemetry. It runs no backend, opens no window and captures no per-action state. It writes the artifacts manifest and no zips, which is all `wdio-otel` needs without `--trace-zips`.
 
@@ -36,11 +84,15 @@ Use `mode: 'trace'` with `traceGranularity: 'test'` when you also want the actio
 
 ## Configuration
 
-The collector is set with the standard OpenTelemetry variables, read by the OTLP exporter and the resource detector:
+The collector is set with the standard OpenTelemetry variables, which the CLI and `pushManifests` read from `process.env`:
 
 - `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS`: where and how to send
 - `OTEL_SERVICE_NAME`: service name (default `devtools-tests`)
 - `OTEL_RESOURCE_ATTRIBUTES`: resource attributes such as branch, commit and CI run id. Put low-cardinality run identity here.
+
+`OTEL_RESOURCE_ATTRIBUTES` is a comma-separated list of `key=value` pairs. Each value is URL-decoded, so a value containing a comma is written with `%2C` (and a literal `%` as `%25`). The `,` and `=` characters in keys and values must be percent-encoded, and one malformed entry drops every attribute in the variable (the CI and default values remain). Prefer the names from the [OpenTelemetry semantic conventions](https://opentelemetry.io/docs/specs/semconv/) (`service.*`, `deployment.environment.name`, `vcs.*`, `cicd.*`) over invented ones, so backends and dashboards recognise them. The attributes this package sets itself are listed below.
+
+With the WebdriverIO service, the push runs in the `wdio` launcher process at the end of the run, so set these variables on the process that runs `wdio`, not in a worker.
 
 ## CI metadata
 
@@ -98,37 +150,57 @@ To keep several projects apart in one organisation, use resource attributes:
 ```sh
 OTEL_SERVICE_NAME=shop-web-e2e \
 OTEL_RESOURCE_ATTRIBUTES=service.namespace=acme,deployment.environment.name=staging,vcs.ref.head.name=main \
-  wdio-otel push out/devtools-artifacts-*.json --artifact-base-url https://bucket.example/shop-web-e2e/run-1
+  npx --package=@wdio/opentelemetry wdio-otel push out/devtools-artifacts-*.json --artifact-base-url https://bucket.example/shop-web-e2e/run-1
 ```
 
 These become filterable resource attributes on every span. Give each project its own bucket prefix for `--artifact-base-url`, so one project's zips never sit under another's.
 
+## Stable attributes
+
+These names, carriers and value shapes are the stable contract. A root span is named after the test's title, a group span after the group's title, and an action span after the command's title (its command name when it has none). The service name defaults to `devtools-tests`; `OTEL_SERVICE_NAME` overrides it. The span events are `console` and `http.request.failed` on the root span, and `exception` (with `exception.message`) on a failed action span.
+
+| Key | Carrier | Type | When present |
+|---|---|---|---|
+| `service.name` | resource | string | Always |
+| `cicd.pipeline.name`, `cicd.pipeline.run.id`, `cicd.pipeline.run.url.full`, `vcs.ref.head.name`, `vcs.ref.head.revision` | resource | string | Under GitHub Actions or GitLab CI, see CI metadata |
+| `test.case.name`, `test.suite.name`, `session.id`, `devtools.test.uid`, `devtools.run.id` | root span | string | Always |
+| `devtools.browser.name`, `devtools.browser.version`, `devtools.platform.name` | root span | string | When the manifest records them |
+| `test.case.result.status` | root span | string: `pass`, `fail`, `skipped`, or the attempt's state as recorded | Absent only when the run recorded no outcome for the test |
+| `devtools.test.attempt` | root span | number | Always |
+| `devtools.test.final_attempt` | root span | boolean | Always |
+| `devtools.time_source` | root span | `manifest`, `trace` or `manifest-file` | Always |
+| `devtools.duration_ms` | root span | number, milliseconds | When a duration source exists; see Durations |
+| `devtools.failed_action` | root span | string | Failed final attempt, with `--trace-zips` |
+| `devtools.artifact.url` | root span | string | Final attempt, with `--artifact-base-url` and a retained zip |
+| `devtools.action.key`, `devtools.action.method` | action span | string | With `--trace-zips` |
+| `devtools.action.index` | action span | number | With `--trace-zips`; the ordinal within the test |
+| `devtools.action.selector` | action span | string | With `--trace-zips`, when the command has a selector |
+| `devtools.console.type`, `devtools.console.message` | `console` event | string | With `--trace-zips` and `--console-messages`, for warn and error lines |
+| `url.path`, `http.request.method` | `http.request.failed` event | string | With `--trace-zips`, for status 0 or 400+ |
+| `http.response.status_code` | `http.request.failed` event | number | As `url.path`, when the status is not 0 |
+| `error.type` | `http.request.failed` event | string | As `url.path`, when the browser gave a failure reason, such as `net::ERR_ABORTED` |
+| `exception.message` | `exception` event | string | On a failed action span, with `--trace-zips` |
+
+**Durations.** `devtools.duration_ms` is the framework-reported test duration on the final attempt: the manifest's `durationMs`, else its `endTime` minus `startTime`, else the attempt record's `endTime` minus `startTime`, else (with `--trace-zips`) the first action or group start to the last action or group end. An earlier attempt uses its own record's `endTime` minus `startTime`. The root span's start and end come from the same times, but under `--trace-zips` the root also covers the zip's actions, so the span's duration can differ from the attribute. A manifest that gives `durationMs` without a start or end has the attribute but no timing of its own for the root, which is zero-width at the manifest file's mtime unless `--trace-zips` gives it one. `devtools.time_source` says where the duration came from: `manifest`, `trace` or `manifest-file`.
+
+**Trace identity.** Each test is one trace, keyed by the run id and the test's uid, and each attempt is a root span in it. Without `TRACEPARENT` the trace id is derived from those two; a manifest without `attempts` gets random ids on each push. With `TRACEPARENT`, every attempt recorded under it is parented to the CI span and carries its trace id, so the whole CI job is one trace. Known limits: the same test in two browsers shares a trace, because its uid does not include the browser, and attempts are not linked to each other. Planned and additive: injecting a traceparent into the app under test, so backend spans parent to the attempt span. Nothing emits that today.
+
 ## Telemetry
 
-| Attribute | On | Meaning |
-|---|---|---|
-| `test.case.name` | root span | Test title |
-| `test.suite.name` | root span | The manifest's `specFile`, as the adapter recorded it |
-| `session.id` | root span | Session the test ran in (the manifest's `sessionId`) |
-| `devtools.test.uid` | root span | The test's uid in the manifest |
-| `devtools.browser.name`, `devtools.browser.version`, `devtools.platform.name` | root span | From the manifest's `browserName`, `browserVersion` and `platformName`; absent when the manifest does not record them |
-| `test.case.result.status` | root span | `pass` or `fail`; other states pass through. A root span takes its attempt's state |
-| `devtools.test.attempt` | root span | Attempt number |
-| `devtools.test.final_attempt` | root span | `true` on the root of the test's final attempt, `false` on each earlier attempt's root. Filter on it to count a test once |
-| `devtools.duration_ms` | root span | On the final attempt: the framework-reported duration when the manifest has one; else the test's `endTime` minus `startTime`; else its attempt record's `endTime` minus `startTime`; else first action or group start to last action or group end under `--trace-zips` (absent without any of these). On an earlier attempt: its attempt record's `endTime` minus `startTime` |
-| `devtools.time_source` | root span | Where the root's duration came from: `manifest` (the test's or its attempt record's times), `trace` (the zip's actions, with `--trace-zips`, also when the manifest gives a start but no end), or `manifest-file` (the manifest file's mtime, when neither exists). A `manifest` root with no `devtools.duration_ms` had a start and no end |
-| `error.message` | root span | For a failed final attempt: the test's error when the manifest has one, else the final attempt record's error, else the first failing action's error (with `--trace-zips`). An earlier attempt carries the error its own record kept, if any. Mocha under `@wdio/selenium-devtools` hands a plugin no error for an attempt it is about to retry, so that attempt is pushed as failed with no message. A passing test never takes an error from a caught or retried command. A longer message is truncated to 4096 characters followed by `…`; the same applies to a failing action span's status and exception message |
-| `devtools.failed_action` | root span | For a failed test: key of the first failing action in the final attempt's zip. Needs `--trace-zips`; absent on a passing test |
-| `devtools.run.id` | root span | Run identity |
-| `devtools.artifact.url` | root span | URL of the final attempt's trace zip, when `--artifact-base-url` is set and the zip was not dropped by a retain policy. At session or spec granularity the zip is shared with the other tests it covers |
-| `devtools.action.key` | action span | Method plus its normalized selector; stable across runs, so passing and failing runs line up |
-| `devtools.action.index` | action span | Ordinal of the action within the test |
-| `devtools.action.method` | action span | The command the action ran |
-| `devtools.action.selector` | action span | The selector the action ran on, normalized, when it has one |
+Every key, its carrier and when it is present is in [Stable attributes](#stable-attributes). The meanings the table cannot show:
+
+- `test.suite.name` is the manifest's `specFile`, as the adapter recorded it. `session.id` is the manifest's `sessionId`. The `devtools.browser.*` keys come from `browserName`, `browserVersion` and `platformName`.
+- A root's `test.case.result.status` is its attempt's state.
+- `devtools.test.final_attempt` is `true` on the final attempt's root and `false` on each earlier one. Filter on it to count a test once.
+- `devtools.failed_action` is the key of the first failing action in the final attempt's zip. It needs `--trace-zips`, and a passing test has none.
+- `devtools.action.key` is the method plus its normalized selector, stable across runs so passing and failing runs line up. `devtools.action.index` is the ordinal within the test, and `devtools.action.method` is the command the action ran.
+- `devtools.run.id` is the run identity.
 
 Each attempt is one root span named after the test. A retried test therefore has one root per attempt, and each root's status is its own attempt's state. The trace id and span id of every root come from the manifest, as described under Stamped ids and TRACEPARENT.
 
-Only the final attempt gets `devtools.artifact.url`. The URL is built from the zip's path relative to the manifest's directory, so a results folder can be unpacked anywhere and pushed, provided the zips are published under `--artifact-base-url` at the same relative paths.
+A failed root's status description carries the attempt's error message: for a failed final attempt, the test's error when the manifest has one, else the final attempt record's error, else the first failing action's error (with `--trace-zips`). An earlier attempt carries the error its own record kept, if any. Mocha under `@wdio/selenium-devtools` hands a plugin no error for an attempt it is about to retry, so that attempt is pushed as failed with no message. A passing test never takes an error from a caught or retried command. A longer message is truncated to 4096 characters followed by `…`; the same applies to a failing action span's status and exception message.
+
+Only the final attempt gets `devtools.artifact.url`. The URL is built from the zip's path relative to the manifest's directory, so a results folder can be unpacked anywhere and pushed, provided the zips are published under `--artifact-base-url` at the same relative paths. A per-object pre-signed URL cannot be the base, since its signature covers one object's path.
 
 With `--trace-zips`, a failed action's span carries status `ERROR` and an exception event. A failure is decided by the same rule the rest of devtools uses: a poll that a passing wait retried past is not an error, and a wait that resolves `false` is one. A wait's polls are child spans of the wait's span.
 
@@ -137,17 +209,17 @@ With `--trace-zips`, the root span also carries these span events, each kind cap
 | Event | Attributes |
 |---|---|
 | `console` (`warn` and `error` lines, with `--console-messages`) | `devtools.console.type`, `devtools.console.message` |
-| `http.request.failed` (status 0 or 400+, or a request the browser gave up on whatever status it was answered with) | `url.path` (the pathname only, no origin, query or fragment), `http.request.method`, `devtools.network.status`, and `error.message` with the browser's reason (such as `net::ERR_ABORTED`) when it gave up on the request |
+| `http.request.failed` (status 0 or 400+, or a request the browser gave up on whatever status it was answered with) | `url.path` (the pathname only, no origin, query or fragment), `http.request.method`, `http.response.status_code` (omitted when the status is 0, no response), `error.type` (the browser's reason, such as `net::ERR_ABORTED`, when it gave one) |
 
-What is exported is not redacted. By default and without any flag, a root span carries the test's error message, from the manifest's `error` or the final attempt record's, and also as its status description when the test failed. A failed action's message is added only with `--trace-zips`, as is each action span: its name is the action's title (its command name when it has none), and it carries `devtools.action.selector` and `devtools.action.key`, which hold the selector the command ran on. A title or selector can hold what the command was called with, such as a navigated URL. Failed requests' URL paths and the `devtools.failed_action` key are also `--trace-zips` output, and console text needs `--console-messages` on top of it.
+What is exported is not redacted. By default and without any flag, a failed root's status description carries the test's error message, from the manifest's `error` or the final attempt record's. A failed action's message is added only with `--trace-zips`, as is each action span: its name is the action's title (its command name when it has none), and it carries `devtools.action.selector` and `devtools.action.key`, which hold the selector the command ran on. A title or selector can hold what the command was called with, such as a navigated URL. Failed requests' URL paths and the `devtools.failed_action` key are also `--trace-zips` output, and console text needs `--console-messages` on top of it. A query on `--artifact-base-url` is exported in every `devtools.artifact.url`.
 
-Cucumber steps are not tests: the writer leaves a step out of `tests[]` when its scenario is listed there, so a step gets no span of its own, and a scenario zip that also lists its step uids counts as that one scenario's zip. The reader does not filter steps; a manifest of any other version, including one from an earlier adapter, is rejected rather than read.
+Cucumber steps are not tests: the writer leaves a step out of `tests[]` when its scenario is listed there, so a step gets no span of its own, and a scenario zip that also lists its step uids counts as that one scenario's zip. The reader does not filter steps; manifests with a version from `MIN_ARTIFACTS_MANIFEST_VERSION` to `ARTIFACTS_MANIFEST_VERSION` are read, a newer one is skipped with a warning, and an older or invalid one is reported as a problem.
 
 A test the run started but never finished has no recorded outcome. It is pushed without `test.case.result.status`, and the CLI warns `N test(s) in <file> have no recorded outcome and are pushed without a status`.
 
 ## Timestamps
 
-A root span starts and ends at its attempt's `startTime` and `endTime` in the manifest. A test whose manifest entry carries no `attempts` uses the test's own timing instead: its `startTime`, `endTime` and `durationMs`. Under `--trace-zips`, a root is widened to cover the zip's actions, so every action falls inside its root. A root with no timing at all is zero-width at the manifest file's mtime. The SDK never stamps push time.
+A root span starts and ends at its attempt's `startTime` and `endTime` in the manifest. A test whose manifest entry carries no `attempts` uses the test's own timing instead: its `startTime`, `endTime` and `durationMs`. Under `--trace-zips`, a root is widened to cover the zip's actions, so every action falls inside its root. A root with no timing at all is zero-width at the manifest file's mtime. The SDK never stamps push time. A failed action's exception event is stamped at the action's end.
 
 Because spans keep the test's own times, a push made after the run sends spans that are already minutes or hours old, and the backend has to accept them. Tempo 3 drops spans older than `live_store.wal.ingestion_time_range_slack` (2 minutes by default) from TraceQL metrics, so a dashboard counts nothing for a run pushed later than that, while the trace still opens by id. `examples/o11y` raises that setting to 24 hours. A search needs a time range that covers the test's own time, not the push time. Other backends were not tested. When the oldest span pushed ended more than an hour ago, the CLI prints a warning with its age.
 
@@ -163,7 +235,7 @@ A manifest recorded under `retain-on-failure` or `retain-on-first-failure` is pu
 
 ## Running in CI
 
-Add a step after the test step. The package must be installed in the project so `npx` finds the bin. Each adapter writes its manifests to a `test-results/` subfolder of the directory it resolves (the spec's or the config's folder), or of your `outputDir` when you set one, so adjust the glob to match. The CLI does not expand globs itself; the shell does, so leave the pattern unquoted. If nothing matches, the shell passes the pattern through and the CLI reports that it cannot read that file.
+Add a step after the test step. `npx --package=@wdio/opentelemetry` fetches the package when the project does not install it. Each adapter writes its manifests to a `test-results/` subfolder of the directory it resolves (the spec's or the config's folder), or of your `outputDir` when you set one, so adjust the glob to match. The CLI does not expand globs itself; the shell does, so leave the pattern unquoted. If nothing matches, the shell passes the pattern through and the CLI reports that it cannot read that file.
 
 ```yaml
 - name: Push test results to OpenTelemetry
@@ -173,7 +245,7 @@ Add a step after the test step. The package must be installed in the project so 
     # Optional: only when the collector needs a token
     OTEL_EXPORTER_OTLP_HEADERS: ${{ secrets.OTEL_EXPORTER_OTLP_HEADERS }}
     OTEL_SERVICE_NAME: shop-web-e2e
-  run: npx wdio-otel push test-results/devtools-artifacts-*.json --run-id ${{ github.run_id }} --artifact-base-url https://bucket.example/run-${{ github.run_id }}
+  run: npx --package=@wdio/opentelemetry wdio-otel push test-results/devtools-artifacts-*.json --run-id ${{ github.run_id }} --artifact-base-url https://bucket.example/run-${{ github.run_id }}
 ```
 
 ## Not included yet
