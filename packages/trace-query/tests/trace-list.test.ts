@@ -186,6 +186,28 @@ describe('listTraces over artifacts manifests', () => {
     expect(opened.source).toBe(path.join(run, first!.zip!))
   })
 
+  it('masks what the patterns name in a title, and leaves the identifiers a caller passes back', async () => {
+    const redactPatterns = { text: ['title of', 'u-fail'] }
+    const [first] = (await listTraces(run, { ...OPTIONS, redactPatterns }))
+      .items
+    expect(first).toMatchObject({
+      uid: 'u-fail',
+      title: `${REDACTED_SECRET} ${REDACTED_SECRET}`
+    })
+    const raw = await listTraces(run, {
+      ...OPTIONS,
+      redact: false,
+      redactPatterns
+    })
+    expect(raw.items[0]!.title).toBe('title of u-fail')
+  })
+
+  it('refuses a pattern openTrace would refuse, before reading the manifests', async () => {
+    await expect(
+      listTraces(run, { ...OPTIONS, redactPatterns: { text: ['abc'] } })
+    ).rejects.toThrow('redactPatterns.text[0] is shorter than 4 characters')
+  })
+
   it('keeps a long uid whole and cuts only the title', async () => {
     const dir = path.join(root, 'long')
     const uid = `u-${'x'.repeat(150)}`
