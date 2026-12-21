@@ -51,7 +51,7 @@
   "typeScriptVersion": "^5.0.0",
   "scripts": {
     "dev": "vite build --watch",
-    "build": "tsc && vite build && tsup",
+    "build": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsc && vite build && tsup",
     "lint": "eslint . --fix",
     "prepublishOnly": "pnpm build"
   },
@@ -84,6 +84,7 @@
     "@wdio/devtools-shared": "workspace:^",
     "@wdio/globals": "10.2.0",
     "@wdio/logger": "10.2.0",
+    "@wdio/opentelemetry": "workspace:^",
     "@wdio/protocols": "10.2.0",
     "@wdio/reporter": "10.2.0",
     "@wdio/types": "10.2.0",
@@ -96,6 +97,7 @@
   "peerDependencies": {
     "@wdio/allure-reporter": "^9.0.0 || ^10.0.0",
     "@wdio/logger": "^9.18.0 || ^10.0.0",
+    "@wdio/opentelemetry": ">=1.0.0 <2",
     "@wdio/protocols": "^9.30.1 || ^10.0.0",
     "@wdio/reporter": "^9.19.1 || ^10.0.0",
     "@wdio/types": "^9.19.1 || ^10.0.0",
@@ -103,6 +105,9 @@
   },
   "peerDependenciesMeta": {
     "@wdio/allure-reporter": {
+      "optional": true
+    },
+    "@wdio/opentelemetry": {
       "optional": true
     }
   }
