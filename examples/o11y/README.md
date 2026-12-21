@@ -2,8 +2,8 @@
 
 This example pushes WebdriverIO devtools traces to an OTLP backend with the service's `otel` option, which uses the package `@wdio/opentelemetry`. The CLI does the same push by hand, for other frameworks and custom pipelines:
 
-```
-wdio-otel push <manifest...> [--artifact-base-url <url>] [--run-id <id>] [--trace-zips] [--console-messages] [--ignore-parent-sampling] [--dry-run]
+```sh
+npx --package=@wdio/opentelemetry wdio-otel push <manifest...> [--artifact-base-url <url>] [--run-id <id>] [--trace-zips] [--console-messages] [--ignore-parent-sampling] [--dry-run]
 ```
 
 For every attempt of every test it emits:

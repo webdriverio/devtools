@@ -51,7 +51,7 @@
   "typeScriptVersion": "^5.0.0",
   "scripts": {
     "dev": "vite build --watch",
-    "build": "tsc && vite build && tsup",
+    "build": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsc && vite build && tsup",
     "lint": "eslint . --fix",
     "prepublishOnly": "pnpm build"
   },
