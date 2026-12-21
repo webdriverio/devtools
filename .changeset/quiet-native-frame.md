@@ -3,4 +3,4 @@
 '@wdio/selenium-devtools': patch
 ---
 
-Skip a redundant mobile page-source read when a Nightwatch or Selenium test starts with a read on the same native screen. A fresh screenshot must match the previous test's final frame before its elements and accessibility text can be reused.
+Reuse the parsed native element list and accessibility text when consecutive Nightwatch or Selenium captures read identical page source, including the first read after a test boundary. Each capture still reads the source and takes its own screenshot in order.

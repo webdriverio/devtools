@@ -1,167 +1,50 @@
-import { describe, expect, it, vi } from 'vitest'
-import type { ActionSnapshot } from '@wdio/devtools-shared'
-import { captureActionSnapshot } from '../src/action-snapshot.js'
-import { TestCapture } from '../src/test-capture.js'
+import { describe, expect, it } from 'vitest'
+import { TraceType } from '@wdio/devtools-shared'
+import { createNativeSnapshotReader } from '../src/native-snapshot-reader.js'
+import { SessionCapturerBase } from '../src/session-capturer.js'
 
-const frame = {
-  command: 'click',
-  timestamp: 1,
-  screenshot: 'AA',
-  elements: [{ selector: 'Settings' }]
-}
+const source =
+  '<hierarchy><android.widget.Button text="Back" content-desc="Go back" clickable="true" enabled="true" displayed="true" bounds="[100,200][300,400]"/></hierarchy>'
 
-function fixture() {
-  let session: string | undefined = 'first'
-  const test = new TestCapture(() => session)
-  const pending: Promise<void>[] = []
-  const snapshots: ActionSnapshot[] = []
-  const end = (capture = async (): Promise<ActionSnapshot> => frame) =>
-    test.captureEndFrame(
-      [{ command: 'click', timestamp: test.startWallTime + 1, args: [] }],
-      pending,
-      snapshots,
-      capture,
-      (error) => {
-        throw error
-      }
-    )
-  const read = vi.fn(async () => null)
-  const queue = (command = 'getText', changesPage = false) =>
-    test.queue(command, 2, changesPage, snapshots, pending, read)
-  return {
-    test,
-    end,
-    read,
-    queue,
-    setSession: (id?: string) => {
-      session = id
+describe('native source reuse', () => {
+  it('keeps only the latest source and checks non-visual changes', () => {
+    const read = createNativeSnapshotReader()
+    const first = read(source, 'android')
+    expect(first?.elements.length).toBeGreaterThan(0)
+    expect(read(source, 'android')).toBe(first)
+    const updated = read(source.replace('Go back', 'Previous'), 'android')
+    expect(updated?.snapshotText).toContain('Previous')
+    expect(updated?.elements).not.toEqual(first?.elements)
+    expect(read(source, 'android')).not.toBe(first)
+  })
+
+  it('does not reuse a tree across platforms or keep an incomplete tree', () => {
+    const read = createNativeSnapshotReader()
+    const first = read(source, 'android')
+    expect(read(source, 'ios')).not.toBe(first)
+    const empty = read('<hierarchy/>', 'android')
+    expect(empty?.elements).toEqual([])
+    expect(read('<hierarchy/>', 'android')).not.toBe(empty)
+  })
+
+  it('clears the reader for a webview and starts fresh on a new session', () => {
+    class Capturer extends SessionCapturerBase {}
+    const cap = new Capturer()
+    cap.metadata = {
+      type: TraceType.Testrunner,
+      capabilities: { platformName: 'Android', 'appium:app': '/app.apk' },
+      sessionId: 'first'
     }
-  }
-}
-
-describe('a native end frame in the next test', () => {
-  it.each(['click', 'waitUntil'])(
-    'never reuses a frame after %s',
-    async (command) => {
-      const { test, end, read, queue } = fixture()
-      await end()
-      test.reset()
-      await queue(command, command === 'click')
-      await queue()
-      expect(read).toHaveBeenCalledWith(undefined)
-      expect(read).not.toHaveBeenCalledWith(expect.anything())
-    }
-  )
-
-  it('drops the frame on a wait between tests', async () => {
-    const { test, end, read, queue } = fixture()
-    test.awaitingInitialFrame = false
-    await end()
-    await queue('waitUntil')
-    test.reset()
-    await queue()
-    expect(read).toHaveBeenCalledExactlyOnceWith(undefined)
-  })
-
-  it.each(['second', undefined])(
-    'takes a full capture on a session or context switch to %s',
-    async (id) => {
-      const { test, end, read, queue, setSession } = fixture()
-      await end()
-      setSession(id)
-      test.reset()
-      await queue()
-      expect(read).toHaveBeenCalledExactlyOnceWith(undefined)
-    }
-  )
-
-  it('rejects a screenshot with no native elements', async () => {
-    const { test, end, read, queue } = fixture()
-    await end(async () => ({ ...frame, elements: [] }))
-    test.reset()
-    await queue()
-    expect(read).toHaveBeenCalledExactlyOnceWith(undefined)
-  })
-
-  it('ignores an end frame that settles after the next test has started', async () => {
-    const { test, end, read, queue } = fixture()
-    const stale = Promise.withResolvers<ActionSnapshot>()
-    const recording = end(() => stale.promise)
-    await Promise.resolve()
-    test.reset()
-    stale.resolve(frame)
-    await recording
-    await queue()
-    expect(read).toHaveBeenCalledExactlyOnceWith(undefined)
-  })
-
-  it('disables a failed check only for its session', async () => {
-    const { test, end, queue, read, setSession } = fixture()
-    await end()
-    test.reset()
-    await test.queue('getText', 2, false, [], [], async (check) => {
-      expect(check?.snapshot).toBe(frame)
-      check?.disable()
-      return frame
-    })
-    await end()
-    test.reset()
-    await queue()
-    expect(read).toHaveBeenCalledExactlyOnceWith(undefined)
-    setSession('new')
-    await end()
-    test.reset()
-    await queue()
-    expect(read).toHaveBeenLastCalledWith(
-      expect.objectContaining({ snapshot: frame })
-    )
-  })
-
-  it('does not carry a frame through an empty test', async () => {
-    const { test, end, read, queue } = fixture()
-    await end()
-    test.reset()
-    test.reset()
-    await queue()
-    expect(read).toHaveBeenCalledExactlyOnceWith(undefined)
-  })
-})
-
-describe('checking a native end frame', () => {
-  it.each(['changed', undefined])(
-    'takes a full capture when the check returns %s',
-    async (image) => {
-      const disable = vi.fn()
-      const getPageSource = vi.fn(async () => '<hierarchy />')
-      const takeScreenshot = vi
-        .fn(async (): Promise<string | undefined> => 'fresh')
-        .mockResolvedValueOnce(image)
-      const snap = await captureActionSnapshot({
-        previousEnd: { snapshot: frame, disable },
-        takeScreenshot,
-        getPageSource,
-        command: 'getText',
-        timestamp: 3,
-        trigger: 'action',
-        platform: 'android'
-      })
-      expect(disable).toHaveBeenCalledTimes(image ? 0 : 1)
-      expect(getPageSource).toHaveBeenCalledOnce()
-      expect(snap?.screenshot).toBe('fresh')
-      expect(snap?.elements).not.toEqual(frame.elements)
-    }
-  )
-
-  it('does not reuse a frame for a wait poll', async () => {
-    const getPageSource = vi.fn(async () => '<hierarchy />')
-    await captureActionSnapshot({
-      previousEnd: { snapshot: frame, disable: vi.fn() },
-      takeScreenshot: async () => frame.screenshot,
-      getPageSource,
-      command: 'getText',
-      trigger: 'wait-poll',
-      platform: 'android'
-    })
-    expect(getPageSource).toHaveBeenCalledOnce()
+    const first = cap.nativeApp?.parsePageSource
+    expect(first).toBeTypeOf('function')
+    cap.resetTestCapture()
+    expect(cap.nativeApp?.parsePageSource).toBe(first)
+    cap.currentContext = 'WEBVIEW_1'
+    expect(cap.nativeApp?.parsePageSource).toBeUndefined()
+    cap.currentContext = 'NATIVE_APP'
+    const native = cap.nativeApp?.parsePageSource
+    expect(native).not.toBe(first)
+    cap.metadata.sessionId = 'second'
+    expect(cap.nativeApp?.parsePageSource).not.toBe(native)
   })
 })

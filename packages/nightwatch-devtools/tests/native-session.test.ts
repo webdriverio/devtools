@@ -197,7 +197,7 @@ describe('nightwatch per-action snapshot on a native session', () => {
     }
   })
 
-  it('verifies an unchanged native frame before reusing it for a new test’s first read', async () => {
+  it('issues source before the screenshot when reusing a native tree across tests', async () => {
     serving(IOS_SOURCE)
     const cap = new SessionCapturer({}, browser())
     try {
@@ -223,16 +223,28 @@ describe('nightwatch per-action snapshot on a native session', () => {
       expect(count('source')).toBe(2)
       cap.resetTestCapture()
       const timestamp = cap.testCapture.startWallTime
+      const order: string[] = []
+      vi.mocked(webdriverGet).mockImplementation(((
+        _browser: NightwatchBrowser,
+        route: string
+      ) => {
+        order.push(route)
+        return Promise.resolve(route === 'source' ? IOS_SOURCE : 'BB')
+      }) as typeof webdriverGet)
       await record('getText', timestamp)
       await Promise.all(cap.snapshotCaptures)
 
-      expect(cap.actionSnapshots.at(-1)).toEqual({
-        ...cap.actionSnapshots[0],
+      expect(order).toEqual(['source', 'screenshot'])
+      const current = cap.actionSnapshots.at(-1)!
+      expect(current).toMatchObject({
         command: 'getText',
-        timestamp
+        timestamp,
+        screenshot: 'BB'
       })
+      expect(current.elements).toBe(cap.actionSnapshots[0]!.elements)
+      expect(current.snapshotText).toBe(cap.actionSnapshots[0]!.snapshotText)
       expect(count('screenshot')).toBe(3)
-      expect(count('source')).toBe(2)
+      expect(count('source')).toBe(3)
     } finally {
       cap.cleanup()
     }

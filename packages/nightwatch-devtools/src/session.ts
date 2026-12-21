@@ -161,9 +161,7 @@ export class SessionCapturer extends SessionCapturerBase {
       })
     }
 
-    if (error) {
-      this.testCapture.forgetEndFrame()
-    } else {
+    if (!error) {
       this.#queueActionSnapshot(
         command,
         args,
@@ -199,15 +197,14 @@ export class SessionCapturer extends SessionCapturerBase {
       pageChanging,
       this.actionSnapshots,
       this.snapshotCaptures,
-      (previousEnd) =>
+      () =>
         captureActionSnapshot(
           browser,
           command,
           timestamp,
           this.runner,
           this.nativeApp,
-          parentId === undefined ? 'action' : 'wait-poll',
-          previousEnd
+          parentId === undefined ? 'action' : 'wait-poll'
         )
     )
     if (settled && pageChanging) {
@@ -408,9 +405,7 @@ export class SessionCapturer extends SessionCapturerBase {
     entry.result = result
     entry.error = serializeError(error)
     entry.timestamp = timestamp
-    if (error) {
-      this.testCapture.forgetEndFrame()
-    } else {
+    if (!error) {
       this.#queueActionSnapshot(
         entry.command,
         entry.args,

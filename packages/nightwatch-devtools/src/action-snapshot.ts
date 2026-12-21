@@ -9,7 +9,6 @@
 
 import {
   captureActionSnapshot as coreCapture,
-  type NativeFrameCheck,
   type NativeApp
 } from '@wdio/devtools-core'
 import { captureCallsFor } from './capture-calls.js'
@@ -23,8 +22,7 @@ export function captureActionSnapshot(
   timestamp?: number,
   runner?: TestRunnerId,
   native?: NativeApp,
-  trigger?: CaptureTrigger,
-  previousEnd?: NativeFrameCheck
+  trigger?: CaptureTrigger
 ): Promise<ActionSnapshot | null> {
   // A native app serves no page script, url or title; its page source is what
   // core builds the element list and accessibility tree from.
@@ -38,8 +36,7 @@ export function captureActionSnapshot(
     ...(native
       ? {
           getPageSource: () => webdriverGet<string>(browser, 'source'),
-          previousEnd,
-          platform: native.platform
+          ...native
         }
       : {
           runScript: (src: string) =>

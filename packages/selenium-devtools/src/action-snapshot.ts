@@ -9,7 +9,6 @@
 import {
   captureActionSnapshot as coreCapture,
   type CaptureCallGuard,
-  type NativeFrameCheck,
   type NativeApp
 } from '@wdio/devtools-core'
 import type { ActionSnapshot, CaptureTrigger } from '@wdio/devtools-shared'
@@ -23,8 +22,7 @@ export function captureActionSnapshot(
   timestamp?: number,
   native?: NativeApp,
   trigger?: CaptureTrigger,
-  calls?: CaptureCallGuard,
-  previousEnd?: NativeFrameCheck
+  calls?: CaptureCallGuard
 ): Promise<ActionSnapshot | null> {
   const orig = getDriverOriginals()
   // A native app serves no page script, url or title; its page source is what
@@ -45,8 +43,7 @@ export function captureActionSnapshot(
             orig.getPageSource
               ? orig.getPageSource(driver).catch(() => undefined)
               : Promise.resolve(undefined),
-          previousEnd,
-          platform: native.platform
+          ...native
         }
       : {
           runScript: (src: string) =>
