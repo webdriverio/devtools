@@ -25,13 +25,14 @@ export interface FolderTrace {
   test?: TraceSelection
 }
 
-interface ManifestTest {
+export interface ManifestTest {
   dir: string
   manifest: ParsedManifest
   test: ParsedManifestTest
 }
 
-function listed(lines: string[]): string {
+/** Lines for an error message, the first MAX_LISTED of them and a count of the rest. */
+export function listed(lines: string[]): string {
   const shown = lines.slice(0, MAX_LISTED).map((line) => `  - ${line}`)
   const more =
     lines.length > MAX_LISTED
@@ -69,8 +70,32 @@ export async function readManifests(dir: string): Promise<ParsedManifest[]> {
       .filter(
         (entry) => entry.isFile() && isArtifactsManifestFilename(entry.name)
       )
-      .map((entry) => readManifest(path.join(dir, entry.name)))
+      .map((entry) => entry.name)
+      .sort()
+      .map((name) => readManifest(path.join(dir, name)))
   )
+}
+
+/** Every test the folder's artifacts manifests record, in manifest order; undefined when it holds no manifest. */
+export async function manifestTestsIn(
+  dir: string
+): Promise<ManifestTest[] | undefined> {
+  const manifests = await readManifests(dir)
+  if (manifests.length === 0) {
+    return undefined
+  }
+  return manifests.flatMap((manifest) =>
+    manifest.tests.map((test) => ({ dir, manifest, test }))
+  )
+}
+
+/** The items with the failed ones first, each group in its own order. */
+export function failedFirst<T>(
+  items: readonly T[],
+  stateOf: (item: T) => string | undefined
+): T[] {
+  const failed = (item: T) => Number(stateOf(item) === 'failed')
+  return [...items].sort((a, b) => failed(b) - failed(a))
 }
 
 function matchesTarget(entry: ManifestTest, target: TraceTarget): boolean {
@@ -92,12 +117,9 @@ function pickTest(
     if (tests.length === 1) {
       return tests[0]!
     }
-    const failedFirst = [...tests].sort(
-      (a, b) =>
-        Number(b.test.state === 'failed') - Number(a.test.state === 'failed')
-    )
+    const failed = failedFirst(tests, ({ test }) => test.state)
     throw new Error(
-      `${dir} records ${tests.length} tests; name one by its uid:\n${listed(failedFirst.map(describeTest))}`
+      `${dir} records ${tests.length} tests; name one by its uid:\n${listed(failed.map(describeTest))}`
     )
   }
   const matches = tests.filter((entry) => matchesTarget(entry, target))
@@ -169,7 +191,7 @@ async function zipOf(
   }
 }
 
-/** The zips under a folder, sorted; a symlinked zip is left out, and named in `symlinks` when the caller passes a list. */
+/** The zips under a folder, searched to MAX_FOLDER_DEPTH and sorted by path; a symlinked zip is left out, and named in `symlinks` when the caller passes a list. */
 export async function zipsUnder(
   root: string,
   symlinks?: string[]
@@ -224,13 +246,10 @@ export async function traceInFolder(
   target: TraceTarget | undefined,
   allowedRoots: readonly string[]
 ): Promise<FolderTrace> {
-  const manifests = await readManifests(dir)
-  if (manifests.length === 0) {
+  const tests = await manifestTestsIn(dir)
+  if (!tests) {
     return zipWithoutManifest(dir, target)
   }
-  const tests = manifests.flatMap((manifest) =>
-    manifest.tests.map((test) => ({ dir, manifest, test }))
-  )
   const entry = pickTest(dir, tests, target)
   return zipOf(entry, attemptOf(entry.test, target), allowedRoots)
 }

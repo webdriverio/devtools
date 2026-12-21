@@ -1,5 +1,19 @@
 # @wdio/devtools-service
 
+## 11.4.1
+
+### Patch Changes
+
+- d23d56c: Trace mode with `traceGranularity: 'test'` or `'spec'` now frees what each written trace captured instead of keeping it until the session ends. A long run used to grow memory with every action, by about 115 KB per action on a simple page, until the process ran out of memory; it now holds about two traces' worth. `traceGranularity: 'session'` still holds the whole session until it ends.
+- b2021ef: Keep the live dashboard updating through a long run on a mobile device. The test tree the service sends on every test event carried WebdriverIO's log of each test's commands, a full-screen screenshot after every native action among them, so it grew with the run until the dashboard server refused it and the dashboard stopped at the first test. The tree now leaves that log out.
+- f728679: A test run's connection to the DevTools backend is retried when an attempt fails before it ever opened: up to four more attempts, 250 ms apart. Before, one refused attempt lost the whole run's capture in live mode, and the Selenium adapter then waited its full 12 seconds for a dashboard signal that could never arrive. Messages the run publishes while a retry is pending are held and sent once it connects.
+
+  The error logged when connecting fails now names the cause, for example `connect ECONNREFUSED ::1:3000; connect ECONNREFUSED 127.0.0.1:3000`, where it used to end in an empty message.
+
+- Updated dependencies [28a038b]
+- Updated dependencies [7bc8df8]
+  - @wdio/devtools-backend@2.4.1
+
 ## 11.4.0
 
 ### Minor Changes

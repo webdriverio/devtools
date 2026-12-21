@@ -39,6 +39,9 @@ export const MAX_FOLDER_ENTRIES = 10_000
 export const MAX_FOLDER_DEPTH = 4
 export const MAX_LISTED = 20
 
+/** Zips a listing of a folder without a manifest opens, on every page: 200 small zips take about half a second. */
+export const MAX_LISTED_ZIPS = 500
+
 /** Characters of an action title in a list; a Python row's title can carry a whole element reference. */
 export const MAX_TITLE_CHARS = 100
 
@@ -80,8 +83,10 @@ export const PAGE_SCOPE = {
   ACTIONS: 'actions',
   CONSOLE: 'console',
   ERRORS: 'errors',
+  LIST: 'list',
   NETWORK: 'network',
   SNAPSHOT: 'snapshot',
+  TIMELINE: 'timeline',
   TRANSCRIPT: 'transcript'
 } as const
 

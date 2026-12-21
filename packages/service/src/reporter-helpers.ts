@@ -90,6 +90,40 @@ export function descendants(suite: SuiteStats | undefined): SuiteStats[] {
   ])
 }
 
+/** A suite as the dashboard receives it, a copy made to be serialized: its rows' class getters and methods are not carried. */
+export interface DashboardSuite extends Omit<
+  SuiteStats,
+  | 'hooksAndTests'
+  | 'tests'
+  | 'hooks'
+  | 'suites'
+  | 'duration'
+  | 'complete'
+  | 'retry'
+  | 'clearAttempt'
+> {
+  tests: Omit<TestStats, 'output'>[]
+  hooks: Omit<HookStats, 'output'>[]
+  suites: DashboardSuite[]
+}
+
+// WebdriverIO logs every command and result of a test or hook in `output`, a native screenshot among them.
+function withoutOutput<T extends object>(row: T): Omit<T, 'output'> {
+  const { output, ...rest } = row as T & { output?: unknown }
+  return rest
+}
+
+/** Without WebdriverIO's command log or its `hooksAndTests` copy of the rows: resent whole on every event, they grew a native run's frames past the backend's message limit. */
+export function forDashboard(suite: SuiteStats): DashboardSuite {
+  const { hooksAndTests, tests, hooks, suites, ...rest } = suite
+  return {
+    ...rest,
+    tests: tests.map(withoutOutput),
+    hooks: hooks.map(withoutOutput),
+    suites: suites.map(forDashboard)
+  }
+}
+
 const OUTLINE_KEYWORDS = ['Scenario Outline:', 'Scenario Template:']
 const SCENARIO_KEYWORDS = ['Scenario:', 'Example:']
 const EXAMPLES_KEYWORDS = ['Examples:', 'Scenarios:']
