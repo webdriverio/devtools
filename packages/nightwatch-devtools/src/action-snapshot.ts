@@ -36,7 +36,7 @@ export function captureActionSnapshot(
     ...(native
       ? {
           getPageSource: () => webdriverGet<string>(browser, 'source'),
-          platform: native.platform
+          ...native
         }
       : {
           runScript: (src: string) =>

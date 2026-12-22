@@ -25,6 +25,7 @@ import {
 } from '@wdio/devtools-core'
 import {
   CAPTURE_TIMING_ENV,
+  TraceType,
   type ActionSnapshot,
   type CaptureTimingRecord
 } from '@wdio/devtools-shared'
@@ -475,6 +476,58 @@ describe('the per-action snapshot on a native session', () => {
       restore()
     }
   })
+
+  it.each(['General', 'Updated'])(
+    'uses the current native name %s when the first read has an identical screenshot',
+    async (name) => {
+      const { calls, restore } = probes(IOS_SOURCE)
+      try {
+        const {
+          ctx,
+          capturer: cap,
+          actionSnapshots,
+          snapshotCaptures
+        } = makeCtx(fakeDriver())
+        cap.metadata = {
+          type: TraceType.Testrunner,
+          sessionId: 'sess-1',
+          capabilities: {
+            platformName: 'iOS',
+            'appium:automationName': 'XCUITest',
+            'appium:app': '/Settings.app'
+          }
+        }
+        await handleOnCommand(ctx, cmd({ timestamp: 1 }))
+        await handleOnCommand(ctx, cmd({ command: 'getText', timestamp: 2 }))
+        await captureFinalFrame(ctx as unknown as SessionLifecycleCtx) // The hook only reads the fields provided by makeCtx.
+        expect(calls.getPageSource).toHaveBeenCalledTimes(2)
+        cap.resetTestCapture()
+        const timestamp = cap.testCapture.startWallTime
+        calls.getPageSource.mockResolvedValueOnce(
+          IOS_SOURCE.replaceAll('General', name)
+        )
+        await handleOnCommand(ctx, cmd({ command: 'getText', timestamp }))
+        await Promise.all(snapshotCaptures)
+
+        const current = actionSnapshots.at(-1)!
+        expect(current).toMatchObject({
+          command: 'getText',
+          timestamp,
+          screenshot: 'AA'
+        })
+        expect(current.snapshotText).toContain(name)
+        if (name === 'General') {
+          expect(current.elements).toBe(actionSnapshots[0]!.elements)
+        } else {
+          expect(current.elements).not.toEqual(actionSnapshots[0]!.elements)
+        }
+        expect(calls.takeScreenshot).toHaveBeenCalledTimes(3)
+        expect(calls.getPageSource).toHaveBeenCalledTimes(3)
+      } finally {
+        restore()
+      }
+    }
+  )
 
   it('reports the capture as native, with the page-source probe timed', async () => {
     const { restore } = probes()

@@ -28,7 +28,7 @@ import {
 
 export type ScriptRunner = (scriptSrc: string) => Promise<unknown>
 
-export interface CaptureActionSnapshotInput {
+export interface CaptureActionSnapshotInput extends NativeApp {
   command: string
   /** The logged command's timestamp. Export claims snapshots by exact equality
    * (`claimAfter`/`elementsAt`) and slices them by command time, so a snapshot
@@ -41,8 +41,6 @@ export interface CaptureActionSnapshotInput {
   getTitle?: () => Promise<string | null | undefined>
   /** Page-source XML fetcher for native mobile — used instead of runScript. */
   getPageSource?: () => Promise<string | null | undefined>
-  /** Platform identifier for mobile snapshot formatting ('android' | 'ios'). */
-  platform?: NativePlatform
   /** Runner this capture belongs to — decides which text-locator dialect the
    *  injected scripts emit. Omitted → the portable XPath form. */
   runner?: TestRunnerId
@@ -73,6 +71,7 @@ function ceiling<T>(
 /** A session with no document, whose captures read the app's page source. */
 export interface NativeApp {
   platform?: NativePlatform
+  parsePageSource?: typeof nativeSnapshotFromPageSource
 }
 
 /** The native app a session drove, or undefined for a browser session. */
@@ -224,9 +223,10 @@ export async function captureActionSnapshot(
     }
 
     const processedFrom = timer ? performance.now() : 0
+    const parse = input.parsePageSource ?? nativeSnapshotFromPageSource
     const mobile =
       isNativeMobile && pageSource
-        ? nativeSnapshotFromPageSource(pageSource, input.platform)
+        ? parse(pageSource, input.platform)
         : undefined
     const snapshotText =
       mobile?.snapshotText ?? serializeWebSnapshot(tree, { url, title })
