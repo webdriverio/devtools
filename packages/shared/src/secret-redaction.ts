@@ -215,10 +215,13 @@ function stringRedactor(
       if (isBinaryLike(text)) {
         return variants.includes(text) ? [{ start: 0, end: text.length }] : []
       }
-      return Array.from(text.matchAll(pattern), (match) => ({
-        start: match.index,
-        end: match.index + match[0].length
-      }))
+      // replace on the one compiled pattern: matchAll clones it per call, and an exec loop compiles it twice, each slow for a pattern of thousands of forms.
+      const found: TextSpan[] = []
+      text.replace(pattern, (match: string, start: number) => {
+        found.push({ start, end: start + match.length })
+        return match
+      })
+      return found
     }
   }
 }

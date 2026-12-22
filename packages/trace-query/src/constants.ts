@@ -136,6 +136,13 @@ export const MAX_REDACT_PATTERN_CHARS = 256
 /** Characters of text whose redacted form one opened trace remembers, so paging a listing does not redact the whole trace again. */
 export const REDACTION_CACHE_CHARS = 32 * 1024 * 1024
 
+/** Shortest recorded header value treated as a credential: a session id or token is long, while a short one would mask ordinary words. */
+export const MIN_CREDENTIAL_CHARS = 8
+
+/** Different credential values one trace's headers may teach the redactor, and their characters in all: a rotating cookie adds one per response, and a few thousand of them make a pattern too large to compile, so a trace past either is refused while redaction is on rather than masked in part. */
+export const MAX_RECORDED_CREDENTIALS = 1_000
+export const MAX_RECORDED_CREDENTIAL_CHARS = 128 * 1024
+
 /** Cells along a screenshot's long side when it is checked for a blank screen; the short side gets half. */
 export const BLANK_GRID_LONG_EDGE = 48
 
