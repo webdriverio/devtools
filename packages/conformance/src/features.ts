@@ -248,6 +248,12 @@ export const FEATURES = [
     cells: allCovered('packages/trace-query/tests/fixture-queries.test.ts')
   },
   {
+    id: 'trace-summary-cli',
+    name: 'Failed-test summary for CI without an AI (`wdio-trace-summary`)',
+    tables: ['readme-trace', 'cross-framework'],
+    cells: allCovered('packages/trace-query/tests/trace-summary-cli.test.ts')
+  },
+  {
     id: 'input-masking',
     name: 'Typed passwords and credential headers masked and redacted (`maskInputs`, `maskSelectors`, `secrets`)',
     tables: ['readme-trace', 'cross-framework'],
@@ -350,6 +356,18 @@ export const FEATURES = [
     name: 'Preserve & Rerun (compare a failed run with its rerun)',
     tables: ['readme-dashboard', 'cross-framework'],
     cells: allCovered('packages/backend/tests/preserve-across-rerun.test.ts')
+  },
+  {
+    id: 'agent-live-run',
+    name: 'An AI uses the live dashboard over MCP (`mcp: true`, `npx -y -p @wdio/devtools-backend devtools-mcp`)',
+    tables: ['readme-dashboard', 'cross-framework'],
+    cells: {
+      ...allCovered('packages/backend/tests/mcp-route.test.ts'),
+      'nightwatch-devtools': partial(
+        "A BDD test's assertion rows reach the backend when its spec file ends, since the plugin's hooks fire once per module, so an agent sees a failed assertion then rather than as it fails. Cucumber scenarios send theirs as each scenario ends.",
+        'assertions at spec end (BDD)'
+      )
+    }
   },
   {
     id: 'warm-reruns',
@@ -515,6 +533,17 @@ export const FEATURES = [
         'Nightwatch has no live Allure signal to turn the manifest on by itself, so it stays opt-in.',
         'opt-in'
       ),
+      'selenium-devtools-py': unsupported(REASONS.PYTHON_NO_MANIFEST)
+    }
+  },
+  {
+    id: 'otel-push',
+    name: 'Push artifacts manifests to OpenTelemetry at end of run (`otel`)',
+    tables: ['readme-trace', 'cross-framework'],
+    cells: {
+      'devtools-service': covered(`${WDIO}otel-push.test.ts`),
+      'selenium-devtools': unsupported(REASONS.OTEL_PUSH_CLI_ONLY),
+      'nightwatch-devtools': unsupported(REASONS.OTEL_PUSH_CLI_ONLY),
       'selenium-devtools-py': unsupported(REASONS.PYTHON_NO_MANIFEST)
     }
   },

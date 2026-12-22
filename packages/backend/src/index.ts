@@ -21,10 +21,13 @@ import { replayRequests, replayResponses } from './baseline/replay-responses.js'
 import { baselineSavedMessage } from './baseline/saved-message.js'
 import { createWorkerMessageHandler } from './worker-message-handler.js'
 import { resolveByteRange } from './video-range.js'
+import { enableDashboardMcp } from './mcp/enable.js'
 import { registerTraceRoutes, type TraceServe } from './trace-routes.js'
 import { IdleExit, type IdleExitOptions } from './idle-exit.js'
+import { onlyLocalCallers } from './local-caller.js'
 import {
   BASELINE_API,
+  TESTS_API,
   BASELINE_WS_SCOPE,
   COLLECTOR_API,
   COLLECTOR_CONTENT_TYPE,
@@ -64,6 +67,8 @@ interface DevtoolsBackendOptions extends TraceServe {
   hostname?: string
   /** For a backend nothing else will stop: told when no dashboard or test process remains. */
   idleExit?: IdleExitOptions
+  /** Serve the dashboard's tools to an AI over MCP, and record where it runs for `devtools-mcp`. */
+  mcp?: boolean
 }
 
 const log = logger('@wdio/devtools-backend')
@@ -84,6 +89,9 @@ let parentWorkerSocket: WebSocket | undefined
 // Run the accumulated state belongs to. Compared against each connecting
 // worker's `runId` so a new spec's worker is told apart from a new run.
 let activeRunId: string | undefined
+
+// Removes this dashboard's record for `devtools-mcp` when it stops.
+let forgetDashboard: (() => void) | undefined
 
 // sessionId → absolute path of the encoded .webm; queried by /api/video/:sessionId.
 const videoRegistry = new Map<string, string>()
@@ -234,12 +242,12 @@ function registerTestRoutes(
   port: number
 ): void {
   s.post(
-    '/api/tests/run',
+    TESTS_API.run,
     (request: FastifyRequest<{ Body: RunnerRequestBody }>, reply) =>
       handleTestRun(request.body, host, port, reply)
   )
 
-  s.post('/api/tests/stop', async (_request, reply) => {
+  s.post(TESTS_API.stop, async (_request, reply) => {
     testRunner.stop()
     broadcastTestStopped()
     reply.send({ ok: true })
@@ -580,18 +588,32 @@ export async function start(
     return payload
   })
 
+  // Run starts a process from its body, and a baseline holds the run's data: only this machine may call them.
+  const local = [...Object.values(TESTS_API), ...Object.values(BASELINE_API)]
+  server.addHook('onRequest', onlyLocalCallers(host, local))
   registerTraceRoutes(server, opts)
   registerCollectorRoute(server, collectorSource)
   registerElementScriptsRoute(server)
   registerPageScriptsRoute(server)
   registerTestRoutes(server, host, port)
   registerBaselineRoutes(server)
+  const workerConnected = () =>
+    [workerSocket, parentWorkerSocket].some(
+      (socket) => socket?.readyState === WebSocket.OPEN
+    )
+  // The live routes act on the run for an AI, so they exist only when the run turned MCP on.
+  const announce =
+    opts.mcp &&
+    enableDashboardMcp(server, baselineStore, { host, port, workerConnected })
   registerClientWebSocket(server)
   registerWorkerWebSocket(server)
   registerVideoRoute(server)
 
   log.info(`Starting WebdriverIO Devtools application on port ${port}`)
   await server.listen({ port, host })
+  if (announce) {
+    forgetDashboard = announce()
+  }
   return { server, port }
 }
 
@@ -602,6 +624,7 @@ export async function stop() {
 
   log.info('Shutting down WebdriverIO Devtools application')
   idleExit.disarm()
+  forgetDashboard?.()
 
   // Close all WebSocket connections first
   clients.forEach((client) => {

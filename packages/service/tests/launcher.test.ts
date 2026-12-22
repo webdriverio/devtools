@@ -1,12 +1,15 @@
 import path from 'node:path'
 import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest'
 import { DevToolsAppLauncher } from '../src/launcher.js'
+import { pushRunManifests } from '../src/otel-push.js'
+import type * as OtelPush from '../src/otel-push.js'
 import {
   configPathFromArgv,
   detectInvocationSpecs
 } from '../src/invocation-args.js'
 import * as backend from '@wdio/devtools-backend'
 import { remote } from 'webdriverio'
+import logger from '@wdio/logger'
 
 vi.mock('@wdio/devtools-backend', () => ({
   start: vi.fn(),
@@ -30,6 +33,11 @@ vi.mock('@wdio/logger', () => {
   }
 })
 
+vi.mock('../src/otel-push.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof OtelPush>()),
+  pushRunManifests: vi.fn()
+}))
+
 describe('DevToolsAppLauncher', () => {
   const mockServer = { address: () => ({ port: 3000 }) }
   const mockBrowser = {
@@ -51,6 +59,31 @@ describe('DevToolsAppLauncher', () => {
   })
 
   describe('onPrepare', () => {
+    it('starts the backend with the dashboard tools on and prints how to connect an AI, past the logger', async () => {
+      vi.mocked(backend.start).mockResolvedValue({
+        server: mockServer,
+        port: 3002
+      } as any)
+      vi.mocked(remote).mockResolvedValue(mockBrowser as any)
+      const written = vi.spyOn(process.stdout, 'write').mockReturnValue(true)
+
+      const launcher = new DevToolsAppLauncher({ port: 3000, mcp: true })
+      await launcher.onPrepare(
+        undefined as never,
+        [{ browserName: 'chrome' }] as any
+      )
+
+      expect(backend.start).toHaveBeenCalledWith(
+        expect.objectContaining({ mcp: true })
+      )
+      const printed = written.mock.calls.map(([text]) => String(text)).join('')
+      written.mockRestore()
+      expect(printed).toContain(
+        'claude mcp add wdio-devtools -- npx -y -p @wdio/devtools-backend devtools-mcp'
+      )
+      expect(printed).toContain('http://localhost:3002/mcp')
+    })
+
     it('should start devtools backend and update capabilities', async () => {
       vi.mocked(backend.start).mockResolvedValue({
         server: mockServer,
@@ -65,7 +98,8 @@ describe('DevToolsAppLauncher', () => {
 
       expect(backend.start).toHaveBeenCalledWith({
         port: 3000,
-        hostname: undefined
+        hostname: undefined,
+        mcp: undefined
       })
       expect(caps[0]['wdio:devtoolsOptions']).toEqual({
         port: 3000,
@@ -282,7 +316,7 @@ describe('DevToolsAppLauncher', () => {
       })
       expect(mockBrowser.url).not.toHaveBeenCalled()
 
-      const completing = launcher.onComplete()
+      const completing = launcher.onComplete(0, {})
       openWindow(mockBrowser)
       await completing
       expect(mockBrowser.url).toHaveBeenCalledWith('http://localhost:3000')
@@ -336,6 +370,93 @@ describe('DevToolsAppLauncher', () => {
   })
 
   describe('onComplete', () => {
+    afterEach(() => {
+      vi.unstubAllEnvs()
+    })
+
+    it('pushes this run manifests from the output dir in trace mode', async () => {
+      vi.stubEnv('DEVTOOLS_RUN_ID', 'run-42')
+      const launcher = new DevToolsAppLauncher({
+        mode: 'trace',
+        otel: { traceZips: true }
+      })
+
+      await launcher.onComplete(0, { outputDir: '/out' })
+
+      expect(pushRunManifests).toHaveBeenCalledWith(
+        expect.objectContaining({
+          dir: '/out/test-results',
+          runId: 'run-42',
+          options: { traceZips: true }
+        })
+      )
+    })
+
+    it('warns that traceZips has no effect in telemetry mode', async () => {
+      const launcher = new DevToolsAppLauncher({
+        mode: 'telemetry',
+        otel: { traceZips: true }
+      })
+
+      await launcher.onComplete(0, {})
+
+      expect(
+        logger('@wdio/devtools-service:Launcher').warn
+      ).toHaveBeenCalledWith(
+        'telemetry mode writes no zips, so otel.traceZips has no effect'
+      )
+      expect(pushRunManifests).toHaveBeenCalled()
+    })
+
+    it('passes the start time recorded in onPrepare to the push', async () => {
+      const launcher = new DevToolsAppLauncher({ mode: 'telemetry', otel: {} })
+      await launcher.onPrepare(
+        undefined as never,
+        [{ browserName: 'chrome' }] as any
+      )
+      await launcher.onComplete(0, {})
+
+      const { startedAtMs } = vi.mocked(pushRunManifests).mock.calls.at(-1)![0]
+      expect(startedAtMs).toBeGreaterThan(0)
+      expect(startedAtMs).toBeLessThanOrEqual(Date.now())
+    })
+
+    it('prints the push outcome to the terminal', async () => {
+      const stdout = vi.spyOn(console, 'log').mockImplementation(() => {})
+      const stderr = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      await new DevToolsAppLauncher({ mode: 'trace', otel: {} }).onComplete(
+        0,
+        {}
+      )
+
+      const { log } = vi.mocked(pushRunManifests).mock.calls.at(-1)![0]
+      log.info('pushed 2 tests')
+      log.warn('push incomplete')
+
+      expect(stdout).toHaveBeenCalledWith('[devtools] pushed 2 tests')
+      expect(stderr).toHaveBeenCalledWith('[devtools] push incomplete')
+      stdout.mockRestore()
+      stderr.mockRestore()
+    })
+
+    it('does not push without the otel option', async () => {
+      await new DevToolsAppLauncher({ mode: 'trace' }).onComplete(0, {})
+
+      expect(pushRunManifests).not.toHaveBeenCalled()
+    })
+
+    it('skips the otel push in live mode with a warning', async () => {
+      const launcher = new DevToolsAppLauncher({ otel: {} })
+
+      await launcher.onComplete(0, {})
+
+      expect(
+        logger('@wdio/devtools-service:Launcher').warn
+      ).toHaveBeenCalledWith(
+        'otel is ignored in live mode; use trace or telemetry'
+      )
+    })
+
     it('should wait for browser window to close', async () => {
       let getTitleCallCount = 0
       mockBrowser.getTitle.mockImplementation(() => {
@@ -355,7 +476,7 @@ describe('DevToolsAppLauncher', () => {
       const caps = [{ browserName: 'chrome' }] as any
 
       await launcher.onPrepare(undefined as never, caps)
-      await launcher.onComplete()
+      await launcher.onComplete(0, {})
 
       expect(mockBrowser.getTitle).toHaveBeenCalled()
       expect(mockBrowser.deleteSession).toHaveBeenCalled()
@@ -366,7 +487,7 @@ describe('DevToolsAppLauncher', () => {
       const launcher = new DevToolsAppLauncher({ port: 3000 })
 
       // Should not throw
-      await expect(launcher.onComplete()).resolves.toBeUndefined()
+      await expect(launcher.onComplete(0, {})).resolves.toBeUndefined()
     })
 
     it('should handle deleteSession errors', async () => {
@@ -385,7 +506,7 @@ describe('DevToolsAppLauncher', () => {
       const caps = [{ browserName: 'chrome' }] as any
 
       await launcher.onPrepare(undefined as never, caps)
-      await expect(launcher.onComplete()).resolves.toBeUndefined()
+      await expect(launcher.onComplete(0, {})).resolves.toBeUndefined()
     })
   })
 
@@ -493,7 +614,7 @@ describe('DevToolsAppLauncher', () => {
       expect(mockBrowser.url).toHaveBeenCalledWith('http://localhost:3000')
       expect(caps[0]['wdio:devtoolsOptions']).toBeDefined()
 
-      await launcher.onComplete()
+      await launcher.onComplete(0, {})
       expect(mockBrowser.deleteSession).toHaveBeenCalled()
     })
   })

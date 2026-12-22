@@ -23,7 +23,12 @@ import {
   MAX_TITLE_CHARS
 } from './constants.js'
 import { traceStateOf, type TraceState } from './open-trace.js'
-import { returnedText, returnedValue, type TextKind } from './returned-text.js'
+import {
+  matchedText,
+  returnedText,
+  returnedValue,
+  type TextKind
+} from './returned-text.js'
 import { sourceAround } from './source-lines.js'
 import { stepPathOf } from './steps.js'
 import type {
@@ -49,7 +54,7 @@ type DetailTextKind = Extract<
 >
 
 /** Text and values cut to `maxChars` through the one exit, so each is redacted first. */
-function clipsFor(state: TraceState) {
+export function clipsFor(state: TraceState) {
   const text = (value: string, kind: DetailTextKind, maxChars: number) =>
     returnedText(value, { state, kind, maxChars })
   const value = (captured: unknown, maxChars: number) =>
@@ -59,7 +64,8 @@ function clipsFor(state: TraceState) {
 
 type Clips = ReturnType<typeof clipsFor>
 
-function errorOf(
+/** Why the row failed, with a failed assertion's expected and actual, each cut to `text`. */
+export function errorOf(
   clip: Clips,
   command: CommandLog,
   text: number
@@ -117,7 +123,8 @@ function sourceOf(
       command.callSource,
       cut.contextLines,
       Math.min(cut.text, MAX_SOURCE_LINE_CHARS),
-      (line, maxChars) => clip.text(line, 'source', maxChars)
+      (line, maxChars) => clip.text(line, 'source', maxChars),
+      (text) => matchedText(state, text)
     )
   return {
     callSite: clip.text(
@@ -129,7 +136,10 @@ function sourceOf(
   }
 }
 
-function contextLinesOf(options: ActionDetailOptions): number {
+/** The source lines to show on each side, refused outside 0 to MAX_SOURCE_CONTEXT_LINES. */
+export function contextLinesOf(
+  options: Pick<ActionDetailOptions, 'contextLines'>
+): number {
   const lines = options.contextLines ?? DEFAULT_SOURCE_CONTEXT_LINES
   if (
     !Number.isInteger(lines) ||

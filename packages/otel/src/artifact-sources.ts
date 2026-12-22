@@ -33,10 +33,17 @@ export function artifactUrlFor(
     )
     return undefined
   }
-  return new URL(
+  const url = new URL(base)
+  const { search, hash } = url
+  url.search = ''
+  url.hash = ''
+  const artifact = new URL(
     relative.split(path.sep).map(encodeURIComponent).join('/'),
-    withTrailingSlash(base)
-  ).href
+    withTrailingSlash(url.href)
+  )
+  artifact.search = search
+  artifact.hash = hash
+  return artifact.href
 }
 
 interface ZipReader {

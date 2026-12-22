@@ -4,6 +4,15 @@ export const DEFAULT_MAX_CHARS = 20_000
 /** The smallest budget a query accepts: below it a summary's own fields, or one error with its message, cannot fit, so the limit could not hold. */
 export const MIN_QUERY_CHARS = 1_000
 
+/** A location that names a scheme, which `openTrace` fetches rather than reads from disk. */
+export const URL_SCHEME = /^[a-z][a-z\d+.-]*:\/\//i
+
+/** Characters each failed test's section of `wdio-trace-summary` takes unless `--max-chars` says otherwise. */
+export const DEFAULT_SUMMARY_CHARS = 4_000
+
+/** UTF-8 bytes the whole `wdio-trace-summary` output takes unless `--max-total-chars` says otherwise: under GitHub's 1 MiB limit for a job summary. */
+export const DEFAULT_SUMMARY_TOTAL_CHARS = 900_000
+
 const MIB = 1024 * 1024
 
 /** Largest zip opened, on disk or downloaded; a trace is usually a few megabytes. */
@@ -29,6 +38,9 @@ export const MAX_FOLDER_ENTRIES = 10_000
 /** Zips a folder without a manifest is searched to, and how many an error lists. */
 export const MAX_FOLDER_DEPTH = 4
 export const MAX_LISTED = 20
+
+/** Zips a listing of a folder without a manifest opens, on every page: 200 small zips take about half a second. */
+export const MAX_LISTED_ZIPS = 500
 
 /** Characters of an action title in a list; a Python row's title can carry a whole element reference. */
 export const MAX_TITLE_CHARS = 100
@@ -71,8 +83,10 @@ export const PAGE_SCOPE = {
   ACTIONS: 'actions',
   CONSOLE: 'console',
   ERRORS: 'errors',
+  LIST: 'list',
   NETWORK: 'network',
   SNAPSHOT: 'snapshot',
+  TIMELINE: 'timeline',
   TRANSCRIPT: 'transcript'
 } as const
 
@@ -114,6 +128,10 @@ export const API_IMAGE_MAX_EDGE = 1568
 
 /** Typed passwords one trace may teach the redactor: each adds about ten patterns, and a real run types a handful, so a trace typing more is refused while redaction is on rather than redacted in part. */
 export const MAX_TYPED_PASSWORDS = 1_000
+
+/** Entries one list of `redactPatterns` may hold, and the characters each may take: every entry joins one search that runs over each returned text. */
+export const MAX_REDACT_PATTERNS = 100
+export const MAX_REDACT_PATTERN_CHARS = 256
 
 /** Characters of text whose redacted form one opened trace remembers, so paging a listing does not redact the whole trace again. */
 export const REDACTION_CACHE_CHARS = 32 * 1024 * 1024

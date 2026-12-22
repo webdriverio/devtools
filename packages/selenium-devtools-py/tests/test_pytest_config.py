@@ -302,6 +302,7 @@ class ConfigureResolvesOnceTest(unittest.TestCase):
             mask_selectors=None,
             secrets=None,
             record_order=None,
+            mcp=None,
         )
 
     def test_a_run_that_did_not_opt_in_leaves_every_hook_inert(self):
@@ -325,7 +326,7 @@ class ConfigureResolvesOnceTest(unittest.TestCase):
         enable.assert_called_once_with(
             trace=True, trace_policy=None, trace_granularity=None,
             trace_resources=None, mask_inputs=None, mask_selectors=None,
-            secrets=None, record_order=None,
+            secrets=None, record_order=None, mcp=None,
         )
 
     def test_a_policy_dropped_by_an_explicit_false_is_reported_once(self):
@@ -343,7 +344,7 @@ class ConfigureResolvesOnceTest(unittest.TestCase):
         enable.assert_called_once_with(
             trace=False, trace_policy="retain-on-failure", trace_granularity=None,
             trace_resources=None, mask_inputs=None, mask_selectors=None,
-            secrets=None, record_order=None,
+            secrets=None, record_order=None, mcp=None,
         )
 
 
@@ -538,7 +539,7 @@ class ExampleConftestTest(unittest.TestCase):
             self._enable_kwargs(),
             {"trace": None, "trace_policy": None, "trace_granularity": None,
              "trace_resources": None, "mask_inputs": None, "mask_selectors": None, "secrets": None,
-             "record_order": None},
+             "record_order": None, "mcp": None},
         )
 
     def test_devtools_mode_trace_selects_per_test_failure_archives(self):
@@ -547,7 +548,7 @@ class ExampleConftestTest(unittest.TestCase):
             {"trace": True, "trace_policy": "retain-on-failure",
              "trace_granularity": "test", "trace_resources": None,
              "mask_inputs": None, "mask_selectors": None, "secrets": None,
-             "record_order": None},
+             "record_order": None, "mcp": None},
         )
 
     def test_what_the_command_line_chose_wins(self):
@@ -560,7 +561,7 @@ class ExampleConftestTest(unittest.TestCase):
             ),
             {"trace": True, "trace_policy": "on", "trace_granularity": "session",
              "trace_resources": None, "mask_inputs": None, "mask_selectors": None, "secrets": None,
-             "record_order": None},
+             "record_order": None, "mcp": None},
         )
 
     def test_an_exported_setting_is_left_to_enable(self):
@@ -580,8 +581,16 @@ class ExampleConftestTest(unittest.TestCase):
             kwargs,
             {"trace": True, "trace_policy": None, "trace_granularity": None,
              "trace_resources": None, "mask_inputs": None, "mask_selectors": None, "secrets": None,
-             "record_order": None},
+             "record_order": None, "mcp": None},
         )
+
+
+class ResolveMcpTest(unittest.TestCase):
+    def test_the_flag_or_the_ini_turns_it_on_and_nothing_leaves_it_to_enable(self):
+        self.assertTrue(plugin._resolve_mcp(_Config({"--devtools-mcp": True})))
+        self.assertTrue(plugin._resolve_mcp(_Config(ini={"devtools_mcp": True})))
+        self.assertFalse(plugin._resolve_mcp(_Config(ini={"devtools_mcp": False})))
+        self.assertIsNone(plugin._resolve_mcp(_Config()))
 
 
 if __name__ == "__main__":

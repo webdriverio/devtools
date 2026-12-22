@@ -17,7 +17,8 @@ const PUBLISHED = [
   'backend',
   'selenium-devtools',
   'nightwatch-devtools',
-  'trace-query'
+  'trace-query',
+  'otel'
 ]
 
 // A private workspace package by name, or any path back into `packages/`: neither exists where a consumer installs the package.

@@ -19,7 +19,7 @@
       },
       "datasource": {
         "type": "tempo",
-        "uid": "tempo"
+        "uid": "${ds}"
       },
       "fieldConfig": {
         "defaults": {
@@ -71,7 +71,7 @@
           "refId": "A",
           "datasource": {
             "type": "tempo",
-            "uid": "tempo"
+            "uid": "${ds}"
           },
           "queryType": "traceql",
           "metricsQueryType": "instant",
@@ -93,7 +93,7 @@
       },
       "datasource": {
         "type": "tempo",
-        "uid": "tempo"
+        "uid": "${ds}"
       },
       "options": {
         "reduceOptions": {
@@ -107,7 +107,7 @@
           "refId": "A",
           "datasource": {
             "type": "tempo",
-            "uid": "tempo"
+            "uid": "${ds}"
           },
           "queryType": "traceql",
           "metricsQueryType": "instant",
@@ -133,7 +133,7 @@
       },
       "datasource": {
         "type": "tempo",
-        "uid": "tempo"
+        "uid": "${ds}"
       },
       "fieldConfig": {
         "defaults": {
@@ -166,7 +166,7 @@
           "refId": "A",
           "datasource": {
             "type": "tempo",
-            "uid": "tempo"
+            "uid": "${ds}"
           },
           "queryType": "traceql",
           "metricsQueryType": "instant",
@@ -187,7 +187,7 @@
       },
       "datasource": {
         "type": "tempo",
-        "uid": "tempo"
+        "uid": "${ds}"
       },
       "options": {
         "reduceOptions": {
@@ -201,7 +201,7 @@
           "refId": "A",
           "datasource": {
             "type": "tempo",
-            "uid": "tempo"
+            "uid": "${ds}"
           },
           "queryType": "traceql",
           "metricsQueryType": "instant",
@@ -227,7 +227,7 @@
       },
       "datasource": {
         "type": "tempo",
-        "uid": "tempo"
+        "uid": "${ds}"
       },
       "fieldConfig": {
         "defaults": {
@@ -277,7 +277,7 @@
           "refId": "A",
           "datasource": {
             "type": "tempo",
-            "uid": "tempo"
+            "uid": "${ds}"
           },
           "queryType": "traceql",
           "metricsQueryType": "range",
@@ -290,7 +290,7 @@
     },
     {
       "type": "table",
-      "title": "p95 test duration (ms)",
+      "title": "p95 test duration",
       "gridPos": {
         "x": 12,
         "y": 5,
@@ -299,7 +299,7 @@
       },
       "datasource": {
         "type": "tempo",
-        "uid": "tempo"
+        "uid": "${ds}"
       },
       "fieldConfig": {
         "defaults": {
@@ -311,7 +311,7 @@
           "refId": "A",
           "datasource": {
             "type": "tempo",
-            "uid": "tempo"
+            "uid": "${ds}"
           },
           "queryType": "traceql",
           "metricsQueryType": "instant",
@@ -368,7 +368,7 @@
       },
       "datasource": {
         "type": "tempo",
-        "uid": "tempo"
+        "uid": "${ds}"
       },
       "options": {
         "showHeader": true
@@ -401,7 +401,7 @@
           "refId": "A",
           "datasource": {
             "type": "tempo",
-            "uid": "tempo"
+            "uid": "${ds}"
           },
           "queryType": "traceql",
           "metricsQueryType": "instant",
@@ -420,9 +420,18 @@
         "w": 12,
         "h": 7
       },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "nested" },
+            "properties": [{ "id": "custom.hidden", "value": true }]
+          }
+        ]
+      },
       "datasource": {
         "type": "tempo",
-        "uid": "tempo"
+        "uid": "${ds}"
       },
       "targets": [
         {
@@ -437,112 +446,58 @@
     {
       "type": "table",
       "title": "Test results",
-      "description": "One row per test, from its final attempt (span devtools.* attributes on the test root span). Artifact is the trace zip's URL as pushed; the Replays panel below links the ones a browser can open.",
+      "description": "One row per test, from its final attempt. Trace ID opens the trace in Explore. Replay opens the trace zip in the Replay host (player_base) when the test has an artifact.",
       "gridPos": {
         "x": 0,
         "y": 20,
         "w": 24,
-        "h": 11
+        "h": 14
       },
       "datasource": {
         "type": "tempo",
-        "uid": "tempo"
+        "uid": "${ds}"
       },
       "fieldConfig": {
-        "defaults": {
-          "custom": {
-            "cellOptions": {
-              "type": "auto"
-            }
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "showHeader": true,
-        "sortBy": [
-          {
-            "displayName": "Time",
-            "desc": true
-          }
-        ]
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "tempo",
-            "uid": "tempo"
-          },
-          "queryType": "traceql",
-          "metricsQueryType": "instant",
-          "query": "{ resource.service.name=\"devtools-tests\" && span.test.case.result.status != nil && span.devtools.test.final_attempt = true } | max_over_time(span.devtools.duration_ms) by (trace:id, span.test.case.name, span.test.case.result.status, span.devtools.failed_action, span.devtools.artifact.url)"
-        }
-      ],
-      "transformations": [
-        {
-          "id": "labelsToFields",
-          "options": {
-            "mode": "columns"
-          }
-        },
-        {
-          "id": "merge"
-        },
-        {
-          "id": "organize",
-          "options": {
-            "excludeByName": {
-              "time": true
-            },
-            "indexByName": {
-              "trace:id": 0,
-              "span.test.case.name": 1,
-              "span.test.case.result.status": 2,
-              "value": 3,
-              "span.devtools.failed_action": 4,
-              "span.devtools.artifact.url": 5
-            },
-            "renameByName": {
-              "trace:id": "Trace ID",
-              "span.test.case.name": "Test",
-              "span.test.case.result.status": "Status",
-              "value": "Duration (ms)",
-              "span.devtools.failed_action": "Failed action",
-              "span.devtools.artifact.url": "Artifact"
-            }
-          }
-        }
-      ],
-      "id": 9
-    },
-    {
-      "type": "table",
-      "title": "Replays",
-      "description": "Final attempts whose trace zip has an http(s) URL, each linked to the replay host set by the player_base variable (default trace.webdriver.io). Your browser fetches the zip from the artifact URL. Tests with no retained zip, or an s3:// URL, are not listed.",
-      "gridPos": {
-        "x": 0,
-        "y": 31,
-        "w": 24,
-        "h": 9
-      },
-      "datasource": {
-        "type": "tempo",
-        "uid": "tempo"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "custom": {
-            "cellOptions": {
-              "type": "auto"
-            }
-          }
-        },
+        "defaults": {},
         "overrides": [
           {
             "matcher": {
               "id": "byName",
-              "options": "Artifact"
+              "options": "Trace ID"
+            },
+            "properties": [
+              {
+                "id": "custom.hidden",
+                "value": false
+              },
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Open trace in Explore",
+                    "url": "/explore?left=%7B%22datasource%22%3A%22${ds}%22%2C%22queries%22%3A%5B%7B%22refId%22%3A%22A%22%2C%22queryType%22%3A%22traceql%22%2C%22query%22%3A%22${__value.raw}%22%2C%22datasource%22%3A%7B%22type%22%3A%22tempo%22%2C%22uid%22%3A%22${ds}%22%7D%7D%5D%2C%22range%22%3A%7B%22from%22%3A%22now-7d%22%2C%22to%22%3A%22now%22%7D%7D",
+                    "targetBlank": true
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Duration"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "ms"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Replay"
             },
             "properties": [
               {
@@ -551,6 +506,11 @@
                   {
                     "title": "Open replay in ${player_base}",
                     "url": "${player_base}/?trace=${__value.raw:percentencode}",
+                    "targetBlank": true
+                  },
+                  {
+                    "title": "Download trace zip",
+                    "url": "${__value.raw}",
                     "targetBlank": true
                   }
                 ]
@@ -563,7 +523,7 @@
         "showHeader": true,
         "sortBy": [
           {
-            "displayName": "Time",
+            "displayName": "Start time",
             "desc": true
           }
         ]
@@ -573,103 +533,68 @@
           "refId": "A",
           "datasource": {
             "type": "tempo",
-            "uid": "tempo"
+            "uid": "${ds}"
           },
           "queryType": "traceql",
-          "metricsQueryType": "instant",
-          "query": "{ resource.service.name=\"devtools-tests\" && span.test.case.result.status != nil && span.devtools.test.final_attempt = true && span.devtools.artifact.url =~ \"https?://.+\" } | max_over_time(span.devtools.duration_ms) by (trace:id, span.test.case.name, span.test.case.result.status, span.devtools.failed_action, span.devtools.artifact.url)"
+          "tableType": "spans",
+          "limit": 200,
+          "query": "{ resource.service.name=\"devtools-tests\" && span.test.case.result.status != nil && span.devtools.test.final_attempt = true } | select(span.test.case.name, span.test.case.result.status, span.devtools.duration_ms, span.devtools.artifact.url, span.devtools.failed_action)"
         }
       ],
       "transformations": [
-        {
-          "id": "labelsToFields",
-          "options": {
-            "mode": "columns"
-          }
-        },
-        {
-          "id": "merge"
-        },
         {
           "id": "organize",
           "options": {
             "excludeByName": {
-              "time": true
+              "traceService": true,
+              "traceName": true,
+              "spanID": true,
+              "name": true,
+              "service.name": true,
+              "devtools.test.final_attempt": true,
+              "devtools.failed_action": true,
+              "duration": true
             },
             "indexByName": {
-              "trace:id": 0,
-              "span.test.case.name": 1,
-              "span.test.case.result.status": 2,
-              "value": 3,
-              "span.devtools.failed_action": 4,
-              "span.devtools.artifact.url": 5
+              "traceIdHidden": 0,
+              "time": 1,
+              "test.case.name": 2,
+              "test.case.result.status": 3,
+              "devtools.duration_ms": 4,
+              "devtools.artifact.url": 5
             },
             "renameByName": {
-              "trace:id": "Trace ID",
-              "span.test.case.name": "Test",
-              "span.test.case.result.status": "Status",
-              "value": "Duration (ms)",
-              "span.devtools.failed_action": "Failed action",
-              "span.devtools.artifact.url": "Artifact"
+              "traceIdHidden": "Trace ID",
+              "time": "Start time",
+              "test.case.name": "Test",
+              "test.case.result.status": "Status",
+              "devtools.duration_ms": "Duration",
+              "devtools.artifact.url": "Replay"
             }
           }
         }
       ],
-      "id": 11
-    },
-    {
-      "type": "table",
-      "title": "Test results (latest traces)",
-      "gridPos": {
-        "x": 0,
-        "y": 40,
-        "w": 24,
-        "h": 9
-      },
-      "datasource": {
-        "type": "tempo",
-        "uid": "tempo"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "tempo",
-            "uid": "tempo"
-          },
-          "queryType": "traceql",
-          "query": "{ resource.service.name=\"devtools-tests\" && span.test.case.result.status != nil && span.devtools.test.final_attempt = true }",
-          "limit": 50
-        }
-      ],
-      "id": 10,
-      "description": "Tempo search of final-attempt test root spans, newest first. A test whose root span has a parent missing from the trace shows no name here; panel 9 reads the span attributes and is unaffected.",
-      "transformations": [
-        {
-          "id": "filterFieldsByName",
-          "options": {
-            "include": {
-              "names": [
-                "traceID",
-                "startTime",
-                "traceService",
-                "traceName",
-                "traceDuration"
-              ]
-            }
-          }
-        }
-      ]
+      "id": 9
     }
   ],
   "editable": false,
   "templating": {
     "list": [
       {
+        "type": "datasource",
+        "name": "ds",
+        "label": "Tempo",
+        "description": "Tempo datasource the panels query.",
+        "query": "tempo",
+        "current": {},
+        "hide": 0,
+        "refresh": 1
+      },
+      {
         "type": "textbox",
         "name": "player_base",
         "label": "Replay host",
-        "description": "Origin the Replays panel's Artifact links open the trace zip in. Opting in shares the zip URL with that origin; see examples/o11y/README.md.",
+        "description": "Origin the Test results panel's Replay links open the trace zip in. Opting in shares the zip URL with that origin; see examples/o11y/README.md.",
         "query": "https://trace.webdriver.io",
         "current": {
           "text": "https://trace.webdriver.io",
@@ -685,5 +610,11 @@
         "hide": 0
       }
     ]
-  }
+  },
+  "tags": [
+    "webdriverio",
+    "devtools",
+    "tests"
+  ],
+  "description": "Test runs from the WebdriverIO DevTools adapters, read from Tempo: status counts, durations, and one row per test with its trace and replay links."
 }

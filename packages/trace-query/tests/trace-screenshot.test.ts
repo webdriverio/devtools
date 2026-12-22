@@ -21,13 +21,12 @@ function image(shot: unknown): ScreenshotImage {
   return shot as ScreenshotImage
 }
 
-// Fixtures whose writer records page text per action; the others show the filmstrip alone.
-const withSnapshots = fixtures.filter(
-  ({ manifest }) => manifest.commands.withSnapshotText > 0
-)
+// Fixtures whose writer stores a screenshot with each capture; the others show the filmstrip alone.
+const capturesImages = ({ manifest }: (typeof fixtures)[number]) =>
+  manifest.snapshotScreenshots.length > 0 || manifest.inlineScreenshots > 0
+const withSnapshots = fixtures.filter(capturesImages)
 const filmstripOnly = fixtures.filter(
-  ({ manifest }) =>
-    manifest.commands.withSnapshotText === 0 && manifest.frames.length > 0
+  (fixture) => !capturesImages(fixture) && fixture.manifest.frames.length > 0
 )
 
 describe('traceScreenshot on the older-writer fixtures', () => {

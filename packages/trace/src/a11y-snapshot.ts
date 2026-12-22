@@ -23,6 +23,8 @@ import type { AccessibilityNode } from '@wdio/devtools-shared'
 
 export interface WebSnapshotOptions {
   inViewportOnly?: boolean
+  /** Append a heading's locator too, for a tree read from a document rather than captured with the page's own. */
+  locateHeadings?: boolean
 }
 
 /**
@@ -60,7 +62,7 @@ export function serializeWebSnapshot(
   context?: { url?: string; title?: string },
   options: WebSnapshotOptions = {}
 ): string {
-  const { inViewportOnly = true } = options
+  const { inViewportOnly = true, locateHeadings = false } = options
 
   let header = SNAPSHOT_PAGE_HEADER
   if (context?.title) {
@@ -108,7 +110,13 @@ export function serializeWebSnapshot(
       )
     } else {
       // Container / structural: show role + name when present, no selector
-      lines.push(`${indent}${snapshotNodeLabel(roleLabel, node.name)}`)
+      const located =
+        locateHeadings && node.role === 'heading' && node.selector
+          ? `${SNAPSHOT_LOCATOR_SEPARATOR}${node.selector}`
+          : ''
+      lines.push(
+        `${indent}${snapshotNodeLabel(roleLabel, node.name)}${located}`
+      )
     }
   }
 

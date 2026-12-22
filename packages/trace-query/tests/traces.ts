@@ -16,7 +16,7 @@ import type { TraceFormatManifest } from '../../trace/tests/fixtures/trace-forma
 import { openTraceSource } from '../src/open-trace.js'
 import type { OpenTraceOptions, TraceHandle } from '../src/types.js'
 
-type ReadOptions = Pick<OpenTraceOptions, 'redact'>
+type ReadOptions = Pick<OpenTraceOptions, 'redact' | 'redactPatterns'>
 
 const FIXTURE_DIR = new URL(
   '../../trace/tests/fixtures/trace-formats/',
@@ -61,11 +61,8 @@ export interface WrittenRun {
   browserName?: string
 }
 
-/** A run written to a zip by this checkout's writer, then opened as a caller would. */
-export async function openWritten(
-  run: WrittenRun,
-  options: ReadOptions = {}
-): Promise<TraceHandle> {
+/** A run written to zip bytes by this checkout's writer. */
+export async function writtenZip(run: WrittenRun): Promise<Uint8Array> {
   const zip = await exportTraceZip(
     {
       mutations: run.mutations ?? [],
@@ -88,7 +85,15 @@ export async function openWritten(
       testMetadata: run.testMetadata
     }
   )
-  return openTraceSource(bytesZipSource(new Uint8Array(zip)), options)
+  return new Uint8Array(zip)
+}
+
+/** A run written to a zip by this checkout's writer, then opened as a caller would. */
+export async function openWritten(
+  run: WrittenRun,
+  options: ReadOptions = {}
+): Promise<TraceHandle> {
+  return openTraceSource(bytesZipSource(await writtenZip(run)), options)
 }
 
 /** Every page of a listing, from the first to the one without a cursor. */

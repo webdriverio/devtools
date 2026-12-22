@@ -25,5 +25,7 @@ DevTools.configure({
   // DEVTOOLS_EXAMPLE_SECRET='SuperSecretPassword!' redacts the demo password from the dashboard and the trace.
   secrets: process.env.DEVTOOLS_EXAMPLE_SECRET
     ? [{ env: 'DEVTOOLS_EXAMPLE_SECRET' }]
-    : []
+    : [],
+  // DEVTOOLS_MCP=1 lets an AI use the dashboard over MCP.
+  mcp: process.env.DEVTOOLS_MCP === '1'
 })

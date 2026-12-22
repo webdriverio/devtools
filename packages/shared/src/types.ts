@@ -484,6 +484,10 @@ export interface BaseDevToolsOptions {
   /** `live` (default) launches the DevTools UI; `trace` writes zips; `telemetry`
    *  writes only the artifacts manifest. */
   mode?: DevToolsMode
+  /** In live mode, let an AI use the dashboard over MCP: read the run and each test, rerun, Preserve & Rerun,
+   *  Compare and stop, through `npx -y -p @wdio/devtools-backend devtools-mcp` (which finds the running dashboard on any port) or the
+   *  dashboard's own `/mcp` URL. Default false. */
+  mcp?: boolean
   /** Trace output layout — `zip` (default) writes a single archive,
    *  `ndjson-directory` unpacks into `trace-<id>/`. Only applies in trace mode. */
   traceFormat?: TraceFormat
@@ -505,8 +509,9 @@ export interface BaseDevToolsOptions {
    *  Off by default; auto-enabled when an Allure reporter is detected (WDIO:
    *  `@wdio/allure-reporter` in config; Selenium: an active `allure-js-commons`
    *  runtime). Nightwatch has no live Allure signal, so it stays opt-in there.
-   *  Telemetry mode always writes the manifest; otherwise this only applies in
-   *  trace mode. */
+   *  Telemetry mode always writes the manifest, and the service's `otel` option
+   *  forces it in trace mode even when this is `false`; otherwise this only
+   *  applies in trace mode. */
   emitArtifactsManifest?: boolean
   /** Mask password fields in the replayed page and redact typed passwords, credential headers and cookies from what is sent and written. Default true. */
   maskInputs?: boolean

@@ -1,4 +1,4 @@
-# Tempo config of grafana/otel-lgtm:0.37.0 with the live-trace limit off and a 24h ingestion slack; the o11y README says why.
+# Tempo config of grafana/otel-lgtm:0.37.0 with the live-trace limit off, a 24h ingestion slack and a 7-day TraceQL metrics range; the o11y README says why.
 server:
   http_listen_port: 3200
   grpc_listen_port: 9096
@@ -15,6 +15,10 @@ distributor:
 memberlist:
   bind_addr: [127.0.0.1]
   bind_port: 7947
+
+query_frontend:
+  metrics:
+    max_duration: 168h
 
 querier:
   frontend_worker:
