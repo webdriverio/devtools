@@ -19,7 +19,9 @@ const SESSION_ID = '9f8e7d6c5b4a3210'
 const SHORT = 'abc'
 const ROOMY = { maxChars: 50_000 }
 
-function openTrace(redact?: boolean): Promise<TraceHandle> {
+function openTrace(
+  options: Parameters<typeof openWritten>[1] = {}
+): Promise<TraceHandle> {
   return openWritten(
     {
       commands: [
@@ -74,7 +76,7 @@ function openTrace(redact?: boolean): Promise<TraceHandle> {
       ],
       startTime: START
     },
-    redact === undefined ? {} : { redact }
+    options
   )
 }
 
@@ -115,8 +117,18 @@ describe('credentials a trace recorded in request headers', () => {
     expect(text).toContain('expired, token')
   })
 
+  it('are masked alongside what a caller pattern names', async () => {
+    const text = everyText(
+      await openTrace({ redactPatterns: { text: ['expired'] } })
+    )
+    expect(text).not.toContain(TOKEN)
+    expect(text).not.toContain(SESSION_ID)
+    expect(text).not.toContain('expired')
+    expect(text).toContain('session cookie value is: ••••…')
+  })
+
   it('come back as recorded with redaction off', async () => {
-    const text = everyText(await openTrace(false))
+    const text = everyText(await openTrace({ redact: false }))
     expect(text).toContain(TOKEN)
     expect(text).toContain(SESSION_ID)
   })
