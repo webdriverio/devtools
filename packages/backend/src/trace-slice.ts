@@ -27,14 +27,129 @@ export interface RunSlice {
   run: ActiveRun
 }
 
-/** Inclusive at both ends: a command stamped exactly at its test's start or end
- *  belongs to it, and the boundaries come from the same clock the rows do. */
-function within(
-  timestamp: number | undefined,
-  start: number,
+interface IndexedWindow {
+  start: number
   end: number
-): boolean {
-  return timestamp !== undefined && timestamp >= start && timestamp <= end
+  sliceIndex: number
+}
+
+interface WindowIndex {
+  windows: IndexedWindow[]
+  prefixMaxEnd: number[]
+}
+
+function buildWindowIndex(
+  tests: ReadonlyArray<{ start: number; end: number }>
+): WindowIndex {
+  const windows: IndexedWindow[] = []
+  for (let sliceIndex = 0; sliceIndex < tests.length; sliceIndex++) {
+    const t = tests[sliceIndex]!
+    // A NaN bound makes every comparison false, so the window can never match
+    // an item. Keep it out of the sorted index or it breaks binary search.
+    if (Number.isNaN(t.start) || Number.isNaN(t.end)) {
+      continue
+    }
+    windows.push({ start: t.start, end: t.end, sliceIndex })
+  }
+  windows.sort((a, b) => a.start - b.start || a.end - b.end)
+
+  const prefixMaxEnd = new Array<number>(windows.length)
+  let maxEnd = -Infinity
+  for (let i = 0; i < windows.length; i++) {
+    const end = windows[i]!.end
+    if (end > maxEnd) {
+      maxEnd = end
+    }
+    prefixMaxEnd[i] = maxEnd
+  }
+  return { windows, prefixMaxEnd }
+}
+
+/** Find the largest index `i` with `windows[i].start <= ts`, or -1 if none. */
+function upperBoundStart(
+  windows: readonly IndexedWindow[],
+  ts: number
+): number {
+  let lo = 0
+  let hi = windows.length - 1
+  let result = -1
+  while (lo <= hi) {
+    const mid = (lo + hi) >>> 1
+    if (windows[mid]!.start <= ts) {
+      result = mid
+      lo = mid + 1
+    } else {
+      hi = mid - 1
+    }
+  }
+  return result
+}
+
+/**
+ * Distribute a timestamped stream into per-test buckets in a single pass.
+ *
+ * Preserves exact original item order in each bucket, handles unsorted items
+ * and overlapping or boundary-touching windows, and runs in O(E) amortized on
+ * monotonic traces (O(E log T) worst-case when unsorted).
+ */
+function distributeByWindow<T>(
+  items: readonly T[],
+  getTime: (item: T) => number | undefined,
+  index: WindowIndex,
+  buckets: T[][]
+): void {
+  const { windows, prefixMaxEnd } = index
+  const n = windows.length
+  if (n === 0) {
+    return
+  }
+  let cursor = 0
+
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i]!
+    const ts = getTime(item)
+    if (ts === undefined || Number.isNaN(ts)) {
+      continue
+    }
+
+    // Fast path for monotonic traces: if `ts` falls strictly inside the current
+    // or next window with no overlapping neighbors, no binary search is needed.
+    const curr = windows[cursor]!
+    if (
+      ts >= curr.start &&
+      ts <= curr.end &&
+      (cursor === 0 || prefixMaxEnd[cursor - 1]! < ts) &&
+      (cursor + 1 === n || windows[cursor + 1]!.start > ts)
+    ) {
+      buckets[curr.sliceIndex]!.push(item)
+      continue
+    }
+    if (cursor + 1 < n) {
+      const next = windows[cursor + 1]!
+      if (
+        ts >= next.start &&
+        ts <= next.end &&
+        prefixMaxEnd[cursor]! < ts &&
+        (cursor + 2 === n || windows[cursor + 2]!.start > ts)
+      ) {
+        cursor++
+        buckets[next.sliceIndex]!.push(item)
+        continue
+      }
+    }
+
+    const hi = upperBoundStart(windows, ts)
+    if (hi < 0 || prefixMaxEnd[hi]! < ts) {
+      continue
+    }
+    cursor = hi
+    for (let j = hi; j >= 0 && prefixMaxEnd[j]! >= ts; j--) {
+      const w = windows[j]!
+      if (ts <= w.end) {
+        buckets[w.sliceIndex]!.push(item)
+      }
+    }
+  }
 }
 
 /**
@@ -44,7 +159,11 @@ function within(
  * an unbounded slice would swallow the whole run and be written once per test.
  */
 export function sliceRunByTest(run: Readonly<ActiveRun>): RunSlice[] {
-  const slices: RunSlice[] = []
+  const validTests: Array<{
+    node: TimeWindowNode
+    start: number
+    end: number
+  }> = []
   for (const node of run.nodes.values()) {
     if (node.kind !== 'test') {
       continue
@@ -53,32 +172,119 @@ export function sliceRunByTest(run: Readonly<ActiveRun>): RunSlice[] {
     if (start === undefined || end === undefined || end < start) {
       continue
     }
-    // Commands are attributed rather than windowed: the adapter stamped which
-    // test each one belongs to, which beats inferring it from a clock.
-    const commands = run.commands.filter((cmd) => cmd.testUid === node.uid)
-    slices.push({
+    validTests.push({ node, start, end })
+  }
+  if (validTests.length === 0) {
+    return []
+  }
+
+  const count = validTests.length
+  const commandsBySlice: ActiveRun['commands'][] = Array.from(
+    { length: count },
+    () => []
+  )
+  const commandsByUid = new Map<string, ActiveRun['commands'][]>()
+  for (let i = 0; i < count; i++) {
+    const uid = validTests[i]!.node.uid
+    let list = commandsByUid.get(uid)
+    if (!list) {
+      list = []
+      commandsByUid.set(uid, list)
+    }
+    list.push(commandsBySlice[i]!)
+  }
+  // Commands are attributed rather than windowed: the adapter stamped which
+  // test each one belongs to, which beats inferring it from a clock.
+  for (let i = 0; i < run.commands.length; i++) {
+    const cmd = run.commands[i]!
+    const targets =
+      cmd.testUid !== undefined ? commandsByUid.get(cmd.testUid) : undefined
+    if (targets) {
+      for (let j = 0; j < targets.length; j++) {
+        targets[j]!.push(cmd)
+      }
+    }
+  }
+
+  const windowIndex = buildWindowIndex(validTests)
+  const consoleLogsBySlice: ActiveRun['consoleLogs'][] = Array.from(
+    { length: count },
+    () => []
+  )
+  const networkRequestsBySlice: ActiveRun['networkRequests'][] = Array.from(
+    { length: count },
+    () => []
+  )
+  const mutationsBySlice: ActiveRun['mutations'][] = Array.from(
+    { length: count },
+    () => []
+  )
+  const orderEventsBySlice: ActiveRun['orderEvents'][] = Array.from(
+    { length: count },
+    () => []
+  )
+  const actionSnapshotsBySlice: ActiveRun['actionSnapshots'][] = Array.from(
+    { length: count },
+    () => []
+  )
+  const screencastFramesBySlice: ActiveRun['screencastFrames'][] = Array.from(
+    { length: count },
+    () => []
+  )
+
+  distributeByWindow(
+    run.consoleLogs,
+    (e) => e.timestamp,
+    windowIndex,
+    consoleLogsBySlice
+  )
+  distributeByWindow(
+    run.networkRequests,
+    (e) => networkRequestWindow(e).start,
+    windowIndex,
+    networkRequestsBySlice
+  )
+  distributeByWindow(
+    run.mutations,
+    (e) => e.timestamp,
+    windowIndex,
+    mutationsBySlice
+  )
+  distributeByWindow(
+    run.orderEvents,
+    orderEventTime,
+    windowIndex,
+    orderEventsBySlice
+  )
+  distributeByWindow(
+    run.actionSnapshots,
+    (e) => e.timestamp,
+    windowIndex,
+    actionSnapshotsBySlice
+  )
+  distributeByWindow(
+    run.screencastFrames,
+    (e) => e.timestamp,
+    windowIndex,
+    screencastFramesBySlice
+  )
+
+  const slices: RunSlice[] = new Array(count)
+  for (let i = 0; i < count; i++) {
+    const { node } = validTests[i]!
+    slices[i] = {
       uid: node.uid,
       title: node.title ?? node.fullTitle ?? node.uid,
       node,
       run: {
         ...run,
-        commands,
-        consoleLogs: run.consoleLogs.filter((e) =>
-          within(e.timestamp, start, end)
-        ),
-        networkRequests: run.networkRequests.filter((e) =>
-          within(networkRequestWindow(e).start, start, end)
-        ),
-        mutations: run.mutations.filter((e) => within(e.timestamp, start, end)),
-        orderEvents: run.orderEvents.filter((e) =>
-          within(orderEventTime(e), start, end)
-        ),
-        actionSnapshots: run.actionSnapshots.filter((e) =>
-          within(e.timestamp, start, end)
-        ),
-        screencastFrames: run.screencastFrames.filter((e) =>
-          within(e.timestamp, start, end)
-        ),
+        commands: commandsBySlice[i]!,
+        consoleLogs: consoleLogsBySlice[i]!,
+        networkRequests: networkRequestsBySlice[i]!,
+        mutations: mutationsBySlice[i]!,
+        orderEvents: orderEventsBySlice[i]!,
+        actionSnapshots: actionSnapshotsBySlice[i]!,
+        screencastFrames: screencastFramesBySlice[i]!,
         // Shared, not sliced: the Source tab needs the file a command points at,
         // and a run's sources are small next to its frames.
         sources: run.sources,
@@ -86,7 +292,7 @@ export function sliceRunByTest(run: Readonly<ActiveRun>): RunSlice[] {
         // than opening groups for tests whose rows are not in it.
         nodes: new Map([[node.uid, node]])
       }
-    })
+    }
   }
   return slices
 }
