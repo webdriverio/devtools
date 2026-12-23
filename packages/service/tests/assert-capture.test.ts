@@ -261,21 +261,30 @@ Received      : "hi"`
 
   it('records a passing .not assertion as passed', () => {
     const entry = entryFor(false, negatedBe)
+    expect(entry.command).toBe('expect.not.toBeDisplayed')
     expect(entry.result).toBe('passed')
     expect(entry.error).toBeUndefined()
   })
 
   it('records a failing .not assertion as failed', () => {
-    expect(entryFor(true, negatedBe).error).toBeDefined()
+    const entry = entryFor(true, negatedBe)
+    expect(entry.command).toBe('expect.not.toBeDisplayed')
+    expect(entry.error).toBeDefined()
   })
 
   it('leaves a positive matcher alone in both directions', () => {
-    expect(entryFor(true, positiveBe).result).toBe('passed')
-    expect(entryFor(false, positiveBe).error).toBeDefined()
+    const passed = entryFor(true, positiveBe)
+    const failed = entryFor(false, positiveBe)
+    expect(passed.command).toBe('expect.toBeDisplayed')
+    expect(passed.result).toBe('passed')
+    expect(failed.command).toBe('expect.toBeDisplayed')
+    expect(failed.error).toBeDefined()
   })
 
   it('reads the [not] label a value matcher writes', () => {
-    expect(entryFor(false, negatedValue, 'hi').result).toBe('passed')
+    const entry = entryFor(false, negatedValue, 'hi')
+    expect(entry.command).toBe('expect.not.toBeDisplayed')
+    expect(entry.result).toBe('passed')
   })
 })
 
