@@ -160,4 +160,113 @@ describe('sliceRunByTest', () => {
 
     expect(sliced[0]!.run.sources).toEqual(sources)
   })
+
+  it('gives a boundary event to every window that touches it', () => {
+    const sliced = sliceRunByTest(
+      run({
+        nodes: twoTests,
+        consoleLogs: [
+          { type: 'log', args: ['a'], timestamp: 150, source: 'browser' },
+          { type: 'log', args: ['b'], timestamp: 200, source: 'browser' },
+          { type: 'log', args: ['c'], timestamp: 250, source: 'browser' }
+        ]
+      })
+    )
+
+    expect(sliced[0]!.run.consoleLogs.map((c) => c.args[0])).toEqual(['a', 'b'])
+    expect(sliced[1]!.run.consoleLogs.map((c) => c.args[0])).toEqual(['b', 'c'])
+  })
+
+  it('keeps each slice in map order when the windows are listed out of order', () => {
+    const sliced = sliceRunByTest(
+      run({
+        nodes: new Map([
+          ['t2', node({ uid: 't2', title: 'second', start: 200, end: 300 })],
+          ['t1', node({ uid: 't1', title: 'first', start: 100, end: 200 })]
+        ]),
+        consoleLogs: [
+          { type: 'log', args: ['late'], timestamp: 250, source: 'browser' },
+          { type: 'log', args: ['early'], timestamp: 150, source: 'browser' }
+        ]
+      })
+    )
+
+    expect(sliced.map((s) => s.uid)).toEqual(['t2', 't1'])
+    expect(sliced[0]!.run.consoleLogs.map((c) => c.args[0])).toEqual(['late'])
+    expect(sliced[1]!.run.consoleLogs.map((c) => c.args[0])).toEqual(['early'])
+  })
+
+  it('puts an event in every overlapping window and keeps the original order', () => {
+    const sliced = sliceRunByTest(
+      run({
+        nodes: new Map([
+          ['t1', node({ uid: 't1', start: 100, end: 300 })],
+          ['t2', node({ uid: 't2', start: 200, end: 400 })],
+          ['t3', node({ uid: 't3', start: 350, end: 500 })]
+        ]),
+        consoleLogs: [
+          { type: 'log', args: ['at-250'], timestamp: 250, source: 'browser' },
+          { type: 'log', args: ['at-350'], timestamp: 350, source: 'browser' },
+          { type: 'log', args: ['at-100'], timestamp: 100, source: 'browser' },
+          { type: 'log', args: ['at-450'], timestamp: 450, source: 'browser' }
+        ]
+      })
+    )
+
+    expect(sliced[0]!.run.consoleLogs.map((c) => c.args[0])).toEqual([
+      'at-250',
+      'at-100'
+    ])
+    expect(sliced[1]!.run.consoleLogs.map((c) => c.args[0])).toEqual([
+      'at-250',
+      'at-350'
+    ])
+    expect(sliced[2]!.run.consoleLogs.map((c) => c.args[0])).toEqual([
+      'at-350',
+      'at-450'
+    ])
+  })
+
+  it('keeps the original event order when timestamps arrive out of order', () => {
+    const sliced = sliceRunByTest(
+      run({
+        nodes: twoTests,
+        consoleLogs: [
+          { type: 'log', args: ['t2-a'], timestamp: 250, source: 'browser' },
+          { type: 'log', args: ['t1-a'], timestamp: 150, source: 'browser' },
+          { type: 'log', args: ['t2-b'], timestamp: 260, source: 'browser' },
+          { type: 'log', args: ['t1-b'], timestamp: 120, source: 'browser' }
+        ]
+      })
+    )
+
+    expect(sliced[0]!.run.consoleLogs.map((c) => c.args[0])).toEqual([
+      't1-a',
+      't1-b'
+    ])
+    expect(sliced[1]!.run.consoleLogs.map((c) => c.args[0])).toEqual([
+      't2-a',
+      't2-b'
+    ])
+  })
+
+  it('never matches a window whose bounds are NaN', () => {
+    const sliced = sliceRunByTest(
+      run({
+        nodes: new Map([
+          ['badStart', node({ uid: 'badStart', start: Number.NaN, end: 300 })],
+          ['badEnd', node({ uid: 'badEnd', start: 100, end: Number.NaN })],
+          ['t1', node({ uid: 't1', start: 100, end: 200 })]
+        ]),
+        consoleLogs: [
+          { type: 'log', args: ['inside'], timestamp: 150, source: 'browser' }
+        ]
+      })
+    )
+
+    expect(sliced.map((s) => s.uid)).toEqual(['badStart', 'badEnd', 't1'])
+    expect(sliced[0]!.run.consoleLogs).toEqual([])
+    expect(sliced[1]!.run.consoleLogs).toEqual([])
+    expect(sliced[2]!.run.consoleLogs.map((c) => c.args[0])).toEqual(['inside'])
+  })
 })

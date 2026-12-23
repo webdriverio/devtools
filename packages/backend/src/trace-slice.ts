@@ -88,9 +88,12 @@ function upperBoundStart(
 /**
  * Distribute a timestamped stream into per-test buckets in a single pass.
  *
- * Preserves exact original item order in each bucket, handles unsorted items
- * and overlapping or boundary-touching windows, and runs in O(E) amortized on
- * monotonic traces (O(E log T) worst-case when unsorted).
+ * Preserves exact original item order in each bucket and handles unsorted
+ * items and overlapping or boundary-touching windows. An item inside the
+ * current or next window takes the O(1) cursor fast path; any other item
+ * costs a binary search plus a backward scan over every earlier window that
+ * can still cover it (O(log T + k), where k is T when one long window spans
+ * the run). The worst case is therefore O(E * T), not O(E).
  */
 function distributeByWindow<T>(
   items: readonly T[],
