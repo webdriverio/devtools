@@ -201,7 +201,10 @@ function replayRefusal(
       error: 'No preserved run to replay for the requested uid'
     }
   }
-  return replayResponses(baseline).length > 0
+  const failures = replayRequests(baseline).some(
+    ({ failed, beforeTest }) => failed && !beforeTest
+  )
+  return failures || replayResponses(baseline).length > 0
     ? undefined
     : { code: NOTHING_TO_REPLAY_STATUS, error: NOTHING_TO_REPLAY }
 }
