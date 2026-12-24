@@ -6,6 +6,7 @@ import '~icons/custom/logo.svg'
 import '~icons/mdi/white-balance-sunny.js'
 import '~icons/mdi/moon-waning-crescent.js'
 import '~icons/mdi/check.js'
+import '~icons/mdi/keyboard-outline.js'
 import '~icons/mdi/upload.js'
 
 import {
@@ -14,7 +15,11 @@ import {
   prefersDarkMode,
   storeDarkMode
 } from '../controller/theme.js'
-import { HOSTED_PLAYER, TRACE_FILE_ACCEPT } from '../controller/constants.js'
+import {
+  HOSTED_PLAYER,
+  SHOW_SHORTCUTS_EVENT,
+  TRACE_FILE_ACCEPT
+} from '../controller/constants.js'
 import { crossfade } from '../utils/crossfade.js'
 import { announceTraceSources, takePickedSources } from '../utils/trace-file.js'
 import './progress-button.js'
@@ -141,6 +146,15 @@ export class DevtoolsHeader extends Element {
           <icon-mdi-white-balance-sunny
             class="${this.#darkMode ? 'show' : 'hidden'}"
           ></icon-mdi-white-balance-sunny>
+        </button>
+        <button
+          class="p-2"
+          title="Keyboard shortcuts"
+          aria-label="Keyboard shortcuts"
+          @click="${() =>
+            window.dispatchEvent(new CustomEvent(SHOW_SHORTCUTS_EVENT))}"
+        >
+          <icon-mdi-keyboard-outline></icon-mdi-keyboard-outline>
         </button>
       </nav>
     `
