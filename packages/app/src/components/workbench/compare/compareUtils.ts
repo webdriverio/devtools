@@ -43,7 +43,7 @@ export function commandsEqual(
   if (a.command !== b.command) {
     return false
   }
-  if (stableArgs(a) !== stableArgs(b)) {
+  if (!sameArgs(a, b)) {
     return false
   }
   // Skip `result` comparison: W3C element refs get a fresh id each session.
@@ -71,7 +71,7 @@ export function classifyDivergence(
   if (a.command !== b.command) {
     return 'commandName'
   }
-  if (stableArgs(a) !== stableArgs(b)) {
+  if (!sameArgs(a, b)) {
     return 'args'
   }
   if (errorText(a.error) !== errorText(b.error)) {
@@ -147,6 +147,11 @@ function stableArgs({ command, args }: CommandLog): string {
     return String(args)
   }
 }
+
+/** Whether both were called with the same, on elements found the same way where both runs recorded how. */
+const sameArgs = (a: CommandLog, b: CommandLog): boolean =>
+  stableArgs(a) === stableArgs(b) &&
+  (!a.selector || !b.selector || a.selector === b.selector)
 
 function sortedReplacer(_key: string, value: unknown) {
   if (value && typeof value === 'object' && !Array.isArray(value)) {

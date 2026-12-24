@@ -23,6 +23,16 @@ const cmd = (
   }) as never
 
 describe('compareUtils', () => {
+  it('tells clicks on two elements apart by what each was found by, since their ids say nothing', () => {
+    const click = (id: string, selector?: string) =>
+      Object.assign(cmd('clickElement', [{ id }]), { selector })
+    const [save, remove] = [click('a', '#save'), click('b', '#delete')]
+    expect(commandsEqual(save, click('c', '#save'))).toBe(true)
+    expect(commandsEqual(save, click('c'))).toBe(true)
+    expect(commandsEqual(save, remove)).toBe(false)
+    expect(classifyDivergence(save, remove)).toBe('args')
+  })
+
   it('commandsEqual ignores `result` (W3C element refs drift across sessions) but catches command/args/error diffs', () => {
     // Identical → equal
     expect(commandsEqual(cmd('url', ['/a']), cmd('url', ['/a']))).toBe(true)
