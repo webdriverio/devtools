@@ -54,8 +54,9 @@ class ArmAndAnswerTest(unittest.TestCase):
             return network_replay.arm(driver, self.stats if stats is None else stats, test_running=test_running)
 
     @staticmethod
-    def held(request="r1", url=URL, intercepts=("i1",)):
-        return {"isBlocked": True, "intercepts": list(intercepts), "request": {"request": request, "method": "GET", "url": url}}
+    def held(request="r1", url=URL, intercepts=("i1",), navigation=None):
+        return {"isBlocked": True, "intercepts": list(intercepts), "navigation": navigation,
+                "request": {"request": request, "method": "GET", "url": url}}
 
     def test_intercepts_the_recorded_urls(self):
         self.assertTrue(self.arm())
@@ -92,6 +93,22 @@ class ArmAndAnswerTest(unittest.TestCase):
             network_replay.take_report(), {"served": 1, "unserved": [f"GET {URL}"], "blocked": [f"GET {URL}"]}
         )
         self.assertEqual(network_replay.take_report(), {"served": 0, "unserved": []})
+
+    def test_sends_a_recorded_redirect_to_the_server_over_bidi(self):
+        redirect = {**RESPONSE, "status": 303, "headers": {"Location": "/login"}, "body": "", "pageLoad": True}
+        self.arm(responses=(redirect,), test_running=True, browser="firefox")
+        network_replay.handle_request_sent(self.stats, self.held("r1", navigation="n1"))
+        self.assertEqual(self.sent[-1], {"method": "network.continueRequest", "params": {"request": "r1"}})
+        self.assertEqual(
+            network_replay.take_report(),
+            {"served": 0, "unserved": [f"GET {URL} (this browser follows no recorded redirect)"]},
+        )
+
+    def test_answers_a_call_with_the_redirect_it_was_recorded_with(self):
+        self.arm(responses=({**RESPONSE, "status": 303, "headers": {"Location": "/login"}, "body": ""},), test_running=True)
+        network_replay.handle_request_sent(self.stats, self.held("r1"))
+        self.assertEqual(self.sent[-1]["method"], "network.provideResponse")
+        self.assertEqual(network_replay.take_report(), {"served": 1, "unserved": []})
 
     def test_reports_a_recorded_response_the_browser_refused_as_reaching_the_server(self):
         self.arm(test_running=True)
@@ -204,9 +221,9 @@ class ArmAndAnswerTest(unittest.TestCase):
         locked_while_numbering = []
         real_match = network_replay.ReplayResponder.match
 
-        def match(responder, method, url):
+        def match(responder, method, url, navigation):
             locked_while_numbering.append(self.stats["replay"]["lock"].locked())
-            return real_match(responder, method, url)
+            return real_match(responder, method, url, navigation)
 
         def add_intercept_while_a_request_is_held(cmd):
             command = next(cmd)
@@ -227,12 +244,17 @@ class ArmAndAnswerTest(unittest.TestCase):
         network_replay.handle_request_sent(self.stats, self.held(intercepts=["someone-elses"]))
         self.assertEqual(len(self.sent), 1)
 
-    def test_leaves_a_page_load_to_the_server_under_chromedriver_and_holds_it_elsewhere(self):
+    def test_holds_a_page_load_over_the_browsers_own_address_under_chromedriver_and_over_bidi_elsewhere(self):
         page = {**RESPONSE, "url": "https://site.test/login", "body": "<h1>Login</h1>", "pageLoad": True}
-        with self.assertLogs("selenium_devtools", level="INFO") as logs:
-            self.assertTrue(self.arm(responses=(page, RESPONSE)))
+        with mock.patch("selenium_devtools.page_load_intercept.PageLoadIntercept") as pages:
+            self.assertTrue(self.arm(responses=(page, RESPONSE), test_running=True))
+        self.assertEqual(pages.call_args.args[1], ["https://site.test/login"])
         self.assertEqual(self.sent[0]["params"]["urlPatterns"], [PATH_PATTERN])
-        self.assertTrue(any("1 page-load URL(s) reach the server" in line for line in logs.output))
+        pages.call_args.args[2](
+            {"request": "p1", "method": "GET", "url": "https://site.test/login", "intercepts": [], "rowId": "n1",
+             "navigation": True}
+        )
+        self.assertEqual(pages.return_value.provide_response.call_args.args[0], "p1")
         self.sent.clear()
         self.assertTrue(self.arm(responses=(page, RESPONSE), browser="firefox"))
         self.assertEqual(

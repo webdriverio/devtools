@@ -58,7 +58,8 @@ _CHROME_DRIVER_BROWSERS = {"chrome", "chromium", "chrome-headless-shell", "msedg
 
 
 def replays_page_loads(capabilities: Any) -> bool:
-    """Whether a replayed rerun may hold this session's page loads: never under ChromeDriver or EdgeDriver."""
+    """Whether a replayed rerun may hold this session's page loads over BiDi: never under ChromeDriver or EdgeDriver,
+    where ``PageLoadIntercept`` holds them."""
     name = capabilities.get("browserName") if isinstance(capabilities, dict) else None
     return str(name or "").lower() not in _CHROME_DRIVER_BROWSERS
 
@@ -77,7 +78,7 @@ def fetch_replay_recording(
         url = f"http://{host}:{port}{responses_path(test_uid)}"
         with opener(url, timeout=BASELINE_RESPONSES_TIMEOUT_S) as res:
             body = json.loads(res.read().decode("utf-8"))
-    except Exception as exc:  # noqa: BLE001 — replay is best-effort; the run goes to the server
+    except Exception as exc:  # noqa: BLE001, replay is best-effort; the run goes to the server
         _log.warning("replay: could not read the recorded responses (%s); requests go to the server", exc)
         return None
     responses = body.get("responses") if isinstance(body, dict) else None
@@ -101,14 +102,27 @@ def _execute(network: Any, method: str, params: Dict[str, Any]) -> Any:
     return network._conn.execute(command_builder(method, params))
 
 
+def _is_redirect(response: Dict[str, Any]) -> bool:
+    return 300 <= response["status"] < 400 and any(name.lower() == "location" for name in response["headers"])
+
+
 def _send(replay: Dict[str, Any], blocked: Dict[str, Any], response: Optional[Dict[str, Any]]) -> None:
     network = replay["network"]
+    if response is not None and blocked.get("navigation") and replay.get("pages") is None and _is_redirect(response):
+        # Over BiDi, Firefox leaves the page loading rather than follow it.
+        replay["responder"].reached_server(
+            blocked["method"], blocked["url"], "this browser follows no recorded redirect"
+        )
+        response = None
     try:
         if response is not None:
             # Noted before the answer is sent: the hop's closing event, handled on a thread of its own, can only follow it.
             replay["answered"].add(blocked["rowId"])
             try:
-                _execute(network, "network.provideResponse", provide_response_params(blocked["request"], response))
+                if replay.get("pages") is not None:
+                    replay["pages"].provide_response(blocked["request"], response)
+                else:
+                    _execute(network, "network.provideResponse", provide_response_params(blocked["request"], response))
                 return
             except Exception as exc:  # noqa: BLE001 — a held request must be released, so it goes to the server
                 replay["answered"].discard(blocked["rowId"])
@@ -116,7 +130,10 @@ def _send(replay: Dict[str, Any], blocked: Dict[str, Any], response: Optional[Di
                     blocked["method"], blocked["url"], "the browser refused its recorded response"
                 )
                 _log.warning("replay: %s %s was not answered (%s)", blocked["method"], blocked["url"], exc)
-        _execute(network, "network.continueRequest", {"request": blocked["request"]})
+        if replay.get("pages") is not None:
+            replay["pages"].continue_request(blocked["request"])
+        else:
+            _execute(network, "network.continueRequest", {"request": blocked["request"]})
     except Exception as exc:  # noqa: BLE001 — a request the browser no longer holds needs nothing more
         _log.warning("replay: %s %s was not answered (%s)", blocked["method"], blocked["url"], exc)
 
@@ -124,7 +141,10 @@ def _send(replay: Dict[str, Any], blocked: Dict[str, Any], response: Optional[Di
 def _fail(replay: Dict[str, Any], blocked: Dict[str, Any]) -> None:
     """Fails a held request, as the recorded run's request failed."""
     try:
-        _execute(replay["network"], "network.failRequest", {"request": blocked["request"]})
+        if replay.get("pages") is not None:
+            replay["pages"].fail_request(blocked["request"])
+        else:
+            _execute(replay["network"], "network.failRequest", {"request": blocked["request"]})
     except Exception as exc:  # noqa: BLE001, a request the browser no longer holds needs nothing more
         _log.warning("replay: %s %s was not failed (%s)", blocked["method"], blocked["url"], exc)
 
@@ -150,7 +170,7 @@ def _held_or_now(
     # The scheduler knows each call by the recorded URL it stands for, as the recording numbered it.
     url = match.get("url") or blocked["url"]
     ordered: Optional[OrderedReplay] = replay.get("ordered")
-    answer = lambda: _send(replay, blocked, response)  # noqa: E731
+    answer = lambda: _fail(replay, blocked) if match.get("failed") else _send(replay, blocked, response)  # noqa: E731
     if ordered is None or blocked.get("navigation") or not ordered.claims(blocked["method"], url):
         return answer
     held = HeldRequest(blocked["method"], url, answer, lambda: _fail(replay, blocked))
@@ -226,6 +246,7 @@ class _ProcessReplay:
         # Calls left open as the recorded run left them, failed when the run stops so none outlives it in a kept
         # session; not at a test's end, where the page's retry would count as blocked. As core ``NetworkReplaySession``.
         self.open: List[Callable[[], None]] = []
+        self.pages: List[Any] = []
 
     def recording(self) -> Optional[Dict[str, Any]]:
         with self.lock:
@@ -365,10 +386,13 @@ def stop() -> None:
         guards, _process.guards = _process.guards, []
         blocked = _process.blocked.all()
         open_calls, _process.open = _process.open, []
+        pages, _process.pages = _process.pages, []
     if ordered is not None:
         ordered.stop()
     for release in open_calls:
         release()
+    for intercept in pages:
+        intercept.close()
     for page, script_id in guards:
         try:
             page.remove_preload_script(script_id)
@@ -394,6 +418,43 @@ def _release(network: Any, blocked: Dict[str, Any]) -> None:
         _log.warning("replay: %s %s was not released (%s)", blocked["method"], blocked["url"], exc)
 
 
+def _arm_page_loads(driver: Any, replay: Dict[str, Any]) -> int:
+    """Answers a Chrome or Edge session's page loads from the recording, over the browser's DevTools address; how many
+    it holds. Mirrors core ``armPageLoads``."""
+    from .page_load_intercept import PageLoadIntercept  # imports bidi, which imports this module
+
+    responder: ReplayResponder = replay["responder"]
+    urls = responder.page_loads()
+    if not urls:
+        return 0
+    # Its rows are marked with the session's others; only what sends its answers differs.
+    held: Dict[str, Any] = {**replay, "pages": None}
+    ready = threading.Event()
+
+    def on_page_load(blocked: Dict[str, Any]) -> None:
+        # A page load can be held before the constructor returns what answers it.
+        ready.wait(BIDI_SETUP_TIMEOUT_S)
+        if held["pages"] is None:
+            return  # Its connection was closed, which let this page load through.
+        with replay["lock"]:
+            answer = _held_or_now(held, blocked, responder.match(blocked["method"], blocked["url"], bool(blocked.get("navigation"))))
+        if answer is not None:
+            answer()
+
+    try:
+        held["pages"] = PageLoadIntercept(driver, urls, on_page_load)
+    except Exception as exc:  # noqa: BLE001, replay is best-effort; the run goes to the server
+        responder.not_intercepting(f"its page loads were not held: {exc}")
+        _log.warning("replay: page loads go to the server: %s", exc)
+        return 0
+    finally:
+        ready.set()
+    with _process.lock:
+        _process.pages.append(held["pages"])
+    _log.info("replay: holding %d recorded page load(s)", len(urls))
+    return len(urls)
+
+
 def arm(driver: Any, stats: Dict[str, Any], test_running: bool, ordered: Optional[OrderedReplay] = None) -> bool:
     """In a replayed rerun, intercept the recorded URLs on this driver; the BiDi request handler answers them. With
     ``ordered`` (this driver's session took the ordered replay's preload), the recording's answers wait for their turn."""
@@ -406,15 +467,6 @@ def arm(driver: Any, stats: Dict[str, Any], test_running: bool, ordered: Optiona
     # In an ordered replay every URL its order answered or failed is held too: a failed request has no response to serve.
     ordered_urls = [url for url in (ordered.urls() if ordered else []) if page_loads or not responder.is_page_load(url)]
     urls = list(dict.fromkeys([*responder.urls(page_loads), *ordered_urls]))
-    if not page_loads and responder.page_load_url_count():
-        _log.info(
-            "replay: %d page-load URL(s) reach the server: ChromeDriver cannot answer a page load held while a "
-            "click or other WebDriver command waits for it",
-            responder.page_load_url_count(),
-        )
-    if not urls:
-        _log.info("replay: the preserved run recorded no responses to serve")
-        return False
     network = driver.network
     # Set before the intercept exists, so a request held before its id is known waits in `early`.
     replay: Dict[str, Any] = {
@@ -429,6 +481,12 @@ def arm(driver: Any, stats: Dict[str, Any], test_running: bool, ordered: Optiona
         "ordered": ordered,
     }
     stats["replay"] = replay
+    pages = 0 if page_loads else _arm_page_loads(driver, replay)
+    if not urls:
+        if not pages:
+            del stats["replay"]
+            _log.info("replay: the preserved run recorded no responses to serve")
+        return bool(pages)
 
     def abandon_late(result: Any) -> None:
         """An intercept that lands after the ceiling is removed, and what it already holds is let through."""
@@ -455,7 +513,7 @@ def arm(driver: Any, stats: Dict[str, Any], test_running: bool, ordered: Optiona
             "network.addIntercept",
             undo=abandon_late,
         )
-    except Exception as exc:  # noqa: BLE001 — replay is best-effort; the run goes to the server
+    except Exception as exc:  # noqa: BLE001, replay is best-effort; the run goes to the server
         _log.warning("replay: could not intercept requests (%s); requests go to the server", exc)
         result = None
     intercept = (result or {}).get("intercept")
@@ -467,7 +525,7 @@ def arm(driver: Any, stats: Dict[str, Any], test_running: bool, ordered: Optiona
     with replay["lock"]:
         replay["intercept"] = intercept
         now = [
-            _held_or_now(replay, blocked, responder.match(blocked["method"], blocked["url"]))
+            _held_or_now(replay, blocked, responder.match(blocked["method"], blocked["url"], bool(blocked.get("navigation"))))
             for blocked in replay["early"]
             if intercept in blocked["intercepts"]
         ]
@@ -503,7 +561,7 @@ def handle_request_sent(stats: Optional[Dict[str, Any]], params: Any) -> None:
             return
         ours = bool(intercept) and intercept in blocked["intercepts"]
         answer = (
-            _held_or_now(replay, blocked, replay["responder"].match(blocked["method"], blocked["url"]))
+            _held_or_now(replay, blocked, replay["responder"].match(blocked["method"], blocked["url"], bool(blocked.get("navigation"))))
             if ours
             else None
         )

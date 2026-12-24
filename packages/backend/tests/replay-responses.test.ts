@@ -43,6 +43,16 @@ describe('replayResponses', () => {
     ])
   })
 
+  // Regression: both got the same number, so one answer took the other's place.
+  it('numbers two loads of one page that differ after the # alone', () => {
+    const at = (id: string, start: number, hash: string) =>
+      driver(id, start, { url: `https://site.test/app#${hash}` })
+    const served = replayResponses(
+      attempt([at('login', 100, '/login'), at('home', 300, '/home')])
+    )
+    expect(served.map((r) => r.occurrence)).toEqual([0, 1])
+  })
+
   it('counts a row it cannot serve, so later calls keep the occurrence the rerun sees', () => {
     const served = replayResponses(
       attempt([
@@ -107,6 +117,20 @@ describe('replayResponses', () => {
     expect(replayResponses(attempt([page, socket, extension]))).toEqual([])
   })
 
+  it('says a text body is UTF-8, as it is sent, whatever the server encoded it in', () => {
+    const typed = (type: string) =>
+      replayResponses(
+        attempt([
+          driver('a', 100, { responseHeaders: { 'Content-Type': type } })
+        ])
+      )[0]?.headers['Content-Type']
+    expect(typed('text/html; charset=iso-8859-1')).toBe(
+      'text/html;charset=utf-8'
+    )
+    expect(typed('text/html')).toBe('text/html;charset=utf-8')
+    expect(typed('application/json')).toBe('application/json')
+  })
+
   it('drops encoding, length and hop-by-hop headers and any redacted value', () => {
     const [served] = replayResponses(
       attempt([
@@ -165,7 +189,69 @@ describe('replayResponses: a response with no content', () => {
   })
 })
 
+describe('replayResponses: a form submit that redirects', () => {
+  it('serves the redirect too, so the page it led to is reached without the server', () => {
+    const redirect = {
+      method: 'POST',
+      status: 303,
+      destination: 'document',
+      responseBody: undefined
+    } as const
+    const served = replayResponses(
+      attempt([
+        driver('submit', 100, {
+          ...redirect,
+          responseHeaders: { Location: '/login' }
+        }),
+        driver('nowhere', 110, { ...redirect, responseHeaders: {} }),
+        driver('masked', 120, {
+          ...redirect,
+          responseHeaders: { Location: '/reset?token=••••' }
+        })
+      ])
+    )
+    expect(served).toEqual([
+      expect.objectContaining({
+        status: 303,
+        body: '',
+        headers: { Location: '/login' },
+        pageLoad: true
+      })
+    ])
+  })
+})
+
+it('marks a response whose cookies the recording masked', () => {
+  const served = replayResponses(
+    attempt([
+      driver('a', 100, {
+        responseHeaders: { 'Set-Cookie': 'sid=••••; HttpOnly' }
+      }),
+      driver('b', 110, { responseHeaders: { 'Set-Cookie': 'theme=dark' } })
+    ])
+  )
+  expect(served.map((each) => each.cookiesWithheld)).toEqual([true, undefined])
+})
+
 describe('replayRequests', () => {
+  it('marks a page the server answered with what a replay cannot give back, but no frame of it', () => {
+    const page = {
+      destination: 'document',
+      responseBody: undefined,
+      status: 200
+    } as const
+    expect(
+      replayRequests(
+        attempt([
+          driver('pdf', 100, page),
+          driver('kept', 110, { ...page, responseBody: '<p/>' }),
+          driver('frame', 120, { ...page, destination: 'iframe' }),
+          driver('never', 130, { ...page, status: undefined })
+        ])
+      ).map(({ unkept }) => unkept)
+    ).toEqual([true, undefined, undefined, undefined])
+  })
+
   it('lists every request in start order, served or not, marking those before the test', () => {
     expect(
       replayRequests(
@@ -185,7 +271,7 @@ describe('replayRequests', () => {
     ])
   })
 
-  it('marks a call the recorded run never got an answer to, and not one that failed or was answered', () => {
+  it('tells a call the recorded run never got an answer to from one that failed there', () => {
     expect(
       replayRequests(
         attempt([
@@ -200,10 +286,28 @@ describe('replayRequests', () => {
             error: 'net::ERR_FAILED',
             responseBody: undefined
           }),
+          driver('left', 115, {
+            destination: '',
+            status: 0,
+            error: 'net::ERR_ABORTED',
+            responseBody: undefined
+          }),
+          driver('cut', 117, {
+            destination: '',
+            status: undefined,
+            error: 'net::ERR_CONNECTION_ABORTED',
+            responseBody: undefined
+          }),
           driver('answered', 120, { destination: '' })
         ])
-      ).map(({ unanswered }) => unanswered)
-    ).toEqual([true, undefined, undefined])
+      ).map(({ unanswered, failed }) => ({ unanswered, failed }))
+    ).toEqual([
+      { unanswered: true, failed: undefined },
+      { unanswered: undefined, failed: true },
+      { unanswered: true, failed: undefined },
+      { unanswered: undefined, failed: true },
+      { unanswered: undefined, failed: undefined }
+    ])
   })
 
   it('marks page loads and fetch/XHR calls by their destination, whether or not a body was kept', () => {

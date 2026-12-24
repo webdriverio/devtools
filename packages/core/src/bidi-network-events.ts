@@ -22,6 +22,8 @@ import { PageBodies } from './page-bodies.js'
 interface BeforeRequestSentEvent {
   /** How many redirects led to this hop; 0 or absent for the request itself. */
   redirectCount?: number
+  /** Set when the request loads a page. */
+  navigation?: unknown
   request?: {
     request?: string
     url?: string
@@ -101,7 +103,7 @@ export function handleBidiRequestSent(
     }
     // The same hop sent again replaces its row.
     const sameHop = rows.get(rowId)
-    const destination = requestDestination(event?.request)
+    const destination = requestDestination(event?.request, event?.navigation)
     const entry: NetworkRequest = {
       id: rowId,
       url: event?.request?.url ?? '',

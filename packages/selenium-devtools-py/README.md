@@ -509,8 +509,14 @@ recording made to a URL is failed at the intercept. A request whose URL changes
 every run (a cache buster, a session id) still matches: when its exact URL
 misses, it takes the next recorded call to the same method and path. The run's
 log ends with what it blocked, and each replayed test's report lists it, so
-the dashboard's Compare reading names it too. Page loads, scripts, stylesheets
-and images still reach the server.
+the dashboard's Compare reading names it too. Page loads and form submits are
+answered from the recording as well, their redirects included; in Chrome and
+Edge that goes over the browser's own DevTools address, so on a remote grid that
+does not pass it on they reach the server, as a redirected page load does in
+Firefox. A page the recording could not keep, such as a download, is let through
+and reported. The recording masks cookies, so the browser does not get them from
+a replay; when one fails otherwise than its baseline did, Compare says which
+responses set some. Scripts, stylesheets and images still reach the server.
 
 ### Replaying in the recorded order
 
@@ -529,8 +535,7 @@ way each time.
 It needs WebDriver BiDi, which the adapter requests by default. A command
 polled inside a `WebDriverWait` is not placed; while it polls, the replay
 releases what the page saw while the waited-on command ran. Page loads are not
-held: they are answered at once from the recording, or reach the server in
-Chrome and Edge. `pnpm demo:python:race` runs a test that fails on its page's
+held: they are answered at once from the recording. `pnpm demo:python:race` runs a test that fails on its page's
 event order about half the time.
 
 ### An AI on the live run

@@ -66,6 +66,7 @@ from .constants import (
     ANSWER_POLL_S,
     SELENIUM_DEFAULT_ANSWER_POLL_S,
     SELENIUM_MINIMUM_VERSION,
+    SAME_HEADER,
 )
 from .frames import network_row_id
 from .utils import now_ms, selenium_version
@@ -218,7 +219,7 @@ def request_sent_kwargs(params: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         return None
     event_time = params.get("timestamp")
     start_time = int(event_time or now_ms())
-    destination = request_destination(request)
+    destination = request_destination(request, params.get("navigation"))
     return {
         **({"wall_time": int(event_time)} if event_time else {}),
         "request_id": event_row_id(params),
@@ -382,14 +383,18 @@ def fetch_error_kwargs(
     return merged
 
 
-def request_destination(request: Dict[str, Any]) -> Optional[str]:
+def request_destination(request: Dict[str, Any], navigation: Any = None) -> Optional[str]:
     """A request's BiDi destination at its start, or None when it reports none. Chrome reports ``''`` for a font a
-    stylesheet loads (``initiatorType: 'css'``), as for a fetch or XHR, so that font is named here. Mirrors shared
-    ``requestDestination``."""
+    stylesheet loads (``initiatorType: 'css'``), as for a fetch or XHR, so that font is named here; Firefox 141 reports
+    ``''`` for a page load too, so one with a ``navigation`` is named as well. Mirrors shared ``requestDestination``."""
     destination = request.get("destination")
     if not isinstance(destination, str):
         return None
-    return "font" if destination == "" and request.get("initiatorType") == "css" else destination
+    if destination:
+        return destination
+    if isinstance(navigation, str):
+        return "document"
+    return "font" if request.get("initiatorType") == "css" else ""
 
 
 def request_type_for(url: str, mime_type: Optional[str] = None) -> str:
@@ -441,12 +446,10 @@ def headers_to_object(headers: Any) -> Optional[Dict[str, str]]:
         if not name:
             continue
         value = h.get("value")
-        if isinstance(value, str):
-            out[name] = value
-        elif isinstance(value, dict) and isinstance(value.get("value"), str):
-            out[name] = value["value"]
-        else:
-            out[name] = str(value)
+        if isinstance(value, dict) and isinstance(value.get("value"), str):
+            value = value["value"]
+        text = value if isinstance(value, str) else str(value)
+        out[name] = f"{out[name]}{SAME_HEADER}{text}" if name == "set-cookie" and name in out else text
     return out
 
 

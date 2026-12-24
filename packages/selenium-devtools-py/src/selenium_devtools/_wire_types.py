@@ -379,8 +379,10 @@ class _RecordedRequestRequired(TypedDict):
 class RecordedRequest(_RecordedRequestRequired, total=False):
     beforeTest: Literal[True]
     pageLoad: Literal[True]
+    unkept: Literal[True]
     call: Literal[True]
     unanswered: Literal[True]
+    failed: Literal[True]
 
 
 class ReplaceCommandWsPayload(TypedDict):
@@ -407,6 +409,7 @@ class ReplayReport(_ReplayReportRequired, total=False):
     notIntercepted: str
     ordered: OrderedReplayReport
     blocked: List[str]
+    withoutCookies: List[str]
 
 
 class _ReplayResponseRequired(TypedDict):
@@ -421,6 +424,7 @@ class _ReplayResponseRequired(TypedDict):
 class ReplayResponse(_ReplayResponseRequired, total=False):
     statusText: str
     pageLoad: bool
+    cookiesWithheld: bool
 
 
 class _RerunOutcomeRequired(TypedDict):

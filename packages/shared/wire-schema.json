@@ -1266,10 +1266,16 @@
         "pageLoad": {
           "const": true
         },
+        "unkept": {
+          "const": true
+        },
         "call": {
           "const": true
         },
         "unanswered": {
+          "const": true
+        },
+        "failed": {
           "const": true
         }
       },
@@ -1361,6 +1367,12 @@
           "items": {
             "type": "string"
           }
+        },
+        "withoutCookies": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       },
       "required": [
@@ -1397,6 +1409,9 @@
           "type": "string"
         },
         "pageLoad": {
+          "type": "boolean"
+        },
+        "cookiesWithheld": {
           "type": "boolean"
         }
       },

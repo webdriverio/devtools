@@ -735,11 +735,12 @@ describe('requestDestination', () => {
   for (const c of section<
     Named & {
       request: { destination?: unknown; initiatorType?: unknown }
+      navigation?: string | null
       expect: string | null
     }
   >('requestDestination').cases) {
     it(c.name, () => {
-      expect(requestDestination(c.request) ?? null).toBe(c.expect)
+      expect(requestDestination(c.request, c.navigation) ?? null).toBe(c.expect)
     })
   }
 })
@@ -822,14 +823,14 @@ describe('replayUrls', () => {
 })
 
 describe('replayAnswers', () => {
-  type Step = ['start'] | ['request', string, string]
+  type Step = ['start'] | ['request', string, string] | ['load', string]
   for (const c of section<
     Named & {
       responses: ConstructorParameters<typeof ReplayResponder>[0]
       requests?: ConstructorParameters<typeof ReplayResponder>[1]
       steps: Step[]
       expect: (string | null)[]
-      counts?: { served: number; unserved: string[] }
+      counts?: ReturnType<ReplayResponder['takeCounts']>
     }
   >('replayAnswers').cases) {
     it(c.name, () => {
@@ -839,14 +840,19 @@ describe('replayAnswers', () => {
           responder.startTest()
           return []
         }
-        const match = responder.match(step[1], step[2])
+        const match =
+          step[0] === 'load'
+            ? responder.match('GET', step[1], true)
+            : responder.match(step[1], step[2])
         return [
           match.kind === 'unrecorded'
             ? 'blocked'
             : match.kind === 'recorded'
               ? match.unanswered
                 ? 'open'
-                : (match.response?.body ?? null)
+                : match.failed
+                  ? 'failed'
+                  : (match.response?.body ?? null)
               : null
         ]
       })

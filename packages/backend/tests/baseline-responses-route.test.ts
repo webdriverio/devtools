@@ -233,43 +233,15 @@ describe('POST /api/tests/run with replayFrom', () => {
     expect(baselineStore.get(UID)).toBeDefined()
   })
 
-  it("counts a page load only where the browser's rerun can hold it", async () => {
-    vi.spyOn(testRunner, 'run').mockResolvedValue(undefined)
-    recordRun([PAGE_LOAD])
-    baselineStore.recordEvent('metadata', {
-      capabilities: { browserName: 'chrome' }
-    })
-    expect((await run({ replayFrom: UID })).status).toBe(422)
-    baselineStore.recordEvent('metadata', {
-      capabilities: { browserName: 'firefox' }
-    })
-    expect((await run({ replayFrom: UID })).status).toBe(200)
-  })
-
-  it('judges a page load by the browser the preserved test ran on, not the session that came after it', async () => {
-    vi.spyOn(testRunner, 'run').mockResolvedValue(undefined)
-    baselineStore.recordEvent('metadata', {
-      capabilities: { browserName: 'firefox' }
-    })
-    recordRun([PAGE_LOAD])
-    baselineStore.recordEvent('metadata', {
-      capabilities: { browserName: 'chrome' }
-    })
-    expect(baselineStore.get(UID)?.browserName).toBe('firefox')
-    expect((await run({ replayFrom: UID })).status).toBe(200)
-  })
-
-  it('refuses a page-load-only replay of a test that ran in Chrome, whatever session came after it', async () => {
-    vi.spyOn(testRunner, 'run').mockResolvedValue(undefined)
-    baselineStore.recordEvent('metadata', {
-      capabilities: { browserName: 'chrome' }
-    })
-    recordRun([PAGE_LOAD])
-    baselineStore.recordEvent('metadata', {
-      capabilities: { browserName: 'firefox' }
-    })
-    expect((await run({ replayFrom: UID })).status).toBe(422)
-  })
+  it.each(['chrome', 'firefox'])(
+    'replays a run that recorded nothing but page loads in %s',
+    async (browserName) => {
+      vi.spyOn(testRunner, 'run').mockResolvedValue(undefined)
+      baselineStore.recordEvent('metadata', { capabilities: { browserName } })
+      recordRun([PAGE_LOAD])
+      expect((await run({ replayFrom: UID })).status).toBe(200)
+    }
+  )
 
   it('keeps the preserved run it replays and hands its uid to the rerun', async () => {
     preserveRun()
