@@ -20,7 +20,8 @@ interface Seen {
   last: CommandLog
 }
 
-const failureOf = (entry: TestMetadataEntry) => entry.error ?? 'The test failed'
+// `||`: an error thrown without a message still failed the test.
+const failureOf = (entry: TestMetadataEntry) => entry.error || 'The test failed'
 
 /** A row of an attempt before the one its test's metadata speaks of. A row that names no attempt is told by its time. */
 function isPastAttempt(
