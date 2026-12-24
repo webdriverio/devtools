@@ -1,3 +1,4 @@
+import nodeFs from 'node:fs'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -114,6 +115,20 @@ describe('SaveWatcher', () => {
     await vi.waitFor(() => expect(saves).toHaveLength(1), 2000)
     await quiet()
     expect(saves).toEqual([{ file: inRoot('login.page.ts'), recorded: false }])
+  })
+
+  it('goes on after a file that is gone by the time it is read', async () => {
+    const file = inRoot('login.e2e.ts')
+    await watching([file])
+    vi.spyOn(nodeFs, 'readFileSync').mockImplementationOnce(() => {
+      throw new Error('ENOENT')
+    })
+
+    await fs.writeFile(file, 'first')
+    await quiet()
+    expect(saves).toEqual([])
+    await fs.writeFile(file, 'second')
+    await vi.waitFor(() => expect(saves).toHaveLength(1), 2000)
   })
 
   it('still watches the sources after one whose path cannot be read', async () => {
