@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { ensureBidiCapability } from '../src/bidi.js'
+import { noteTypedIntoElement } from '../src/helpers/typed-input.js'
 import { asCapture } from '../src/row-shots.js'
 import { noteAlertSession } from '../src/unexpected-alerts.js'
 
@@ -59,5 +60,22 @@ describe('an alert the test did not expect', () => {
       asCapture(() => driver.execute(new Command('executeScript')))
     ).rejects.toThrow()
     expect(sent).toEqual(['executeScript'])
+  })
+
+  // Regression: reading the field's type for masking dismissed the alert, so the typing after it passed.
+  it('fails the typing it meets, not the read of the field before it', async () => {
+    const { driver, sent } = driverWithAlert()
+    const field = {
+      getProperty: () => driver.execute(new Command('getElementProperty'))
+    }
+    await noteTypedIntoElement(field, ['tomsmith'], false)
+    await expect(
+      driver.execute(new Command('sendKeysToElement'))
+    ).rejects.toThrow('unexpected alert open')
+    expect(sent).toEqual([
+      'getElementProperty',
+      'sendKeysToElement',
+      'dismissAlert'
+    ])
   })
 })
