@@ -330,6 +330,21 @@ describe('buildActionEvents — tracingGroup (testUid boundaries)', () => {
       )
     })
 
+    // Regression: `throw new Error()` has an empty message, which read as no failure.
+    it('says so of one that gave no reason', () => {
+      const [test] = [...failed.values()]
+      const metadata = new Map([['uid-1', { ...test, error: '' }]])
+      const events = buildActionEvents(
+        [cmd('url', { testUid: 'uid-1' })],
+        pageId,
+        wallTime,
+        metadata
+      )
+      expect(events.filter(isAfter).map(({ error }) => error)).toContainEqual(
+        expect.objectContaining({ message: 'The test failed' })
+      )
+    })
+
     it('leaves it to the action that failed', () => {
       const click = cmd('click', {
         testUid: 'uid-1',
