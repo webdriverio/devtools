@@ -78,6 +78,37 @@ describe('baselineStore', () => {
     expect(snap.browserName).toBe('chrome')
   })
 
+  it('keeps the tests each parallel worker reports of one suite', () => {
+    const report = (
+      worker: number,
+      uid: string,
+      state: 'passed' | 'failed',
+      start: number
+    ) => {
+      const times = { start, end: start + 50, state }
+      const tests = [{ uid, title: uid, ...times }]
+      baselineStore.recordEvent(
+        'suites',
+        [{ s: { uid: 's', title: 'Feature', ...times, tests, suites: [] } }],
+        worker
+      )
+    }
+    const suiteNode = () => baselineStore.activeRun().nodes.get('s')
+    report(1, 'first', 'failed', 100)
+    // Starts once the other has ended, as a rerun does too.
+    report(2, 'second', 'passed', 200)
+    expect(suiteNode()?.childUids).toEqual(['first', 'second'])
+    expect(suiteNode()?.state).toBeUndefined()
+
+    report(3, 'first', 'passed', 300)
+    expect(suiteNode()?.childUids).toEqual(['second', 'first'])
+    report(3, 'second', 'passed', 400)
+    expect(suiteNode()).toMatchObject({
+      childUids: ['second'],
+      state: 'passed'
+    })
+  })
+
   it('attributes commands by call-site line when testUid is mis-tagged (multi-test file)', () => {
     const file = '/spec.js'
     // Two tests in one file; nightwatch's per-file hooks mis-tag both tests'
