@@ -26,6 +26,7 @@ import signal
 import subprocess
 import tempfile
 import threading
+import time
 from typing import Callable, Optional
 
 from . import trace_export
@@ -214,6 +215,9 @@ _shutdown_lock = threading.Lock()
 # inspection, then exit when the user closes it.
 _shutdown_event = threading.Event()
 _has_waiter = False
+_wait_ended_at = float("-inf")
+#: A second Ctrl-C this soon is the first one, delivered twice.
+REPEATED_SIGNAL_S = 0.5
 
 
 def dashboard_window_open() -> bool:
@@ -321,7 +325,21 @@ def _trigger_shutdown(*, exit_after: bool, exit_code: int = SHUTDOWN_EXIT_CODE) 
 
 
 def _on_signal(signum, _frame) -> None:
-    """SIGINT/SIGTERM: close the window + disable, then re-raise the default."""
+    """SIGINT/SIGTERM: close the window + disable, then re-raise the default.
+
+    While a caller waits for the dashboard to close, Ctrl-C is how to close it:
+    it ends the wait and the caller tears down, with the run's own result. A
+    package manager passes on the Ctrl-C the terminal already sent, so a repeat
+    right after counts as the same one; a later one interrupts as usual.
+    """
+    global _wait_ended_at
+    if _has_waiter and signum == signal.SIGINT:
+        now = time.monotonic()
+        if not _shutting_down:
+            _wait_ended_at = now
+        if now - _wait_ended_at < REPEATED_SIGNAL_S:
+            _trigger_shutdown(exit_after=False)
+            return
     _trigger_shutdown(exit_after=False)
     prev = _prev_sigint if signum == signal.SIGINT else _prev_sigterm
     if callable(prev):
@@ -379,6 +397,10 @@ def unregister_exit_handlers() -> None:
         except Exception:
             pass
         if threading.current_thread() is threading.main_thread():
+            # The repeat of a Ctrl-C that closed the dashboard must still reach our handler, not the runner's.
+            repeat_left = _wait_ended_at + REPEATED_SIGNAL_S - time.monotonic()
+            if repeat_left > 0:
+                time.sleep(repeat_left)
             for sig, prev in (
                 (signal.SIGINT, _prev_sigint),
                 (signal.SIGTERM, _prev_sigterm),
@@ -399,6 +421,8 @@ def _reset_for_tests() -> None:
     """Reset module state between unit tests (never used in production)."""
     global _disable, _handle, _handlers_registered
     global _prev_sigint, _prev_sigterm, _shutting_down, _has_waiter
+    global _wait_ended_at
+    _wait_ended_at = float("-inf")
     _disable = None
     _handle = None
     _handlers_registered = False

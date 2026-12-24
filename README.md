@@ -287,8 +287,8 @@ The Python adapter (`selenium-devtools-py`) writes the same archive through the 
 | Unpacked trace output (`traceFormat: 'ndjson-directory'`) | ✓ | ✓ | ✓ | ✕ ²⁰ |
 | Artifacts manifest for CI and reporters (`emitArtifactsManifest`) | ✓ | ✓ | ◐ ²¹ | ✕ ²² |
 | Push artifacts manifests to OpenTelemetry at end of run (`otel`) | ✓ | ✕ ²³ | ✕ ²³ | ✕ ²² |
-| Prints where each kept trace was written | ✓ ²⁴ | ◐ ²⁵ | ◐ ²⁵ | ◐ ²⁶ |
-| Network without BiDi (Safari, Appium mobile browsers) | ◐ ²⁷ | ◐ ²⁷ | ◐ ²⁷ | ◐ ²⁷ |
+| Prints where each kept trace was written | ✓ | ✓ | ✓ | ✓ |
+| Network without BiDi (Safari, Appium mobile browsers) | ◐ ²⁴ | ◐ ²⁴ | ◐ ²⁴ | ◐ ²⁴ |
 
 ✓ supported. ◐ partial. ✕ not supported. A number points to its note below the table. Each supported cell is backed by the cross-adapter conformance suite, a named test or a manual check, listed in [the feature list](https://github.com/webdriverio/devtools/blob/main/packages/conformance/src/features.ts).
 
@@ -338,17 +338,11 @@ The Python adapter (`selenium-devtools-py`) writes the same archive through the 
 
 ²³ Not wired into this adapter; push with the wdio-otel CLI after the run.
 
-²⁴ Printed to stdout whatever the `logLevel`.
-
-²⁵ Logs the path at info level through the adapter's logger rather than printing it, so a run that hides info messages does not show it.
-
-²⁶ Logs the path (the folder, for per-test traces) at info level through Python's `logging`, which hides info messages unless the run enables them (`--log-cli-level=INFO` under pytest).
-
-²⁷ Fetch and XHR calls carry headers and bodies; every other load comes from the page's Resource Timing buffer, with timing and size but no headers or body, and no status on Safari.
+²⁴ Fetch and XHR calls carry headers and bodies; every other load comes from the page's Resource Timing buffer, with timing and size but no headers or body, and no status on Safari.
 
 <!-- capability-matrix:readme-trace:end -->
 
-In trace mode no DevTools UI window opens. At session end the adapter writes trace artifacts into a `test-results/` folder (created next to the resolved spec/config directory), suitable for offline replay, AI-agent diffing, or any consumer that prefers a portable artifact over a live UI. The WebdriverIO service prints the path of each trace it wrote when its worker finishes.
+In trace mode no DevTools UI window opens. At session end the adapter writes trace artifacts into a `test-results/` folder (created next to the resolved spec/config directory), suitable for offline replay, AI-agent diffing, or any consumer that prefers a portable artifact over a live UI. Each adapter prints the path of every trace it kept at the end of the run (`DevTools trace saved to ...`), whatever its log level.
 
 | Adapter | How to enable |
 |---|---|

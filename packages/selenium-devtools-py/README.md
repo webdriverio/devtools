@@ -601,7 +601,8 @@ DEVTOOLS_TRACE=1 python3 login.py            # plain script (or devtools.enable(
 The archive lands in `test-results/` beside the test file the first captured
 command came from — the same directory screencast videos already write to —
 named `trace-<sessionId>.zip`. When no command carried a user call source, it
-falls back to `test-results/` under the current directory. Open it with the
+falls back to `test-results/` under the current directory. The run prints each
+path when it ends (`DevTools trace saved to ...`), whatever its log level. Open it with the
 `show-trace` player:
 
 ```bash

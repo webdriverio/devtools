@@ -715,6 +715,10 @@ class SeleniumDevToolsPlugin {
     return this.#rerunManager
   }
 
+  isWaitingForClose() {
+    return this.#keepAliveTimer !== undefined
+  }
+
   clearKeepAlive() {
     if (this.#keepAliveTimer) {
       clearInterval(this.#keepAliveTimer)

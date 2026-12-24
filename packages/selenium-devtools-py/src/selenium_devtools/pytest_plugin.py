@@ -17,8 +17,10 @@ from typing import Dict, List, Optional
 import pytest
 
 import selenium_devtools as devtools
-from . import assertions, frames, instrumentation, network_replay, read_value_locators, rerun
-from ._contract import TRACE_RESOURCES_MODES
+from . import (
+    assertions, frames, instrumentation, network_replay, read_value_locators, rerun, trace_export,
+)
+from ._contract import ENV_REUSE, ENV_REUSE_HOST, ENV_REUSE_PORT, TRACE_RESOURCES_MODES
 from .constants import ENV_OPT_IN, ENV_PORT, LOGGER_NAME
 from .secret_redaction import SecretEntry
 from .utils import now_ms
@@ -622,10 +624,40 @@ def _configure_rerun(config, rootdir: Optional[str]) -> None:  # noqa: ANN001
     )
 
 
+#: The key a pytest-xdist worker reports its trace paths under.
+_WORKER_TRACES = "selenium_devtools_traces"
+
+
+class _WorkerTraces:
+    """pytest-xdist's controller tells each worker its dashboard and hears its trace paths here; pytest rejects the hooks without xdist."""
+
+    def __init__(self) -> None:
+        self.paths: List[str] = []
+
+    def pytest_testnodedown(self, node, error) -> None:  # noqa: ANN001, ARG002
+        self.paths.extend((getattr(node, "workeroutput", None) or {}).get(_WORKER_TRACES, []))
+
+
+_worker_traces = _WorkerTraces()
+
+
+def _save_trace(config) -> None:  # noqa: ANN001
+    """Writes the run's trace, or as pytest-xdist's controller, says where the workers wrote theirs."""
+    if config.pluginmanager.hasplugin("dsession"):
+        devtools.skip_trace()
+        trace_export.announce(_worker_traces.paths)
+        return
+    devtools.export_trace()
+
+
 def pytest_configure(config) -> None:  # noqa: ANN001
     global _enabled
     _enabled = _resolve_enabled(config)
     if _opted_in():
+        if config.pluginmanager.hasplugin("xdist"):
+            # The process may run pytest more than once.
+            _worker_traces.paths.clear()
+            config.pluginmanager.register(_worker_traces)
         _enable_assertion_pass_hook(config)
         global _rootdir
         # `rootpath` on pytest 7+, `rootdir` before it.
@@ -650,9 +682,10 @@ def pytest_configure(config) -> None:  # noqa: ANN001
 
         instrumentation.set_external_suites(True)
         url = devtools.dashboard_url()
-        if capturer is not None and url:
+        # A trace run opens no window, and its server ends with it, so there is no dashboard to visit.
+        if capturer is not None and url and not devtools.trace_enabled():
             print(f"\n[devtools] dashboard live at {url}\n")
-            if not trace and devtools.mcp_enabled():
+            if devtools.mcp_enabled():
                 print("\n".join(f"[devtools] {line}" for line in devtools.backend.live_mcp_hint(url)) + "\n")
 
 
@@ -961,7 +994,9 @@ def pytest_sessionfinish(session, exitstatus) -> None:  # noqa: ANN001
     # below this line is about the user's session with the dashboard. Blocking
     # it behind a window close would mean CI — which opens none — only ever got
     # the artifact during process teardown.
-    devtools.export_trace()
+    if devtools.trace_enabled():
+        print()  # ends pytest's progress line, or the trace's path would follow its dots
+    _save_trace(session.config)
     # Keep the dashboard open for inspection after the run — exit when the user
     # closes the window (clientDisconnected). Only when we actually opened a
     # window; CI (DEVTOOLS_OPEN=0) tears down immediately.
@@ -974,3 +1009,6 @@ def pytest_sessionfinish(session, exitstatus) -> None:  # noqa: ANN001
         )
         lifecycle.wait_for_shutdown()
     devtools.disable()
+    # After it, since it writes the trace that a first try could not.
+    if hasattr(session.config, "workeroutput"):
+        session.config.workeroutput[_WORKER_TRACES] = list(trace_export.saved_paths)

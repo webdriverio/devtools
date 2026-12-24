@@ -55,7 +55,7 @@ The Nightwatch DevTools plugin is a **thin adapter layer** (~490 lines) that int
 | `after()` | Keep process alive until UI browser closes, cleanup |
 
 **Key Features:**
-- Automatic UI browser window management using WebdriverIO's `remote()` API
+- Opens the dashboard in an installed Chrome with a profile of its own, and removes both when the run ends
 - Process lifecycle management (handles Ctrl+C vs natural exit)
 - Unique user data directory per instance to avoid conflicts
 - Coordinates data flow between all components
@@ -781,12 +781,10 @@ async before() {
 - **Command capture errors:** Isolated per command
 
 ```typescript
-try {
-  this.#devtoolsBrowser = await remote({ ... })
-} catch (err) {
-  log.error(`Failed to open DevTools UI: ${err.message}`)
-  log.info(`Please manually open: ${url}`)
-  // Continue execution
+const chromeBin = findChromeBinary()
+if (!chromeBin) {
+  log.warn(`Chrome not found. Please open the dashboard yourself: ${url}`)
+  return // Continue execution
 }
 ```
 
@@ -811,72 +809,15 @@ try {
 
 ## Process Lifecycle Management
 
-### Normal Exit (Browser Closed)
+### Closing the dashboard, or Ctrl-C
 
-```
-Tests Complete
-   ↓
-Display message: "Close browser to exit"
-   ↓
-Poll UI browser every 1 second
-   ↓
-Browser window closed by user
-   ↓
-Detect closure (getTitle() throws)
-   ↓
-Delete browser session
-   ↓
-Stop backend server
-   ↓
-Process exits cleanly
-```
+When the tests end, the plugin prints "Tests are done. Close the dashboard window to finish." and waits for the first of:
 
-**Code:**
-```typescript
-while (true) {
-  try {
-    await this.#devtoolsBrowser.getTitle()
-    await new Promise(res => setTimeout(res, 1000))
-  } catch {
-    log.info('Browser window closed, stopping DevTools')
-    break
-  }
-}
-```
+- the backend reporting that no dashboard is connected any more (its idle exit, after 1 second, so a reload does not count),
+- the dashboard's Chrome exiting,
+- `SIGINT` or `SIGTERM`.
 
-### Ctrl+C Exit (Force Quit)
-
-```
-Tests Running/Complete
-   ↓
-User presses Ctrl+C
-   ↓
-SIGINT handler triggered
-   ↓
-exitBySignal = true
-   ↓
-Process exits immediately
-   ↓
-Browser window remains open
-   ↓
-Backend continues running
-```
-
-**Code:**
-```typescript
-const signalHandler = () => {
-  exitBySignal = true
-  log.info('Exiting... Browser window will remain open')
-  process.exit(0)
-}
-process.once('SIGINT', signalHandler)
-process.once('SIGTERM', signalHandler)
-```
-
-**Benefits:**
-- Allows inspection of UI after force quit
-- User has choice: graceful or force exit
-- Backend survives for post-mortem debugging
+It then stops the backend and exits. An `exit` handler closes the dashboard's Chrome and removes its profile, so a Ctrl-C in the middle of the tests does too.
 
 ---
 
@@ -980,12 +921,7 @@ export const INTERNAL_COMMANDS_TO_IGNORE = [
 #### Timing Constants (milliseconds)
 ```typescript
 export const TIMING = {
-  UI_RENDER_DELAY: 150,           // Delay for UI to render updates
-  TEST_START_DELAY: 100,          // Delay before starting test
-  SUITE_COMPLETE_DELAY: 200,      // Delay after suite completion
-  BROWSER_CLOSE_WAIT: 2000,       // Wait before browser close
-  INITIAL_CONNECTION_WAIT: 500,   // Initial WebSocket connection wait
-  BROWSER_POLL_INTERVAL: 1000     // Polling interval for browser status
+  DASHBOARD_RELOAD: 1000 // No dashboard for this long counts as closed
 }
 ```
 

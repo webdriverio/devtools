@@ -4,6 +4,7 @@ Nightwatch adapter (`packages/nightwatch-devtools/src`): plugin hooks, the queue
 
 ## Known debt
 
+- **The dashboard's Chrome is closed from an `exit` handler.** Nightwatch ends the process itself on Ctrl+C, so an awaited cleanup never runs.
 - **A low filmstrip count across `browser.end()` is usually dedup, not frame loss.** Byte-identical frames are thinned by `packages/trace/src/screencast-trace.ts` `thinScreencastFrames`, so a blinking caret can collapse. Check a sha1 histogram of the emitted events before calling it loss.
   `#emitTestArtifacts` must not read `recorder?.frames ?? filmstripFrames`: once a recorder exists, that drops every frame from before a session change.
 - **Eager per-test slice can drop an action snapshot still in flight.** Its fire-and-forget capture may not resolve before `afterEach` or scenario end, and the slice is written from whatever exists at flush time. The WDIO service avoids this by awaiting each snapshot inline before the flush.

@@ -8,6 +8,7 @@ own `-o` override reaches us — is checked by running real pytest in a subproce
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import pathlib
@@ -15,7 +16,9 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+import types
 import unittest
+from contextlib import redirect_stdout
 from unittest import mock
 
 from selenium_devtools import pytest_plugin as plugin
@@ -31,6 +34,8 @@ class _Config:
     option with `default=None` buys — and the whole reason a precedence chain is
     expressible rather than three sources ORed together.
     """
+
+    pluginmanager = types.SimpleNamespace(hasplugin=lambda _name: False)
 
     def __init__(self, options=None, ini=None, overrides=()):
         self._options = dict(options or {})
@@ -304,6 +309,22 @@ class ConfigureResolvesOnceTest(unittest.TestCase):
             record_order=None,
             mcp=None,
         )
+
+    def test_only_a_live_run_names_a_dashboard_to_visit(self):
+        for trace, printed in ((False, "dashboard live at http://localhost:3000"), (True, "")):
+            with self.subTest(trace=trace), \
+                    mock.patch.object(plugin, "_resolve_enabled", return_value=True), \
+                    mock.patch.object(plugin, "_enable_assertion_pass_hook"), \
+                    mock.patch.object(plugin, "_configure_rerun"), \
+                    mock.patch.object(plugin.devtools, "enable", return_value=object()), \
+                    mock.patch.object(plugin.devtools, "trace_enabled", return_value=trace), \
+                    mock.patch.object(plugin.devtools, "mcp_enabled", return_value=False), \
+                    mock.patch.object(
+                        plugin.devtools, "dashboard_url", return_value="http://localhost:3000"
+                    ), \
+                    redirect_stdout(io.StringIO()) as out:
+                plugin.pytest_configure(_Config())
+            self.assertEqual(out.getvalue().strip().replace("[devtools] ", ""), printed)
 
     def test_a_run_that_did_not_opt_in_leaves_every_hook_inert(self):
         plugin._enabled = True

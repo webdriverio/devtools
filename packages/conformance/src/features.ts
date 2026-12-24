@@ -558,13 +558,14 @@ export const FEATURES = [
     name: 'Prints where each kept trace was written',
     tables: ['readme-trace', 'cross-framework'],
     cells: {
-      'devtools-service': covered(
-        `${WDIO}trace-granularity.test.ts`,
-        'Printed to stdout whatever the `logLevel`.'
+      'devtools-service': covered(`${WDIO}trace-granularity.test.ts`),
+      'selenium-devtools': covered(
+        'packages/core/tests/terminal-lines.test.ts'
       ),
-      'selenium-devtools': partial(REASONS.TRACE_PATH_INFO_LOG, 'info log'),
-      'nightwatch-devtools': partial(REASONS.TRACE_PATH_INFO_LOG, 'info log'),
-      'selenium-devtools-py': partial(REASONS.PYTHON_TRACE_PATH_LOG, 'info log')
+      'nightwatch-devtools': covered(
+        'packages/core/tests/terminal-lines.test.ts'
+      ),
+      'selenium-devtools-py': covered(`${PYTHON}test_trace_export.py`)
     }
   },
   {

@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process'
+import { closeDashboard } from './dashboardLauncher.js'
 
 /**
  * Minimal shape the process hooks need from the selenium plugin. Keeps this
@@ -6,36 +6,30 @@ import { spawn } from 'node:child_process'
  */
 export interface ProcessHookPlugin {
   isReuse: boolean
-  options: { port: number }
   sessionCapturer?: { closeWebSocket: () => Promise<void>; cleanup: () => void }
+  /** The tests are done and only the dashboard window holds the process. */
+  isWaitingForClose?: () => boolean
   clearKeepAlive: () => void
   onSessionEnd: () => Promise<void>
 }
 
 /**
- * Close the worker WS, restore captures, pkill the detached Chrome dashboard
- * (skip in reuse mode — only the parent owns it), and `process.exit(code)`.
+ * Close the worker WS, restore captures, close the detached Chrome dashboard
+ * if this process opened one, and `process.exit(code)`.
  * Exported so the plugin can also call this when the dashboard disconnects
  * post-tests (see `setClientDisconnectedHandler`).
  */
 export async function gracefulShutdown(
   plugin: ProcessHookPlugin,
-  code: number
+  code: typeof process.exitCode,
+  keepDashboard = false
 ): Promise<void> {
   try {
     plugin.clearKeepAlive()
     await plugin.sessionCapturer?.closeWebSocket()
     plugin.sessionCapturer?.cleanup()
-    if (!plugin.isReuse) {
-      try {
-        spawn(
-          '/usr/bin/pkill',
-          ['-f', `selenium-devtools-ui-${plugin.options.port}-`],
-          { stdio: 'ignore' }
-        )
-      } catch {
-        /* pkill missing — accept stale Chrome */
-      }
+    if (!keepDashboard) {
+      closeDashboard()
     }
   } catch {
     /* best-effort */
@@ -48,7 +42,7 @@ export async function gracefulShutdown(
  *  - `exit`/`beforeExit`: trigger idempotent session end + (on beforeExit,
  *    once it settles) close the worker WS so the event loop can drain.
  *  - `SIGINT`/`SIGTERM`: graceful shutdown — close WS, cleanup capture, and
- *    in non-reuse mode pkill the detached Chrome dashboard for THIS run.
+ *    the detached Chrome dashboard THIS process opened.
  */
 export function registerProcessHooks(plugin: ProcessHookPlugin): void {
   process.on('exit', () => {
@@ -66,8 +60,13 @@ export function registerProcessHooks(plugin: ProcessHookPlugin): void {
       .onSessionEnd()
       .then(() => plugin.sessionCapturer?.closeWebSocket())
   })
+  let interruptCode: typeof process.exitCode
   process.on('SIGINT', () => {
-    void gracefulShutdown(plugin, 130)
+    // Ctrl-C is how the waiting dashboard is meant to be closed, so the run keeps its own result then. A package manager sends the same one twice.
+    interruptCode ??= plugin.isWaitingForClose?.()
+      ? (process.exitCode ?? 0)
+      : 130
+    void gracefulShutdown(plugin, interruptCode)
   })
   process.on('SIGTERM', () => {
     void gracefulShutdown(plugin, 143)

@@ -1,5 +1,6 @@
 import path from 'node:path'
 import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest'
+import * as exitCodes from '../src/exit-code.js'
 import { DevToolsAppLauncher } from '../src/launcher.js'
 import { pushRunManifests } from '../src/otel-push.js'
 import type * as OtelPush from '../src/otel-push.js'
@@ -476,12 +477,39 @@ describe('DevToolsAppLauncher', () => {
       const caps = [{ browserName: 'chrome' }] as any
 
       await launcher.onPrepare(undefined as never, caps)
-      await launcher.onComplete(0, {})
+      const written = vi.spyOn(process.stdout, 'write').mockReturnValue(true)
+      await launcher.onComplete(1, {})
+      const printed = written.mock.calls.map(([text]) => String(text)).join('')
+      written.mockRestore()
 
+      expect(printed).toContain('Close the dashboard window to finish.')
+      expect(printed).toContain('Tests failed, so this run ends with an error')
       expect(mockBrowser.getTitle).toHaveBeenCalled()
       expect(mockBrowser.deleteSession).toHaveBeenCalled()
       vi.useRealTimers()
     }, 10000)
+
+    // Regression: WebdriverIO passes 0 while it still holds a start-up error, so Ctrl-C ended such a run as a pass.
+    it.each([
+      [0, 0, 1],
+      [0, 2, 0],
+      [1, 2, 1]
+    ])(
+      'given exit code %i and %i finished specs, Ctrl-C ends with %i',
+      async (exitCode, finished, kept) => {
+        vi.mocked(backend.start).mockResolvedValue({ port: 3000 } as any)
+        mockBrowser.getTitle.mockRejectedValue(new Error('Browser closed'))
+        vi.mocked(remote).mockResolvedValue(mockBrowser as any)
+        const keep = vi.spyOn(exitCodes, 'keepExitCodeOnInterrupt')
+        const launcher = new DevToolsAppLauncher({ port: 3000 })
+
+        await launcher.onPrepare(undefined as never, [{}] as any)
+        await launcher.onComplete(exitCode, {}, [], { finished })
+
+        expect(keep).toHaveBeenCalledWith(kept)
+        keep.mockRestore()
+      }
+    )
 
     it('should handle no browser instance', async () => {
       const launcher = new DevToolsAppLauncher({ port: 3000 })

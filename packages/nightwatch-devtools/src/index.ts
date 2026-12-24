@@ -7,6 +7,7 @@
 
 import { fileURLToPath } from 'node:url'
 import {
+  announceTraces,
   errorMessage,
   finalizeTraceExport,
   flushRangeLogged,
@@ -39,11 +40,12 @@ import {
 import logger from '@wdio/logger'
 import {
   handleReuseMode,
-  openDevtoolsBrowser,
+  openDashboardWindow,
   finalizeAllSuites,
   logRunSummary,
-  waitForDevtoolsBrowserClose,
+  waitForDashboardClose,
   runPluginBefore,
+  type DashboardWindow,
   type PluginBeforeCtx
 } from './run-lifecycle.js'
 import type { PluginInternals } from './plugin-internals.js'
@@ -106,9 +108,7 @@ class NightwatchDevToolsPlugin {
   #currentScenarioSuite: SuiteStats | null = null
   #currentStep: unknown = null
   #lastSessionId: string | null = null
-  #devtoolsBrowser?: WebdriverIO.Browser
-  #windowOpening?: Promise<void>
-  #userDataDir?: string
+  #dashboard?: DashboardWindow
   #isCucumberRunner = false
   #passCount = 0
   #failCount = 0
@@ -278,17 +278,11 @@ class NightwatchDevToolsPlugin {
       set isScriptInjected(v) {
         self.isScriptInjected = v
       },
-      get devtoolsBrowser() {
-        return self.#devtoolsBrowser
+      get dashboard() {
+        return self.#dashboard
       },
-      set devtoolsBrowser(v) {
-        self.#devtoolsBrowser = v
-      },
-      get userDataDir() {
-        return self.#userDataDir
-      },
-      set userDataDir(v) {
-        self.#userDataDir = v
+      set dashboard(v) {
+        self.#dashboard = v
       },
       get passCount() {
         return self.#passCount
@@ -411,16 +405,13 @@ class NightwatchDevToolsPlugin {
     handleReuseMode(this.#getInternals())
   }
 
-  #openDevtoolsBrowser(url: string): void {
-    this.#windowOpening = openDevtoolsBrowser(this.#getInternals(), url)
-  }
-
   async before() {
     const internals = this.#getInternals() as unknown as PluginBeforeCtx
     internals.setConfigPath = (v) => {
       this.#configPath = v
     }
-    internals.openDevtoolsBrowserAt = (url) => this.#openDevtoolsBrowser(url)
+    internals.openDashboardAt = (url, closed) =>
+      openDashboardWindow(this.#getInternals(), url, closed)
     internals.handleReuse = () => this.#handleReuseMode()
     internals.plugin = this
     await runPluginBefore(internals)
@@ -682,20 +673,21 @@ class NightwatchDevToolsPlugin {
         await this.#writeTraceIfNeeded()
         await this.sessionCapturer?.closeWebSocket()
         await stopBackend()
+        announceTraces(this.#artifacts)
         return
       }
-      // A run shorter than Chrome's launch would otherwise read as a rerun and skip the window.
-      await this.#windowOpening
-      if (!this.#devtoolsBrowser) {
+      if (!this.#dashboard) {
         // Reuse mode: force one final suites broadcast so the UI reflects the
         // actual outcome before the process exits.
         this.testReporter?.updateSuites()
-        log.info('♻  Rerun complete — flushing WebSocket...')
+        log.info('Run complete — flushing WebSocket...')
         await this.sessionCapturer?.closeWebSocket()
         return
       }
-      log.info('💡 Please close the DevTools browser window to finish...')
-      await this.#waitForDevtoolsBrowserClose()
+      // Only the dashboard may keep the backend busy from here on.
+      await this.sessionCapturer?.closeWebSocket()
+      this.sessionCapturer?.cleanup()
+      await waitForDashboardClose(this.#getInternals())
     } catch (err) {
       log.error(`Failed to stop backend: ${errorMessage(err)}`)
     }
@@ -760,10 +752,6 @@ class NightwatchDevToolsPlugin {
       return
     }
     await finalizeTraceExport(this.#traceContext(sessionId))
-  }
-
-  async #waitForDevtoolsBrowserClose(): Promise<void> {
-    await waitForDevtoolsBrowserClose(this.#getInternals())
   }
 
   #buildMetadataOptions() {

@@ -10,6 +10,7 @@
 
 import logger from '@wdio/logger'
 import {
+  announceTraces,
   collectSuiteTestMetadata,
   errorMessage,
   finalizeScreencast,
@@ -38,6 +39,7 @@ import { buildDriverMetadata } from './helpers/driverMetadata.js'
 import { attachBidiHandlers, buildBidiSinks } from './bidi.js'
 import { getDriverOriginals } from './driverPatcher.js'
 import { noteSessionImplicitWait, prepareReplaySession } from './order-mark.js'
+import { closeDashboard } from './helpers/dashboardLauncher.js'
 import { gracefulShutdown } from './helpers/processHooks.js'
 import { isRunnerless } from './helpers/runtime.js'
 import {
@@ -161,7 +163,7 @@ export async function onDriverCreated(
     if (ctx.finalized) {
       void gracefulShutdown(
         ctxPluginRef(ctx) as Parameters<typeof gracefulShutdown>[0],
-        0
+        process.exitCode ?? 0
       )
     }
   })
@@ -409,6 +411,7 @@ export async function onSessionEnd(ctx: SessionLifecycleCtx): Promise<void> {
 
     logSessionSummary(ctx)
     ctx.sessionCapturer?.cleanup()
+    announceTraces(ctx.artifacts)
 
     const mode = ctx.options.mode
     if (ctx.options.openUi && startsBackend(mode) && !ctx.isReuse) {
@@ -687,7 +690,7 @@ function handleInteractivePath(
 
 /**
  * Final cleanup once the user has closed the dashboard browser. Drives the
- * remaining teardown explicitly and `exit(0)`s — the natural event-loop
+ * remaining teardown explicitly and exits — the natural event-loop
  * drain doesn't fire reliably because the detached backend's own close
  * races with the worker WS close.
  */
@@ -700,8 +703,10 @@ export async function completeShutdown(
   } catch {
     /* best-effort */
   }
+  closeDashboard()
   log.info(`🛑 Shutdown complete (${Date.now() - shutdownStart}ms)`)
-  process.exit(0)
+  // Cucumber has already left its result here; an explicit 0 would hide failed tests.
+  process.exit(process.exitCode ?? 0)
 }
 
 /** Drains until the page's stylesheet and font reads finish, before a trace slice or the session's end; a no-op in live mode. */

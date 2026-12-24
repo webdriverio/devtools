@@ -366,10 +366,6 @@ async function writeRange(
     testMetadata: ctx.testMetadata,
     capabilities: ctx.capabilities
   })
-  ctx.log?.(
-    'info',
-    `Trace for ${isTestSlice ? 'test' : 'spec'} "${range.key}" saved to ${artifact.path}`
-  )
   ctx.onArtifact?.(artifact)
   return artifact
 }
@@ -431,7 +427,6 @@ async function writeSessionTrace(
     redactor: secretRedactor()
   })
   noteWrittenTrace(artifact.path)
-  ctx.log?.('info', `Trace saved to ${artifact.path}`)
   ctx.onArtifact?.(artifact)
   return artifact
 }

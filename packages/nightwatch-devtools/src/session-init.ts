@@ -39,7 +39,6 @@ import {
 import { TraceType } from './types.js'
 import { captureCallsFor } from './capture-calls.js'
 import type { TraceResourcesMode } from '@wdio/devtools-shared'
-import { TIMING } from './constants.js'
 import { SessionCapturer } from './session.js'
 import { TestReporter } from './reporter.js'
 import { TestManager } from './helpers/testManager.js'
@@ -452,9 +451,6 @@ export async function ensureSessionInitialized(
     }
     return
   }
-  await new Promise((resolve) =>
-    setTimeout(resolve, TIMING.INITIAL_CONNECTION_WAIT)
-  )
   ctx.sessionCapturer = createRunCapturer(ctx, browser)
   if (startsBackend(ctx.mode)) {
     const connected = await ctx.sessionCapturer.waitForConnection(3000)

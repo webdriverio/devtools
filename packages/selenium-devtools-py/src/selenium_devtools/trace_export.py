@@ -60,6 +60,8 @@ class _Pending:
 
 
 _pending: Optional[_Pending] = None
+#: Every archive this process saved, for a pytest-xdist worker to report: its own stdout is not shown.
+saved_paths: list = []
 _lock = threading.Lock()
 
 
@@ -148,6 +150,12 @@ def send_action_snapshots(transport: Any, snapshots: list) -> int:
     return sent
 
 
+def announce(paths: list) -> None:
+    """Printed, not logged: ``logging`` hides info lines, and the path is what a trace run is for."""
+    for path in paths:
+        print(f"DevTools trace saved to {path}")
+
+
 def export(
     transport: Any,
     *,
@@ -214,13 +222,7 @@ def export(
     if pending.error:
         _log.warning("trace export failed: %s", pending.error)
         return None
-    if pending.paths:
-        _log.info(
-            "%d per-test trace(s) written to %s",
-            len(pending.paths),
-            output_dir,
-        )
-        return pending.paths[0]
-    if pending.path:
-        _log.info("trace written to %s", pending.path)
-    return pending.path
+    paths = pending.paths or ([pending.path] if pending.path else [])
+    saved_paths.extend(paths)
+    announce(paths)
+    return paths[0] if paths else None

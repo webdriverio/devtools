@@ -562,9 +562,26 @@ export function setWarmRerunHandler(handler: WarmRerunHandler | undefined) {
 
 export type { IdleExitOptions }
 
+type StartedBackend = { server: FastifyInstance; port: number }
+
 export async function start(
   opts: DevtoolsBackendOptions = {}
-): Promise<{ server: FastifyInstance; port: number }> {
+): Promise<StartedBackend> {
+  try {
+    return await listenOnFreePort(opts)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EADDRINUSE') {
+      throw error
+    }
+    // Another run took the port after it was found free. `getPort` never repeats one to the same process.
+    await server?.close()
+    return listenOnFreePort(opts)
+  }
+}
+
+async function listenOnFreePort(
+  opts: DevtoolsBackendOptions
+): Promise<StartedBackend> {
   const host = opts.hostname || 'localhost'
   // `??`, not `||`: port 0 asks for any free port, as `listen(0)` does.
   const preferredPort = opts.port ?? DEFAULT_PORT
@@ -622,6 +639,9 @@ export async function start(
   }
   return { server, port }
 }
+
+/** Whether anyone is looking at the dashboard now. */
+export const dashboardIsOpen = (): boolean => clients.size > 0
 
 export async function stop() {
   if (!server) {
