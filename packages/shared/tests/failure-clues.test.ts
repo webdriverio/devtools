@@ -220,6 +220,14 @@ describe('failureClues', () => {
         ])
       )
     ).toEqual(own)
+    // A check inside a timed-out wait.
+    expect(
+      headlines(
+        group('saves', 2900, [
+          { commandIndex: 1, children: [{ commandIndex: 2 }] }
+        ])
+      )
+    ).toEqual(own)
   })
 
   it('reports a request still unanswered when the wait gave up', () => {
