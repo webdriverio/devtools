@@ -69,6 +69,27 @@ describe('mocha root hooks', () => {
     expect(g.afterEach).not.toHaveBeenCalled()
   })
 
+  it('names the outermost describe as the suite of a test in a nested one', async () => {
+    const { buildMochaRootHooks } = await import('../src/runnerHooks/mocha.js')
+    const cb = callbacks()
+    const outer = { title: 'Checkout', parent: { title: '' } }
+    buildMochaRootHooks(cb).beforeEach.call({
+      currentTest: {
+        title: 'pays',
+        file: '/spec.js',
+        parent: { title: 'with a card', parent: outer }
+      }
+    })
+    expect(cb.onTestStart).toHaveBeenCalledWith(
+      'pays',
+      '/spec.js',
+      '/spec.js:0',
+      'Checkout',
+      '/spec.js:0',
+      undefined
+    )
+  })
+
   it('is what the package entry hands mocha under --require', async () => {
     const entry = await import('../src/index.js')
     const hooks = entry.mochaHooks()
