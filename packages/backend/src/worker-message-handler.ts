@@ -23,6 +23,8 @@ export interface WorkerMessageContext {
   videoRegistry: Map<string, string>
   broadcastToClients: (message: string) => void
   clientCount: () => number
+  /** Told what the run records of its pages, each entry with the page's `url` when it names one. */
+  onPages?: (entries: { url?: unknown }[]) => void
   /** Back down the worker's own socket. Absent when the socket has already
    *  gone, which is ordinary at the end of a run. */
   replyToWorker?: (message: string) => void
@@ -120,6 +122,9 @@ export function createWorkerMessageHandler(
       rerunEnded = ctx.baselineStore.recordEvent(parsed.scope, parsed.data)
       if (parsed.scope === 'suites') {
         ctx.testRunner.noteReport()
+      }
+      if (parsed.scope === 'metadata' || parsed.scope === 'mutations') {
+        ctx.onPages?.([parsed.data].flat().filter(Boolean))
       }
       // Bodies only the trace writer reads: a dashboard client has no use for them, and the replay buffer would hold them for the run.
       if (ARCHIVE_ONLY_SCOPES.has(parsed.scope)) {

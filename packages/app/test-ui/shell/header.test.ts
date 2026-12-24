@@ -9,7 +9,7 @@ import { shadow, shadowAll, text } from '../support/queries.js'
 const HEADER = 'wdio-devtools-header'
 const LOGO = 'icon-custom-logo'
 const TITLE = 'h1'
-const THEME_BUTTON = 'nav button'
+const THEME_BUTTON = 'nav button[title^="Switch"]'
 const MOON = 'icon-mdi-moon-waning-crescent'
 const SUN = 'icon-mdi-white-balance-sunny'
 
