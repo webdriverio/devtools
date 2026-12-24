@@ -204,6 +204,40 @@ describe('RerunOnSave', () => {
     expect(runs).toEqual(['login'])
   })
 
+  it('runs once more for a helper saved while the run of an earlier save goes on', () => {
+    const settled = () => {
+      show(passed)
+      vi.advanceTimersByTime(1500)
+    }
+    show(running)
+    save(HELPER, false)
+    settled()
+    expect(runs).toHaveLength(1)
+
+    show(running)
+    save(HELPER, false)
+    save('/repo/test/cart.page.ts', false)
+    settled()
+    expect(runs).toHaveLength(2)
+
+    show(running)
+    save(HELPER, false)
+    save('/repo/test/cart.page.ts', false)
+    settled()
+    expect(runs).toHaveLength(2)
+  })
+
+  it('stops after a few runs that each write a new file', () => {
+    show(running)
+    for (let round = 0; round < 20; round++) {
+      save(`/repo/test/user-${round}.ts`, false)
+      show(passed)
+      vi.advanceTimersByTime(1500)
+      show(running)
+    }
+    expect(runs).toHaveLength(5)
+  })
+
   it('does not go back to a name an earlier save took out', () => {
     show(passed)
     save(LOGIN, true, ['login'])
