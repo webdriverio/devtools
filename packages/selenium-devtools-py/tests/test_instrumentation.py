@@ -829,6 +829,7 @@ class TestOwnershipFollowsTheDriver(unittest.TestCase):
         driver.session_id = "sess-a2"  # the same driver, a replaced session
         driver.execute("get", {"url": "https://a2/"})
         self.assertEqual(live_session_ids(), {"sess-a2"})
+        instrumentation.encode_queue.finish()
         videos = [d for s, d in self.tx.sent if s == "screencast"]
         self.assertEqual([v["sessionId"] for v in videos], ["sess-a"])
 
