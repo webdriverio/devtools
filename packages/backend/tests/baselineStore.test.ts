@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest'
+import { noteWorker } from '@wdio/devtools-shared'
 
 import { baselineStore } from '../src/baselineStore.js'
 
@@ -55,6 +56,26 @@ describe('baselineStore', () => {
     const snap = baselineStore.snapshot(TEST_UID, 'test')!
     expect(snap.commands.map((c) => c.command)).toEqual(['inside'])
     expect(baselineStore.snapshot('does-not-exist', 'test')).toBeUndefined()
+  })
+
+  it("keeps a parallel worker's rows and browser out of a test's snapshot", () => {
+    const send = (worker: number, scope: string, data: unknown) => {
+      noteWorker(data, worker)
+      baselineStore.recordEvent(scope, data, worker)
+    }
+    const metadata = (browserName: string) => ({
+      capabilities: { browserName }
+    })
+    send(1, 'metadata', metadata('chrome'))
+    send(2, 'metadata', metadata('firefox'))
+    send(1, 'suites', suite({ start: 200, end: 300 }))
+    send(1, 'commands', [{ timestamp: 250, command: 'click', args: [] }])
+    send(1, 'mutations', [{ timestamp: 251, type: 'childList', url: '/a' }])
+    send(2, 'mutations', [{ timestamp: 252, type: 'childList', url: '/b' }])
+
+    const snap = baselineStore.snapshot(TEST_UID, 'test')!
+    expect(snap.mutations).toMatchObject([{ url: '/a' }])
+    expect(snap.browserName).toBe('chrome')
   })
 
   it('attributes commands by call-site line when testUid is mis-tagged (multi-test file)', () => {

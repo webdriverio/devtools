@@ -1,6 +1,7 @@
+import { noteWorker } from '@wdio/devtools-shared'
 import { describe, expect, it } from 'vitest'
 
-import { LiveFollow } from '../src/components/browser/live-follow.js'
+import { LiveFollow, QUIET_MS } from '../src/components/browser/live-follow.js'
 
 const frame = {}
 
@@ -103,5 +104,49 @@ describe('LiveFollow', () => {
       from: 0,
       to: 0
     })
+  })
+
+  it("follows one parallel worker's page until it goes quiet, then rebuilds the other's", () => {
+    const at = (timestamp: number, worker: number) => {
+      const mutation = { timestamp }
+      noteWorker([mutation], worker)
+      return mutation
+    }
+    const [a, b, c] = [at(1, 1), at(2, 2), at(3, 1)]
+    const follow = watching([a])
+    expect(follow.page([a], 0)).toEqual({ own: [a], waiting: false })
+    follow.next([a], frame)
+    expect(follow.page([a, b], 1)).toEqual({ own: [a], waiting: true })
+    expect(follow.page([a, b, c], 2)).toEqual({ own: [a, c], waiting: false })
+    expect(follow.next([a, c], frame)).toMatchObject({ rebuild: false })
+    // Regression: a page that then stood still was never moved to, as only a later change of its own counted.
+    const d = at(4, 2)
+    expect(follow.page([a, b, c, d], 3)).toMatchObject({ waiting: true })
+    expect(follow.page([a, b, c, d], 3 + QUIET_MS)).toMatchObject({
+      waiting: true
+    })
+    expect(follow.page([a, b, c, d], 4 + QUIET_MS)).toEqual({
+      own: [b, d],
+      waiting: false
+    })
+    expect(follow.next([b, d], frame)).toMatchObject({ rebuild: true, to: 1 })
+  })
+
+  // Regression: the bar over the page named one worker's test over another one's page.
+  it("follows the watched worker's page, however much the others change", () => {
+    const at = (timestamp: number, worker: number) => {
+      const mutation = { timestamp }
+      noteWorker([mutation], worker)
+      return mutation
+    }
+    const [a, b, c] = [at(1, 1), at(2, 2), at(3, 2)]
+    const follow = watching([a])
+    expect(follow.page([a, b, c], 0, 1)).toEqual({ own: [a], waiting: false })
+    follow.next([a], frame)
+    expect(follow.page([a, b, c], 1, 2)).toEqual({
+      own: [b, c],
+      waiting: false
+    })
+    expect(follow.next([b, c], frame)).toMatchObject({ rebuild: true, to: 1 })
   })
 })

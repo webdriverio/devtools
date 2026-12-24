@@ -12,6 +12,8 @@
  * Pure functions over the accumulator's node map + command list, so the
  * attribution can be unit-tested without the store.
  */
+import { workerOf } from '@wdio/devtools-shared'
+
 import type { CommandLogLike, TimeWindowNode } from './types.js'
 
 type SourceRange = { file: string; start: number; end: number }
@@ -125,16 +127,18 @@ function inRanges(
 function effectiveLocations(
   commands: CommandLogLike[]
 ): (Location | undefined)[] {
-  let last: Location | undefined
+  // Per worker: parallel ones' commands arrive interleaved.
+  const last = new Map<number | undefined, Location>()
   return commands.map((c) => {
+    const worker = workerOf(c)
     const loc = lineOf(c.callSource)
     // `unknown:0` parses to line 0 — treat it (and any non-positive line) as
     // no call site, so it inherits the preceding command's instead.
     const resolved = loc && loc.line > 0 ? loc : undefined
     if (resolved) {
-      last = resolved
+      last.set(worker, resolved)
     }
-    return resolved ?? last
+    return resolved ?? last.get(worker)
   })
 }
 

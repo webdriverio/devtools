@@ -38,6 +38,7 @@ import {
   observesPage
 } from '@wdio/devtools-shared'
 import logger from '@wdio/logger'
+import { PLUGIN_GLOBAL_KEY, PLUGIN_GLOBALS_KEY } from './constants.js'
 import {
   handleReuseMode,
   openDashboardWindow,
@@ -416,13 +417,20 @@ class NightwatchDevToolsPlugin {
     internals.plugin = this
     await runPluginBefore(internals)
     if (this.options.captureAssertions && observesPage(this.options.mode)) {
+      // Patched once per process, which a worker thread reuses for its next file: read off the plugin running then.
+      const running = () =>
+        (globalThis as Record<string, unknown>)[
+          PLUGIN_GLOBAL_KEY
+        ] as NightwatchDevToolsPlugin
       wireAssertCapture(
-        () => this.sessionCapturer,
+        () => running().sessionCapturer,
         // Rows are tagged per-`it` (BrowserProxy.assertionTestUid); `#currentTestUid`
         // — the lifecycle test, which the BDD interface pins to the module's
         // first `it` — is only the fallback, and stays the artifact/slice key.
-        () => this.browserProxy?.assertionTestUid() ?? this.#currentTestUid(),
-        () => this.browserProxy?.scopeReadValuesToRowTest()
+        () =>
+          running().browserProxy?.assertionTestUid() ??
+          running().#currentTestUid(),
+        () => running().browserProxy?.scopeReadValuesToRowTest()
       )
     }
   }
@@ -794,9 +802,11 @@ export const cucumberHooksPath = fileURLToPath(
 )
 
 export default function createNightwatchDevTools(options?: DevToolsOptions) {
-  const plugin = new NightwatchDevToolsPlugin(options)
+  let plugin = new NightwatchDevToolsPlugin(options)
+  let eventHub: NightwatchEventHub | undefined
+  let workerFiles = 0
 
-  return {
+  const globals = {
     // Set long timeout to allow user to review DevTools UI
     // The after() hook waits for the browser window to be closed
     asyncHookTimeout: 3600000,
@@ -813,11 +823,28 @@ export default function createNightwatchDevTools(options?: DevToolsOptions) {
     after: async function (this: unknown) {
       await plugin.after()
     },
+    // A `test_workers` process runs these two in place of `before` and `after`.
+    beforeChildProcess: async function (this: unknown) {
+      // A worker thread runs file after file, and the last one's capture has ended with it.
+      if (workerFiles++) {
+        plugin = new NightwatchDevToolsPlugin(options)
+        if (eventHub) {
+          plugin.registerEventHandlers(eventHub)
+        }
+      }
+      await plugin.before()
+    },
+    afterChildProcess: async function (this: unknown) {
+      await plugin.after()
+    },
 
-    registerEventHandlers: function (eventHub: NightwatchEventHub) {
-      plugin.registerEventHandlers(eventHub)
+    registerEventHandlers: function (hub: NightwatchEventHub) {
+      eventHub = hub
+      plugin.registerEventHandlers(hub)
     }
   }
+  ;(globalThis as Record<string, unknown>)[PLUGIN_GLOBALS_KEY] = globals
+  return globals
 }
 
 export { NightwatchDevToolsPlugin }

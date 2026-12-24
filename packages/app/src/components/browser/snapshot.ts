@@ -25,7 +25,7 @@ import {
   resolveTestSelector
 } from './element-overlay.js'
 import { commandPageUrl } from './url-at-timestamp.js'
-import { LiveFollow, type FollowStep } from './live-follow.js'
+import { LiveFollow, QUIET_MS, type FollowStep } from './live-follow.js'
 import { mutationForCommand } from './mutation-at-command.js'
 import { centreInPage } from './scroll-in-page.js'
 import {
@@ -38,6 +38,8 @@ import { customElement, property, query, state } from 'lit/decorators.js'
 import { PageHandoff } from './page-handoff.js'
 import { PlayerFrames } from './player-frame.js'
 import {
+  besideWorkersOf,
+  workerOf,
   imageDimensions,
   imageMime,
   type CommandLog,
@@ -120,6 +122,8 @@ export class DevtoolsBrowser extends Element {
   covered = false
 
   /** The step a followed run is at: parallel workers each have a page, and its own is the one to show. */
+  @property({ attribute: false })
+  watched?: CommandLog
 
   @consume({ context: metadataContext, subscribe: true })
   metadata: Metadata | undefined = undefined
@@ -211,6 +215,7 @@ export class DevtoolsBrowser extends Element {
   // handle every event twice.
   disconnectedCallback() {
     super.disconnectedCallback()
+    clearTimeout(this.#quietCheck)
     for (const [type, handler] of this.#windowListeners()) {
       window.removeEventListener(type, handler)
     }
@@ -522,15 +527,29 @@ export class DevtoolsBrowser extends Element {
     }
   }
 
+  #quietCheck?: ReturnType<typeof setTimeout>
+
   #followLatest() {
-    const mutations = this.mutations ?? []
+    clearTimeout(this.#quietCheck)
+    if (!this.#liveFollow.following || !this.isConnected) {
+      return
+    }
+    const { own: mutations, waiting } = this.#liveFollow.page(
+      this.mutations ?? [],
+      Date.now(),
+      workerOf(this.watched)
+    )
+    if (waiting) {
+      // Nothing else may ever change, and the page to move to is already here.
+      this.#quietCheck = setTimeout(() => this.#followLatest(), QUIET_MS)
+    }
     const step = this.#liveFollow.next(mutations, this.iframe)
     if (step) {
       this.#queue(() => this.#applyFollow(mutations, step))
     }
   }
 
-  async #applyFollow(mutations: TraceMutation[], step: FollowStep) {
+  async #applyFollow(mutations: readonly TraceMutation[], step: FollowStep) {
     if (!this.#liveFollow.following) {
       return
     }
@@ -631,13 +650,15 @@ export class DevtoolsBrowser extends Element {
       this.archive,
       this.#screenshotData ? undefined : command
     )
+    const own = besideWorkersOf([command])
+    const commands = (this.commands ?? []).filter(own)
+    const mutations = (this.mutations ?? []).filter(own)
     // Follow the selected command's page in the address bar — commands carry no
     // URL, so resolve it from the navigation active at the command's time.
     if (command) {
       this.#activeUrl = this.#fromEarlierRun
         ? undefined
-        : (commandPageUrl(command, this.commands ?? [], this.mutations ?? []) ??
-          this.#activeUrl)
+        : (commandPageUrl(command, commands, mutations) ?? this.#activeUrl)
     }
     // Switch to snapshot mode so the command snapshot is visible instead of the
     // video, and let that render LAND before replaying into it. In video mode
@@ -652,11 +673,7 @@ export class DevtoolsBrowser extends Element {
     // DOM time-travel: rebuild the iframe DOM to the command's RESULT state (see
     // #mutationForCommand). The await above has already rendered the screenshot
     // fallback, so only the replay is left to do.
-    const target = mutationForCommand(
-      command,
-      this.commands ?? [],
-      this.mutations ?? []
-    )
+    const target = mutationForCommand(command, commands, mutations)
     if (target && !this.#fromEarlierRun) {
       await this.#renderBrowserState(target)
     }
@@ -804,10 +821,12 @@ export class DevtoolsBrowser extends Element {
   }
 
   async #renderBrowserState(mutationEntry?: TraceMutation) {
-    const mutations = this.mutations
-    if (!mutations || !mutations.length) {
+    if (!this.mutations?.length) {
       return
     }
+    const mutations = this.mutations.filter(
+      besideWorkersOf([mutationEntry ?? this.mutations[0]])
+    )
 
     const mutationIndex = mutationEntry ? mutations.indexOf(mutationEntry) : 0
     this.#replay.reset()
@@ -846,7 +865,7 @@ export class DevtoolsBrowser extends Element {
     if (command.screenshot || this.#fromEarlierRun) {
       return command.screenshot ?? null
     }
-    const cmds = this.commands ?? []
+    const cmds = (this.commands ?? []).filter(besideWorkersOf([command]))
     const idx = cmds.indexOf(command)
     for (let i = (idx === -1 ? cmds.length : idx) - 1; i >= 0; i--) {
       if (cmds[i].screenshot) {
@@ -861,8 +880,9 @@ export class DevtoolsBrowser extends Element {
     if (!this.commands?.length || this.#fromEarlierRun) {
       return null
     }
+    const own = besideWorkersOf([this.watched])
     for (let i = this.commands.length - 1; i >= 0; i--) {
-      if (this.commands[i].screenshot) {
+      if (this.commands[i].screenshot && own(this.commands[i])) {
         return this.commands[i].screenshot!
       }
     }

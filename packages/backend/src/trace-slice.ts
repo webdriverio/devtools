@@ -11,10 +11,14 @@
  * stream is timestamped, so a test's window bounds them. That is the more robust
  * half of the trade — an index snapshot taken a moment late silently attributes
  * rows to the wrong test, whereas a window is wrong only where tests genuinely
- * overlap, which one driver in one process cannot do.
+ * overlap. Only parallel workers do that, so rows of another worker are left out.
  */
 
-import { networkRequestWindow, orderEventTime } from '@wdio/devtools-shared'
+import {
+  besideWorkersOf,
+  networkRequestWindow,
+  orderEventTime
+} from '@wdio/devtools-shared'
 
 import type { ActiveRun, TimeWindowNode } from './baseline/types.js'
 
@@ -35,6 +39,36 @@ function within(
   end: number
 ): boolean {
   return timestamp !== undefined && timestamp >= start && timestamp <= end
+}
+
+/** A run with these commands, its other rows cut to a window and to the commands' own workers. */
+export function sliceRun(
+  run: Readonly<ActiveRun>,
+  commands: ActiveRun['commands'],
+  { start, end }: { start: number; end: number },
+  nodes: ActiveRun['nodes']
+): ActiveRun {
+  const own = besideWorkersOf(commands)
+  const mine = (row: { timestamp: number }) =>
+    own(row) && within(row.timestamp, start, end)
+  return {
+    ...run,
+    commands,
+    consoleLogs: run.consoleLogs.filter(mine),
+    networkRequests: run.networkRequests.filter(
+      (e) => own(e) && within(networkRequestWindow(e).start, start, end)
+    ),
+    mutations: run.mutations.filter(mine),
+    orderEvents: run.orderEvents.filter(
+      (e) => own(e) && within(orderEventTime(e), start, end)
+    ),
+    actionSnapshots: run.actionSnapshots.filter(mine),
+    screencastFrames: run.screencastFrames.filter(mine),
+    // Shared, not sliced: the Source tab needs the file a command points at,
+    // and a run's sources are small next to its frames.
+    sources: run.sources,
+    nodes
+  }
 }
 
 /**
@@ -60,32 +94,9 @@ export function sliceRunByTest(run: Readonly<ActiveRun>): RunSlice[] {
       uid: node.uid,
       title: node.title ?? node.fullTitle ?? node.uid,
       node,
-      run: {
-        ...run,
-        commands,
-        consoleLogs: run.consoleLogs.filter((e) =>
-          within(e.timestamp, start, end)
-        ),
-        networkRequests: run.networkRequests.filter((e) =>
-          within(networkRequestWindow(e).start, start, end)
-        ),
-        mutations: run.mutations.filter((e) => within(e.timestamp, start, end)),
-        orderEvents: run.orderEvents.filter((e) =>
-          within(orderEventTime(e), start, end)
-        ),
-        actionSnapshots: run.actionSnapshots.filter((e) =>
-          within(e.timestamp, start, end)
-        ),
-        screencastFrames: run.screencastFrames.filter((e) =>
-          within(e.timestamp, start, end)
-        ),
-        // Shared, not sliced: the Source tab needs the file a command points at,
-        // and a run's sources are small next to its frames.
-        sources: run.sources,
-        // Only this test, so the slice's own trace carries one group rather
-        // than opening groups for tests whose rows are not in it.
-        nodes: new Map([[node.uid, node]])
-      }
+      // Only this test, so the slice's own trace carries one group rather
+      // than opening groups for tests whose rows are not in it.
+      run: sliceRun(run, commands, { start, end }, new Map([[node.uid, node]]))
     })
   }
   return slices

@@ -80,4 +80,4 @@ export const NIGHTWATCH_CONFIG_FLAGS = ['--config', '-c']
  * Defined in its own leaf module so the Cucumber hooks can bundle it standalone
  * (see plugin-global-key.ts); re-exported here for the rest of the plugin.
  */
-export { PLUGIN_GLOBAL_KEY } from './plugin-global-key.js'
+export { PLUGIN_GLOBAL_KEY, PLUGIN_GLOBALS_KEY } from './plugin-global-key.js'

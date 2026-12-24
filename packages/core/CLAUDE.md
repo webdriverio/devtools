@@ -37,8 +37,6 @@ Owns the framework-agnostic capture, reporting and transport logic that the thre
 - **Retry-aware retention reads one ledger, and it degrades for Nightwatch.** `core/attempt-tracker.ts` `TestAttemptTracker` is keyed by the retry-stable uid; `packages/trace/src/trace-retention.ts` groups by test.
   Nightwatch `--retries` re-runs internally with no attempt field, so only the final attempt is seen and the policies other than `retain-on-failure` degrade. WDIO `specFileRetries` spawns workers the process-scoped ledger cannot see.
   Why unfixed: the attempt data lives only in undocumented Nightwatch internals.
-- **Multi-process parallel runs get one run id per worker in Selenium and Nightwatch.** jest/vitest workers and `test_workers` have no launcher hook to stamp first, so each worker reads as a new run.
-  Where: `core/run-id.ts`. Why unfixed: no launcher-side hook exists for these runners.
 - **The dashboard's Chrome is closed by a detached process** (`dashboard-window.ts` `closeDashboardWindow`). On macOS closing its last window leaves Chrome running, and the profile cannot be removed while it does. The process matches Chrome by `--user-data-dir=` plus our profile prefix; anything looser also matches a shell whose command names the profile.
 - **`ActionSnapshot` session identity is a shared-contract change.** Where: `core/action-snapshot.ts`, `packages/trace/src/trace-frame-snapshots.ts`. Why unfixed: fixing it needs `sessionId` on the snapshot and a keyed index; the failure needs threaded drivers in one process to hit.
 - **Nightwatch inline Allure attach is unsupported.** Where: `packages/nightwatch-devtools`. Why unfixed: `nightwatch-allure` is post-hoc and `allure-js-commons` no-ops in a Nightwatch run; revisit if a runtime adapter appears.

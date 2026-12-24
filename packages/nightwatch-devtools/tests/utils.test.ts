@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { resetSignatureCounters } from '@wdio/devtools-core'
 import {
   buildPluginMetadataOptions,
@@ -477,6 +477,25 @@ describe('resolveNightwatchConfig', () => {
     } finally {
       process.argv = origArgv
       fs.rmSync(cfgDir, { recursive: true, force: true })
+    }
+  })
+
+  // Regression: a worker thread took the config its folder held, so a rerun from a parallel run used another one.
+  it('takes the config the runner found before one that lies in the folder', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nw-cfg-worker-'))
+    const parallel = path.join(dir, 'nightwatch.parallel.conf.cjs')
+    for (const file of [parallel, path.join(dir, 'nightwatch.conf.cjs')]) {
+      fs.writeFileSync(file, 'module.exports = {}')
+    }
+    const origCwd = process.cwd()
+    process.chdir(dir)
+    vi.stubEnv('DEVTOOLS_NIGHTWATCH_CONFIG', parallel)
+    try {
+      expect(resolveNightwatchConfig()).toBe(parallel)
+    } finally {
+      vi.unstubAllEnvs()
+      process.chdir(origCwd)
+      fs.rmSync(dir, { recursive: true, force: true })
     }
   })
 

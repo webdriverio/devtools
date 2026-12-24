@@ -31,7 +31,7 @@ import {
   recordingsContext,
   type Recording
 } from './context.js'
-import { BASELINE_WS_SCOPE, WS_SCOPE } from '@wdio/devtools-shared'
+import { BASELINE_WS_SCOPE, noteWorker, WS_SCOPE } from '@wdio/devtools-shared'
 import { FILE_SAVED_EVENT, HOSTED_PLAYER } from './constants.js'
 import { cacheTrace, readCachedTrace } from './trace-cache.js'
 import { archivedResources } from '../components/browser/archived-resources.js'
@@ -415,10 +415,11 @@ export class DataManagerController implements ReactiveController {
 
   #handleSocketMessage(event: MessageEvent) {
     try {
-      const { scope, data } = JSON.parse(event.data) as SocketMessage
+      const { scope, data, worker } = JSON.parse(event.data) as SocketMessage
       if (!data) {
         return
       }
+      noteWorker(data, worker)
       if (this.#handleControlScope(scope, data)) {
         this.#host.requestUpdate()
         return

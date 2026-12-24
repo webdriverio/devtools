@@ -64,6 +64,8 @@ export interface FileSavedWsPayload {
 /** Discriminated-union envelope for every message that crosses the WS. */
 export interface SocketMessage<T extends WsMessageScope = WsMessageScope> {
   scope: T
+  /** The worker connection it arrived on, which the backend adds for the dashboard: parallel workers share one. */
+  worker?: number
   data: T extends keyof TraceLog
     ? TraceLog[T]
     : T extends 'clearExecutionData'

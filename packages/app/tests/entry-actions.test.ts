@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import type { CommandLog } from '@wdio/devtools-shared'
+import { noteWorker, type CommandLog } from '@wdio/devtools-shared'
 
 import {
   actionsByEntry,
@@ -35,6 +35,17 @@ const row = (
 
 describe('actionsByEntry', () => {
   const uids = [row('t1', [row('step1')]), row('t2')]
+
+  it("lists a page load under its own worker's test when tests run in parallel", () => {
+    const first = cmd('url', 100, { testUid: 't1' })
+    const second = cmd('url', 200, { testUid: 't2' })
+    const loaded = load(90)
+    noteWorker([first], 1)
+    noteWorker([second, loaded], 2)
+    const { byUid } = actionsByEntry([first, second], [loaded], uids)
+    expect(byUid.get('t1')!.mutations).toEqual([])
+    expect(byUid.get('t2')!.mutations).toEqual([loaded])
+  })
 
   it("lists each command under its own test's row", () => {
     const { byUid, unassigned } = actionsByEntry(
