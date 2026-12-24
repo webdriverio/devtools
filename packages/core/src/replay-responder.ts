@@ -10,18 +10,23 @@ import { replayRequestKey, withoutFragment } from './replay-request-key.js'
 /** One call the preserved run made, and whether a replayed call stands for it yet. */
 interface RecordedCall {
   url: string
+  /** Its response's: the backend numbers a URL's page loads and calls together. */
   key: string
   occurrence: number
+  /** Its place among the page loads, or the calls, to its method and URL. */
+  turn: number
+  pageLoad: boolean
   taken: boolean
   /** The recorded run never got an answer to it. */
   unanswered?: true
+  failed?: true
 }
 
 /** How a replay meets one request it holds:
  *  - `uncounted`: made before the test started, which the recording does not count; the server answers it.
  *  - `recorded`: stands for the recorded call at `url` (its own, or, when its URL changes each run, the next call to
  *    its method and path), answered with `response` when the recording kept one; `unanswered` when the recorded run
- *    never got an answer to it, so the replay leaves it open too.
+ *    never got an answer to it, so the replay leaves it open too; `failed` when it failed there, so it fails too.
  *  - `unrecorded`: a call the recording does not have. */
 export type ReplayMatch =
   | { kind: 'uncounted' }
@@ -30,6 +35,7 @@ export type ReplayMatch =
       url: string
       response?: ReplayResponse
       unanswered?: true
+      failed?: true
     }
   | { kind: 'unrecorded' }
 
@@ -37,9 +43,9 @@ export type ReplayMatch =
  *  made but kept no body for, so it is still a recorded call. */
 function callsOf(
   responses: readonly ReplayResponse[]
-): { method: string; url: string; occurrence: number }[] {
+): { method: string; url: string; occurrence: number; pageLoad?: boolean }[] {
   const counted = new Map<string, number>()
-  return responses.flatMap(({ method, url, occurrence }) => {
+  return responses.flatMap(({ method, url, occurrence, pageLoad }) => {
     const key = replayRequestKey(method, url)
     const from = counted.get(key) ?? 0
     counted.set(key, Math.max(from, occurrence + 1))
@@ -48,11 +54,16 @@ function callsOf(
       (_, i) => ({
         method,
         url,
-        occurrence: from + i
+        occurrence: from + i,
+        pageLoad
       })
     )
   })
 }
+
+/** Page loads and calls to one URL are counted apart: a browser can hold the one and not the other. */
+const turnKeyOf = (key: string, pageLoad: boolean) =>
+  pageLoad ? `page ${key}` : key
 
 /** Picks the recorded call for each request, counting calls per method and URL from the first test's start. */
 export class ReplayResponder {
@@ -63,12 +74,13 @@ export class ReplayResponder {
   #counting = false
   #pageLoadUrls = new Set<string>()
   #pageLoadPaths = new Set<string>()
-  /** The URLs to hold, in recorded order: every one with a kept body, and every fetch or XHR the recording made, hooks'
+  /** The URLs to hold, in recorded order: every one with a kept body, every fetch or XHR the recording made, hooks'
    *  and body-less ones included, so a call beyond the recorded ones is failed rather than let through. */
   #urls = new Set<string>()
   /** Since the last report (`takeCounts`): calls answered from the recording, and calls that reached the server. */
   #served = 0
   #unserved: string[] = []
+  #withoutCookies: string[] = []
   /** Why a session of this replay intercepts nothing, so its requests reach the server; kept, as that session stays so. */
   #notIntercepted: string | undefined
 
@@ -77,8 +89,12 @@ export class ReplayResponder {
     /** Every request the recording made (`BaselineResponsesResponse.requests`); the responses stand for it when absent. */
     requests?: readonly RecordedRequest[]
   ) {
-    // A page's own resources are left alone: held, one can stall a page load a classic command waits on.
-    const held = [...(requests ?? []).filter((r) => r.call), ...responses]
+    // A page's own resources are left alone: held, one can stall a page load a classic command waits on. A page
+    // whose body was not kept is held only to be let through, so the report tells that the server answered it.
+    const held = [
+      ...(requests ?? []).filter((r) => r.call || r.unkept),
+      ...responses
+    ]
     for (const request of held) {
       this.#urls.add(withoutFragment(request.url))
     }
@@ -105,18 +121,29 @@ export class ReplayResponder {
             return { ...request, occurrence }
           })
       : callsOf(responses)
+    const turns = new Map<string, number>()
     for (const call of calls) {
+      const key = replayRequestKey(call.method, call.url)
+      const pageLoad = Boolean(call.pageLoad)
+      const turnKey = turnKeyOf(key, pageLoad)
+      const turn = turns.get(turnKey) ?? 0
+      turns.set(turnKey, turn + 1)
       const recorded: RecordedCall = {
         url: call.url,
-        key: replayRequestKey(call.method, call.url),
+        key,
         occurrence: call.occurrence,
+        turn,
+        pageLoad,
         taken: false,
         ...('unanswered' in call && call.unanswered
           ? { unanswered: true as const }
-          : {})
+          : {}),
+        ...('failed' in call && call.failed ? { failed: true as const } : {})
       }
-      this.#push(this.#byKey, recorded.key, recorded)
-      this.#push(this.#byPath, replayPathKey(call.method, call.url), recorded)
+      this.#push(this.#byKey, turnKey, recorded)
+      if (!pageLoad) {
+        this.#push(this.#byPath, replayPathKey(call.method, call.url), recorded)
+      }
     }
   }
 
@@ -143,9 +170,9 @@ export class ReplayResponder {
     return this.#pageLoadPaths.has(replayPathKey('GET', url))
   }
 
-  /** How many recorded page-load URLs a session that holds no page loads leaves to the server. */
-  pageLoadUrlCount(): number {
-    return this.#pageLoadUrls.size
+  /** The URLs of the page loads to hold: those the recording kept, and those it did not, to report them. */
+  pageLoads(): string[] {
+    return this.urls().filter((url) => this.isPageLoad(url))
   }
 
   /** The recording counted from its test's start, so earlier requests (session setup, hooks before it) pass uncounted. */
@@ -154,19 +181,22 @@ export class ReplayResponder {
   }
 
   /** The recorded call this request stands for: its own call to this method and URL, else, for a URL that changes
-   *  each run, the next untaken call to its method and path. Each recorded call answers one request. */
-  match(method: string, url: string): ReplayMatch {
+   *  each run, the next untaken call to its method and path. Each recorded call answers one request. A page load
+   *  (`navigation`) stands for a page load at its own URL only: never for a fetch, nor for the page of another query. */
+  match(method: string, url: string, navigation = false): ReplayMatch {
     if (!this.#counting) {
       return { kind: 'uncounted' }
     }
-    const key = replayRequestKey(method, url)
+    const key = turnKeyOf(replayRequestKey(method, url), navigation)
     const call = this.#calls.get(key) ?? 0
     this.#calls.set(key, call + 1)
     const recorded =
-      this.#byKey
-        .get(key)
-        ?.find((each) => each.occurrence === call && !each.taken) ??
-      this.#byPath.get(replayPathKey(method, url))?.find((each) => !each.taken)
+      this.#byKey.get(key)?.find((each) => each.turn === call && !each.taken) ??
+      (navigation
+        ? undefined
+        : this.#byPath
+            .get(replayPathKey(method, url))
+            ?.find((each) => !each.taken))
     if (!recorded) {
       return { kind: 'unrecorded' }
     }
@@ -174,9 +204,16 @@ export class ReplayResponder {
     if (recorded.unanswered) {
       return { kind: 'recorded', url: recorded.url, unanswered: true }
     }
+    if (recorded.failed) {
+      this.#served++
+      return { kind: 'recorded', url: recorded.url, failed: true }
+    }
     const response = this.#responses.get(recorded.key)?.get(recorded.occurrence)
     if (response) {
       this.#served++
+      if (response.cookiesWithheld) {
+        this.#withoutCookies.push(`${method} ${url}`)
+      }
     } else {
       this.#unserved.push(`${method} ${url}`)
     }
@@ -202,12 +239,19 @@ export class ReplayResponder {
   }
 
   /** What was served since the last call, for the test's report. */
-  takeCounts(): Pick<ReplayReport, 'served' | 'unserved' | 'notIntercepted'> {
+  takeCounts(): Pick<
+    ReplayReport,
+    'served' | 'unserved' | 'notIntercepted' | 'withoutCookies'
+  > {
     const counts = {
       served: this.#served,
       unserved: this.#unserved,
-      ...(this.#notIntercepted ? { notIntercepted: this.#notIntercepted } : {})
+      ...(this.#notIntercepted ? { notIntercepted: this.#notIntercepted } : {}),
+      ...(this.#withoutCookies.length
+        ? { withoutCookies: this.#withoutCookies }
+        : {})
     }
+    this.#withoutCookies = []
     this.#served = 0
     this.#unserved = []
     return counts

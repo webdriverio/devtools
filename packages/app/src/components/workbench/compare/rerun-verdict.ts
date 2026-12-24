@@ -68,18 +68,27 @@ function blockedNote(report: ReplayReport): string {
   return ` ${plural(blocked.length, 'request')} the recording does not have ${were} blocked (first: ${blocked[0]}).`
 }
 
+/** A replay that failed otherwise than its baseline may have missed the cookies the recording masked: said then only, for most responses set some. */
+function cookiesNote(report: ReplayReport, failedAnew: boolean): string {
+  const without = report.withoutCookies ?? []
+  return failedAnew && without.length > 0
+    ? ` The cookies ${plural(without.length, 'response')} set are masked in the recording, so the browser did not get them (first: ${without[0]}).`
+    : ''
+}
+
 /** Whether a replay followed its recording, from its own report: the first thing Compare says after one. A request it
  *  blocked was never in the recording, so a replay that blocked some still followed it, and says what it blocked. */
-function replayFidelity(report: ReplayReport): string {
+function replayFidelity(report: ReplayReport, failedAnew: boolean): string {
   if (!replayFollowed(report)) {
     return `Replay left the recording: ${whereLeft(report)}. Its pass or fail is not a reading of this baseline.`
   }
+  const notes = `${blockedNote(report)}${cookiesNote(report, failedAnew)}`
   const ordered = report.ordered
   if (ordered) {
     const checked = ordered.checked ? ', the page matched at every check' : ''
-    return `Replay followed the recording: ${plural(ordered.released, 'recorded event')} released in order${checked}.${blockedNote(report)}`
+    return `Replay followed the recording: ${plural(ordered.released, 'recorded event')} released in order${checked}.${notes}`
   }
-  return `Replay followed the recording: ${plural(report.served, 'recorded response')} served.${blockedNote(report)}`
+  return `Replay followed the recording: ${plural(report.served, 'recorded response')} served.${notes}`
 }
 
 /** What the reruns against a failed baseline say about its failure: a reading once both kinds have run, the rerun still to try when one has, undefined before either. The readings explain a failure, so a baseline that did not fail gets none. A replay that reported how far it followed its recording leads with that, for any baseline, and one that left it gets no reading. */
@@ -91,11 +100,18 @@ export function rerunVerdict(
   /** The baseline's own error, to tell a live failure on other data from the same failure. */
   baselineError?: TestError
 ): string | undefined {
-  const report = outcomes?.replayed?.report
-  if (report && !replayFollowed(report)) {
-    return replayFidelity(report)
+  const replayed = outcomes?.replayed
+  const report = replayed?.report
+  const told =
+    report &&
+    replayFidelity(
+      report,
+      replayed.status === 'failed' && !sameFailure(baselineError, replayed)
+    )
+  if (told && !replayFollowed(report)) {
+    return told
   }
-  const fidelity = report ? `${replayFidelity(report)} ` : ''
+  const fidelity = told ? `${told} ` : ''
   const reading = readReruns(outcomes, baselineState, inOrder, baselineError)
   return fidelity || reading ? `${fidelity}${reading ?? ''}`.trim() : undefined
 }
@@ -130,6 +146,24 @@ function readReruns(
     return `${CAPITALISED[live]} live. Replay network to see whether ${cause}.`
   }
   return undefined
+}
+
+/** A failure message without what differs each run: ids and times, in the lines below its first or as numbers in it. */
+const headline = (message = '') =>
+  message.trim().split('\n', 1)[0].replace(/\d+/g, '')
+
+/** Whether a failed rerun got the value the baseline failed on, or failed with its message. */
+function sameFailure(
+  baselineError: TestError | undefined,
+  { message }: RerunOutcome
+): boolean {
+  if (!baselineError || !message) {
+    return false
+  }
+  const value = failureValue({ message })
+  return value === undefined
+    ? headline(message) === headline(baselineError.message)
+    : value === failureValue(baselineError)
 }
 
 /** The values the baseline and a failed live rerun received, when both are known and differ. */

@@ -443,6 +443,24 @@ export const FEATURES = [
     }
   },
   {
+    id: 'replay-page-loads',
+    name: 'Replay answers page loads and form submits too',
+    tables: ['readme-dashboard', 'cross-framework'],
+    cells: {
+      // One transport serves the three JavaScript adapters.
+      'devtools-service': covered(
+        'packages/core/tests/page-load-intercept.test.ts'
+      ),
+      'selenium-devtools': covered(
+        'packages/core/tests/page-load-intercept.test.ts'
+      ),
+      'nightwatch-devtools': covered(
+        'packages/core/tests/page-load-intercept.test.ts'
+      ),
+      'selenium-devtools-py': covered(`${PYTHON}test_page_load_intercept.py`)
+    }
+  },
+  {
     id: 'replay-blocks-unrecorded',
     name: 'Replay keeps fetch and XHR requests the recording does not have from the server',
     tables: ['readme-dashboard', 'cross-framework'],

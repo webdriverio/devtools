@@ -18,6 +18,9 @@ export interface ReplayReport {
   /** Requests the recording does not have, kept from the server (refused in the page or failed at the intercept), as
    *  "METHOD url". A replay that blocked some still followed its recording. */
   blocked?: string[]
+  /** Served responses whose cookies the recording masked, as "METHOD url": the browser did not get those cookies, so a
+   *  page the server answers sees no session. */
+  withoutCookies?: string[]
 }
 
 export interface OrderedReplayReport {
@@ -77,6 +80,8 @@ export function isReplayReport(value: unknown): value is ReplayReport {
       typeof candidate.notIntercepted === 'string') &&
     (candidate.ordered === undefined ||
       isOrderedReplayReport(candidate.ordered)) &&
-    (candidate.blocked === undefined || isStrings(candidate.blocked))
+    (candidate.blocked === undefined || isStrings(candidate.blocked)) &&
+    (candidate.withoutCookies === undefined ||
+      isStrings(candidate.withoutCookies))
   )
 }

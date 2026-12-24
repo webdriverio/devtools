@@ -1,3 +1,5 @@
+import { SAME_HEADER } from '@wdio/devtools-shared'
+
 /**
  * Flatten BiDi's `Array<{name, value:{value|type}}>` header shape to a
  * lowercased `Record<string, string>`. Exported so adapter-side helpers can
@@ -19,12 +21,16 @@ export function arrayHeadersToObject(
       continue
     }
     const v = h?.value
-    out[name] =
+    const value =
       typeof v === 'string'
         ? v
         : typeof (v as { value?: string })?.value === 'string'
           ? (v as { value: string }).value
           : JSON.stringify(v ?? '')
+    out[name] =
+      name === 'set-cookie' && out[name] !== undefined
+        ? `${out[name]}${SAME_HEADER}${value}`
+        : value
   }
   return out
 }

@@ -22,11 +22,7 @@ import {
   webdriverExecute,
   webdriverGet
 } from './helpers/webdriverHttp.js'
-import {
-  observesPage,
-  replaysPageLoads,
-  startsBackend
-} from '@wdio/devtools-shared'
+import { observesPage, startsBackend } from '@wdio/devtools-shared'
 import {
   errorMessage,
   finalizeScreencast,
@@ -351,7 +347,7 @@ async function armReplay(
     () => seleniumInterceptTransport((browser as { driver?: unknown }).driver),
     (level, message) => log[level](message),
     false,
-    replaysPageLoads(browser.capabilities),
+    browser.capabilities,
     ctx.sessionCapturer.replayedRequests
   )
 }

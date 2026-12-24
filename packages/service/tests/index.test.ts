@@ -1028,11 +1028,13 @@ describe('DevtoolsService - Screencast Integration', () => {
   })
 
   // ChromeDriver runs a BiDi command only after a running classic one returns, so a held page load would hang a click.
-  it("tells replay a Chrome session's page loads may not be held", async () => {
+  it("gives replay the session's capabilities, which say how its page loads are held", async () => {
     const { startNetworkReplay } = await import('@wdio/devtools-core')
     service = new DevToolsHookService({})
     await service.before({} as any, [], mockBrowser)
-    expect(vi.mocked(startNetworkReplay).mock.calls[0][3]).toBe(false)
+    expect(vi.mocked(startNetworkReplay).mock.calls[0][3]).toBe(
+      mockBrowser.capabilities
+    )
   })
 
   // #352 mapped `addValue` into ACTION_MAP. It was excluded because WDIO fires it

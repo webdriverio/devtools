@@ -168,6 +168,35 @@ describe("rerunVerdict after a replay's report", () => {
     ).toBe('Replay followed the recording: 3 recorded responses served.')
   })
 
+  it('names the cookies the recording masked only when the replay failed otherwise than its baseline', () => {
+    const report = {
+      served: 3,
+      unserved: [],
+      withoutCookies: ['POST https://a.test/login']
+    }
+    expect(
+      rerunVerdict({ replayed: { ...passed, report } }, 'passed')
+    ).not.toContain('cookies')
+    expect(
+      rerunVerdict({ replayed: { ...failed, report } }, 'passed')
+    ).toContain(
+      'The cookies 1 response set are masked in the recording, so the browser did not get them (first: POST https://a.test/login).'
+    )
+    const cookiesTold = (message: string, baseline: string) =>
+      rerunVerdict(
+        { replayed: { ...failed, report, message } },
+        'failed',
+        false,
+        { message: baseline }
+      )?.includes('cookies')
+    const got = (value: string) => `expect(a).toBe(b)\nReceived: "${value}"`
+    const waited = (ms: number) => `Timed out (${ms}ms)\n  session ${ms}`
+    expect(cookiesTold(got('beta'), got('beta'))).toBe(false)
+    expect(cookiesTold(got('beta'), got('gamma'))).toBe(true)
+    expect(cookiesTold(waited(5012), waited(5276))).toBe(false)
+    expect(cookiesTold(waited(5012), 'no such element')).toBe(true)
+  })
+
   it('still reads a replay that blocked requests the recording does not have as following it, and says what it blocked', () => {
     expect(
       rerunVerdict(

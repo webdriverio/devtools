@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from .constants import SAME_HEADER
 from .frames import network_row_id
 from .replay_guard import replay_url_parts
 
@@ -40,13 +41,18 @@ def add_intercept_params(urls: List[str], exact: Optional[Callable[[str], bool]]
     return {"phases": ["beforeRequestSent"], "urlPatterns": list(patterns.values())}
 
 
+def header_list(response: Dict[str, Any]) -> List[Tuple[str, str]]:
+    """A recorded response's headers, one entry for each value of a header that was sent more than once."""
+    return [(name, value) for name, values in response["headers"].items() for value in values.split(SAME_HEADER)]
+
+
 def provide_response_params(request_id: str, response: Dict[str, Any]) -> Dict[str, Any]:
     params: Dict[str, Any] = {
         "request": request_id,
         "statusCode": response["status"],
         "headers": [
             {"name": name, "value": {"type": "string", "value": value}}
-            for name, value in response["headers"].items()
+            for name, value in header_list(response)
         ],
         "body": {"type": "string", "value": response["body"]},
     }
