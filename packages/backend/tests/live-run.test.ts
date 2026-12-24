@@ -119,6 +119,14 @@ describe('testRun', () => {
     expect(testRun(run, 'a')?.startedAt).toBe(T0 + 500)
   })
 
+  it('leaves out a test of another name that failed', () => {
+    const run = freshRun()
+    const at = { start: T0, end: T0 + 900 }
+    run.nodes.set('a', node('a', { state: 'passed', ...at }))
+    run.nodes.set('b', node('b', { state: 'failed', ...at }))
+    expect([...testRun(run, 'a')!.nodes.keys()]).toEqual(['a'])
+  })
+
   it('has no slice for a test still without an end', () => {
     const run = freshRun()
     run.nodes.set('a', node('a', { state: 'running', start: T0 }))

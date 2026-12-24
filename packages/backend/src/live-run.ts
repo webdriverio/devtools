@@ -138,7 +138,14 @@ export function testRun(
     const at = nodeOf(row)
     return at !== undefined && own.has(at)
   })
-  const nodes = namedForRows({ commands, nodes: run.nodes }, nodeOf)
+  const named = namedForRows({ commands, nodes: run.nodes }, nodeOf)
+  const ids = new Set(commands.flatMap((row) => [row.testUid, row.stepUid]))
+  // Without the other tests: the trace shows a failed one without rows too.
+  const nodes = new Map(
+    [...named].filter(
+      ([id, entry]) => entry.kind !== 'test' || own.has(entry) || ids.has(id)
+    )
+  )
   return {
     ...sliceRun(run, commands, window, nodes),
     startedAt: window.start
