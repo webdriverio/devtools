@@ -41,6 +41,7 @@ import {
   previousAttemptCommands
 } from './baseline/command-attribution.js'
 import { RerunTracker, withReplayKind } from './baseline/rerun-outcome.js'
+import { SuiteParts } from './baseline/suite-parts.js'
 
 export type { PreservedAttempt, PreservedStep } from './baseline/types.js'
 
@@ -60,11 +61,13 @@ class BaselineStore {
   #metadataOf = new Map<number | undefined, Metadata>()
   #baselines = new Map<string, PreservedAttempt>()
   #reruns = new RerunTracker()
+  #suiteParts = new SuiteParts()
 
   resetActiveRun() {
     log.debug('resetting activeRun')
     this.#activeRun = freshRun()
     this.#metadataOf.clear()
+    this.#suiteParts.clear()
   }
 
   /** Returns the baseline whose rerun outcome this event recorded, for the dashboards to be told. */
@@ -343,13 +346,19 @@ class BaselineStore {
       ? (n.error as NodeError | undefined)
       : ((n.error as NodeError | undefined) ?? existing?.error)
 
+    const parts =
+      kind === 'suite'
+        ? this.#suiteParts.add(uid, worker, childUids, isNewRun)
+        : []
+
     this.#activeRun.nodes.set(uid, {
       uid,
       kind,
       ...nodeLabels(n, existing),
       start: nextStart,
       end: nextEnd,
-      state: nextState,
+      // One worker's outcome is not the suite's; its tests say it.
+      state: parts.length > 1 ? undefined : nextState,
       error: nextError,
       // Kept once the node ends, so a later session does not relabel it.
       browserName:
@@ -358,7 +367,7 @@ class BaselineStore {
           : (browserNameOf(
               this.#metadataOf.get(worker) ?? this.#activeRun.metadata
             ) ?? existing?.browserName),
-      childUids: childUids.length > 0 ? childUids : (existing?.childUids ?? [])
+      childUids: [...new Set(parts.flat())]
     })
   }
 

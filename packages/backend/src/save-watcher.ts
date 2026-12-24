@@ -116,7 +116,12 @@ export class SaveWatcher {
       file,
       setTimeout(() => {
         this.#settling.delete(file)
-        this.#announce(file)
+        try {
+          this.#announce(file)
+        } catch (error) {
+          // Gone or locked by its editor a moment later, and nothing else catches an error thrown here.
+          log.warn(`Cannot read ${file}: ${(error as Error).message}`)
+        }
       }, SETTLE_MS)
     )
   }
