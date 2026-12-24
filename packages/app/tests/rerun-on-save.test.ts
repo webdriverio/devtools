@@ -99,6 +99,23 @@ describe('runForSave', () => {
     ).toBeUndefined()
   })
 
+  it('reruns the whole suite when the save renamed the test, or the file when it renamed the suite', () => {
+    const last = { ...launched('signs in'), preserveBaseline: true }
+
+    expect(runForSave(LOGIN, roots, last, ['signs in'])).toMatchObject({
+      uid: 'login',
+      label: 'login',
+      preserveBaseline: true
+    })
+    const whole = runForSave(LOGIN, roots, last, ['login'])
+    expect(whole).toMatchObject({ uid: 'login', specFile: LOGIN })
+    expect(whole?.label).toBeUndefined()
+    expect(
+      runForSave(LOGIN, roots, undefined, ['login'])?.label
+    ).toBeUndefined()
+    expect(runForSave(LOGIN, roots, last, ['cart'])?.uid).toBe('signs in')
+  })
+
   it('reruns the whole feature when the save may have moved the scenario', () => {
     const scenario = entry('valid user', {
       specFile: FEATURE,
@@ -124,9 +141,9 @@ describe('RerunOnSave', () => {
   let saves: RerunOnSave
 
   const passed = { start: 1, end: 2, state: 'passed' }
-  const save = (file: string, recorded: boolean) =>
+  const save = (file: string, recorded: boolean, renamed?: string[]) =>
     window.dispatchEvent(
-      new CustomEvent(FILE_SAVED_EVENT, { detail: { file, recorded } })
+      new CustomEvent(FILE_SAVED_EVENT, { detail: { file, recorded, renamed } })
     )
   /** The tree as the next update shows it. */
   const show = (rest: Partial<TestEntry>) => {
@@ -143,7 +160,7 @@ describe('RerunOnSave', () => {
     const host = { addController() {}, requestUpdate() {} }
     saves = new RerunOnSave(host as unknown as ReactiveControllerHost, {
       entries: () => tree,
-      launch: ({ uid }) => runs.push(uid)
+      launch: ({ uid, label }) => runs.push(label ?? `all of ${uid}`)
     })
     saves.hostConnected()
   })
@@ -185,6 +202,13 @@ describe('RerunOnSave', () => {
     show(passed)
     vi.advanceTimersByTime(5000)
     expect(runs).toEqual(['login'])
+  })
+
+  it('does not go back to a name an earlier save took out', () => {
+    show(passed)
+    save(LOGIN, true, ['login'])
+    save(LOGIN, true)
+    expect(runs).toEqual(['all of login', 'all of login'])
   })
 
   it('starts nothing for a save that was waiting when it is switched off', () => {

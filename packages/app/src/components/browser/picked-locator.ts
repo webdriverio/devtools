@@ -75,11 +75,14 @@ function* byPlace(element: Element): Generator<string> {
     const twins = Array.from(at.parentElement?.children ?? []).filter(
       (sibling) => sibling.localName === at?.localName
     )
-    const step = at.id
-      ? `#${CSS.escape(at.id)}`
-      : twins.length > 1
-        ? `${tag}:nth-of-type(${twins.indexOf(at) + 1})`
-        : tag
+    const id = at.id && `#${CSS.escape(at.id)}`
+    // An id the page uses twice tells none of its elements apart.
+    const step =
+      id && at.ownerDocument.querySelectorAll(id).length === 1
+        ? id
+        : twins.length > 1
+          ? `${tag}:nth-of-type(${twins.indexOf(at) + 1})`
+          : tag
     path = path ? `${step} > ${path}` : step
     yield path
   }

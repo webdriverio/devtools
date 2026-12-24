@@ -31,12 +31,24 @@ function sameFile(a: string | undefined, b: string): boolean {
   return long === short || long.endsWith(`/${short}`)
 }
 
+const holds = (entry: TestEntry | undefined, uid: string): boolean =>
+  entry !== undefined && findEntry([entry], uid) !== undefined
+
 /** What a save reruns: the entry launched last, unless the save is in another spec file. With neither, the only suite of the saved spec, the only one that failed, or the only one there is. */
 export function runForSave(
   file: string,
   roots: readonly TestEntry[],
-  last: TestRunDetail | undefined
+  last: TestRunDetail | undefined,
+  renamed: readonly string[] = []
 ): TestRunRequest | undefined {
+  // Without its names the runner takes the whole file, as nothing answers to the old ones.
+  const wholeSuite = (root: TestEntry): TestRunDetail => ({
+    ...runDetailOf(root),
+    ...(renamed.includes(root.uid) && {
+      fullTitle: undefined,
+      label: undefined
+    })
+  })
   const saved = roots.filter((root) => sameFile(rootSpecFile(root), file))
   const lastRoot = last && roots.find((root) => findEntry([root], last.uid))
   const entry = lastRoot && findEntry([lastRoot], last.uid)
@@ -47,12 +59,15 @@ export function runForSave(
     const [only, ...others] =
       [saved, failed].find(({ length }) => length) ?? roots
     return only && !others.length
-      ? { ...runDetailOf(only), preserveBaseline }
+      ? { ...wholeSuite(only), preserveBaseline }
       : undefined
   }
-  // A scenario reruns by its line, which the save may have moved to another one.
-  if (entry.featureLine !== undefined && sameFile(entry.featureFile, file)) {
-    return { ...runDetailOf(lastRoot), preserveBaseline }
+  // A scenario reruns by its line, which the save may have moved to another one, and a test by its name and its suites'.
+  if (
+    (entry.featureLine !== undefined && sameFile(entry.featureFile, file)) ||
+    renamed.some((uid) => holds(findEntry([lastRoot], uid), entry.uid))
+  ) {
+    return { ...wholeSuite(lastRoot), preserveBaseline }
   }
   return {
     ...runDetailOf(entry),
@@ -153,6 +168,8 @@ export class RerunOnSave implements ReactiveController {
   /** A save waiting for the run in progress to end. */
   #held?: FileSavedWsPayload
   #afterHeld = false
+  /** Old names stay in the tree after the rerun that found the new ones, so a uid put here stays. */
+  #renamed = new Set<string>()
   #quiet?: ReturnType<typeof setTimeout>
   /** The file the run did not record whose save started it. */
   #startedBy?: string
@@ -251,6 +268,7 @@ export class RerunOnSave implements ReactiveController {
   }
 
   #onSaved = (event: CustomEvent<FileSavedWsPayload>): void => {
+    event.detail.renamed?.forEach((uid) => this.#renamed.add(uid))
     if (!this.enabled) {
       return
     }
@@ -278,7 +296,9 @@ export class RerunOnSave implements ReactiveController {
 
   #rerun({ file, save }: FileSavedWsPayload): void {
     this.#afterHeld = false
-    const request = runForSave(file, this.#options.entries(), this.#last)
+    const request = runForSave(file, this.#options.entries(), this.#last, [
+      ...this.#renamed
+    ])
     if (request) {
       this.#options.launch({ ...request, save })
     } else {

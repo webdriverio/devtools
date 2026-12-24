@@ -7,10 +7,21 @@ import type { FileSavedWsPayload } from '@wdio/devtools-shared'
 const log = logger('@wdio/devtools-backend')
 
 /** A save as it is seen here, before it gets its number. */
-export type SavedFile = Omit<FileSavedWsPayload, 'save'>
+export interface SavedFile extends Omit<
+  FileSavedWsPayload,
+  'save' | 'renamed'
+> {
+  /** What a file of the run held until this save, and what it holds now. */
+  before?: string
+  after?: string
+}
 
 /** One save can reach the watcher as several events: a rename, a write, a change of attributes. */
 const SETTLE_MS = 100
+
+/** Tells two states of a file apart when a save falls in the same tick of the clock as the one before, as one by renaming can. */
+const versionOf = ({ mtimeMs, ino, size }: fs.Stats): string =>
+  [mtimeMs, ino, size].join()
 
 /**
  * Announces saves in the folders a run's sources came from: the spec, and the
@@ -19,11 +30,11 @@ const SETTLE_MS = 100
  */
 export class SaveWatcher {
   #folders = new Map<string, fs.FSWatcher>()
-  /** Resolved path to the spelling the run recorded, which is what the dashboard knows it by. */
-  #recorded = new Map<string, string>()
+  /** By resolved path: the spelling the run recorded, which is what the dashboard knows it by, and the text it ran. */
+  #recorded = new Map<string, { source: string; text: string }>()
   #extensions = new Set<string>()
   #settling = new Map<string, NodeJS.Timeout>()
-  #lastSaved = new Map<string, number>()
+  #lastSaved = new Map<string, string>()
   #startedAt = Date.now()
   #onSave: (save: SavedFile) => void
 
@@ -46,12 +57,15 @@ export class SaveWatcher {
     const file = source.startsWith('file://')
       ? fileURLToPath(source)
       : path.resolve(baseDir, source)
-    const stat = fs.statSync(file, { throwIfNoEntry: false })
-    if (this.#recorded.has(file) || !stat?.isFile()) {
+    if (this.#recorded.has(file)) {
       return
     }
-    this.#recorded.set(file, source)
-    this.#lastSaved.set(file, stat.mtimeMs)
+    const stat = fs.statSync(file, { throwIfNoEntry: false })
+    if (!stat?.isFile()) {
+      return
+    }
+    this.#recorded.set(file, { source, text: fs.readFileSync(file, 'utf8') })
+    this.#lastSaved.set(file, versionOf(stat))
     this.#extensions.add(path.extname(file))
     this.#watchFolder(path.dirname(file))
   }
@@ -95,15 +109,22 @@ export class SaveWatcher {
 
   // macOS also reports changes from just before the watch began, and a change of attributes is not a save.
   #announce(file: string): void {
-    const savedAt = fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs
+    const stat = fs.statSync(file, { throwIfNoEntry: false })
+    const last = this.#lastSaved.get(file)
     if (
-      savedAt === undefined ||
-      savedAt <= (this.#lastSaved.get(file) ?? this.#startedAt)
+      !stat?.isFile() ||
+      (last ? versionOf(stat) === last : stat.mtimeMs <= this.#startedAt)
     ) {
       return
     }
-    this.#lastSaved.set(file, savedAt)
-    const recorded = this.#recorded.get(file)
-    this.#onSave({ file: recorded ?? file, recorded: recorded !== undefined })
+    this.#lastSaved.set(file, versionOf(stat))
+    const known = this.#recorded.get(file)
+    if (!known) {
+      this.#onSave({ file, recorded: false })
+      return
+    }
+    const { source, text: before } = known
+    known.text = fs.readFileSync(file, 'utf8')
+    this.#onSave({ file: source, recorded: true, before, after: known.text })
   }
 }

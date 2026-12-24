@@ -17,7 +17,11 @@ const POLL_MS = 10
 /** No request open for this long means the page load is over: a document's own requests start sooner after it. */
 const QUIET_MS = 50
 
-const shotsOf = new WeakMap<WebdriverIO.Browser, PageShots>()
+/** With the session they belong to: `reloadSession` keeps the browser object and opens another connection. */
+const shotsOf = new WeakMap<
+  WebdriverIO.Browser,
+  { sessionId: string; shots: PageShots }
+>()
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -34,8 +38,8 @@ export function backgroundShots(
   browser: WebdriverIO.Browser
 ): PageShots | undefined {
   const known = shotsOf.get(browser)
-  if (known) {
-    return known
+  if (known && known.sessionId === browser.sessionId) {
+    return known.shots
   }
   const bidi = (browser as unknown as { _bidiHandler?: BidiConnection })
     ._bidiHandler
@@ -57,7 +61,7 @@ export function backgroundShots(
     classic: () =>
       webdriverGet<string>(address, browser.sessionId, 'screenshot')
   })
-  shotsOf.set(browser, shots)
+  shotsOf.set(browser, { sessionId: browser.sessionId, shots })
   return shots
 }
 
