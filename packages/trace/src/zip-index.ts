@@ -1,6 +1,20 @@
 // Reads a zip's central directory and then single entries on demand, so a reader never holds every entry at once. Node-free: the hosted player runs it in a Web Worker.
 
 import { inflateSync, strFromU8 } from 'fflate'
+import {
+  CENTRAL_HEADER_SIZE,
+  EOCD_SIZE,
+  LOCAL_HEADER_SIZE,
+  METHOD_DEFLATE,
+  METHOD_STORED,
+  SIG,
+  U16_MAX,
+  U32_MAX,
+  UTF8_NAME_FLAG,
+  ZIP64_EOCD_SIZE,
+  ZIP64_EXTRA_ID,
+  ZIP64_LOCATOR_SIZE
+} from './zip-format.js'
 
 /** Random access to a zip's bytes: a Blob, a buffer, or anything else that can read a range. */
 export interface ZipSource {
@@ -26,26 +40,7 @@ export interface ZipIndex {
 /** Most an entry may inflate to, and most a reader inflates at once; a trace's largest entries are a few megabytes. */
 export const ZIP_MAX_INFLATED_BYTES = 512 * 1024 * 1024
 
-const SIG = {
-  eocd: 0x06054b50,
-  zip64Locator: 0x07064b50,
-  zip64Eocd: 0x06064b50,
-  central: 0x02014b50,
-  local: 0x04034b50
-} as const
-
-const EOCD_SIZE = 22
 const MAX_COMMENT = 0xffff
-const ZIP64_LOCATOR_SIZE = 20
-const ZIP64_EOCD_SIZE = 56
-const CENTRAL_HEADER_SIZE = 46
-const LOCAL_HEADER_SIZE = 30
-const ZIP64_EXTRA_ID = 0x0001
-const UTF8_NAME_FLAG = 0x800
-const METHOD_STORED = 0
-const METHOD_DEFLATE = 8
-const U16_MAX = 0xffff
-const U32_MAX = 0xffffffff
 /** Deflate's best ratio is about 1032:1, so a declared size past it is a lie. */
 const DEFLATE_MAX_RATIO = 1032
 const DEFLATE_SLACK_BYTES = 1024

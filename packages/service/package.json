@@ -69,8 +69,7 @@
     "stack-trace": "^1.0.0",
     "stacktrace-parser": "^0.1.11",
     "ws": "^8.23.0",
-    "xpath": "^0.0.36",
-    "yazl": "^3.3.1"
+    "xpath": "^0.0.36"
   },
   "license": "MIT",
   "devDependencies": {

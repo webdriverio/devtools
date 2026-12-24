@@ -317,9 +317,6 @@ importers:
       xpath:
         specifier: ^0.0.36
         version: 0.0.36
-      yazl:
-        specifier: ^3.3.1
-        version: 3.3.1
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -517,9 +514,6 @@ importers:
       xpath:
         specifier: ^0.0.36
         version: 0.0.36
-      yazl:
-        specifier: ^3.3.1
-        version: 3.3.1
     devDependencies:
       '@cucumber/cucumber':
         specifier: ^13.0.0
@@ -618,9 +612,6 @@ importers:
       xpath:
         specifier: ^0.0.36
         version: 0.0.36
-      yazl:
-        specifier: ^3.3.1
-        version: 3.3.1
     devDependencies:
       '@cucumber/cucumber':
         specifier: ^13.0.0
@@ -716,9 +707,6 @@ importers:
       xpath:
         specifier: ^0.0.36
         version: 0.0.36
-      yazl:
-        specifier: ^3.3.1
-        version: 3.3.1
     devDependencies:
       '@types/babel__core':
         specifier: ^7.20.5

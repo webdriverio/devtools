@@ -185,7 +185,12 @@ export function buildPageResourceEntries(
       }
       written.add(sha1)
       total += data.byteLength
-      out.push({ resourceName: sha1, data })
+      out.push({
+        resourceName: sha1,
+        get data() {
+          return Buffer.from(resource.data, 'base64')
+        }
+      })
     }
     index.push({
       url,

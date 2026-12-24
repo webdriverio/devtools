@@ -110,12 +110,17 @@ export function buildDenseScreencast(
     if (typeof frame.data !== 'string' || !frame.data) {
       continue
     }
-    const data = Buffer.from(frame.data, 'base64')
-    const sha1 = createHash('sha1').update(data).digest('hex')
-    const resourceName = `${sha1}.${imageExtension(frame.data)}`
+    const image = frame.data
+    const sha1 = createHash('sha1').update(image, 'base64').digest('hex')
+    const resourceName = `${sha1}.${imageExtension(image)}`
     if (!seen.has(sha1)) {
       seen.add(sha1)
-      resources.push({ resourceName, data })
+      resources.push({
+        resourceName,
+        get data() {
+          return Buffer.from(image, 'base64')
+        }
+      })
     }
     events.push({
       type: 'screencast-frame',

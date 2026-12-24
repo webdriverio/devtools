@@ -1,13 +1,19 @@
-// Thin yazl wrapper that packages a trace into a single Buffer.
+// Packages a trace into a zip, as a file or as bytes.
 // Ported from Vince Graics' PR #209.
 
+import { randomUUID } from 'node:crypto'
+import { createWriteStream } from 'node:fs'
+import fs from 'node:fs/promises'
+import { buffer } from 'node:stream/consumers'
+import { pipeline } from 'node:stream/promises'
 import { TRACE_ZIP_ENTRIES } from '@wdio/devtools-shared'
-import yazl from 'yazl'
+import { zipChunks } from './zip-chunks.js'
 
 export interface TraceZipResource {
   /** Path inside the zip, e.g. `resources/page@xxx-12345.jpeg`. */
   resourceName: string
-  data: Buffer
+  /** Often a getter that decodes on read: read it once, when the entry is packed. */
+  readonly data: Buffer
 }
 
 export interface TraceZipInputs {
@@ -41,42 +47,48 @@ export function uniqueResources(
   })
 }
 
+function zipEntries(inputs: TraceZipInputs): TraceZipResource[] {
+  const streams: [string, string | Buffer | undefined][] = [
+    [TRACE_ZIP_ENTRIES.transcript, inputs.transcriptMd],
+    [TRACE_ZIP_ENTRIES.mutations, inputs.mutationsNdjson],
+    [TRACE_ZIP_ENTRIES.pageResources, inputs.pageResourcesNdjson],
+    [TRACE_ZIP_ENTRIES.order, inputs.orderNdjson]
+  ]
+  const bytes = (data: string | Buffer) =>
+    typeof data === 'string' ? Buffer.from(data, 'utf8') : data
+  return [
+    {
+      resourceName: TRACE_ZIP_ENTRIES.trace,
+      data: bytes(inputs.traceNdjson)
+    },
+    { resourceName: TRACE_ZIP_ENTRIES.network, data: inputs.networkNdjson },
+    ...streams.flatMap(([resourceName, data]) =>
+      data?.length ? [{ resourceName, data: bytes(data) }] : []
+    ),
+    ...uniqueResources(inputs.resources).map((resource) => ({
+      resourceName: `${TRACE_ZIP_ENTRIES.resourcesDir}/${resource.resourceName}`,
+      get data() {
+        return resource.data
+      }
+    }))
+  ]
+}
+
 export function buildTraceZip(inputs: TraceZipInputs): Promise<Buffer> {
-  return new Promise((resolve, reject) => {
-    const zipFile = new yazl.ZipFile()
-    zipFile.addBuffer(
-      Buffer.from(inputs.traceNdjson, 'utf8'),
-      TRACE_ZIP_ENTRIES.trace
-    )
-    zipFile.addBuffer(inputs.networkNdjson, TRACE_ZIP_ENTRIES.network)
-    if (inputs.transcriptMd) {
-      zipFile.addBuffer(
-        Buffer.from(inputs.transcriptMd, 'utf8'),
-        TRACE_ZIP_ENTRIES.transcript
-      )
-    }
-    if (inputs.mutationsNdjson?.length) {
-      zipFile.addBuffer(inputs.mutationsNdjson, TRACE_ZIP_ENTRIES.mutations)
-    }
-    if (inputs.pageResourcesNdjson?.length) {
-      zipFile.addBuffer(
-        inputs.pageResourcesNdjson,
-        TRACE_ZIP_ENTRIES.pageResources
-      )
-    }
-    if (inputs.orderNdjson?.length) {
-      zipFile.addBuffer(inputs.orderNdjson, TRACE_ZIP_ENTRIES.order)
-    }
-    for (const resource of uniqueResources(inputs.resources)) {
-      zipFile.addBuffer(
-        resource.data,
-        `${TRACE_ZIP_ENTRIES.resourcesDir}/${resource.resourceName}`
-      )
-    }
-    zipFile.end()
-    const chunks: Buffer[] = []
-    zipFile.outputStream.on('data', (chunk: Buffer) => chunks.push(chunk))
-    zipFile.outputStream.on('end', () => resolve(Buffer.concat(chunks)))
-    zipFile.outputStream.on('error', reject)
-  })
+  return buffer(zipChunks(zipEntries(inputs)))
+}
+
+/** Writes the archive as it is built, under a temporary name until it is whole: one of its own, since two workers can write the same test's path at once. */
+export async function writeTraceZipFile(
+  inputs: TraceZipInputs,
+  zipPath: string
+): Promise<void> {
+  const partial = `${zipPath}.${randomUUID()}.partial`
+  try {
+    await pipeline(zipChunks(zipEntries(inputs)), createWriteStream(partial))
+    await fs.rename(partial, zipPath)
+  } catch (error) {
+    await fs.rm(partial, { force: true })
+    throw error
+  }
 }

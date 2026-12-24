@@ -50,7 +50,8 @@ import { buildSourceResources } from './trace-sources.js'
 import {
   buildTraceZip,
   uniqueResources,
-  type TraceZipResource
+  writeTraceZipFile,
+  type TraceZipInputs
 } from './trace-zip-writer.js'
 import { buildPageResourceEntries } from './trace-page-resources.js'
 import { buildNetworkEntries } from './trace-network.js'
@@ -238,15 +239,7 @@ function compareEvents(a: TraceEvent, b: TraceEvent): number {
   return dt !== 0 ? dt : eventOrder(a) - eventOrder(b)
 }
 
-interface TraceBundle {
-  traceNdjson: string
-  networkNdjson: Buffer
-  transcriptMd: string
-  mutationsNdjson: Buffer
-  pageResourcesNdjson: Buffer
-  orderNdjson: Buffer
-  resources: TraceZipResource[]
-}
+type TraceBundle = Required<TraceZipInputs>
 
 function buildEventStream(
   trace: TraceLog,
@@ -350,16 +343,7 @@ export async function exportTraceZip(
   trace: TraceLog,
   opts: ExportOptions = {}
 ): Promise<Buffer> {
-  const bundle = buildTraceBundle(trace, opts)
-  return buildTraceZip({
-    traceNdjson: bundle.traceNdjson,
-    networkNdjson: bundle.networkNdjson,
-    resources: bundle.resources,
-    transcriptMd: bundle.transcriptMd,
-    mutationsNdjson: bundle.mutationsNdjson,
-    pageResourcesNdjson: bundle.pageResourcesNdjson,
-    orderNdjson: bundle.orderNdjson
-  })
+  return buildTraceZip(buildTraceBundle(trace, opts))
 }
 
 async function exportTraceDirectory(
@@ -393,14 +377,15 @@ async function exportTraceDirectory(
       : Promise.resolve(),
     bundle.orderNdjson.length
       ? fs.writeFile(entry(order), bundle.orderNdjson)
-      : Promise.resolve(),
-    ...uniqueResources(bundle.resources).map((r) =>
-      fs.writeFile(
-        path.join(targetDir, TRACE_ZIP_ENTRIES.resourcesDir, r.resourceName),
-        r.data
-      )
-    )
+      : Promise.resolve()
   ])
+  // One at a time: reading `data` decodes it, and all at once would hold them all.
+  for (const resource of uniqueResources(bundle.resources)) {
+    await fs.writeFile(
+      path.join(entry(resourcesDir), resource.resourceName),
+      resource.data
+    )
+  }
 }
 
 /** Minimum capturer surface needed to assemble a TraceLog. */
@@ -464,9 +449,8 @@ export async function writeTraceZip(
     await exportTraceDirectory(traceLog, dir, exportOpts)
     return dir
   }
-  const zip = await exportTraceZip(traceLog, exportOpts)
   const zipPath = path.join(opts.outputDir, `${stem}.zip`)
-  await fs.writeFile(zipPath, zip)
+  await writeTraceZipFile(buildTraceBundle(traceLog, exportOpts), zipPath)
   return zipPath
 }
 
