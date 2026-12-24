@@ -92,8 +92,11 @@ const close = (testcases: Record<string, unknown>, steps: string[] = []) =>
   closeOutTestcases(ctx, {
     currentTest: { module: 'users', results: { testcases, steps } }
   } as unknown as NightwatchBrowser)
-const outcomes = () => {
-  finalizeAllSuites(ctx as unknown as RunLifecycleCtx)
+const outcomes = (testcases: Record<string, unknown> = {}) => {
+  finalizeAllSuites(
+    ctx as unknown as RunLifecycleCtx,
+    { currentTest: { results: { testcases } } } as unknown as NightwatchBrowser
+  )
   return suite.tests.map((t) => [
     (t as TestStats).title,
     (t as TestStats).state
@@ -194,6 +197,19 @@ describe('a test whose title the spec does not spell out', () => {
       ['signs in as tom', 'failed'],
       ['signs in as ann', 'skipped'],
       ['signs in as bob', 'skipped'],
+      ['opens the page', 'skipped']
+    ])
+  })
+
+  // Regression: the results of the last spec file were read for the suites of every other.
+  it('is skipped although a later spec file ran one of the same name', () => {
+    run('signs in as tom')
+    close({ 'signs in as tom': FAILED }, ['signs in as ann', 'opens the page'])
+    expect(
+      outcomes({ 'signs in as ann': PASSED, 'opens the page': FAILED })
+    ).toEqual([
+      ['signs in as tom', 'failed'],
+      ['signs in as ann', 'skipped'],
       ['opens the page', 'skipped']
     ])
   })

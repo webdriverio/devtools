@@ -648,8 +648,6 @@ def _save_trace(config) -> None:  # noqa: ANN001
         trace_export.announce(_worker_traces.paths)
         return
     devtools.export_trace()
-    if hasattr(config, "workeroutput"):
-        config.workeroutput[_WORKER_TRACES] = list(trace_export.saved_paths)
 
 
 def pytest_configure(config) -> None:  # noqa: ANN001
@@ -1012,3 +1010,6 @@ def pytest_sessionfinish(session, exitstatus) -> None:  # noqa: ANN001
         )
         lifecycle.wait_for_shutdown()
     devtools.disable()
+    # After it, since it writes the trace that a first try could not.
+    if hasattr(session.config, "workeroutput"):
+        session.config.workeroutput[_WORKER_TRACES] = list(trace_export.saved_paths)

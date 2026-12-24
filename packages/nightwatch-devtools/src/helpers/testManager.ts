@@ -220,7 +220,9 @@ export class TestManager {
         stampTestEnd(test)
         this.updateTestState(test, TEST_STATE.PASSED as TestStats['state'])
       } else if (test.state === TEST_STATE.PENDING) {
-        const testcase = testcases[test.title]
+        // `testcases` are the last spec file's, which can hold a test of the same name.
+        const leftOut = this.runs.get(suite)?.leftOut?.includes(test.title)
+        const testcase = leftOut ? undefined : testcases[test.title]
         if (testcase) {
           const testState = readOutcome(test, testcase)
           test.start = test.start || new Date()
