@@ -5,7 +5,12 @@
  * tab component only has to render what this returns.
  */
 
-import { retriedRows, type CommandLog } from '@wdio/devtools-shared'
+import {
+  diffedTexts,
+  retriedRows,
+  STACK_FRAME,
+  type CommandLog
+} from '@wdio/devtools-shared'
 import type {
   SuiteStatsFragment,
   TestStatsFragment
@@ -25,6 +30,8 @@ export interface CollectedError {
   callSource?: string
   /** Command timestamp; orders the command rows. Test rows carry none. */
   timestamp?: number
+  /** The failed row, whose surroundings say why it failed; a failed test or suite carries none. */
+  command?: CommandLog
   /** Assertion expected value, rendered as a labelled row when present. */
   expected?: string
   /** Assertion received/actual value, rendered as a labelled row when present. */
@@ -36,6 +43,8 @@ export interface CollectedError {
 // Python's `assert` is a statement, so its rows are called exactly `assert`, and
 // requiring the dot dropped their Expected/Received block on the floor.
 const ASSERTION_COMMAND_RE = /^(expect|assert|verify)(\.|$)/
+/** A matcher's args never hold the received value: they are the expected one and the options. */
+const MATCHER_RE = /^expect\./
 
 /** Headline used when the whole message body was the Expected/Received block, so
  *  there is nothing left to head the row with. */
@@ -60,17 +69,19 @@ function displayValue(value: unknown): string | undefined {
   }
 }
 
-/** Actual/expected for an assertion row. Prefer a collapsed `{actual, expected}`
- *  result (Nightwatch native asserts, and any framework that surfaces a
- *  structured result) over the positional `[actual, expected]` arg convention —
- *  the latter is wrong for asserts that pass only an expected value
- *  (`titleContains('x')`), which would mislabel the expected as the actual. */
-function assertionValues(command: CommandLog): {
+interface AssertedValues {
   actual?: string
   expected?: string
-} {
+}
+
+/** Actual/expected for an assertion row: a structured `{actual, expected}` result (Nightwatch native asserts), else
+ *  what the failure message says, else the positional `[actual, expected]` args of a plain assert. */
+function assertionValues(
+  command: CommandLog,
+  stated: AssertedValues
+): AssertedValues {
   if (!ASSERTION_COMMAND_RE.test(command.command)) {
-    return {}
+    return stated
   }
   const result = command.result
   if (result && typeof result === 'object') {
@@ -82,8 +93,13 @@ function assertionValues(command: CommandLog): {
       }
     }
   }
-  if (command.args.length < 2) {
-    return {}
+  if (
+    stated.actual !== undefined ||
+    stated.expected !== undefined ||
+    command.args.length < 2 ||
+    MATCHER_RE.test(command.command)
+  ) {
+    return stated
   }
   return {
     actual: displayValue(command.args[0]),
@@ -102,7 +118,7 @@ interface ReadableError {
 /** Split trailing `at …` stack-frame lines off the message body. */
 function splitStack(clean: string): { body: string; stack?: string } {
   const lines = clean.split('\n')
-  const idx = lines.findIndex((line) => /^\s*at\s/.test(line))
+  const idx = lines.findIndex((line) => STACK_FRAME.test(line))
   if (idx === -1) {
     return { body: clean.trimEnd() }
   }
@@ -130,6 +146,11 @@ function extractDiff(body: string): {
   expected?: string
   actual?: string
 } {
+  const diffed = diffedTexts(body)
+  if (diffed) {
+    const { head, expected, actual } = diffed
+    return { headline: dedent(head), expected, actual }
+  }
   const expected = body.match(/^[ \t]*Expected:[ \t]*(.*)$/m)?.[1]?.trim()
   const receivedAt = body.search(/^[ \t]*Received:/m)
   let actual: string | undefined
@@ -148,7 +169,7 @@ function extractDiff(body: string): {
 
 /** Clean, structured view of any error-ish value: ANSI stripped, stack split
  *  off the message, and assertion Expected/Received pulled into fields. */
-function readError(error: unknown):
+export function readError(error: unknown):
   | {
       message: string
       stack?: string
@@ -225,7 +246,9 @@ function suiteErrors(
   return [...byUid.values()]
 }
 
-function commandErrors(commands: CommandLog[] | undefined): CollectedError[] {
+export function commandErrors(
+  commands: CommandLog[] | undefined
+): CollectedError[] {
   // A poll a passing wait retried past is no failure of the run.
   const retried = retriedRows(commands ?? [])
   return (commands ?? [])
@@ -234,7 +257,7 @@ function commandErrors(commands: CommandLog[] | undefined): CollectedError[] {
       if (!read) {
         return []
       }
-      const values = assertionValues(command)
+      const values = assertionValues(command, read)
       return [
         {
           title: actionText(command),
@@ -242,6 +265,7 @@ function commandErrors(commands: CommandLog[] | undefined): CollectedError[] {
           stack: read.stack,
           callSource: command.callSource,
           timestamp: command.timestamp,
+          command,
           expected: values.expected ?? read.expected,
           actual: values.actual ?? read.actual
         }

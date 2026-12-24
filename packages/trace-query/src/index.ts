@@ -22,6 +22,7 @@ export {
 } from './constants.js'
 export { traceConsole } from './console.js'
 export { traceErrors } from './errors.js'
+export { traceActionWithCauses, traceFailureCauses } from './failure-causes.js'
 export { traceNetwork } from './network.js'
 export { traceNetworkRequest } from './network-request.js'
 export { openTrace, openTraceSource } from './open-trace.js'
@@ -58,6 +59,7 @@ export type {
   ConsoleQuery,
   ConsoleSource,
   DivergenceRest,
+  FailureCause,
   ListedTest,
   NetworkPage,
   NetworkQuery,

@@ -334,6 +334,12 @@ export const FEATURES = [
     cells: allTested([RULES.navigationTimings])
   },
   {
+    id: 'failure-cause',
+    name: 'Likely cause beside a failed command, from what the run recorded (no AI)',
+    tables: ['readme-dashboard', 'cross-framework'],
+    cells: allCovered('packages/shared/tests/failure-clue-elements.test.ts')
+  },
+  {
     id: 'studio',
     name: 'The page between the tests and the panels, with playback under it, live and in the trace player',
     tables: ['readme-dashboard', 'cross-framework'],
@@ -344,6 +350,12 @@ export const FEATURES = [
     name: "Failed command in the Errors tab, with the browser's message",
     tables: ['readme-dashboard', 'cross-framework'],
     cells: allTested(FAILED_TEST_RULES)
+  },
+  {
+    id: 'errors-open-on-failure',
+    name: 'Errors tab opens by itself when a test fails',
+    tables: ['readme-dashboard', 'cross-framework'],
+    cells: allCovered('packages/app/tests/failure-watch.test.ts')
   },
   {
     id: 'run-controls',

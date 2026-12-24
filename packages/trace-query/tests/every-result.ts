@@ -7,6 +7,7 @@ import { traceBlankScreens } from '../src/blank-screens.js'
 import { traceCompare } from '../src/compare.js'
 import { traceConsole } from '../src/console.js'
 import { traceErrors } from '../src/errors.js'
+import { traceActionWithCauses } from '../src/failure-causes.js'
 import { traceNetwork } from '../src/network.js'
 import { traceNetworkRequest } from '../src/network-request.js'
 import { traceStateOf } from '../src/open-trace.js'
@@ -61,6 +62,9 @@ export async function everyResult(
     ...allPages((cursor) => traceErrors(handle, { ...ROOMY, cursor })),
     ...allPages((cursor) => traceActions(handle, { ...ROOMY, cursor })),
     ...callIds.map((callId) => traceActionDetail(handle, callId, ROOMY)),
+    ...(await Promise.all(
+      callIds.map((callId) => traceActionWithCauses(handle, callId, ROOMY))
+    )),
     ...callIds.map((callId) => traceSnapshot(handle, callId, ROOMY)),
     ...(await Promise.all(
       callIds.map((callId) => traceScreenshot(handle, callId))

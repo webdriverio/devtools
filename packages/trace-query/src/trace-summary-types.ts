@@ -1,4 +1,9 @@
-import type { TraceErrorKind, TraceSelection, TraceTarget } from './types.js'
+import type {
+  FailureCause,
+  TraceErrorKind,
+  TraceSelection,
+  TraceTarget
+} from './types.js'
 
 /** How a section names its trace, and the test a manifest opened it for. */
 export interface TraceLabel {
@@ -27,6 +32,8 @@ export interface SummaryFailure {
   actual?: string
   /** Where the test issued it, as `file:line`. */
   callSite?: string
+  /** Why it most likely failed by the evidence recorded around it, strongest first; absent when nothing explains it. */
+  causes?: FailureCause[]
   /** The numbered test source around the call, `>` marking its line. */
   source?: string[]
 }

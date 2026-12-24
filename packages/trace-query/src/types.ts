@@ -1,7 +1,9 @@
 import type {
   CommandLog,
+  FailureClueKind,
   ImageMime,
   ImageSize,
+  LocatorSuggestion,
   TraceActionGroupNode,
   TraceOutcome
 } from '@wdio/devtools-shared'
@@ -233,6 +235,21 @@ export interface ActionError {
   /** A failed assertion's expected and actual values, as JSON. */
   expected?: string
   actual?: string
+}
+
+/** One recorded reason a failed action most likely failed, strongest first in a list of them. */
+export interface FailureCause {
+  kind: FailureClueKind
+  /** Absent when the evidence shows only what differed, not what caused it. */
+  likely?: true
+  text: string
+  detail?: string
+  /** What to try, where the remedy does not depend on the app. */
+  advice?: string
+  /** The request the cause is about, for `traceNetworkRequest`. */
+  requestId?: string
+  /** Elements the page did have where the locator matched none. */
+  onPage?: LocatorSuggestion[]
 }
 
 export interface ActionDetailOptions {
