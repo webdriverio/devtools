@@ -294,7 +294,8 @@ export class MutationReplay {
     const before = candidate?.parentNode === el ? candidate : null
     mutation.addedNodes.forEach((node) => {
       if (typeof node === 'string') {
-        el.insertBefore(document.createTextNode(node), before)
+        const text = archivedResources.textValue(el, node)
+        el.insertBefore(document.createTextNode(text), before)
       } else {
         const holder = el.ownerDocument.createElement('div')
         render(transform(node, archivedResources.rewriterForNode(el)), holder)

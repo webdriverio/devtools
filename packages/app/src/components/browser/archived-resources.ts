@@ -1,14 +1,19 @@
-// A loaded trace's stored stylesheets and fonts, served to the replayed page as blob URLs.
+// The replayed page's stylesheets and fonts: a loaded trace's stored copies as blob URLs, a live run's through the dashboard's server.
 
-import { rewriteCssUrls } from '@wdio/devtools-shared'
+import {
+  isPassedThrough,
+  pageResourcePath,
+  rewriteCssUrls,
+  siteUrl
+} from '@wdio/devtools-shared'
 
 import { BROWSER_BLOB_URLS, type BlobUrls } from '../../utils/blob-urls.js'
 
 /** Rewrites the URLs of one replayed document, resolved against its own URL. */
 export interface ResourceRewriter {
-  /** A `<link href>`'s archived blob URL, or undefined to keep the live one. */
-  href(url: string): string | undefined
-  /** CSS text with archived references pointing at their blobs. */
+  /** Where a `<link href>` is read instead, or undefined to keep the live one; `stylesheet` when that link is one. */
+  href(url: string, stylesheet: boolean): string | undefined
+  /** CSS text with its references pointing where they are read instead. */
   css(text: string): string
 }
 
@@ -44,10 +49,21 @@ function fontType(mimeType: string): string {
   return FONT_TYPE.test(mimeType) ? mimeType : 'application/octet-stream'
 }
 
+/** Whether a `<link>` loads a stylesheet, or preloads one: a page often turns that link into its stylesheet later. */
+export function isStylesheetLink(rel: unknown, as: unknown): boolean {
+  const rels = typeof rel === 'string' ? rel.toLowerCase().split(/\s+/) : []
+  return (
+    rels.includes('stylesheet') ||
+    (rels.includes('preload') && String(as).toLowerCase() === 'style')
+  )
+}
+
 export class ArchivedResources {
   readonly #blobs: BlobUrls
   #byUrl = new Map<string, StoredPageResource>()
   #blobUrls = new Map<string, string>()
+  /** The live dashboard's own origin, whose server fetches what no trace stored. */
+  #server?: string
   /** Stylesheets mid-rewrite, so an `@import` cycle ends at the live URL. */
   #resolving = new Set<string>()
 
@@ -55,9 +71,15 @@ export class ArchivedResources {
     this.#blobs = blobs
   }
 
+  /** Reads a live run's stylesheets and fonts through the dashboard's server at `origin`, until a trace is loaded. */
+  passThrough(origin: string): void {
+    this.#server = origin
+  }
+
   /** Replaces the loaded trace's resources, revoking the previous trace's blobs. */
   load(resources: readonly StoredPageResource[]): void {
     this.clear()
+    this.#server = undefined
     for (const resource of resources) {
       this.#byUrl.set(resource.url, resource)
     }
@@ -101,15 +123,16 @@ export class ArchivedResources {
     }
   }
 
-  /** The rewriter for a document at `baseUrl`; undefined when the trace stored nothing, so replay is untouched. */
+  /** The rewriter for a document at `baseUrl`; undefined when the trace stored nothing and no live server helps, so replay is untouched. */
   rewriterFor(baseUrl: string): ResourceRewriter | undefined {
-    if (this.#byUrl.size === 0) {
+    if (this.#byUrl.size === 0 && !this.#server) {
       return undefined
     }
     return {
-      href: (url) => {
+      href: (url, stylesheet) => {
         const resolved = absolute(url, baseUrl)
-        return resolved ? this.urlFor(resolved) : undefined
+        const stored = resolved && this.urlFor(resolved)
+        return stored || !stylesheet ? stored : this.#served(url, baseUrl)
       },
       css: (text) => this.#rewrite(text, baseUrl)
     }
@@ -121,15 +144,39 @@ export class ArchivedResources {
     return base ? this.rewriterFor(base) : undefined
   }
 
-  /** An attribute a mutation sets, pointed at the stored copies: a style attribute's CSS, a stylesheet link's href. */
+  /** The URL at which the live dashboard's server answers for a reference to a site; undefined without one. */
+  #served(reference: string, baseUrl: string): string | undefined {
+    const url = this.#server && siteUrl(reference, baseUrl)
+    return url ? `${this.#server}${pageResourcePath(url)}` : undefined
+  }
+
+  /** An attribute a mutation sets, pointed at the copies: a style attribute's CSS, a stylesheet link's href. */
   attributeValue(el: Element, name: string, value: string): string {
-    const isLinkHref = name === 'href' && el.tagName === 'LINK'
+    const onLink = el.tagName === 'LINK'
+    const isLinkHref = name === 'href' && onLink
+    const isLinkHash = name === 'integrity' && onLink
     const rewrite =
-      name === 'style' || isLinkHref ? this.rewriterForNode(el) : undefined
+      name === 'style' || isLinkHref || isLinkHash
+        ? this.rewriterForNode(el)
+        : undefined
     if (!rewrite) {
       return value
     }
-    return isLinkHref ? (rewrite.href(value) ?? value) : rewrite.css(value)
+    if (isLinkHash) {
+      return ''
+    }
+    if (!isLinkHref) {
+      return rewrite.css(value)
+    }
+    const href = rewrite.href(
+      value,
+      isStylesheetLink(el.getAttribute('rel'), el.getAttribute('as'))
+    )
+    if (href !== undefined) {
+      // The page may have set it first, on the link that had no address yet.
+      el.removeAttribute('integrity')
+    }
+    return href ?? value
   }
 
   /** Text a mutation sets inside `parent`, rewritten when the parent is a `<style>`. */
@@ -139,11 +186,20 @@ export class ArchivedResources {
     return rewrite ? rewrite.css(text) : text
   }
 
-  /** Stored references become blobs; any other becomes absolute, since a blob stylesheet has no base of its own to resolve it against. */
+  /** Stored references become blobs, and a live run's stylesheets and fonts go through the server; any other becomes absolute, since a blob stylesheet has no base of its own to resolve it against. */
   #rewrite(css: string, baseUrl: string): string {
     return rewriteCssUrls(css, (ref) => {
       const resolved = absolute(ref.url, baseUrl)
-      return resolved ? (this.urlFor(resolved) ?? resolved) : undefined
+      if (!resolved) {
+        return undefined
+      }
+      const served = isPassedThrough(ref.kind, resolved)
+        ? this.#served(ref.url, baseUrl)
+        : undefined
+      // With its `#fragment`, which names the part of an SVG sprite to draw.
+      return (
+        this.urlFor(resolved) ?? served ?? new URL(ref.url.trim(), baseUrl).href
+      )
     })
   }
 }

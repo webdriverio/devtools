@@ -118,9 +118,6 @@ describe('computeEntryState', () => {
 
     it('returns its own state before consulting its children', () => {
       expect(
-        computeEntryState(suite('s', { state: 'passed', tests: [failed('t')] }))
-      ).toBe('passed')
-      expect(
         computeEntryState(suite('s', { state: 'failed', tests: [passed('t')] }))
       ).toBe('failed')
       expect(

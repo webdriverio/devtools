@@ -82,6 +82,15 @@ describe('cssUrlReferences', () => {
 })
 
 describe('rewriteCssUrls', () => {
+  it('rewrites the strings of an image-set, and no type or other string', () => {
+    const css =
+      '.w-\\[calc\\(1px\\)\\]{content:"c"}.h{background:-webkit-image-set("a.png" type("image/png") 1x,url(b.png) 2x);content:"d"}'
+
+    expect(rewriteCssUrls(css, (ref) => `/${ref.url}`)).toBe(
+      css.replace('"a.png"', '"/a.png"').replace('url(b.png)', 'url("/b.png")')
+    )
+  })
+
   it('rewrites the answered references and leaves the rest as written', () => {
     const css =
       '@import "a.css"; .x { background: url(keep.png) } .y { src: url(\'f.woff\') }'

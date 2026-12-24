@@ -2,14 +2,17 @@
  * @vitest-environment happy-dom
  */
 import { describe, expect, it } from 'vitest'
-import type { PageResourceKind } from '@wdio/devtools-shared'
+import { pageResourcePath, type PageResourceKind } from '@wdio/devtools-shared'
 
 import { render } from 'preact'
 import {
   ArchivedResources,
   type StoredPageResource
 } from '../src/components/browser/archived-resources.js'
-import { replayDocument } from '../src/components/browser/vnode-transform.js'
+import {
+  replayDocument,
+  transform
+} from '../src/components/browser/vnode-transform.js'
 
 function resource(
   url: string,
@@ -107,8 +110,8 @@ describe('ArchivedResources', () => {
     archive.load([resource(SITE, 'p{}'), resource(FONT, 'wOF2', 'font')])
     const rewrite = archive.rewriterFor('https://site.test/login')!
 
-    expect(rewrite.href('css/site.css')).toBe('blob:test/0')
-    expect(rewrite.href('/other.css')).toBeUndefined()
+    expect(rewrite.href('css/site.css', true)).toBe('blob:test/0')
+    expect(rewrite.href('/other.css', true)).toBeUndefined()
     expect(rewrite.css('@font-face{src:url("/fonts/icons.woff2")}')).toBe(
       '@font-face{src:url("blob:test/1")}'
     )
@@ -205,5 +208,86 @@ describe('ArchivedResources', () => {
       'https://site.test/css/'
     )
     expect(host.querySelector('link')?.getAttribute('href')).toBe('blob:test/0')
+  })
+})
+
+describe('a live run, whose stylesheets and fonts come through the dashboard', () => {
+  const PAGE = 'https://site.test/login'
+  const DASHBOARD = 'http://localhost:3000'
+  const served = (url: string) => `${DASHBOARD}${pageResourcePath(url)}`
+
+  function live() {
+    const archive = new ArchivedResources(fakeBlobs().api)
+    archive.passThrough(DASHBOARD)
+    return archive
+  }
+
+  it('asks its server for stylesheets and fonts, and leaves everything else to the site', () => {
+    const rewrite = live().rewriterFor(PAGE)!
+
+    expect(rewrite.href('css/site.css', true)).toBe(
+      served('https://site.test/css/site.css')
+    )
+    expect(rewrite.href('/favicon.ico', false)).toBeUndefined()
+    expect(rewrite.href('data:text/css,p{}', true)).toBeUndefined()
+    expect(
+      rewrite.css(
+        '@import "a.css";@font-face{src:url(/i.woff2?v=1)}p{background:url(x.svg#dot)}'
+      )
+    ).toBe(
+      `@import "${served('https://site.test/a.css')}";` +
+        `@font-face{src:url("${served('https://site.test/i.woff2?v=1')}")}` +
+        'p{background:url("https://site.test/x.svg#dot")}'
+    )
+  })
+
+  it('drops the hash of a link it points elsewhere, since the copy differs', () => {
+    const host = document.createElement('div')
+    const link = (href: string, rel: string) => ({
+      type: 'link',
+      props: { rel, href, integrity: 'sha384-x' }
+    })
+    render(
+      transform(
+        {
+          type: 'div',
+          props: { children: [link('/a.css', 'Stylesheet'), link('/b', 'x')] }
+        },
+        live().rewriterFor(PAGE)
+      ),
+      host
+    )
+    const [sheet, other] = Array.from(host.querySelectorAll('link'))
+    expect(sheet.getAttribute('href')).toBe(served('https://site.test/a.css'))
+    expect(sheet.hasAttribute('integrity')).toBe(false)
+    expect(other.getAttribute('href')).toBe('/b')
+    expect(other.getAttribute('integrity')).toBe('sha384-x')
+  })
+
+  it('drops a hash the page set before the address', () => {
+    const doc = document.implementation.createHTMLDocument()
+    doc.head.innerHTML = `<base href="${PAGE}"><link rel="stylesheet" integrity="sha384-x">`
+    const link = doc.querySelector('link')!
+    expect(live().attributeValue(link, 'href', '/a.css')).toBe(
+      served('https://site.test/a.css')
+    )
+    expect(link.hasAttribute('integrity')).toBe(false)
+  })
+
+  it('takes a preloaded stylesheet, which the page turns into its stylesheet later', () => {
+    const preload = (as: string) => {
+      const host = document.createElement('div')
+      const props = { rel: 'preload', as, href: '/a' }
+      render(transform({ type: 'link', props }, live().rewriterFor(PAGE)), host)
+      return host.querySelector('link')?.getAttribute('href')
+    }
+    expect(preload('style')).toBe(served('https://site.test/a'))
+    expect(preload('image')).toBe('/a')
+  })
+
+  it('stops once a trace is loaded, stored styles or none', () => {
+    const archive = live()
+    archive.load([])
+    expect(archive.rewriterFor(PAGE)).toBeUndefined()
   })
 })

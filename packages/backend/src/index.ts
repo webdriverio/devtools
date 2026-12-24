@@ -25,6 +25,8 @@ import { enableDashboardMcp } from './mcp/enable.js'
 import { registerTraceRoutes, type TraceServe } from './trace-routes.js'
 import { IdleExit, type IdleExitOptions } from './idle-exit.js'
 import { onlyLocalCallers } from './local-caller.js'
+import { registerPageResourceRoute } from './page-resource-route.js'
+import { TestedSites } from './private-sites.js'
 import {
   BASELINE_API,
   TESTS_API,
@@ -102,6 +104,7 @@ const videoRegistry = new Map<string, string>()
 // may attach after a fast run has already completed.
 const MESSAGE_BUFFER_LIMIT = 10000
 const messageBuffer: string[] = []
+const testedSites = new TestedSites()
 
 export function broadcastToClients(message: string) {
   messageBuffer.push(message)
@@ -446,6 +449,7 @@ function registerWorkerWebSocket(s: FastifyInstance): void {
       const isSameRun = Boolean(runId) && runId === activeRunId
       if (!isRerunChild && !isReconnect && !isSameRun) {
         messageBuffer.length = 0
+        testedSites.clear()
         baselineStore.resetActiveRun()
         baselineStore.untrackRerun()
         // Rerun children report their own id; leaving it unrecorded keeps the
@@ -478,6 +482,7 @@ function registerWorkerWebSocket(s: FastifyInstance): void {
           videoRegistry,
           broadcastToClients,
           clientCount: () => clients.size,
+          onPages: (entries) => testedSites.note(entries),
           replyToWorker: (message) => {
             if (socket.readyState === WebSocket.OPEN) {
               socket.send(message)
@@ -618,6 +623,7 @@ async function listenOnFreePort(
   registerCollectorRoute(server, collectorSource)
   registerElementScriptsRoute(server)
   registerPageScriptsRoute(server)
+  registerPageResourceRoute(server, host, testedSites)
   registerTestRoutes(server, host, port)
   registerBaselineRoutes(server)
   const workerConnected = () =>

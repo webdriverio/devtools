@@ -4,6 +4,8 @@ WebdriverIO service plugin (`packages/service/src`): WDIO hook binding, the comm
 
 ## Design notes
 
+The page a test ends on is drained once more in `#finalizePerScenario`, in live and trace mode: matchers poll with internal commands, which drain nothing, so the page after a last click would otherwise never arrive.
+
 ### One DOM snapshot per action, taken before it
 
 In trace mode the per-action snapshot is captured in `beforeCommand`, stamped at the previous action's end, so every row resolves to a state the driver was idle for. `afterCommand` captures nothing. The last action's snapshot is supplied by `#finalizePerScenario`. In a cucumber scenario it runs in `afterStep` at the scenario's last step or a failed one, because cucumber runs the user's `After` hooks before the service's `afterScenario`, and a hook that ends or reloads the session leaves a blank page. It is skipped whenever the browser's session is no longer the one the last action ran on (a hook's `reloadSession`), at test end and at worker end alike; a test that reloads and carries on is captured on its new session.

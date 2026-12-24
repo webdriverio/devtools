@@ -1247,23 +1247,20 @@ describe('DataManagerController', () => {
   })
 
   describe('screencast handoff', () => {
-    it('re-announces a ready screencast to the player as a window event', async () => {
-      const { deliver } = await boot()
-      const seen: unknown[] = []
-      const listener = (event: Event) =>
-        seen.push((event as CustomEvent).detail)
-      window.addEventListener('screencast-ready', listener)
+    it('keeps each ready recording until a run starts', async () => {
+      const { manager, deliver } = await boot()
 
       deliver('screencast', {
         sessionId: SESSION,
         startTime: RUN_START,
         duration: 4000
       })
-      window.removeEventListener('screencast-ready', listener)
-
-      expect(seen).toEqual([
+      expect(manager.recordingsContextProvider.value).toEqual([
         { sessionId: SESSION, startTime: RUN_START, duration: 4000 }
       ])
+
+      deliver(WS_SCOPE.clearExecutionData, { runStart: true })
+      expect(manager.recordingsContextProvider.value).toEqual([])
     })
   })
 

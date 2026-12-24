@@ -12,7 +12,9 @@ import {
   metadataContext,
   mutationContext,
   playerArchiveContext,
-  type PlayerArchive
+  type PlayerArchive,
+  recordingsContext,
+  type Recording
 } from '@/controller/context.js'
 // The collector itself, by path: `packages/app` deliberately does not depend on
 // `packages/script`, so there is no alias for it. Imported here — and only here —
@@ -104,6 +106,7 @@ interface Inputs {
   metadataBySession?: MetadataBySession
   frames?: TracePlayerFrame[]
   archive?: PlayerArchive
+  recordings?: Recording[]
 }
 
 function mountBrowser(inputs: Inputs = {}): Promise<Browser> {
@@ -116,7 +119,8 @@ function mountBrowser(inputs: Inputs = {}): Promise<Browser> {
       value: inputs.metadataBySession ?? {}
     },
     { context: framesContext, value: inputs.frames ?? [] },
-    { context: playerArchiveContext, value: inputs.archive }
+    { context: playerArchiveContext, value: inputs.archive },
+    { context: recordingsContext, value: inputs.recordings ?? [] }
   ])
 }
 
@@ -209,12 +213,14 @@ function matchCount(doc: Document, expression: string): number {
   ).snapshotLength
 }
 
-const recordingArrives = () =>
-  window.dispatchEvent(
-    new CustomEvent('screencast-ready', {
-      detail: { sessionId: VIDEO_SESSION_ID, ...RECORDING }
-    })
-  )
+/** A new list, as the context hands the player when a session's video is ready. */
+function recordingArrives(): void {
+  const el = document.querySelector<Browser>(TAG)!
+  el.recordings = [
+    ...el.recordings,
+    { sessionId: VIDEO_SESSION_ID, ...RECORDING }
+  ]
+}
 
 function input(doc: Document, selector: string): HTMLInputElement {
   const el = doc.querySelector<HTMLInputElement>(selector)
@@ -290,6 +296,20 @@ describe('wdio-devtools-browser', () => {
       expect(doc.querySelectorAll('input')).toHaveLength(5)
       expect(doc.querySelector('button#submit')).toBeTruthy()
       expect(doc.body.getAttribute('data-wdio-ref')).toBe(REF.body)
+    })
+
+    // Firefox loads a new frame a moment after it is there, and drops what was drawn until then.
+    it('draws the page again when the frame loads another document', async () => {
+      const el = await mountBrowser(loginTrace)
+      const drawn = await replayedPage(el)
+
+      el.iframe!.src = 'about:blank?another'
+      const doc = await waitFor(() => {
+        const next = replayDoc(el)
+        return next !== drawn && next?.querySelector('form#login') ? next : null
+      }, 'the page to be drawn again')
+
+      expect(doc.querySelectorAll('input')).toHaveLength(5)
     })
 
     it('never replays the captured page scripts', async () => {
@@ -1466,6 +1486,34 @@ describe('wdio-devtools-browser', () => {
       expect(text(shadow(el, ADDRESS_BAR))).toBe(LOGIN_URL)
     })
 
+    it('goes back to the live page when the run goes on after a recording', async () => {
+      const el = await withRecording()
+      await replayedPage(el)
+      recordingArrives()
+      await settle(el)
+      expect(shadowAll(el, SCREENCAST)).toHaveLength(1)
+
+      el.commands = [...el.commands!, commandLog({ command: 'url' })]
+      el.requestUpdate()
+      await settle(el)
+
+      expect(shadowAll(el, SCREENCAST)).toHaveLength(0)
+    })
+
+    it('keeps a recording the viewer chose while the run goes on', async () => {
+      const el = await withRecording()
+      await replayedPage(el)
+      recordingArrives()
+      await settle(el)
+      shadowAll(el, VIEW_BUTTON)[1].click()
+
+      el.commands = [...el.commands!, commandLog({ command: 'url' })]
+      el.requestUpdate()
+      await settle(el)
+
+      expect(shadowAll(el, SCREENCAST)).toHaveLength(1)
+    })
+
     it('offers no view toggle before a recording arrives', async () => {
       const el = await mountBrowser(loginTrace)
       await settle(el)
@@ -1481,60 +1529,56 @@ describe('wdio-devtools-browser', () => {
       recordingArrives()
       await settle(el)
 
-      // The signal the re-connect case below reads: a player that took one
-      // recording twice shows a second option here.
       expect(shadowAll(el, RECORDING_OPTION)).toHaveLength(2)
     })
-  })
 
-  /**
-   * Re-connecting is Lit's contract, not an edge case — the workbench swaps the
-   * player between its player-mode host and the plain pane, and every window
-   * listener it registers on connect outlives the element unless connect and
-   * disconnect stay symmetric.
-   */
-  describe('re-connecting', () => {
-    /** Removes the player from its mount, handing back the host to re-attach to. */
-    function detach(el: Browser): HTMLElement {
-      const host = el.parentElement
-      if (!host) {
-        throw new Error('the mounted player has no host to re-attach it to')
-      }
-      el.remove()
-      return host
-    }
-
-    it('takes an arriving recording once after being re-connected', async () => {
-      const el = await mountBrowser(loginTrace)
+    // Regression: the player kept them itself, so closing it lost the run's recordings, and a rerun added to the last run's.
+    it('offers the recordings a player mounted later finds, on the page first', async () => {
+      const el = await mountBrowser({
+        ...loginTrace,
+        recordings: [{ sessionId: VIDEO_SESSION_ID, ...RECORDING }]
+      })
       await replayedPage(el)
-      detach(el).append(el)
-      await settle(el)
+      expect(shadowAll(el, SCREENCAST)).toHaveLength(0)
 
-      recordingArrives()
+      shadowAll(el, VIEW_BUTTON)[1].click()
       await settle(el)
-
-      // Exactly once: a registration that only runs on the first connect leaves
-      // the re-connected player deaf, and one that stacks takes the recording
-      // twice — which shows up as a picker for two.
-      expect(shadowAll(el, SCREENCAST)).toHaveLength(1)
-      expect(shadowAll(el, RECORDING_OPTION)).toHaveLength(0)
+      expect(shadow(el, SCREENCAST)?.getAttribute('src')).toBe(
+        `/api/video/${VIDEO_SESSION_ID}`
+      )
     })
 
-    it('stops taking recordings while it is detached', async () => {
-      const el = await mountBrowser(loginTrace)
+    it("leaves the last run's recording when a run starts", async () => {
+      const el = await withRecording()
       await replayedPage(el)
-      const host = detach(el)
-
       recordingArrives()
-
-      host.append(el)
-      // Renders whatever it collected while detached, without depending on a
-      // detached element having rendered on its own.
-      el.requestUpdate()
       await settle(el)
 
+      el.recordings = []
+      await settle(el)
       expect(shadowAll(el, SCREENCAST)).toHaveLength(0)
       expect(shadowAll(el, VIEW_BUTTON)).toHaveLength(0)
+    })
+
+    it("shows a step of the run before by its own picture, not by this run's page", async () => {
+      const el = await mountBrowser(loginTrace)
+      await replayedPage(el)
+      selectCommand(commandLog({ timestamp: 5, screenshot: LOGIN_SHOT }))
+      await waitFor(
+        () => shadow(el, '.screenshot-overlay img'),
+        'the picture of the step'
+      )
+      expect(el.iframe).toBeFalsy()
+      expect(shadow(el, ADDRESS_BAR)?.textContent).not.toContain('http')
+    })
+
+    // Regression: one without a picture of its own was shown over the new run's last page.
+    it('shows no page for a step of the run before that has no picture', async () => {
+      const el = await mountBrowser(loginTrace)
+      await replayedPage(el)
+      selectCommand(commandLog({ timestamp: 5, screenshot: undefined }))
+      await waitFor(() => !el.iframe, 'the page of this run to go')
+      expect(shadowAll(el, '.screenshot-overlay img')).toHaveLength(0)
     })
   })
 

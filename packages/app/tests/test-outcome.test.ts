@@ -141,12 +141,21 @@ describe('deriveEntryOutcome', () => {
       })
     })
 
+    // Regression: rerunning one test reports its suite passed, while the test beside it still stands failed.
+    it('is not green over a test in it that failed', () => {
+      const nested = suite('inner', { state: 'passed', tests: [failed('t')] })
+      expect(deriveEntryOutcome(nested)).toBe(OUTCOME.FAILED)
+      expect(
+        deriveEntryOutcome(suite('s', { state: 'passed', suites: [nested] }))
+      ).toBe(OUTCOME.FAILED)
+    })
+
     it('reports its own terminal state over its children', () => {
       expect(
         deriveEntryOutcome(
-          suite('s', { state: 'passed', tests: [failed('t')] })
+          suite('s', { state: 'skipped', tests: [failed('t')] })
         )
-      ).toBe(OUTCOME.PASSED)
+      ).toBe(OUTCOME.SKIPPED)
       expect(
         deriveEntryOutcome(
           suite('s', { state: 'failed', tests: [passed('t')] })
