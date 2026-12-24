@@ -13,6 +13,7 @@ import logging
 import os
 import sys
 from typing import Dict, List, Optional
+from urllib.parse import urlsplit
 
 import pytest
 
@@ -626,6 +627,11 @@ def _configure_rerun(config, rootdir: Optional[str]) -> None:  # noqa: ANN001
 
 #: The key a pytest-xdist worker reports its trace paths under.
 _WORKER_TRACES = "selenium_devtools_traces"
+#: The key pytest-xdist's controller hands a worker its live dashboard's address under.
+_WORKER_DASHBOARD = "selenium_devtools_dashboard"
+
+#: This process is a pytest-xdist worker that reports into the controller's dashboard.
+_shares_dashboard = False
 
 
 class _WorkerTraces:
@@ -634,11 +640,29 @@ class _WorkerTraces:
     def __init__(self) -> None:
         self.paths: List[str] = []
 
+    def pytest_configure_node(self, node) -> None:  # noqa: ANN001
+        url = devtools.dashboard_url()
+        # Each worker writes its own trace, from a backend of its own.
+        if url and not devtools.trace_enabled():
+            node.workerinput[_WORKER_DASHBOARD] = url
+
     def pytest_testnodedown(self, node, error) -> None:  # noqa: ANN001, ARG002
         self.paths.extend((getattr(node, "workeroutput", None) or {}).get(_WORKER_TRACES, []))
 
 
 _worker_traces = _WorkerTraces()
+
+
+def _join_dashboard(config) -> None:  # noqa: ANN001
+    """As a pytest-xdist worker, report where the controller does; without this each worker starts a dashboard of its own."""
+    global _shares_dashboard
+    url = getattr(config, "workerinput", {}).get(_WORKER_DASHBOARD)
+    _shares_dashboard = bool(url)
+    if url:
+        address = urlsplit(url)
+        os.environ.update(
+            {ENV_REUSE: "1", ENV_REUSE_HOST: str(address.hostname), ENV_REUSE_PORT: str(address.port)}
+        )
 
 
 def _save_trace(config) -> None:  # noqa: ANN001
@@ -660,6 +684,7 @@ def pytest_configure(config) -> None:  # noqa: ANN001
             # The process may run pytest more than once.
             _worker_traces.paths.clear()
             config.pluginmanager.register(_worker_traces)
+        _join_dashboard(config)
         _enable_assertion_pass_hook(config)
         global _rootdir
         # `rootpath` on pytest 7+, `rootdir` before it.
@@ -692,7 +717,9 @@ def pytest_configure(config) -> None:  # noqa: ANN001
 
 
 def _publish(capturer) -> None:  # noqa: ANN001
-    capturer.send_suites(_registry.snapshot())
+    # A worker knows only its own results: its tree would set the other workers' tests back to waiting.
+    if not _shares_dashboard:
+        capturer.send_suites(_registry.snapshot())
 
 
 def pytest_collection_finish(session) -> None:  # noqa: ANN001
@@ -724,6 +751,9 @@ def pytest_collection_finish(session) -> None:  # noqa: ANN001
             abs_file=_absolute(file),
         )
     _publish(capturer)
+    # The controller collects nothing itself, so its first worker shows what is about to run, before any test starts.
+    if _shares_dashboard and os.environ.get("PYTEST_XDIST_WORKER") == "gw0":
+        capturer.send_suites(_registry.snapshot())
     _report_passing_assertion_support(items)
 
 

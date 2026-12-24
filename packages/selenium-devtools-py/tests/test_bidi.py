@@ -1569,6 +1569,26 @@ class TestAnswersComePromptly(unittest.TestCase):
     def test_a_driver_without_the_setting_is_left_alone(self):
         bidi.answer_promptly(types.SimpleNamespace(command_executor=None))
 
+
+class TestAClosingSessionWaitsForNoAnswer(unittest.TestCase):
+    def _waited(self, timeout):
+        waited = []
+        connection = types.SimpleNamespace(response_wait_timeout=timeout)
+        connection.close = lambda: waited.append(connection.response_wait_timeout)
+        bidi._close_promptly(connection)
+        connection.close()
+        return waited
+
+    def test_seleniums_answer_timeout_is_not_waited_out(self):
+        self.assertEqual(self._waited(10), [0.5])
+
+    def test_a_shorter_one_is_kept(self):
+        self.assertEqual(self._waited(0.1), [0.1])
+
+    def test_a_driver_with_no_socket_is_left_alone(self):
+        bidi._close_promptly(None)
+
+
 if __name__ == "__main__":
     unittest.main()
 

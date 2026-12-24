@@ -382,6 +382,26 @@ export const FEATURES = [
     cells: allCovered('packages/app/tests/failure-watch.test.ts')
   },
   {
+    id: 'parallel-runs',
+    name: 'Parallel workers in one dashboard',
+    tables: ['readme-dashboard', 'cross-framework'],
+    cells: {
+      'devtools-service': covered('packages/app/tests/live-follow.test.ts'),
+      'selenium-devtools': covered(
+        `${SELENIUM}shared-dashboard.test.ts`,
+        'With Mocha or Cucumber `--parallel`, and with Jest and Vitest workers.'
+      ),
+      'nightwatch-devtools': covered(
+        `${NIGHTWATCH}testWorkers.test.ts`,
+        'With `test_workers` or Cucumber `--parallel`.'
+      ),
+      'selenium-devtools-py': covered(
+        `${PYTHON}test_xdist_traces.py`,
+        'With `pytest -n` (pytest-xdist).'
+      )
+    }
+  },
+  {
     id: 'run-controls',
     name: 'Run, Rerun and Run all from the dashboard',
     tables: ['readme-dashboard', 'cross-framework'],

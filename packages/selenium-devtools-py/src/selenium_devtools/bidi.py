@@ -67,6 +67,7 @@ from .constants import (
     SELENIUM_DEFAULT_ANSWER_POLL_S,
     SELENIUM_MINIMUM_VERSION,
     SAME_HEADER,
+    SOCKET_CLOSE_S,
 )
 from .frames import network_row_id
 from .utils import now_ms, selenium_version
@@ -993,6 +994,20 @@ def answer_promptly(driver: Any) -> None:
         config.websocket_interval = ANSWER_POLL_S
 
 
+def _close_promptly(connection: Any) -> None:
+    """``driver.quit()`` joins the socket's reader, which now and then misses the close and sleeps out selenium's whole
+    answer timeout, 10 s. Nothing is awaited from a session that ends."""
+    close = getattr(connection, "close", None)
+    if close is None:
+        return
+
+    def prompt_close() -> None:
+        connection.response_wait_timeout = min(connection.response_wait_timeout, SOCKET_CLOSE_S)
+        close()
+
+    connection.close = prompt_close
+
+
 def attach(
     driver: Any, capturer: SessionCapturer, stats: Optional[Dict[str, Any]] = None
 ) -> bool:
@@ -1030,6 +1045,8 @@ def attach(
         "BiDi console and network subscription",
         undo,
     )
+    if attached:
+        _close_promptly(getattr(driver, "_websocket_connection", None))
     # Outside the subscriptions' ceiling, so a slow collector costs only page bodies.
     if attached and stats is not None and stats.get("attached"):
         page_bodies.start(driver, stats)

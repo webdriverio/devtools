@@ -489,7 +489,11 @@ function registerWorkerWebSocket(s: FastifyInstance): void {
       }
       workerSocket = socket
       workers.add(socket)
-      if (!isRerunChild) {
+      // A parallel run's first process outlives its workers and waits for the window to close.
+      if (
+        !isRerunChild &&
+        !(isSameRun && parentWorkerSocket?.readyState === WebSocket.OPEN)
+      ) {
         parentWorkerSocket = socket
       }
       idleExit.trackWorker(socket)
