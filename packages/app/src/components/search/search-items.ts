@@ -81,8 +81,17 @@ const titleOf = (command: CommandLog) => oneLine(actionText(command))
 
 function actionItems(commands: readonly CommandLog[]): SearchItem[] {
   const failures = new Set(failedCommands(commands))
+  const polled = new Set<string>()
+  // A wait repeats its reads until one answers; each is found once.
+  const isRepeat = (command: CommandLog) => {
+    if (command.parentId === undefined || failures.has(command)) {
+      return false
+    }
+    const read = `${command.parentId} ${titleOf(command)}`
+    return polled.has(read) || !polled.add(read)
+  }
   return commands
-    .filter((command) => command.parentId === undefined)
+    .filter((command) => !isRepeat(command))
     .map((command) => {
       const failed = failures.has(command)
       const where = command.callSource?.split(/[\\/]/).slice(-1)[0]

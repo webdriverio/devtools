@@ -122,6 +122,13 @@ describe('failureClues: an innocent bystander is not the cause', () => {
       NOT_FOUND
     ],
     [
+      'a background call the server failed, beside text it already showed',
+      onOrders(wrongText(), [
+        request('/api/notifications', 1100, { status: 500 })
+      ]),
+      undefined
+    ],
+    [
       'a slow request the page has always had, beside text it already showed',
       onOrders(wrongText(), [
         request('/api/ads', 1100, { status: undefined, endTime: undefined })
