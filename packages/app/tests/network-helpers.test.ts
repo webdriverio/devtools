@@ -6,6 +6,7 @@ import {
 import { describe, it, expect } from 'vitest'
 
 import {
+  formatTime,
   getStatusClass,
   getResourceType,
   getFileName
@@ -201,5 +202,15 @@ describe('getFileName', () => {
   it('truncates a URL it cannot parse', () => {
     expect(getFileName('not a url')).toBe('not a url')
     expect(getFileName(`not a url ${'x'.repeat(60)}`)).toHaveLength(50)
+  })
+})
+
+describe('formatTime', () => {
+  it('tells no time from one too short to count, and from none known', () => {
+    expect(formatTime()).toBe('-')
+    expect(formatTime(0)).toBe('0ms')
+    expect(formatTime(0.4)).toBe('<1ms')
+    expect(formatTime(12.4)).toBe('12ms')
+    expect(formatTime(1530)).toBe('1.5s')
   })
 })

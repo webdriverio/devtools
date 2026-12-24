@@ -41,7 +41,7 @@ const NOT_CAPTURED = '.src-empty'
 const PLACEHOLDER = 'wdio-devtools-placeholder'
 const EMPTY_ICON = '.empty-state-icon'
 const EMPTY_HEADING = '.empty-state-text'
-const SKELETON = '.ph-item'
+const SKELETON = '.rows'
 
 /** Copy the panel hands its placeholder — a terminal state whenever the run
  *  captured no source and no command reported a call site. */
@@ -171,6 +171,19 @@ const callSiteColour = (panel: DevtoolsSource) =>
   panel.style.getPropertyValue('--cs')
 
 describe('wdio-devtools-source', () => {
+  it('shows the recorded source without letting it be edited', async () => {
+    const panel = await mountSource(loginSources)
+    const content = shadow<HTMLElement>(panel, '.cm-content')!
+    const before = content.textContent
+
+    content.focus()
+    await browser.keys(['x'])
+    await nextFrame()
+
+    expect(content.textContent).toBe(before)
+    expect(content.getAttribute('aria-readonly')).toBe('true')
+  })
+
   describe('file tabs', () => {
     it('renders a tab per captured source file, labelled by file name', async () => {
       const panel = await mountSource(loginSources)

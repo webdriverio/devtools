@@ -7,7 +7,6 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { minWorkbenchHeight } from '../src/controller/constants.js'
 import { DragController, Direction } from '../src/utils/DragController.js'
 
 /** Position as a number, off the `flex-basis: Npx` the host renders. */
@@ -135,6 +134,28 @@ describe('a pane height the user chose', () => {
   })
 })
 
+describe('a pane that gave way for another', () => {
+  it('has the size the user chose back once there is room', () => {
+    localStorage.setItem('testPaneHeight', '300')
+    let room = 500
+    const drag = new DragController(fakeHost(), {
+      localStorageKey: 'testPaneHeight',
+      minPosition: 50,
+      maxPosition: () => room,
+      initialPosition: 100,
+      getContainerEl: () => Promise.resolve(null),
+      direction: Direction.vertical
+    })
+    room = 200
+    expect(drag.refreshBounds()).toBe(true)
+    expect(drag.size).toBe(200)
+
+    room = 500
+    drag.refreshBounds()
+    expect(drag.size).toBe(300)
+  })
+})
+
 describe('every controller on the page, not just the last one built', () => {
   it('each follows the window independently', () => {
     // `window.onresize` is a single slot, so five controllers assigning it left
@@ -153,18 +174,6 @@ describe('every controller on the page, not just the last one built', () => {
     resize()
 
     expect([positionOf(first), positionOf(second)]).toEqual([250, 500])
-  })
-})
-
-describe('minWorkbenchHeight', () => {
-  it('reads the window at call time, not at import time', () => {
-    setWindowHeight(2000)
-    expect(minWorkbenchHeight()).toBe(300)
-
-    // The frozen value is what pinned the pane: loaded in a 413px window it is
-    // 124px, and it is also the pane's own minimum.
-    setWindowHeight(413)
-    expect(Math.round(minWorkbenchHeight())).toBe(124)
   })
 })
 
@@ -274,6 +283,28 @@ describe('a derived default whose inputs arrive late', () => {
 
     ratio = 0.3
     expect(drag.refreshBounds()).toBe(true)
+    expect(positionOf(drag)).toBe(300)
+  })
+})
+
+describe('a pane with a size for each arrangement of the page', () => {
+  it('takes the stored size of the arrangement shown, or its default', () => {
+    localStorage.setItem('phoneWidth', '450')
+    let phone = false
+    const drag = new DragController(fakeHost(), {
+      localStorageKey: () => (phone ? 'phoneWidth' : 'width'),
+      initialPosition: () => (phone ? 400 : 300),
+      getContainerEl: () => Promise.resolve(null),
+      direction: Direction.horizontal
+    })
+    expect(positionOf(drag)).toBe(300)
+
+    phone = true
+    expect(drag.refreshBounds()).toBe(true)
+    expect(positionOf(drag)).toBe(450)
+
+    phone = false
+    drag.refreshBounds()
     expect(positionOf(drag)).toBe(300)
   })
 })

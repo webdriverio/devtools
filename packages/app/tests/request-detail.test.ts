@@ -263,7 +263,7 @@ describe('renderNetworkRequestDetail', () => {
         'Size'
       ])
       expect(generalValue(root, 'Time')).toBe(formatTime(0))
-      expect(generalValue(root, 'Time')).toBe('0.00ms')
+      expect(generalValue(root, 'Time')).toBe('0ms')
       // Not `formatBytes(0)`: that is the same dash the helper gives a size that
       // was never captured, so reusing it here would report the fact as unknown.
       expect(generalValue(root, 'Size')).not.toBe(formatBytes(0))
@@ -275,7 +275,7 @@ describe('renderNetworkRequestDetail', () => {
     it('reports a zero timing while still dropping an absent size', () => {
       const root = detail(req({ status: 200, time: 0, size: undefined }))
 
-      expect(generalValue(root, 'Time')).toBe('0.00ms')
+      expect(generalValue(root, 'Time')).toBe('0ms')
       expect(generalValue(root, 'Size')).toBeNull()
     })
 

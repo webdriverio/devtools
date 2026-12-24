@@ -32,6 +32,66 @@ function isTyping(event: KeyboardEvent): boolean {
   )
 }
 
+// `:focus-visible` cannot tell: Chrome turns it on for a clicked button too, at the first key pressed.
+let focusFromPointer = false
+globalThis.addEventListener?.(
+  'pointerdown',
+  () => (focusFromPointer = true),
+  true
+)
+globalThis.addEventListener?.(
+  'keydown',
+  (event) => {
+    if (event.key === 'Tab') {
+      focusFromPointer = false
+    }
+  },
+  true
+)
+
+/** Whether the key was pressed on a button reached with the keyboard, which it then belongs to; one just clicked leaves the playback keys alone. */
+export function onKeyboardFocus(event: KeyboardEvent): boolean {
+  return (
+    !focusFromPointer && event.composedPath()[0] instanceof HTMLButtonElement
+  )
+}
+
+/** What Space does something to by itself; a focused scroll area also moves with Home and End. The timeline, a slider, is what these keys play. */
+const SCROLL_AREA = '[tabindex="0"]:not(button, [role="slider"])'
+const TAKES_SPACE = `button, summary, ${SCROLL_AREA}`
+const TAKES_ENDS = SCROLL_AREA
+
+function belongsToTarget(event: KeyboardEvent): boolean {
+  const own =
+    event.key === ' '
+      ? TAKES_SPACE
+      : event.key === 'Home' || event.key === 'End'
+        ? TAKES_ENDS
+        : undefined
+  const [target] = event.composedPath()
+  return (
+    own !== undefined &&
+    !focusFromPointer &&
+    target instanceof HTMLElement &&
+    target.matches(own)
+  )
+}
+
+const CHARACTER_KEYS = 'characterKeys'
+
+/** Whether a single letter or sign is a shortcut, which someone who speaks to their computer wants to turn off. */
+export const characterKeysOn = (): boolean =>
+  localStorage.getItem(CHARACTER_KEYS) !== 'off'
+
+export const switchCharacterKeys = (on: boolean): void =>
+  localStorage.setItem(CHARACTER_KEYS, on ? 'on' : 'off')
+
+export const isSwitchedOff = ({ key }: KeyboardEvent): boolean =>
+  key.length === 1 && key !== ' ' && !characterKeysOn()
+
+const inDialog = (event: KeyboardEvent): boolean =>
+  event.composedPath().some((node) => node instanceof HTMLDialogElement)
+
 export function emit(name: string, detail?: unknown): void {
   window.dispatchEvent(new CustomEvent(name, { detail }))
 }
@@ -80,13 +140,15 @@ export class KeyboardController implements ReactiveController {
     ) {
       return
     }
-    // Help toggles from anywhere; the rest are ignored while typing in a field.
+    if (isTyping(event) || isSwitchedOff(event)) {
+      return
+    }
     if (event.key === '?') {
       event.preventDefault()
       this.#opts.toggleHelp()
       return
     }
-    if (isTyping(event)) {
+    if (inDialog(event) || belongsToTarget(event)) {
       return
     }
     if (event.key === '/') {

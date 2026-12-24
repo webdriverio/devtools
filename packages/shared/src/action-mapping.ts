@@ -33,6 +33,30 @@ export function mapCommandToAction(command: string): TraceAction | null {
   return ACTION_MAP[command] ?? mapAssertCommand(command)
 }
 
+/** A raw protocol call, which is how the Python adapter records one, holds its parameters in one object. */
+function protocolParams(arg: unknown): {
+  url?: unknown
+  id?: unknown
+  using?: unknown
+  value?: unknown
+} {
+  return typeof arg === 'object' && arg !== null ? arg : {}
+}
+
+/** The address a command opened, or undefined for one that opens none. */
+export function openedAddress(command: {
+  command: string
+  args?: unknown[]
+}): string | undefined {
+  const action = mapCommandToAction(command.command)
+  if (action?.class !== 'Page' || !/^(navigate|goto)$/.test(action.method)) {
+    return undefined
+  }
+  const first = command.args?.[0]
+  const address = typeof first === 'string' ? first : protocolParams(first).url
+  return typeof address === 'string' ? address : undefined
+}
+
 /** Whether a runner command is a wait the trace renders as one row. */
 export function isWaitCommand(command: string): boolean {
   return isWaitAction(mapCommandToAction(command))

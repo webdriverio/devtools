@@ -1,50 +1,51 @@
-import type { NetworkRequest } from '@wdio/devtools-shared'
+import {
+  networkRequestWindow,
+  type NetworkRequest
+} from '@wdio/devtools-shared'
 
-/** The longest request duration in a set — bars are scaled against it so the
- *  slowest request fills the track and the rest are proportional. */
+/** The stretch of the run the listed requests cover, which the waterfall column stands for. */
 export interface WaterfallScale {
-  maxDuration: number
+  start: number
+  duration: number
 }
 
-function durationOf(request: NetworkRequest): number {
-  if (typeof request.time === 'number' && Number.isFinite(request.time)) {
-    return Math.max(0, request.time)
-  }
-  if (typeof request.endTime === 'number') {
-    return Math.max(0, request.endTime - request.startTime)
-  }
-  return 0
+/** A bar narrower than this many percent of the column could not be seen. */
+const MIN_WIDTH = 2
+
+/** How long a request took; 0 while it is in flight, or when nothing timed it. */
+function durationOf({ time, startTime, endTime }: NetworkRequest): number {
+  const took = Number.isFinite(time) ? time : endTime && endTime - startTime
+  return Math.max(0, took ?? 0)
 }
 
-export function networkWindow(requests: NetworkRequest[]): WaterfallScale {
-  let maxDuration = 0
+export function networkWindow(
+  requests: readonly NetworkRequest[]
+): WaterfallScale {
+  let start = Infinity
+  let end = -Infinity
   for (const request of requests) {
-    const duration = durationOf(request)
-    if (duration > maxDuration) {
-      maxDuration = duration
-    }
+    const from = networkRequestWindow(request).start
+    start = Math.min(start, from)
+    end = Math.max(end, from + durationOf(request))
   }
-  return { maxDuration }
+  return requests.length
+    ? { start, duration: end - start }
+    : { start: 0, duration: 0 }
 }
 
-/** Bar width as a percentage of the track, proportional to the slowest request
- *  (like the mock — every bar starts at the left). Width is 0 for untimed
- *  requests; the row renders an empty track + dash for those. A timed request
- *  gets at least 2% so the slowest request is always visibly the longest. */
+/** When a request ran within `scale`, in percent of the column; no width for one that has not ended or was never timed. */
 export function waterfallBar(
   request: NetworkRequest,
-  scale: WaterfallScale
+  { start, duration }: WaterfallScale
 ): { offset: number; width: number } {
-  const duration = durationOf(request)
-  if (scale.maxDuration <= 0 || duration <= 0) {
+  const from = networkRequestWindow(request).start
+  const took = durationOf(request)
+  if (duration <= 0 || took <= 0) {
     return { offset: 0, width: 0 }
   }
+  const width = Math.min(100, Math.max(MIN_WIDTH, (took / duration) * 100))
   return {
-    offset: 0,
-    width: clamp((duration / scale.maxDuration) * 100, 2, 100)
+    offset: Math.min(100 - width, ((from - start) / duration) * 100),
+    width
   }
-}
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.min(Math.max(value, min), max)
 }

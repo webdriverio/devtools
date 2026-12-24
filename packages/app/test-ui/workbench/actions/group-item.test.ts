@@ -49,7 +49,9 @@ describe('wdio-devtools-group-item', () => {
     })
 
     expect(text(shadow(el, BADGE))).toBe('0ms')
-    expect(shadow(el, BADGE)?.classList.contains('text-chartsGreen')).toBe(true)
+    expect(
+      shadow(el, BADGE)?.classList.contains('text-descriptionForeground')
+    ).toBe(true)
   })
 
   it('derives the duration from the group even when a duration prop is supplied', async () => {

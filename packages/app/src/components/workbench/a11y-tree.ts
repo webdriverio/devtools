@@ -14,6 +14,7 @@ import type { CommandLog, Metadata, SnapshotLine } from '@wdio/devtools-shared'
 import { metadataContext } from '../../controller/context.js'
 
 import '../placeholder.js'
+import { a11ySkin } from '../studio/skins/panels.js'
 
 const COMPONENT = 'wdio-devtools-a11y'
 const NAME_MAX = 64
@@ -197,7 +198,6 @@ export class DevtoolsA11yTree extends Element {
       }
       .copybar .idle {
         color: var(--vscode-descriptionForeground);
-        opacity: 0.7;
       }
       /* Last in the bar and flex:none, so the locator ellipsizes before the
          note does — the note is the part the user can't infer. */
@@ -277,7 +277,8 @@ export class DevtoolsA11yTree extends Element {
       .node.hot .sel {
         opacity: 0.85;
       }
-    `
+    `,
+    a11ySkin
   ]
 
   #trunc(name: string): string {
@@ -356,7 +357,7 @@ export class DevtoolsA11yTree extends Element {
     }
     return html`<span class="clip">⧉</span
       ><span class="idle"
-        >Hover a node to preview its locator — click to copy</span
+        >Hover a node to preview its locator, click to copy</span
       >`
   }
 
@@ -390,7 +391,7 @@ export class DevtoolsA11yTree extends Element {
       .map(parseSnapshotLine)
       .filter((n): n is SnapshotLine => n !== null)
     return html`<div class="copybar">${this.#hint()}</div>
-      <div class="scroll">
+      <div class="scroll" tabindex="0">
         <div class="tree">
           ${header ? html`<div class="hdr">${header}</div>` : nothing}
           ${nodes.map((n) => this.#row(n))}

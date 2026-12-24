@@ -76,6 +76,18 @@ describe('PlayerFrames', () => {
     expect(shown.size).toEqual({ width: 2, height: 2 })
   })
 
+  it('says when the trace has no picture for the row, so nobody waits for one', async () => {
+    const archive = shownArchive({ a: pngHeader(1, 1) })
+    let changes = 0
+    const shown = new PlayerFrames(() => changes++)
+
+    await shown.show([], archive, row(1))
+    expect([shown.missing, changes]).toEqual([true, 1])
+
+    await shown.show([{ timestamp: 1, entry: 'a' }], archive, row(1))
+    expect(shown.missing).toBe(false)
+  })
+
   it('releases the shown frame to the cache when the view leaves', async () => {
     const archive = shownArchive(
       { a: pngHeader(1, 1), b: pngHeader(2, 2), c: pngHeader(3, 3) },

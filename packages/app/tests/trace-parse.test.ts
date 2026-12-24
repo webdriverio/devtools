@@ -80,12 +80,15 @@ describe("the trace reader's side of the protocol", () => {
       { type: 'open', blob: await recordedTrace() }
     ])
 
-    expect(messages.slice(0, 2)).toEqual([
-      { type: 'phase', phase: 'unpacking' },
-      { type: 'phase', phase: 'building' }
-    ])
-    expect(messages).toHaveLength(3)
-    const last = messages[2]!
+    const steps = messages.slice(0, -1)
+    expect(steps[0]).toEqual({ type: 'phase', phase: 'unpacking' })
+    expect(steps.slice(-1)[0]).toEqual({ type: 'phase', phase: 'building' })
+    const shares = steps
+      .slice(1, -1)
+      .map((step) => (step.type === 'phase' ? step.share! : NaN))
+    expect(shares).toEqual([...shares].sort((a, b) => a - b))
+    expect(shares.slice(-1)[0]).toBe(1)
+    const last = messages.slice(-1)[0]!
     expect(last.type === 'done' && last.data.trace.commands[0]?.command).toBe(
       'url'
     )
@@ -97,7 +100,7 @@ describe("the trace reader's side of the protocol", () => {
   it('answers an entry of the open zip with its bytes', async () => {
     const blob = await recordedTrace()
     const opened = await answers([{ type: 'open', blob }])
-    const done = opened[2]!
+    const done = opened.slice(-1)[0]!
     const entry = done.type === 'done' ? done.data.frames[0]!.entry : ''
 
     const messages = await answers([
@@ -106,7 +109,7 @@ describe("the trace reader's side of the protocol", () => {
       { type: 'entry', id: 8, name: 'resources/missing' }
     ])
 
-    const [read, missing] = messages.slice(3)
+    const [read, missing] = messages.slice(-2)
     expect(read).toMatchObject({ type: 'entry', id: 7 })
     expect(read!.type === 'entry' && (await read!.blob.text())).toBe('a frame')
     expect(missing).toMatchObject({ type: 'entry-error', id: 8 })
@@ -117,7 +120,7 @@ describe("the trace reader's side of the protocol", () => {
     const slice = vi.spyOn(blob, 'slice')
     const whole = vi.spyOn(blob, 'arrayBuffer')
     const opened = await answers([{ type: 'open', blob }])
-    const done = opened[2]!
+    const done = opened.slice(-1)[0]!
     const entry = done.type === 'done' ? done.data.frames[0]!.entry : ''
 
     const answer = createTraceReader(() => {})
@@ -193,13 +196,13 @@ describe("the page's side of the protocol", () => {
   it('loads the reader as a module worker, posts it the Blob and keeps it for reads', async () => {
     const workers = stubWorker()
     const blob = await recordedTrace()
-    const phases: TraceOpenPhase[] = []
+    const phases = new Set<TraceOpenPhase>()
     const client = workerArchiveClient()
 
-    const data = await client.open(blob, (phase) => phases.push(phase))
+    const data = await client.open(blob, (phase) => phases.add(phase))
     const frame = await client.read(data.frames[0]!.entry)
 
-    expect(phases).toEqual(['unpacking', 'building'])
+    expect([...phases]).toEqual(['unpacking', 'building'])
     expect(await frame.text()).toBe('a frame')
     expect(workers).toHaveLength(1)
     expect(workers[0]!.url).toMatch(/\/trace-parse\.worker\.ts(\?|$)/)
@@ -269,15 +272,15 @@ function stubClient(open: TraceArchiveClient['open']) {
 
 describe('readTraceArchive', () => {
   it('reports reading the file before the reader’s own phases, and leaves the archive open', async () => {
-    const phases: TraceOpenPhase[] = []
+    const phases = new Set<TraceOpenPhase>()
 
     const { data, archive } = await readTraceArchive(
       await recordedTrace(),
-      (phase) => phases.push(phase),
+      (phase) => phases.add(phase),
       inPageArchiveClient
     )
 
-    expect(phases).toEqual(['reading', 'unpacking', 'building'])
+    expect([...phases]).toEqual(['reading', 'unpacking', 'building'])
     expect(data.trace.metadata?.sessionId).toBe('abc12345')
     expect(await (await archive.read(data.frames[0]!.entry)).text()).toBe(
       'a frame'

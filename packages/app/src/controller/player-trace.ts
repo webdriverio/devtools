@@ -46,6 +46,7 @@ export class PlayerTraceLoads {
       archive: archive && {
         entries: this.#entries,
         frameSize: data.frameSize,
+        snapshotSources: data.snapshotSources,
         frameBytes: data.frameBytes,
         responseBodies: data.responseBodies ?? {}
       }

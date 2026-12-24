@@ -31,7 +31,7 @@ Running the real thing — `pnpm demo:wdio:mocha` and the other
 
 | | Count |
 |---|---|
-| Custom elements in `packages/app/src` | **31** |
+| Custom elements in `packages/app/src` | **32** |
 | Non-component modules (helpers + 3 base classes) | 50 |
 | Test files in `packages/app/tests` | 22 |
 | Elements with a **rendering** test | **13** (was 0 before Phase 0) |
@@ -110,13 +110,14 @@ Derived from the render templates, not assumed. The test folders mirror this.
 ```
 wdio-devtools                              app.ts
 ├─ wdio-devtools-header
-├─ wdio-devtools-sidebar                   sidebar.ts
-│  ├─ wdio-devtools-sidebar-filter
-│  ├─ wdio-devtools-sidebar-summary
-│  └─ wdio-devtools-sidebar-explorer
-│     └─ wdio-test-suite
-│        └─ wdio-test-entry
-├─ wdio-devtools-workbench                 workbench.ts
+├─ wdio-devtools-studio                    studio/studio.ts
+│  ├─ wdio-devtools-sidebar                sidebar.ts
+│  │  ├─ wdio-devtools-sidebar-filter
+│  │  ├─ wdio-devtools-sidebar-summary
+│  │  └─ wdio-devtools-sidebar-explorer
+│  │     └─ wdio-test-suite
+│  │        └─ wdio-test-entry
+│  ├─ wdio-devtools-transport              studio/transport.ts
 │  ├─ wdio-devtools-tabs
 │  │  └─ wdio-devtools-tab
 │  ├─ wdio-devtools-browser                snapshot.ts — the viewer
@@ -174,8 +175,12 @@ packages/app/
    │     ├─ explorer.test.ts
    │     ├─ test-suite.test.ts
    │     └─ test-entry.test.ts
+   ├─ studio/
+   │  ├─ run.ts, fixtures.ts         the run it mounts, and how it is looked at
+   │  ├─ studio.test.ts              parent: the bar over the page, the panels, a live run
+   │  ├─ following.test.ts           which step it is on
+   │  └─ panels.test.ts              which panels there are, and Compare
    ├─ workbench/
-   │  ├─ workbench.test.ts           parent: panel composition, dock, layout modes
    │  ├─ fixtures.ts                 command/mutation/network arrays
    │  ├─ tabs/
    │  │  ├─ tabs.test.ts
@@ -208,7 +213,7 @@ Why grouped rather than colocated in `src/`:
 
 - A parent and its children are run and reviewed as one unit — one `--spec` glob
   covers the whole subtree.
-- **Per-parent fixtures.** Sidebar specs need suite trees; workbench specs need
+- **Per-parent fixtures.** Sidebar specs need suite trees; panel specs need
   command and mutation arrays. Those builders live in the folder that uses them
   (`sidebar/fixtures.ts`) rather than swelling one shared file.
 - Parent specs can mount the real children and assert composition, while the
@@ -260,7 +265,7 @@ HEADED=1 pnpm test:ui --spec '**/player/snapshot.test.ts'      # watch it render
 
 ## Inventory
 
-All 31 elements, by folder. **Tier** is regression risk × time on screen, not
+All 32 elements, by folder. **Tier** is regression risk × time on screen, not
 file size. **Inherits** lists node-level helper tests that already cover that
 component's extracted logic — a spec need not re-assert those.
 
@@ -292,15 +297,15 @@ component's extracted logic — a spec need not re-assert those.
 | 2 | `wdio-devtools-a11y` | `workbench/a11y-tree.ts` | 373 | Tree nesting, role/name rendering, node selection, unavailable state (Selenium/Nightwatch traces carry no snapshot) | — |
 | 2 | `wdio-devtools-metadata` | `workbench/metadata.ts` | 323 | Capability/option rows, per-session grouping, missing-field tolerance | — |
 | 2 | `wdio-devtools-source` | `workbench/source.ts` | 383 | Highlighted call-site line, file switching, source-unavailable state, and highlight-vs-track (only the active event raises the dock tab) | — |
-| 2 | `wdio-devtools-logs` | `workbench/logs.ts` | 288 | Parameter/result rendering per command, oversized arguments rendered in full (not truncated), empty state. Driven by the `show-command` window event — its `command`/`elapsedTime` properties are unbound public API | `category`, `duration` |
+| 2 | `wdio-devtools-logs` | `workbench/logs.ts` | 288 | Parameter/result rendering per command, oversized arguments rendered in full (not truncated), empty state. Driven by the `show-command` window event | `category`, `duration` |
 | 2 | `wdio-devtools-transcript` | `workbench/transcript.ts` | 139 | Step ordering and formatting, the copy-prompt bundle (transcript + Failures section, clipboard write, copied/rejected confirmation), empty state | — |
 | 2 | `wdio-devtools-compare` | `workbench/compare.ts` | 459 | Baseline-vs-current pairing, marker placement, detail blocks, no-baseline state | `compareUtils` |
 
-### `test-ui/workbench/` + `tabs/` (3)
+### `test-ui/studio/` + `workbench/tabs/` (3)
 
 | Tier | Element | Source | LOC | The spec covers | Inherits |
 |---|---|---|---|---|---|
-| 2 | `wdio-devtools-workbench` | `workbench.ts` | 498 | Panel composition, dock tab switching, player vs live layout, split/resize persistence | — |
+| 2 | `wdio-devtools-studio` | `studio/studio.ts` | 440 | Panel composition, tab switching, following a run, player vs live, sizes kept (`test-ui/studio/`) | `studio-story`, `studio-player`, `studio-pictures` |
 | 2 | `wdio-devtools-tabs` | `tabs.ts` | 261 | Active tab, per-tab count badges, `open-dock-tab` event handling (the programmatic tab switch) | — |
 | 2 | `wdio-devtools-tab` | `tabs.ts` | ↑ | Single tab: panel projection, `active` → visibility, and label/badge carried as data for the bar to render. It has no disabled state and no click handler, and renders nothing of its own | — |
 
@@ -315,7 +320,7 @@ component's extracted logic — a spec need not re-assert those.
 | 2 | `wdio-devtools-sidebar-filter` | `sidebar/filter.ts` | 111 | Query input → filter event, tag/case passthrough, empty query, and the focus shortcut with its teardown. There is no clear control — clearing means emptying the field | `tree-filter` |
 | 3 | `wdio-devtools-sidebar` | `sidebar.ts` | 56 | Composition, and the cross-child wiring it owns: the filter narrows the explorer, a summary status chip narrows it too. No collapse state — the explorer rows collapse, not this element. Spec lives at `test-ui/shell/sidebar.test.ts` | `summary`, `filter`, `explorer` |
 
-### `test-ui/shell/` (5)
+### `test-ui/shell/` (6)
 
 | Tier | Element | Source | LOC | The spec covers | Inherits |
 |---|---|---|---|---|---|
@@ -323,14 +328,17 @@ component's extracted logic — a spec need not re-assert those.
 | 3 | `wdio-devtools-header` | `header.ts` | 98 | Title, theme toggle, stored/OS theme resolution and cross-window sync. There is no connection indicator | `theme` |
 | 3 | `wdio-devtools-shortcuts` | `shortcuts-overlay.ts` | 141 | Open/close, keybinding list rendering | — |
 | 3 | `wdio-devtools-start` | `onboarding/start.ts` | 45 | Onboarding copy: the install command and service snippet, in document order. The element is inert — no CTA, no button, no dispatched event | — |
+| 3 | `wdio-devtools-trace-verdict` | `trace-verdict.ts` | 97 | The opened trace's result, action count, time and browser | `commands`, `metadata`, `groups` |
+| — | `RowFocus` (controller) | `row-focus.ts` | 108 | One tab stop per list, arrows between rows, Right and Left to open and close one; driven with real keys on a small host | — |
 
-### `test-ui/shared/` (1)
+### `test-ui/shared/` (2)
 
 | Tier | Element | Source | LOC | The spec covers | Inherits |
 |---|---|---|---|---|---|
-| 2 | `wdio-devtools-placeholder` | `placeholder.ts` | 118 | Both modes: the loading skeleton it draws with no copy, and the empty state it draws with a heading/description — including the boundary where only one is set. Asserted once here rather than in every parent | — |
+| 2 | `wdio-devtools-progress-button` | `progress-button.ts` | 269 | The button of the hosted player that opens a trace: flattens into a bar that fills, stands up as a button when it is done or failed, shows no number over a step nobody can measure, hears no press meanwhile | — |
+| 2 | `wdio-devtools-placeholder` | `placeholder.ts` | 218 | Both modes: the loading skeleton it draws with no copy, how one light crosses its shapes and how it hands over to what it lay on, and the empty state it draws with a heading/description — including the boundary where only one is set. Asserted once here rather than in every parent | — |
 
-**Tier totals:** 10 · 16 · 5 = 31. **Covered: 31** — every element in this
+**Tier totals:** 10 · 17 · 5 = 32. **Covered: 32** — every element in this
 table is exercised by a spec.
 
 ### Base classes (3)
@@ -453,7 +461,7 @@ actions 21, trace-player-controls 18, transcript 18, mutation-item 16,
 screencast-player 16, shortcuts-overlay 15, group-item 14, sidebar 14,
 placeholder 13, start 12, tab 11, test-suite 11, filter 10).
 
-Coverage is **31 of 31 elements**. `placeholder` and `screencast-player` began as
+Coverage is **32 of 32 elements**. `placeholder` and `screencast-player` began as
 incidental cover inside their parents' specs and now have their own — which is
 the lesson rather than a footnote: `placeholder` declared no reactive properties
 at all, so every panel's empty-state copy was inert, and the parent specs that

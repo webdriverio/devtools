@@ -161,6 +161,7 @@ error: ${cleanErrorMessage(errorText(cmd.error))}</pre>`
       ${
         cmd.screenshot
           ? html`<img
+              alt="The page after this step"
               src="${
                 cmd.screenshot.startsWith('data:')
                   ? cmd.screenshot

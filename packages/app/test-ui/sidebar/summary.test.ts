@@ -185,15 +185,21 @@ describe('wdio-devtools-sidebar-summary', () => {
   })
 
   describe('status chips', () => {
-    it('offers one chip per test status', async () => {
+    it('offers one chip per test status, with how many tests are in it', async () => {
       const el = await mountSummary(mixedStateRun.registry)
 
       expect(texts(el, CHIP)).toEqual([
-        'Passed',
-        'Failed',
-        'Running',
-        'Skipped'
+        '1 passed',
+        '1 failed',
+        '1 running',
+        '1 skipped'
       ])
+    })
+
+    it('offers no chip for a status no test is in', async () => {
+      const el = await mountSummary(suiteRegistry(profileSuite))
+
+      expect(texts(el, CHIP)).toEqual(['2 passed'])
     })
 
     it('leaves every chip unpressed until one is picked', async () => {
@@ -243,12 +249,16 @@ describe('wdio-devtools-sidebar-summary', () => {
       expect(pressed(el)).toEqual(['false', 'false', 'true', 'false'])
     })
 
-    it('filters on a status no test is in', async () => {
-      const el = await mountSummary(suiteRegistry(profileSuite))
+    it('keeps the picked chip once no test is in it, so the filter can be cleared', async () => {
+      const el = await mountSummary(mixedStateRun.registry)
+      chip(el, 'failed').click()
+      el.suites = suiteRegistry(profileSuite)
+      await settle(el)
 
-      const received = captureStatusFilter(() => chip(el, 'failed').click())
-
-      expect(received).toEqual(['failed'])
+      expect(texts(el, CHIP)).toEqual(['2 passed', '0 failed'])
+      expect(captureStatusFilter(() => chip(el, 'failed').click())).toEqual([
+        null
+      ])
     })
   })
 

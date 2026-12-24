@@ -16,6 +16,7 @@ function makeCtx(overrides: Partial<WorkerMessageContext> = {}) {
     recordEvent: vi.fn()
   }
   const testRunner = {
+    noteReport: vi.fn(),
     registerConfigFile: vi.fn()
   }
   const videoRegistry = new Map<string, string>()

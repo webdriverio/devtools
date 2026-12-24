@@ -6,6 +6,7 @@
 import { isXPathLocator } from '@wdio/devtools-shared'
 
 const OVERLAY_CLASS = '__wdio-el-overlay__'
+export const MUTATION_SELECTOR = '__mutation-highlight__'
 
 export interface OverlayHandlers {
   /** Click a box — copy its locator + jump to the A11y row (selector + name). */
@@ -117,6 +118,62 @@ export function resolveTestSelector(
   )
 }
 
+interface BoxLook {
+  className: string
+  label: string
+  colour: string
+  style: string
+}
+
+/** Room a box's label takes above it; nearer the top of the page it hangs below instead. */
+const LABEL_HEIGHT = 15
+
+/** How much larger a mark is drawn, since the page around it is shown shrunk to fit its frame. */
+function markScale(doc: Document): number {
+  const frame = doc.defaultView?.frameElement as HTMLElement | null | undefined
+  const shown = frame?.getBoundingClientRect().width
+  return shown ? Math.max(1, frame!.offsetWidth / shown) : 1
+}
+
+function placeBox(box: HTMLElement, doc: Document, rect: DOMRect): void {
+  const labelHeight = LABEL_HEIGHT * markScale(doc)
+  const { scrollX = 0, scrollY = 0 } = doc.defaultView ?? {}
+  box.style.top = `${scrollY + rect.top}px`
+  box.style.left = `${scrollX + rect.left}px`
+  box.style.width = `${rect.width}px`
+  box.style.height = `${rect.height}px`
+  const label = box.firstElementChild as HTMLElement | null
+  if (label) {
+    label.style.top =
+      scrollY + rect.top < labelHeight ? '100%' : `-${labelHeight}px`
+  }
+}
+
+/** A labelled box over `rect`, in the replayed page's own coordinates. */
+function drawBox(
+  doc: Document,
+  rect: DOMRect,
+  { className, label, colour, style }: BoxLook
+): HTMLElement {
+  const scale = markScale(doc)
+  const box = doc.createElement('div')
+  box.className = className
+  box.setAttribute(
+    'style',
+    `position:absolute;box-sizing:border-box;outline:${1.5 * scale}px solid ${colour};z-index:9999;${style}`
+  )
+  const tag = doc.createElement('div')
+  tag.textContent = label
+  tag.setAttribute(
+    'style',
+    `position:absolute;left:-1px;font:${10 * scale}px/1.4 ui-monospace,monospace;background:${colour};color:#06222e;padding:0 .4em;white-space:nowrap;border-radius:.3em .3em 0 0;`
+  )
+  box.appendChild(tag)
+  placeBox(box, doc, rect)
+  doc.body.appendChild(box)
+  return box
+}
+
 /**
  * Outline each locator the test used that resolves on the replayed page,
  * labelled with the locator and copying it on click. A locator absent from the
@@ -126,10 +183,10 @@ export function drawElementOverlay(
   iframe: HTMLIFrameElement | null | undefined,
   selectors: string[],
   handlers: OverlayHandlers
-): void {
+): number {
   const docEl = iframe?.contentDocument
   if (!docEl?.body) {
-    return
+    return 0
   }
   clearElementOverlay(iframe)
   // Force a synchronous layout flush before measuring. #sizeSnapshotToViewport
@@ -138,35 +195,27 @@ export function drawElementOverlay(
   // rects now would capture the transient narrow-breakpoint layout (boxes end up
   // low + oversized). Reading offsetHeight settles layout first.
   void docEl.documentElement.offsetHeight
-  const scrollY = iframe?.contentWindow?.scrollY || 0
-  const scrollX = iframe?.contentWindow?.scrollX || 0
+  let drawn = 0
   for (const selector of selectors) {
     const el = resolveTestSelector(docEl, selector)
     if (!el) {
       continue
     }
+    drawn++
     const name = elementLabel(el)
-    const rect = el.getBoundingClientRect()
-    const box = docEl.createElement('div')
-    box.className = OVERLAY_CLASS
-    box.setAttribute(
-      'style',
-      `position:absolute;box-sizing:border-box;top:${scrollY + rect.top}px;left:${scrollX + rect.left}px;width:${rect.width}px;height:${rect.height}px;outline:1.5px solid #38bdf8;background:rgba(56,189,248,0.12);z-index:9999;cursor:pointer;`
-    )
+    const box = drawBox(docEl, el.getBoundingClientRect(), {
+      className: OVERLAY_CLASS,
+      label: selector,
+      colour: '#38bdf8',
+      style: 'background:rgba(56,189,248,0.12);cursor:pointer;'
+    })
     box.title = `Copy locator: ${selector}`
-    const label = docEl.createElement('div')
-    label.textContent = selector
-    label.setAttribute(
-      'style',
-      'position:absolute;top:-15px;left:-1px;font:10px/1.4 ui-monospace,monospace;background:#38bdf8;color:#06222e;padding:0 4px;white-space:nowrap;border-radius:3px 3px 0 0;'
-    )
-    box.appendChild(label)
     box.addEventListener('click', (e) => {
       e.stopPropagation()
       handlers.onPick(selector, name)
     })
     box.addEventListener('mouseenter', () => handlers.onHover?.(selector, name))
     box.addEventListener('mouseleave', () => handlers.onLeave?.())
-    docEl.body.appendChild(box)
   }
+  return drawn
 }

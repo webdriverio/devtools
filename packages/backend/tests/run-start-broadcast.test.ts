@@ -15,7 +15,7 @@ import os from 'node:os'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { WebSocket } from 'ws'
 import type { FastifyInstance } from 'fastify'
-import { WS_PATHS, WS_SCOPE } from '@wdio/devtools-shared'
+import { RUN_OVERTAKEN_STATUS, WS_PATHS, WS_SCOPE } from '@wdio/devtools-shared'
 import { start } from '../src/index.js'
 import * as utils from '../src/utils.js'
 
@@ -94,5 +94,27 @@ describe('a run start announces itself as one', () => {
       entryType: 'suite',
       runStart: true
     })
+  })
+
+  it('starts nothing for a waiting rerun that was overtaken', async () => {
+    const { server: app, frames } = await bootWithClient()
+    const { testRunner } = await import('../src/runner.js')
+    const run = vi.spyOn(testRunner, 'run').mockResolvedValue()
+    vi.spyOn(testRunner, 'rerunEnded')
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(true)
+    const ask = () =>
+      app.inject({
+        method: 'POST',
+        url: '/api/tests/run',
+        payload: { uid: 'a', entryType: 'test', afterRun: true }
+      })
+
+    expect((await ask()).statusCode).toBe(RUN_OVERTAKEN_STATUS)
+    expect(run).not.toHaveBeenCalled()
+    expect(frames.filter(({ data }) => data?.uid === 'a')).toEqual([])
+
+    await ask()
+    expect(run).toHaveBeenCalledTimes(1)
   })
 })

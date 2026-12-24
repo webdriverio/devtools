@@ -29,7 +29,7 @@ export class DevtoolsAppNotice extends Element {
     }
     return html`<div
       role="status"
-      class="absolute top-2 left-1/2 -translate-x-1/2 z-30 flex items-start gap-3 px-3 py-2 rounded border shadow max-w-[min(640px,90%)]"
+      class="absolute bottom-10 left-1/2 -translate-x-1/2 z-30 flex items-start gap-3 px-3 py-2 rounded border shadow max-w-[min(640px,90%)]"
       style="background: var(--vscode-editor-background); border-color: var(--vscode-editorWarning-foreground); color: var(--vscode-foreground);"
     >
       <span>${this.message}</span>

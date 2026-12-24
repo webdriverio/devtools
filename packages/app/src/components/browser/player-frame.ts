@@ -14,6 +14,8 @@ export class PlayerFrames {
   #request = 0
   /** The shown row's frame URL; null when the trace has none for it. */
   current: string | null = null
+  /** The shown row was looked up, and the trace has no picture for it. */
+  missing = false
   /** The shown frame's pixel size, which can differ from the first frame's after a rotation. */
   size: ImageSize | null = null
 
@@ -39,8 +41,13 @@ export class PlayerFrames {
       archive && entry ? await archive.entries.blob(entry) : undefined
     const src = (entry && (await archive?.entries.url(entry))) || null
     const size = blob ? await headerSize(blob) : null
-    if (request === this.#request && src !== this.current) {
+    const missing = Boolean(command) && !src
+    if (
+      request === this.#request &&
+      (src !== this.current || missing !== this.missing)
+    ) {
       this.current = src
+      this.missing = missing
       this.size = size
       this.#onChange()
     }

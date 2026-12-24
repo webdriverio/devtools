@@ -5,8 +5,8 @@ import { mount, settle } from '../support/mount.js'
 import { shadow, shadowAll, text } from '../support/queries.js'
 
 const COMPONENT = 'wdio-devtools-placeholder'
-const SKELETON = '.ph-item'
-const SKELETON_ROW = '.ph-item .ph-row'
+const SKELETON = '.rows'
+const SKELETON_ROW = '.rows .shape'
 const EMPTY_STATE = '.empty-state'
 const EMPTY_STATE_BLOCK = '.empty-state > div'
 const EMPTY_ICON = '.empty-state-icon'
@@ -48,11 +48,76 @@ describe('wdio-devtools-placeholder', () => {
       expect(shadowAll(el, EMPTY_STATE)).toHaveLength(0)
     })
 
+    it('stands in for the player while a trace opens', async () => {
+      const el = await mountWithAttributes({ layout: 'studio' })
+
+      expect(shadow(el, '[role="status"]')?.getAttribute('aria-label')).toBe(
+        'Opening the trace'
+      )
+      expect(shadowAll(el, SKELETON)).toHaveLength(0)
+    })
+
+    it('says what opening the trace is doing now', async () => {
+      const el = await mountPlaceholder({
+        layout: 'studio',
+        list: true,
+        phase: 'Unpacking the archive…'
+      })
+
+      expect(text(shadow(el, '[role="status"]'))).toBe('Unpacking the archive…')
+      expect(shadowAll(el, '.list')).toHaveLength(1)
+    })
+
     it('draws skeleton rows rather than any text', async () => {
       const el = await mountPlaceholder()
 
-      expect(shadowAll(el, SKELETON_ROW)).toHaveLength(1)
+      expect(shadowAll(el, SKELETON_ROW).length).toBeGreaterThan(1)
       expect(text(shadow(el, SKELETON))).toBe('')
+    })
+
+    it('says how far the phase is, without reading every percent out', async () => {
+      const el = await mountPlaceholder({
+        layout: 'studio',
+        phase: 'Downloading the trace…',
+        share: 0.42
+      })
+
+      expect(text(shadow(el, 'p'))).toBe('Downloading the trace… 42%')
+      expect(text(shadow(el, 'p [aria-hidden]'))).toBe('42%')
+    })
+
+    it('stands in for a live run without the timeline only a trace has', async () => {
+      const el = await mountPlaceholder({ layout: 'studio', live: true })
+
+      expect(shadow(el, '[role="status"]')?.getAttribute('aria-label')).toBe(
+        'Connecting to the run'
+      )
+      expect(shadowAll(el, '.strip')).toHaveLength(0)
+    })
+
+    it('hands over to the content it lay on from the top, then takes no part in the page', async () => {
+      const el = await mountPlaceholder({ layout: 'page', over: true })
+      expect(getComputedStyle(el).maskPosition).toBe('0px 100%')
+      expect(getComputedStyle(el).position).toBe('absolute')
+      expect(getComputedStyle(el).pointerEvents).toBe('none')
+
+      el.done = true
+      await settle(el)
+      expect(getComputedStyle(el).display).toBe('block')
+      await browser.waitUntil(() => getComputedStyle(el).display === 'none')
+      expect(getComputedStyle(el).maskPosition).toBe('0px 0px')
+    })
+
+    it('has one light cross all its shapes together', async () => {
+      const el = await mountPlaceholder({ layout: 'page' })
+
+      const shapes = shadowAll<HTMLElement>(el, '.shape').map((shape) =>
+        getComputedStyle(shape)
+      )
+      expect(
+        shapes.every((style) => style.backgroundAttachment.includes('fixed'))
+      ).toBe(true)
+      expect(new Set(shapes.map((style) => style.animationDelay)).size).toBe(1)
     })
 
     // A glyph says nothing about why the panel is empty, so it is not on its own

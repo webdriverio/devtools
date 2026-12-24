@@ -23,6 +23,7 @@ import {
   serializeMutation,
   shouldCapture
 } from '../../../../script/src/mutations.js'
+import type { SimplifiedVNode } from '@wdio/devtools-script/types'
 import { REF_ATTR } from '../../../../script/src/utils.js'
 import { mutationForCommand } from '@components/browser/mutation-at-command.js'
 import '@components/browser/snapshot.js'
@@ -88,7 +89,7 @@ const SCREENCAST = 'wdio-devtools-screencast-player'
 const VIEW_BUTTON = '.view-toggle button'
 /** One option per recording the player holds — rendered from the second on. */
 const RECORDING_OPTION = '.video-select option'
-const OVERLAY_TOGGLE = 'button[title^="Element overlay"]'
+const OVERLAY_TOGGLE = 'button[title^="Outline the elements"]'
 /** Boxes `element-overlay` draws inside the replayed page. */
 const OVERLAY_BOX = '.__wdio-el-overlay__'
 /** Single outline the player draws for a hovered mutation or a11y row. */
@@ -1069,6 +1070,98 @@ describe('wdio-devtools-browser', () => {
     })
   })
 
+  describe('the skeleton over the page', () => {
+    const skeleton = (el: Browser) =>
+      shadow(el, `${PLACEHOLDER}[layout="page"]`)!
+    const handedOver = (el: Browser) => skeleton(el).hasAttribute('done')
+
+    it('waits for a page, then hands over to the one replayed', async () => {
+      const el = await mountBrowser({ mutations: loginTrace.mutations })
+      expect(handedOver(el)).toBe(false)
+
+      await browser.waitUntil(() => handedOver(el))
+      expect(replayDoc(el)!.body.children.length).toBeGreaterThan(0)
+    })
+
+    it('hands over to a screenshot once it is loaded', async () => {
+      const el = await mountBrowser(domlessTrace)
+
+      await browser.waitUntil(() => handedOver(el))
+      expect(shadow<HTMLImageElement>(el, SCREENSHOT)!.complete).toBe(true)
+    })
+
+    it('hands over to the screenshot of a page whose styles are still on their way', async () => {
+      const [loaded] = loginTrace.mutations
+      const page = loaded!.addedNodes[0] as SimplifiedVNode
+      const styled = {
+        ...page,
+        props: {
+          ...page.props,
+          children: [
+            { type: 'link', props: { rel: 'stylesheet', href: '/no.css' } },
+            // One the site switched off never loads, so it holds nothing up.
+            {
+              type: 'link',
+              props: { rel: 'stylesheet', href: '/off.css', disabled: true }
+            },
+            page.props.children
+          ].flat()
+        }
+      } as SimplifiedVNode
+      const el = await mountBrowser({
+        mutations: [{ ...loaded!, addedNodes: [styled] }],
+        commands: [{ ...loginTrace.commands[0]!, screenshot: LOGIN_SHOT }]
+      })
+      selectCommand(el.commands![0]!)
+      const standIn = () => shadow<HTMLImageElement>(el, '.stand-in')
+      // Selecting draws the page anew, so every link in the frame has to wait.
+      const { HTMLLinkElement: Link } = el.iframe!
+        .contentWindow as unknown as typeof globalThis
+      const sheet = Object.getOwnPropertyDescriptor(Link.prototype, 'sheet')!
+      Object.defineProperty(Link.prototype, 'sheet', {
+        ...sheet,
+        get: () => null
+      })
+
+      await browser.waitUntil(() => handedOver(el))
+      expect(standIn()?.complete).toBe(true)
+
+      Object.defineProperty(Link.prototype, 'sheet', sheet)
+      const arrived = performance.now()
+      await browser.waitUntil(() => !standIn())
+      expect(performance.now() - arrived).toBeLessThan(2000)
+      expect(handedOver(el)).toBe(true)
+    })
+
+    it('goes on waiting in a live run that has shown nothing yet', async () => {
+      const el = await mountBrowser({ commands: loginTrace.commands })
+      await settle(el)
+
+      expect(handedOver(el)).toBe(false)
+    })
+
+    it('says so when a trace holds no picture at all', async () => {
+      const el = await mountBrowser({
+        commands: loginTrace.commands,
+        archive: playerArchive({})
+      })
+      await settle(el)
+
+      expect(shadow(el, PLACEHOLDER)?.getAttribute('heading')).toBe(
+        'No picture of this page'
+      )
+      expect(skeleton(el)).toBeFalsy()
+    })
+
+    it('leaves the page to a holder that keeps its own picture over it', async () => {
+      const el = await mountBrowser({ mutations: loginTrace.mutations })
+      el.covered = true
+      await settle(el)
+
+      expect(getComputedStyle(skeleton(el)).display).toBe('none')
+    })
+  })
+
   describe("a player trace's frames, read from its zip", () => {
     /** The DOM-less trace as the reader builds it: no screenshot on any row, its images as zip entries. */
     const playerInputs = (): Inputs => ({
@@ -1201,6 +1294,21 @@ describe('wdio-devtools-browser', () => {
         '#username',
         '#submit'
       ])
+    })
+
+    it('says so when nothing the test used is on the page', async () => {
+      const el = await mountBrowser({
+        ...loginTrace,
+        commands: [commandLog({ command: 'getTitle', args: [] })]
+      })
+      await replayedPage(el)
+      const note = () => text(shadow(el, '.page-tools output'))
+      expect(note()).toBe('')
+
+      shadow(el, OVERLAY_TOGGLE)?.click()
+      await settle(el)
+
+      expect(note()).toBe('The test used nothing that is on this page')
     })
 
     it('clears the boxes when the overlay is switched off again', async () => {
@@ -1714,7 +1822,9 @@ describe('wdio-devtools-browser', () => {
           )
           // ...and the frame is the shape of that box plus its furniture, not
           // the 400px-wide pane it used to span.
-          expect(section.getBoundingClientRect().width).toBeLessThan(300)
+          expect(
+            shadow(el, '.phone')!.getBoundingClientRect().width
+          ).toBeLessThan(300)
         })
 
         it('hands the screencast back its own sizing when the mode flips', async () => {
@@ -1760,20 +1870,54 @@ describe('wdio-devtools-browser', () => {
           expect(section.getBoundingClientRect().height).toBeGreaterThan(before)
         })
 
-        it('keeps the browser frame for a device session that has a url', async () => {
-          // A mobile browser — Appium driving Chrome on Android — reports a
-          // device too, and its url arrives before any DOM batch.
+        const onPhone = {
+          ...deviceMetadata,
+          url: LOGIN_URL,
+          viewport: { ...deviceMetadata.viewport!, height: 714 }
+        }
+
+        it('draws a page in the phone it was on, with its browser around it', async () => {
+          const el = await mountBrowser({ ...loginTrace, metadata: onPhone })
+          await replayedPage(el)
+          await resizePane(el, 500, 700)
+
+          expect(text(shadow(el, DEVICE_LABEL))).toBe('iPhone 17 (ios 18.1)')
+          expect(shadowAll(el, FRAME_DOT)).toHaveLength(0)
+          expect(shadowAll(el, '.phone.ios .camera.island')).toHaveLength(1)
+          expect(text(shadow(el, '.phone-bar.bottom .address'))).toBe(
+            'the-internet.herokuapp.com'
+          )
+
+          // The page fills the screen between the bars, at its own shape.
+          const phone = shadow(el, '.phone')!.getBoundingClientRect()
+          const page = shadow(el, 'iframe')!.getBoundingClientRect()
+          const view = shadow(el, '.view')!.getBoundingClientRect()
+          expect(page.width).toBeCloseTo(phone.width - 14, 0)
+          expect(Math.abs(page.height - view.height)).toBeLessThan(2)
+          expect(phone.height).toBeGreaterThan(phone.width * 1.9)
+        })
+
+        it('leaves the bars out around a picture of the whole screen', async () => {
+          // 120x260 is a phone's screen; the page on it was 402x714.
+          const el = await mountBrowser({ ...portraitTrace, metadata: onPhone })
+          await settle(el)
+
+          expect(shadowAll(el, '.phone')).toHaveLength(1)
+          expect(shadowAll(el, '.phone-bar')).toHaveLength(0)
+        })
+
+        it('keeps the browser window for a phone lying on its side', async () => {
           const el = await mountBrowser({
-            ...portraitTrace,
-            metadata: { ...deviceMetadata, url: LOGIN_URL }
+            ...loginTrace,
+            metadata: {
+              ...onPhone,
+              viewport: { ...onPhone.viewport, width: 874, height: 330 }
+            }
           })
           await settle(el)
 
-          expect(shadowAll(el, DEVICE_CHROME)).toHaveLength(0)
+          expect(shadowAll(el, '.phone')).toHaveLength(0)
           expect(shadowAll(el, FRAME_DOT)).toHaveLength(3)
-          // The address bar itself stays empty until a command is selected —
-          // it reads the navigation active at that command, not the metadata.
-          expect(shadowAll(el, URL_AFFORDANCE).length).toBeGreaterThan(0)
         })
 
         it('leaves a trace with no device in the browser frame', async () => {

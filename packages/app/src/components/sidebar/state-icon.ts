@@ -1,10 +1,11 @@
 import { css, html, type TemplateResult } from 'lit'
 
-import '~icons/mdi/check.js'
-import '~icons/mdi/close.js'
-import '~icons/mdi/debug-step-over.js'
-import '~icons/mdi/circle-outline.js'
+import '~icons/mdi/check-circle.js'
+import '~icons/mdi/close-circle.js'
 import '~icons/mdi/alert-circle-outline.js'
+import '~icons/lucide/circle-dashed.js'
+import '~icons/lucide/circle-slash.js'
+import '~icons/lucide/loader-circle.js'
 
 /** What a row's status icon can say; `unreadable` is a trace the player could not open. */
 export type StateIconKind =
@@ -12,44 +13,54 @@ export type StateIconKind =
 
 /** For any host that renders a `running` icon. */
 export const STATE_ICON_STYLES = css`
-  .run-dot {
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: var(--vscode-charts-blue);
-    animation: run-pulse 1.5s ease-in-out infinite;
+  .run-turn {
+    width: 14px;
+    height: 14px;
+    animation: run-turn 0.9s linear infinite;
   }
-  @keyframes run-pulse {
-    0%,
-    100% {
-      opacity: 1;
-      transform: scale(1);
-    }
-    50% {
-      opacity: 0.4;
-      transform: scale(0.7);
+  @keyframes run-turn {
+    to {
+      transform: rotate(360deg);
     }
   }
 `
 
+/** Each told by its shape before its colour. */
 const ICONS: Record<StateIconKind, TemplateResult> = {
-  running: html`<span class="run-dot"></span>`,
-  passed: html`<icon-mdi-check class="text-chartsGreen"></icon-mdi-check>`,
-  failed: html`<icon-mdi-close class="text-chartsRed"></icon-mdi-close>`,
-  skipped: html`<icon-mdi-debug-step-over
+  running: html`<icon-lucide-loader-circle
+    class="run-turn text-chartsBlue"
+  ></icon-lucide-loader-circle>`,
+  passed: html`<icon-mdi-check-circle
+    class="text-chartsGreen"
+  ></icon-mdi-check-circle>`,
+  failed: html`<icon-mdi-close-circle
+    class="text-chartsRed"
+  ></icon-mdi-close-circle>`,
+  skipped: html`<icon-lucide-circle-slash
     class="text-chartsYellow"
-  ></icon-mdi-debug-step-over>`,
-  idle: html`<icon-mdi-circle-outline
+  ></icon-lucide-circle-slash>`,
+  idle: html`<icon-lucide-circle-dashed
     class="text-disabledForeground"
-  ></icon-mdi-circle-outline>`,
+  ></icon-lucide-circle-dashed>`,
   unreadable: html`<icon-mdi-alert-circle-outline
     class="text-chartsRed"
   ></icon-mdi-alert-circle-outline>`
 }
 
+const SPOKEN: Record<StateIconKind, string> = {
+  running: 'Running',
+  passed: 'Passed',
+  failed: 'Failed',
+  skipped: 'Skipped',
+  idle: 'Not run yet',
+  unreadable: 'Could not be opened'
+}
+
 /** Centred on the row's first line, so it lines up with the row's buttons. */
 export function stateIcon(kind: StateIconKind): TemplateResult {
   return html`<span
+    role="img"
+    aria-label="${SPOKEN[kind]}"
     class="w-4 h-[18px] shrink-0 self-center grid place-items-center"
     >${ICONS[kind]}</span
   >`

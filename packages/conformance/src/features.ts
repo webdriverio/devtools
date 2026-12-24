@@ -334,6 +334,12 @@ export const FEATURES = [
     cells: allTested([RULES.navigationTimings])
   },
   {
+    id: 'studio',
+    name: 'The page between the tests and the panels, with playback under it, live and in the trace player',
+    tables: ['readme-dashboard', 'cross-framework'],
+    cells: allCovered('packages/app/tests/studio-story.test.ts')
+  },
+  {
     id: 'failed-command-errors',
     name: "Failed command in the Errors tab, with the browser's message",
     tables: ['readme-dashboard', 'cross-framework'],

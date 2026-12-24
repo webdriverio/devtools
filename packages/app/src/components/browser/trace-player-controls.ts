@@ -17,6 +17,7 @@ import '~icons/mdi/pause.js'
 import '~icons/mdi/skip-previous.js'
 import '~icons/mdi/skip-next.js'
 import '~icons/mdi/restart.js'
+import { controlsSkin } from '../studio/skins/playback.js'
 
 const COMPONENT = 'wdio-devtools-trace-player-controls'
 
@@ -34,12 +35,97 @@ export class TracePlayerControls extends Element {
     ...Element.styles,
     css`
       :host {
-        display: flex;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
         align-items: center;
-        background-color: var(--vscode-editor-background);
+        gap: 12px;
         color: var(--vscode-foreground);
       }
-    `
+      .where {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        min-width: 0;
+      }
+      time {
+        flex: none;
+        font: 600 13px var(--vscode-editor-font-family);
+        font-variant-numeric: tabular-nums;
+      }
+      time + time {
+        font-weight: 400;
+        color: var(--vscode-descriptionForeground);
+      }
+      .transport {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+      }
+      button {
+        display: grid;
+        place-items: center;
+        width: 30px;
+        height: 30px;
+        border-radius: 50%;
+        color: var(--vscode-descriptionForeground);
+        transition:
+          background-color 0.15s,
+          color 0.15s,
+          scale var(--glide);
+      }
+      button:hover {
+        color: var(--vscode-foreground);
+        background: var(--raised);
+      }
+      button:active {
+        scale: 0.9;
+      }
+      button:focus-visible,
+      select:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+      button > * {
+        width: 18px;
+        height: 18px;
+      }
+      .play {
+        width: 36px;
+        height: 36px;
+        margin-inline: 4px;
+        color: var(--accent-foreground);
+        background: var(--accent);
+      }
+      .play:hover {
+        color: var(--accent-foreground);
+        background: var(--accent-hover);
+      }
+      .play > * {
+        width: 22px;
+        height: 22px;
+        transition:
+          opacity 0.18s,
+          scale var(--glide);
+      }
+      /* The icon swapped in grows into place. */
+      @starting-style {
+        .play > * {
+          opacity: 0;
+          scale: 0.5;
+        }
+      }
+      select {
+        justify-self: end;
+        height: 26px;
+        padding: 0 6px;
+        border-radius: 8px;
+        font-size: 12px;
+        color: var(--vscode-foreground);
+        background: var(--raised);
+        cursor: pointer;
+      }
+    `,
+    ...controlsSkin
   ]
 
   connectedCallback(): void {
@@ -63,8 +149,9 @@ export class TracePlayerControls extends Element {
     extra = ''
   ): TemplateResult {
     return html`<button
-      class="p-1 hover:bg-toolbarHoverBackground rounded ${extra}"
+      class="${extra}"
       title="${title}"
+      aria-label="${title}"
       @click="${onClick}"
     >
       ${icon}
@@ -74,8 +161,8 @@ export class TracePlayerControls extends Element {
   #renderSpeedSelect(speed: number): TemplateResult {
     return html`
       <select
-        class="ml-1 bg-sideBarBackground border border-panelBorder rounded px-1 py-0.5"
         title="Playback speed"
+        aria-label="Playback speed"
         @change="${(event: Event) =>
           emit(PLAYER_SPEED_EVENT, {
             value: Number((event.target as HTMLSelectElement).value)
@@ -94,13 +181,12 @@ export class TracePlayerControls extends Element {
   render() {
     const { currentMs, duration, playing, speed } = this.playerState
     return html`
-      <div class="flex items-center gap-1 px-2 w-full text-[12px]">
-        <code class="tabular-nums text-chartsYellow"
-          >${formatTimecode(currentMs)}</code
-        >
-        <span class="opacity-60">/</span>
-        <code class="tabular-nums opacity-80">${formatTimecode(duration)}</code>
-        <span class="ml-auto"></span>
+      <div class="where">
+        <time>${formatTimecode(currentMs)}</time>
+        <time>/ ${formatTimecode(duration)}</time>
+        <slot></slot>
+      </div>
+      <div class="transport">
         ${this.#button(
           'Restart',
           html`<icon-mdi-restart></icon-mdi-restart>`,
@@ -117,15 +203,15 @@ export class TracePlayerControls extends Element {
             ? html`<icon-mdi-pause></icon-mdi-pause>`
             : html`<icon-mdi-play></icon-mdi-play>`,
           () => emit(KBD.togglePlay),
-          'text-chartsBlue'
+          'play'
         )}
         ${this.#button(
           'Next action',
           html`<icon-mdi-skip-next></icon-mdi-skip-next>`,
           () => emit(KBD.step, { dir: 1 })
         )}
-        ${this.#renderSpeedSelect(speed)}
       </div>
+      ${this.#renderSpeedSelect(speed)}
     `
   }
 }

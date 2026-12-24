@@ -11,6 +11,7 @@ import {
   GENERIC_ERROR_TITLE,
   type CollectedError
 } from './errors/collect.js'
+import { emptySkin, errorsSkin } from '../studio/skins/panels.js'
 
 const COMPONENT = 'wdio-devtools-errors'
 
@@ -44,12 +45,13 @@ export class DevtoolsErrors extends Element {
       }
 
       .error-entry {
-        border-bottom: 1px solid var(--vscode-panel-border);
-        border-left: 2px solid var(--vscode-charts-red);
-        padding: 12px 16px;
+        padding: 12px 16px 16px;
         display: flex;
         flex-direction: column;
         gap: 8px;
+      }
+      .error-entry + .error-entry {
+        border-top: 1px solid var(--hairline);
       }
 
       /* Which action, step or test failed — the row heading. Monospace and
@@ -150,9 +152,10 @@ export class DevtoolsErrors extends Element {
       }
       .empty-state-text {
         font-size: 14px;
-        opacity: 0.6;
       }
-    `
+    `,
+    emptySkin,
+    errorsSkin
   ]
 
   // Only the source anchor is interactive — it opens the Source tab at the exact
