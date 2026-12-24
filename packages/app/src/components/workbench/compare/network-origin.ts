@@ -1,5 +1,5 @@
 import {
-  ACTION_MAP,
+  openedAddress,
   networkRequestWindow,
   type CommandLog,
   type NetworkRequest
@@ -56,15 +56,10 @@ function firstPageHost(
 
 function firstOpenedHost(commands: readonly CommandLog[]): string | undefined {
   for (const command of commands) {
-    const target = command.args?.[0]
-    if (
-      ACTION_MAP[command.command]?.method === 'navigate' &&
-      typeof target === 'string'
-    ) {
-      const host = hostOf(target)
-      if (host) {
-        return host
-      }
+    const target = openedAddress(command)
+    const host = target && hostOf(target)
+    if (host) {
+      return host
     }
   }
   return undefined

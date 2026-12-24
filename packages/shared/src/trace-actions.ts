@@ -209,6 +209,12 @@ export const ACTION_MAP: Record<
   switchToParentFrame: { class: 'Frame', method: 'goto' }
 }
 
+/** The first command mapped to each `Class.method`: the name every adapter's row for that action goes by. */
+export const COMMAND_BY_ACTION: Record<string, string> = {}
+for (const [command, action] of Object.entries(ACTION_MAP)) {
+  COMMAND_BY_ACTION[`${action.class}.${action.method}`] ??= command
+}
+
 /** Trace methods (ACTION_MAP values) that act at a point on the page — the
  *  exporter emits a hit `point` for these so the player can mark where the
  *  action landed. `fill` is included (typing focuses the element first). */

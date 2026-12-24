@@ -80,3 +80,24 @@ describe('commandIcon', () => {
     expect(commandIcon('unknownThing')).toBe('execute')
   })
 })
+
+describe("a live row under its adapter's own command name", () => {
+  it.each([
+    ['get', 'navigation', 'navigate'],
+    ['goBack', 'navigation', 'navigate'],
+    ['switchToWindow', 'navigation', 'navigate'],
+    ['sendKeys', 'input', 'type'],
+    ['sendKeysToElement', 'input', 'type'],
+    ['clearElement', 'input', 'type'],
+    ['clickElement', 'input', 'click'],
+    ['submit', 'input', 'click'],
+    ['getElementText', 'query', 'read'],
+    ['getRect', 'query', 'read'],
+    ['getCurrentUrl', 'query', 'read'],
+    ['findChildElement', 'query', 'select'],
+    ['isElementEnabled', 'assertion', 'assert']
+  ])('%s is %s with the %s icon', (command, category, icon) => {
+    expect(commandCategory(command)).toBe(category)
+    expect(commandIcon(command)).toBe(icon)
+  })
+})

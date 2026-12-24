@@ -1,5 +1,5 @@
 import {
-  ACTION_MAP,
+  COMMAND_BY_ACTION,
   ASSERT_ACTION_CLASS,
   LOG_LEVELS,
   TRACE_STREAM_SUFFIXES,
@@ -30,17 +30,8 @@ export const FRAME_RESOURCE_SUFFIXES = ['', '.jpeg', '.png'] as const
 // Assert entries come from the same TRACKED_ASSERT_METHODS list the core
 // patcher wraps, so `Assert.<m>` rows read back as `assert.<m>` commands.
 export const REVERSE_ACTION_MAP: Record<string, string> = {
-  ...Object.entries(ACTION_MAP).reduce<Record<string, string>>(
-    (acc, [command, action]) => {
-      const key = `${action.class}.${action.method}`
-      if (!(key in acc)) {
-        acc[key] = command
-      }
-      return acc
-    },
-    {}
-  ),
   [`${LOOKUP_ACTION.class}.${LOOKUP_ACTION.method}`]: 'findElement',
+  ...COMMAND_BY_ACTION,
   ...Object.fromEntries(
     TRACKED_ASSERT_METHODS.map((method) => [
       `${ASSERT_ACTION_CLASS}.${method}`,

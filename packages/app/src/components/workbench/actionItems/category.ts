@@ -1,4 +1,4 @@
-import { isWaitCommand } from '@wdio/devtools-shared'
+import { commonCommand, isWaitCommand } from '@wdio/devtools-shared'
 
 export type ActionCategory =
   'navigation' | 'input' | 'assertion' | 'query' | 'other'
@@ -12,6 +12,7 @@ const NAVIGATION = new Set([
   'reloadSession',
   'newWindow',
   'switchWindow',
+  'switchToWindow',
   'closeWindow',
   'switchToFrame',
   'switchToParentFrame'
@@ -23,6 +24,8 @@ const INPUT = new Set([
   'setValue',
   'addValue',
   'clearValue',
+  'clear',
+  'submit',
   'selectByAttribute',
   'selectByIndex',
   'selectByVisibleText',
@@ -58,6 +61,7 @@ const QUERY = new Set([
   'getTagName',
   'getSize',
   'getLocation',
+  'getRect',
   'getTitle',
   'getUrl',
   'getPageSource',
@@ -65,7 +69,9 @@ const QUERY = new Set([
   'react$',
   'shadow$',
   'findElement',
-  'findElements'
+  'findElements',
+  'findChildElement',
+  'findChildElements'
 ])
 
 /** assert.* (node:assert), expect.* (expect-webdriverio), verify.* (Nightwatch)
@@ -74,7 +80,8 @@ const QUERY = new Set([
 const ASSERTION_PREFIX_RE = /^(?:assert|expect|verify)\./
 
 /** Group a command by intent so the timeline can colour it consistently. */
-export function commandCategory(command: string): ActionCategory {
+export function commandCategory(name: string): ActionCategory {
+  const command = commonCommand(name)
   if (NAVIGATION.has(command)) {
     return 'navigation'
   }
@@ -113,11 +120,14 @@ const SELECT = new Set([
   'react$',
   'shadow$',
   'findElement',
-  'findElements'
+  'findElements',
+  'findChildElement',
+  'findChildElements'
 ])
-const TYPE = new Set(['setValue', 'addValue', 'clearValue', 'keys'])
+const TYPE = new Set(['setValue', 'addValue', 'clearValue', 'clear', 'keys'])
 
-export function commandIcon(command: string): ActionIcon {
+export function commandIcon(name: string): ActionIcon {
+  const command = commonCommand(name)
   if (RELOAD.has(command)) {
     return 'reload'
   }

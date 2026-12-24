@@ -131,9 +131,17 @@ export function extractExpectedFromStepText(
   return stripped || undefined
 }
 
+/** An element's WebDriver id, new in every session: Chrome's, or the UUID Firefox and Safari give. */
+const ELEMENT_ID =
+  /"(?:f\.[0-9A-F]{32}\.d\.[0-9A-F]{32}\.e\.\d+|(?:node-)?[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})"/gi
+
+/** What a step was called with, apart from the ids of the elements it was called on. */
 function stableStringify(value: unknown): string {
   try {
-    return JSON.stringify(value, sortedReplacer)
+    return JSON.stringify(value, sortedReplacer)?.replace(
+      ELEMENT_ID,
+      '"element"'
+    )
   } catch {
     return String(value)
   }

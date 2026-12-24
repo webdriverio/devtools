@@ -7,6 +7,7 @@
 import {
   ACTION_MAP,
   ASSERT_ACTION_CLASS,
+  COMMAND_BY_ACTION,
   isWaitAction,
   mapAssertCommand,
   type TraceAction
@@ -33,6 +34,14 @@ export function mapCommandToAction(command: string): TraceAction | null {
   return ACTION_MAP[command] ?? mapAssertCommand(command)
 }
 
+/** The name a command goes by whichever adapter recorded it, as a trace's rows already do: `clickElement` is `click`, `get` is `url`. */
+export function commonCommand(command: string): string {
+  const action = mapCommandToAction(command)
+  return (
+    (action && COMMAND_BY_ACTION[`${action.class}.${action.method}`]) ?? command
+  )
+}
+
 /** A raw protocol call, which is how the Python adapter records one, holds its parameters in one object. */
 function protocolParams(arg: unknown): {
   url?: unknown
@@ -55,6 +64,31 @@ export function openedAddress(command: {
   const first = command.args?.[0]
   const address = typeof first === 'string' ? first : protocolParams(first).url
   return typeof address === 'string' ? address : undefined
+}
+
+/**
+ * Methods where the first positional argument should render as value= in the
+ * transcript line (e.g. setValue, selectByVisibleText).
+ */
+export const FILL_METHODS = new Set(['fill', 'selectOption'])
+
+/** What a title shows a call was made with: never an element reference, which changes every run. */
+function titleArg(
+  { method }: TraceAction,
+  args: unknown[],
+  params?: Record<string, unknown>
+): unknown {
+  const target = params?.selector ?? params?.locator
+  // A call on an element already found takes only what to type, and the field says more.
+  if (target !== undefined && FILL_METHODS.has(method)) {
+    return target
+  }
+  const { url, id, using, value } = protocolParams(args[0])
+  if (using) {
+    return target ?? value
+  }
+  // A frame's `id` is its number.
+  return url ?? (typeof id === 'string' ? target : (args[0] ?? target))
 }
 
 /** Whether a runner command is a wait the trace renders as one row. */
@@ -130,7 +164,7 @@ export function formatActionTitle(
   if (action.class === ASSERT_ACTION_CLASS) {
     return formatAssertTitle(action, args, params, command)
   }
-  const firstArg = args[0] ?? params?.selector
+  const firstArg = titleArg(action, args, params)
   if (firstArg === undefined) {
     return `${action.class}.${action.method}()`
   }
@@ -138,9 +172,3 @@ export function formatActionTitle(
     typeof firstArg === 'object' ? JSON.stringify(firstArg) : String(firstArg)
   return `${action.class}.${action.method}("${label}")`
 }
-
-/**
- * Methods where the first positional argument should render as value= in the
- * transcript line (e.g. setValue, selectByVisibleText).
- */
-export const FILL_METHODS = new Set(['fill', 'selectOption'])

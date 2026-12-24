@@ -47,6 +47,21 @@ describe('compareUtils', () => {
     expect(commandsEqual(undefined, cmd('url'))).toBe(false)
   })
 
+  it('reads a step on the same element in two sessions as the same step', () => {
+    const chrome = (frame: string, text: string) =>
+      cmd('sendKeysToElement', [
+        { text, id: `f.${frame.repeat(32)}.d.${frame.repeat(32)}.e.3` }
+      ])
+    expect(classifyDivergence(chrome('A', 'x'), chrome('B', 'x'))).toBe('none')
+    expect(commandsEqual(chrome('A', 'x'), chrome('B', 'x'))).toBe(true)
+    expect(classifyDivergence(chrome('A', 'x'), chrome('B', 'y'))).toBe('args')
+    const firefox = (tail: string) =>
+      cmd('clickElement', [{ id: `0b3a1c52-7d1e-4b52-9a34-${tail}` }])
+    expect(
+      classifyDivergence(firefox('aaaaaaaaaaaa'), firefox('bbbbbbbbbbbb'))
+    ).toBe('none')
+  })
+
   it('classifyDivergence labels every kind correctly', () => {
     expect(classifyDivergence(cmd('url'), cmd('url'))).toBe('none')
     expect(classifyDivergence(cmd('url'), undefined)).toBe('missing')
