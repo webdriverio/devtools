@@ -1,4 +1,8 @@
-import type { TraceRunListing } from '@wdio/devtools-shared'
+import {
+  TRACE_REPORT_PATH,
+  TRACE_REPORT_TYPE,
+  type TraceRunListing
+} from '@wdio/devtools-shared'
 
 /** One trace zip to open: the path it was found at, and its bytes on demand. */
 export interface TraceSource {
@@ -96,6 +100,23 @@ export function sourcesFromDrop(
   return Promise.all(entries.map(sourcesOfEntry)).then((found) =>
     found.flat().sort(byPath)
   )
+}
+
+/** The zips a single-file report holds, each decoded when it is read; none in a page a server sent. */
+export function sourcesFromReport(page: Document = document): TraceSource[] {
+  return Array.from(
+    page.querySelectorAll(`script[type="${TRACE_REPORT_TYPE}"]`)
+  ).map((script) => ({
+    path: script.getAttribute(TRACE_REPORT_PATH) ?? '',
+    read: () => {
+      const text = atob(script.textContent ?? '')
+      const bytes = new Uint8Array(text.length)
+      for (let at = 0; at < text.length; at++) {
+        bytes[at] = text.charCodeAt(at)
+      }
+      return Promise.resolve(new Blob([bytes]))
+    }
+  }))
 }
 
 /** The zips `show-trace` lists, each fetched from the backend when it is read. */
