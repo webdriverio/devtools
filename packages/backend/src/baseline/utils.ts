@@ -1,13 +1,25 @@
 import {
   ACTION_SNAPSHOT_PAGE_SOURCE_KEY,
+  failedCommands,
   isNativePlatform,
   orderEventTime,
   type ActionSnapshot,
+  type CommandLog,
   type OrderEvent,
+  type TestError,
   type TestStatus
 } from '@wdio/devtools-shared'
 
 import type { ActiveRun, TimeWindowNode } from './types.js'
+
+/** The error of a test's last failed row, for an adapter that reports the outcome alone. */
+export function lastRowError(
+  commands: readonly CommandLog[]
+): TestError | undefined {
+  return failedCommands(commands)
+    .filter((row) => row.error?.message)
+    .pop()?.error
+}
 
 export function freshRun(): ActiveRun {
   return {

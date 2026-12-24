@@ -8,22 +8,18 @@ import type {
   TestMetadataMap
 } from '@wdio/devtools-shared'
 import {
-  collapsedAssertResult,
   commandFailure,
   locatorsMatch,
   nestCommands,
   retriedRows,
   POINTABLE_METHODS
 } from '@wdio/devtools-shared'
-import {
-  ASSERT_ACTION_CLASS,
-  formatActionTitle,
-  mapCommandToAction,
-  FILL_METHODS,
-  type TraceAction
-} from '@wdio/devtools-shared'
+import { type TraceAction } from '@wdio/devtools-shared'
+import { actionResolver } from './ending-lookups.js'
 import { callSourceToStack, type StackFrame } from './trace-sources.js'
 import type { FrameSnapshotIndex } from './trace-frame-snapshots.js'
+import { groupFailures, type GroupFailure } from './group-failures.js'
+import { buildParamsAndTitle } from './trace-action-params.js'
 import { buildGroupPath } from './trace-hierarchy.js'
 
 export interface BeforeEvent {
@@ -94,66 +90,26 @@ interface ActionStream {
   callCounter: number
   /** Currently-open tracingGroup path, outermost first (feature→scenario→step).
    *  Actions nest under the innermost entry. */
-  openGroups: { uid: string; callId: string }[]
+  openGroups: OpenGroup[]
+  failures: Map<string, GroupFailure>
 }
 
-// Assert params: a collapsed result's actual/expected win over the positional
-// args, which are only right for node:assert-style `[actual, expected]` calls.
-// Otherwise node:assert positional order (actual, expected, message?),
-// plus a numeric echo of the raw args so the reader's paramsToArgs inverse
-// reconstructs the original arg list without assert-specific knowledge.
-function buildAssertParams(cmd: CommandLog): Record<string, unknown> {
-  const params: Record<string, unknown> = Object.fromEntries(
-    cmd.args.map((arg, index) => [String(index), arg])
-  )
-  const [actual, expected, message] = cmd.args
-  const collapsed = collapsedAssertResult(cmd.result)
-  const semantic = {
-    actual: collapsed?.actual ?? actual,
-    expected: collapsed?.expected ?? expected,
-    message: collapsed?.message ?? message
-  }
-  for (const [key, value] of Object.entries(semantic)) {
-    if (value !== undefined) {
-      params[key] = value
-    }
-  }
-  return params
-}
-
-// Semantic params from positional args (selector/value/url), falling back to
-// index keys; the reader's paramsToArgs is the inverse.
-function buildActionParams(
-  action: TraceAction,
-  rawArgs: unknown[]
-): Record<string, unknown> {
-  const isValueMethod = FILL_METHODS.has(action.method)
-  if (action.class === 'Element' && isValueMethod && rawArgs.length >= 2) {
-    return { selector: rawArgs[0], value: rawArgs[1] }
-  }
-  if (action.class === 'Element' && isValueMethod && rawArgs.length === 1) {
-    return { value: rawArgs[0] }
-  }
-  if (
-    action.class === 'Element' &&
-    rawArgs.length === 1 &&
-    typeof rawArgs[0] === 'string'
-  ) {
-    return { selector: rawArgs[0] }
-  }
-  if (rawArgs.length === 1 && typeof rawArgs[0] === 'string') {
-    return { url: rawArgs[0] }
-  }
-  return Object.fromEntries(rawArgs.map((a, i) => [String(i), a]))
+interface OpenGroup {
+  uid: string
+  callId: string
+  /** Told once the group closes. */
+  failure?: string
 }
 
 function closeGroupsFrom(stream: ActionStream, from: number): void {
   // Innermost-first so nested after events stay balanced.
   for (let i = stream.openGroups.length - 1; i >= from; i--) {
+    const { callId, failure } = stream.openGroups[i]
     stream.events.push({
       type: 'after',
-      callId: stream.openGroups[i].callId,
-      endTime: stream.prevEndMs
+      callId,
+      endTime: stream.prevEndMs,
+      ...(failure ? { error: { message: failure } } : {})
     })
   }
   stream.openGroups.length = Math.max(0, from)
@@ -205,30 +161,11 @@ function syncGroups(
     stream.events.push(groupBefore)
     stream.openGroups.push({ uid: desired[i].uid, callId })
   }
-}
-
-function buildParamsAndTitle(
-  action: TraceAction,
-  cmd: CommandLog
-): { params: Record<string, unknown>; title: string } {
-  const isAssert = action.class === ASSERT_ACTION_CLASS
-  const params = isAssert
-    ? buildAssertParams(cmd)
-    : buildActionParams(action, cmd.args)
-  // The element this command targeted, under a key distinct from `selector` so
-  // it never feeds `paramsToArgs` — lets the reader restore CommandLog.selector
-  // for the player's overlay even when args carry an assertion's expected value.
-  if (cmd.selector && params.locator === undefined) {
-    params.locator = cmd.selector
-  }
-  return {
-    params,
-    title: formatActionTitle(
-      action,
-      cmd.args,
-      params,
-      isAssert ? cmd.command : undefined
-    )
+  for (const group of stream.openGroups) {
+    const failure = stream.failures.get(group.uid)
+    if (failure?.last === cmd) {
+      group.failure = failure.message
+    }
   }
 }
 
@@ -345,6 +282,7 @@ interface EmitContext {
   wallTime: number
   snapshotIndex?: FrameSnapshotIndex
   retried: ReadonlySet<CommandLog>
+  actionOf: ReturnType<typeof actionResolver>
 }
 
 // A row's before, then the rows it issued (nested under its callId), then its after: the after closes once the last
@@ -357,7 +295,7 @@ function emitNode(
   parentCallId?: string
 ): void {
   const cmd = node.command
-  const action = mapCommandToAction(cmd.command)
+  const action = ctx.actionOf(cmd)
   if (!action) {
     for (const child of node.children) {
       emitNode(stream, child, ctx, parentCallId)
@@ -385,7 +323,8 @@ function emitNode(
     cmd.timestamp - ctx.wallTime,
     node.children.length ? stream.prevEndMs : 0
   )
-  stream.events.push(buildAfterEvent(cmd, action, callId, endMs, ctx))
+  const after = buildAfterEvent(cmd, action, callId, endMs, ctx)
+  stream.events.push(after)
   stream.prevEndMs = endMs
 }
 
@@ -396,12 +335,6 @@ export function buildActionEvents(
   testMetadata?: TestMetadataMap,
   snapshotIndex?: FrameSnapshotIndex
 ): ActionEvent[] {
-  const stream: ActionStream = {
-    events: [],
-    prevEndMs: 0,
-    callCounter: 0,
-    openGroups: []
-  }
   // Process in chronological order, not insertion order. Deferred rows (e.g.
   // Nightwatch native asserts, finalized in one batch at test-end) are appended
   // late but carry their real call-time `startTime`; since pushBefore floors
@@ -422,10 +355,26 @@ export function buildActionEvents(
     pageId,
     wallTime,
     snapshotIndex,
-    retried: retriedRows(ordered)
+    retried: retriedRows(ordered),
+    actionOf: actionResolver(ordered, testMetadata)
   }
-  for (const node of nestCommands(ordered)) {
-    if (hasAction(node)) {
+  const nodes = nestCommands(ordered)
+  const shown = new Set(nodes.filter((node) => hasAction(node, ctx)))
+  const stream: ActionStream = {
+    events: [],
+    prevEndMs: 0,
+    callCounter: 0,
+    openGroups: [],
+    failures: groupFailures(
+      [...shown].map((node) => ({
+        command: node.command,
+        failed: hasFailed(node, ctx)
+      })),
+      testMetadata
+    )
+  }
+  for (const node of nodes) {
+    if (shown.has(node)) {
       syncGroups(stream, node.command, pageId, wallTime, testMetadata)
     }
     emitNode(stream, node, ctx)
@@ -435,9 +384,20 @@ export function buildActionEvents(
 }
 
 // A dropped row with no mapped descendant emits nothing, so it must not open or close a test group either.
-function hasAction(node: CommandNode): boolean {
+function hasAction(node: CommandNode, ctx: EmitContext): boolean {
   return (
-    Boolean(mapCommandToAction(node.command.command)) ||
-    node.children.some(hasAction)
+    Boolean(ctx.actionOf(node.command)) ||
+    node.children.some((child) => hasAction(child, ctx))
   )
+}
+
+/** The row, or for a dropped one a row it issued, is a failed action. */
+function hasFailed(
+  { command, children }: CommandNode,
+  ctx: EmitContext
+): boolean {
+  const action = ctx.actionOf(command)
+  return action
+    ? !ctx.retried.has(command) && Boolean(commandFailure(command, action))
+    : children.some((child) => hasFailed(child, ctx))
 }

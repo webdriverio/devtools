@@ -117,6 +117,9 @@ export class AssertionTracker {
     }
     const entry = capturedAssertToCommandLog(cmd, this.#ctx.getTestUid())
     entry.stepUid = this.#ctx.getStepUid()
+    const capturer = this.#ctx.getCapturer()
+    const call = runningMatcherCall()
+    entry.selector ??= call && capturer.selectorLocatedBy(call)
     if (this.#replacedWaitPoll(entry)) {
       return
     }
@@ -125,14 +128,13 @@ export class AssertionTracker {
       this.#recordedFailures.add(message)
     }
     // A hookless expect-webdriverio matcher (given its own options) folds into the read its call made, as a hooked one does.
-    const capturer = this.#ctx.getCapturer()
-    const call = runningMatcherCall()
+    // Its read of an element that never appeared failed, and is still its own.
     if (
       call &&
       capturer.coalesceAssertionIntoLastRead(
         entry,
         isMatcherReadCommand,
-        false,
+        entry.error !== undefined,
         call
       )
     ) {

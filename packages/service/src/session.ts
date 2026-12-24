@@ -93,6 +93,7 @@ export class SessionCapturer extends SessionCapturerBase {
   #retryTracker = new RetryTracker()
   /** The matcher call each row was issued from, for the rows a matcher issued. */
   #matcherReads = new WeakMap<CommandLog, object>()
+  #locatedBy = new WeakMap<object, string>()
   #waitRows = new WaitRows({
     log: () => this.commandsLog,
     nextId: () => this.commandCounter++,
@@ -124,6 +125,15 @@ export class SessionCapturer extends SessionCapturerBase {
    *  assertion can recover the element expect() resolved internally. */
   noteResolvedSelector(selector: string): void {
     this.#lastResolvedSelector = selector
+    const call = runningMatcherCall()
+    if (call) {
+      this.#locatedBy.set(call, selector)
+    }
+  }
+
+  /** The element a matcher call located itself, for one that fires no hook to clear the last resolved. */
+  selectorLocatedBy(call: object): string | undefined {
+    return this.#locatedBy.get(call)
   }
 
   /** Clear the resolved selector at a matcher's start, so only an element

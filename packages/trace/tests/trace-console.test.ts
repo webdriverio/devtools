@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { buildConsoleEvents } from '@wdio/devtools-trace'
+import { buildConsoleLogs } from '../src/trace-reader-utils.js'
 import type { ConsoleLog } from '@wdio/devtools-shared'
 
 const WALL_TIME = 1000
@@ -81,8 +82,20 @@ describe('buildConsoleEvents', () => {
     )
     expect(events).toEqual([
       { type: 'stdout', timestamp: 50, text: 'out', source: 'test' },
-      { type: 'stderr', timestamp: 50, text: 'bad', source: 'test' },
-      { type: 'stderr', timestamp: 50, text: 'careful', source: 'terminal' }
+      {
+        type: 'stderr',
+        timestamp: 50,
+        text: 'bad',
+        source: 'test',
+        level: 'error'
+      },
+      {
+        type: 'stderr',
+        timestamp: 50,
+        text: 'careful',
+        source: 'terminal',
+        level: 'warn'
+      }
     ])
   })
 
@@ -107,5 +120,29 @@ describe('buildConsoleEvents', () => {
     if (last.type === 'stderr') {
       expect(last.text).toContain('dropped 1 entries')
     }
+  })
+})
+
+describe('a warning on stderr', () => {
+  const readBack = (events: Parameters<typeof buildConsoleLogs>[0]) =>
+    buildConsoleLogs(events).map(({ type }) => type)
+
+  it('is read back as the level it was logged at', () => {
+    const logs = [
+      log({ source: 'test', type: 'warn', args: ['careful'] }),
+      log({ source: 'test', type: 'error', args: ['WARNING: it failed'] })
+    ]
+    expect(readBack(buildConsoleEvents(logs, PAGE_ID, WALL_TIME))).toEqual([
+      'warn',
+      'error'
+    ])
+  })
+
+  it('is told by its logger prefix in a zip that names no level', () => {
+    const line = (text: string) =>
+      ({ type: 'stderr', timestamp: 0, text }) as const
+    expect(
+      readBack([line('2026-01-01 WARN adapter: slow'), line('a warning sign')])
+    ).toEqual(['warn', 'error'])
   })
 })

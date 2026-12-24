@@ -1263,6 +1263,49 @@ describe('SessionCapturer', () => {
     })
   })
 
+  describe('a hookless matcher on an element that never appeared', () => {
+    it('is one row, naming the element the matcher looked for', async () => {
+      const capturer = new SessionCapturer()
+      const missing = new Error('element with selector "#finish h4" not found')
+      await executeCommand(capturer, 'findElement', ['#start button'])
+      capturer.noteResolvedSelector('#start button')
+      const call = await insideMatcherCall(async () => {
+        capturer.noteResolvedSelector('#finish h4')
+        await capturer.afterCommand(
+          mockBrowser,
+          'getText' as any,
+          [],
+          undefined,
+          missing,
+          '/spec.ts:27:5',
+          1_000
+        )
+      })
+      const before = capturer.commandsLog.length
+      expect(capturer.selectorLocatedBy(call)).toBe('#finish h4')
+      expect(
+        capturer.coalesceAssertionIntoLastRead(
+          {
+            command: 'expect.toHaveText',
+            args: ['Hello World!'],
+            timestamp: 4_000,
+            startTime: 1_000,
+            error: missing,
+            selector: capturer.selectorLocatedBy(call)
+          } as any,
+          (c) => c === 'getText',
+          true,
+          call
+        )
+      ).toBe(true)
+      expect(capturer.commandsLog).toHaveLength(before)
+      expect(capturer.commandsLog.at(-1)).toMatchObject({
+        command: 'expect.toHaveText',
+        selector: '#finish h4'
+      })
+    })
+  })
+
   describe('a hookless browser matcher folded into its read', () => {
     it('borrows no element an earlier command resolved', async () => {
       const capturer = new SessionCapturer()

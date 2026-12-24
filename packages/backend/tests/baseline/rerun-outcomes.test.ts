@@ -90,6 +90,45 @@ describe('baselineStore rerun outcomes', () => {
     })
   })
 
+  it('takes the error of the last failed row when the adapter reports the outcome alone', () => {
+    const run = (start: number, message: string) => {
+      baselineStore.recordEvent('suites', attempt(start, 'running'))
+      baselineStore.recordEvent('commands', [
+        {
+          timestamp: start + 50,
+          command: 'assert.equal',
+          args: [],
+          testUid: TEST_UID,
+          error: { name: 'AssertionError', message }
+        }
+      ])
+      return baselineStore.recordEvent(
+        'suites',
+        attempt(start, 'failed', start + 100)
+      )
+    }
+    run(1000, 'got erik')
+    expect(baselineStore.preserve(TEST_UID, 'test')?.test.error?.message).toBe(
+      'got erik'
+    )
+    baselineStore.trackRerun(TEST_UID, true)
+    expect(run(2000, 'got anna')?.rerunOutcomes?.replayed?.message).toBe(
+      'got anna'
+    )
+    // Nightwatch sends the row of a failed assertion once its test has ended.
+    rerun(3000, 'failed')
+    const late = baselineStore.recordEvent('commands', [
+      {
+        timestamp: 3060,
+        command: 'assert.equal',
+        args: [],
+        testUid: TEST_UID,
+        error: { name: 'AssertionError', message: 'got late' }
+      }
+    ])
+    expect(late?.rerunOutcomes?.replayed?.message).toBe('got late')
+  })
+
   it('takes the last attempt when the framework retries the rerun', () => {
     preserveFailure()
     baselineStore.trackRerun(TEST_UID, false)

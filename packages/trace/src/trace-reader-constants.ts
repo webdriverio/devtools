@@ -5,6 +5,7 @@ import {
   TRACE_STREAM_SUFFIXES,
   TRACKED_ASSERT_METHODS
 } from '@wdio/devtools-shared'
+import { LOOKUP_ACTION } from './ending-lookups.js'
 
 /** Runtime lookup for narrowing foreign trace levels to the shared union. */
 export const LOG_LEVEL_SET: ReadonlySet<string> = new Set(LOG_LEVELS)
@@ -39,6 +40,7 @@ export const REVERSE_ACTION_MAP: Record<string, string> = {
     },
     {}
   ),
+  [`${LOOKUP_ACTION.class}.${LOOKUP_ACTION.method}`]: 'findElement',
   ...Object.fromEntries(
     TRACKED_ASSERT_METHODS.map((method) => [
       `${ASSERT_ACTION_CLASS}.${method}`,

@@ -6,7 +6,7 @@ import {
   type TestStatus
 } from '@wdio/devtools-shared'
 
-import type { TimeWindowNode } from './types.js'
+import type { NodeError, TimeWindowNode } from './types.js'
 import { deriveState } from './utils.js'
 
 /** The last rerun launched against a baseline. Kept after its test ends, so a framework retry's outcome replaces the first attempt's. */
@@ -59,6 +59,7 @@ export function withOutcome(
   if (
     current?.status === outcome.status &&
     current.finishedAt === outcome.finishedAt &&
+    current.message === outcome.message &&
     JSON.stringify(current.report) === JSON.stringify(outcome.report)
   ) {
     return undefined
@@ -83,6 +84,12 @@ export function withReplayKind(
 /** Which rerun's ending is recorded as an outcome, and of which kind. */
 export class RerunTracker {
   #rerun: TrackedRerun | undefined
+  #unexplained = false
+
+  /** The rerun failed and no error of it has come yet. */
+  get unexplained(): boolean {
+    return this.#rerun !== undefined && this.#unexplained
+  }
 
   /** Tracks the run being launched. A plain run (`replayed` undefined), a test with no baseline, or a test still running tracks none: a stopped attempt's ending cannot be told from the rerun's own. */
   track(
@@ -130,7 +137,10 @@ export class RerunTracker {
   /** The tracked test's baseline with its finished attempt recorded; undefined when nothing new ended. */
   record(
     baselines: ReadonlyMap<string, PreservedAttempt>,
-    nodes: ReadonlyMap<string, TimeWindowNode>
+    nodes: ReadonlyMap<string, TimeWindowNode>,
+    /** A test's error, wherever its adapter reported it. */
+    errorOf: (uid: string) => NodeError | undefined = (uid) =>
+      nodes.get(uid)?.error
   ): PreservedAttempt | undefined {
     const rerun = this.#rerun
     const baseline = rerun && baselines.get(rerun.uid)
@@ -138,7 +148,14 @@ export class RerunTracker {
     if (!rerun || !baseline || !node) {
       return undefined
     }
-    const outcome = finishedOutcome(node, deriveState(node, nodes), rerun.after)
+    const state = deriveState(node, nodes)
+    const ended = state === 'failed' && node.end !== undefined
+    const outcome = finishedOutcome(
+      ended ? { ...node, error: errorOf(rerun.uid) } : node,
+      state,
+      rerun.after
+    )
+    this.#unexplained = outcome?.status === 'failed' && !outcome.message
     return (
       outcome &&
       withOutcome(baseline, rerun.replayed, {

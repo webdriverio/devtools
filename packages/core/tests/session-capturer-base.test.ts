@@ -356,6 +356,15 @@ describe('failLastAction', () => {
     expect(cap.commandsLog[1]!.error).toEqual(matcherErr)
   })
 
+  it('leaves the action before a lookup that already carries the failure', () => {
+    cap.commandsLog.push(
+      { command: 'url', args: [], timestamp: 1, testUid: 't1' },
+      { command: '$', args: ['a'], timestamp: 2, testUid: 't1', error: boom }
+    )
+    expect(cap.failLastAction('t1', { ...boom })).toBe(false)
+    expect(cap.commandsLog[0]!.error).toBeUndefined()
+  })
+
   it('ignores actions belonging to a different test', () => {
     cap.commandsLog.push({
       command: 'expect.toBeExisting',

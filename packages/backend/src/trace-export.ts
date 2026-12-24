@@ -52,7 +52,8 @@ export function testMetadataFromNodes(
     metadata.set(node.uid, {
       title: node.title ?? node.fullTitle ?? node.uid,
       specFile: node.file ?? '',
-      ...(node.state ? { state: node.state } : {})
+      ...(node.state ? { state: node.state } : {}),
+      ...(node.error?.message ? { error: node.error.message } : {})
     })
   }
   return metadata

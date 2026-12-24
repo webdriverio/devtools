@@ -1,16 +1,16 @@
 // Builds the trace's `transcript.md` — a Markdown step list read by humans and
 // fed to an LLM. Runner-agnostic; the exporter writes whatever this returns.
 
-import type { CommandLog } from '@wdio/devtools-shared'
+import type { CommandLog, TestMetadataMap } from '@wdio/devtools-shared'
 import {
   formatActionTitle,
   mapAssertCommand,
-  mapCommandToAction,
   retriedRows,
   FILL_METHODS,
   type TraceAction
 } from '@wdio/devtools-shared'
 import { stripAnsi } from '@wdio/devtools-shared'
+import { actionResolver } from './ending-lookups.js'
 
 /** Render `text` as one numbered markdown list item, indenting every line after
  *  the first to the marker's content column (`'1. '` → 3, `'10. '` → 4 — an
@@ -43,7 +43,8 @@ function errorMessage(error: NonNullable<CommandLog['error']>): string {
 
 /** Commands that map to a trace action, in invocation order. */
 function capturedSteps(
-  commands: CommandLog[]
+  commands: CommandLog[],
+  testMetadata?: TestMetadataMap
 ): { entry: CommandLog; action: TraceAction }[] {
   // Sort by invocation time so batched commands land at their real timeline
   // positions — Nightwatch buffers native asserts and emits them at test-end,
@@ -57,8 +58,9 @@ function capturedSteps(
       (a.sequence ?? 0) - (b.sequence ?? 0)
   )
   const captured: { entry: CommandLog; action: TraceAction }[] = []
+  const actionOf = actionResolver(ordered, testMetadata)
   for (const c of ordered) {
-    const action = mapCommandToAction(String(c.command))
+    const action = actionOf(c)
     if (action) {
       captured.push({ entry: c, action })
     }
@@ -72,13 +74,14 @@ function capturedSteps(
 export function generateTranscript(
   commands: CommandLog[],
   startWallTime: number,
-  title?: string
+  title?: string,
+  testMetadata?: TestMetadataMap
 ): string {
   const wallTimeISO = new Date(startWallTime).toISOString()
   const lines: string[] = [`# ${title ?? 'Session'} — ${wallTimeISO}`, '']
   const retried = retriedRows(commands)
 
-  capturedSteps(commands).forEach(({ entry, action }, idx) => {
+  capturedSteps(commands, testMetadata).forEach(({ entry, action }, idx) => {
     const rawArgs = entry.args as unknown[]
     // An assertion's title names the call as written (`expect.not.toBe`), as the trace's action title does.
     const assertCommand = mapAssertCommand(entry.command)

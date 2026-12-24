@@ -18,6 +18,7 @@ from .types import (
     NetworkRequest,
     PageSeq,
     ScreencastInfo,
+    SerializedError,
     SuiteStats,
     TestStats,
     Viewport,
@@ -56,6 +57,19 @@ def metadata(
     if url is not None:
         entry["url"] = url
     return entry
+
+
+def serialized_error(error: BaseException) -> SerializedError:
+    name = type(error).__name__
+    # A WebDriverException's str() adds "Message: " and the driver's
+    # stacktrace; `msg` is the browser's own text, which the JS adapters send.
+    msg = getattr(error, "msg", None) if hasattr(error, "stacktrace") else None
+    try:
+        # Joined, so that it is a plain str: xdist sends no subclass of it.
+        message = "".join(str(msg or error))
+    except Exception:  # the test's own class, whose words can fail as well
+        message = name
+    return {"name": name, "message": message}
 
 
 def command_log(
@@ -103,12 +117,7 @@ def command_log(
     if page_seq_end is not None:
         entry["pageSeqEnd"] = page_seq_end
     if error is not None:
-        entry["error"] = {
-            "name": type(error).__name__,
-            # A WebDriverException's str() adds "Message: " and the driver's
-            # stacktrace; `msg` is the browser's own text, which the JS adapters send.
-            "message": getattr(error, "msg", None) or str(error),
-        }
+        entry["error"] = serialized_error(error)
     if screenshot:
         entry["screenshot"] = screenshot
     return entry
@@ -227,6 +236,7 @@ def test_stats(
     end_ms: int,
     call_source: Optional[str] = None,
     order: Optional[int] = None,
+    error: Optional[SerializedError] = None,
 ) -> TestStats:
     entry: TestStats = {
         "uid": uid,
@@ -242,6 +252,8 @@ def test_stats(
         "retries": 0,
         "_duration": max(0, end_ms - start_ms),
     }
+    if error is not None:
+        entry["error"] = error
     if call_source is not None:
         entry["callSource"] = call_source
     # Only stamped when the runner's execution order differs from the tree's
