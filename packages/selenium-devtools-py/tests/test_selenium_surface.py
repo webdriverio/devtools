@@ -31,6 +31,7 @@ still work.
 import importlib.util
 import inspect
 import unittest
+from unittest import mock
 
 from selenium_devtools.constants import SELENIUM_MINIMUM_VERSION
 from selenium_devtools.utils import selenium_version
@@ -285,6 +286,58 @@ class TestTheCapabilityTheAdapterInjects(unittest.TestCase):
         options.web_socket_url = True
 
         self.assertIn(BIDI_CAPABILITY, options.to_capabilities())
+
+
+class TestAlertsOnABidiSession(unittest.TestCase):
+    """A BiDi session dismisses an alert as it opens unless told to leave it."""
+
+    def request(self, capabilities):
+        from selenium_devtools.instrumentation import _enable_bidi_capability
+
+        with mock.patch.dict("os.environ", {"DEVTOOLS_BIDI": ""}):
+            _enable_bidi_capability({"capabilities": capabilities})
+        return capabilities["alwaysMatch"]
+
+    def test_alerts_are_left_to_the_test(self):
+        self.assertEqual(
+            self.request({"alwaysMatch": {}, "firstMatch": [{}]}),
+            {"webSocketUrl": True, "unhandledPromptBehavior": "ignore"},
+        )
+
+    def test_the_tests_own_choice_is_kept(self):
+        own = {"unhandledPromptBehavior": "accept"}
+        self.assertEqual(
+            self.request({"alwaysMatch": dict(own)}), {"webSocketUrl": True, **own}
+        )
+        # Named again in alwaysMatch, the session would be refused.
+        self.assertEqual(
+            self.request({"alwaysMatch": {}, "firstMatch": [own]}), {"webSocketUrl": True}
+        )
+
+    def test_a_session_that_set_bidi_itself_is_left_alone(self):
+        self.assertEqual(
+            self.request({"alwaysMatch": {"webSocketUrl": False}}), {"webSocketUrl": False}
+        )
+
+    @unittest.skipUnless(_HAS_SELENIUM, "selenium is not installed")
+    def test_an_unexpected_alert_is_dismissed_after_the_command_it_fails(self):
+        from selenium.common.exceptions import UnexpectedAlertPresentException
+        from selenium.webdriver.remote.command import Command
+        from selenium_devtools import instrumentation
+
+        class Driver:
+            pass
+
+        ours, theirs = Driver(), Driver()
+        sent = []
+        execute = lambda driver, command: sent.append((driver, command))  # noqa: E731
+        with mock.patch.dict(instrumentation._state, {"alert_drivers": {ours}}):
+            for driver in (ours, theirs):
+                instrumentation._dismiss_unexpected_alert(
+                    driver, execute, UnexpectedAlertPresentException("open")
+                )
+            instrumentation._dismiss_unexpected_alert(ours, execute, ValueError())
+        self.assertEqual(sent, [(ours, Command.W3C_DISMISS_ALERT)])
 
 
 if __name__ == "__main__":

@@ -7,6 +7,7 @@ import {
   errorMessage
 } from '@wdio/devtools-core'
 import type { SessionCapturer } from './session.js'
+import { noteAlertsLeftOpen } from './unexpected-alerts.js'
 
 const log = logger('@wdio/selenium-devtools:bidi')
 
@@ -28,6 +29,10 @@ interface CapabilitiesLike {
 }
 interface BuilderLike {
   getCapabilities?: () => CapabilitiesLike | null | undefined
+  getChromeOptions?: () => CapabilitiesLike | undefined
+  getEdgeOptions?: () => CapabilitiesLike | undefined
+  getFirefoxOptions?: () => CapabilitiesLike | undefined
+  getSafariOptions?: () => CapabilitiesLike | undefined
 }
 
 function asBuilder(value: unknown): BuilderLike | null {
@@ -35,6 +40,17 @@ function asBuilder(value: unknown): BuilderLike | null {
     return null
   }
   return value as BuilderLike
+}
+
+/** Whether the test chose what happens to an alert, on its capabilities or on the browser options merged into them. */
+function setsPromptBehavior(builder: BuilderLike, caps: CapabilitiesLike) {
+  return [
+    caps,
+    builder.getChromeOptions?.(),
+    builder.getEdgeOptions?.(),
+    builder.getFirefoxOptions?.(),
+    builder.getSafariOptions?.()
+  ].some((from) => from?.has?.('unhandledPromptBehavior'))
 }
 
 export function ensureBidiCapability(rawBuilder: unknown): void {
@@ -54,6 +70,11 @@ export function ensureBidiCapability(rawBuilder: unknown): void {
       return
     }
     caps.set('webSocketUrl', true)
+    // On a BiDi session the browser dismisses an alert the moment it opens, unless told to leave it to the test.
+    if (!setsPromptBehavior(builder, caps)) {
+      caps.set('unhandledPromptBehavior', 'ignore')
+      noteAlertsLeftOpen(caps)
+    }
     log.info('Set webSocketUrl=true on builder capabilities (BiDi enabled)')
   } catch (err) {
     log.warn(`Failed to set webSocketUrl capability: ${errorMessage(err)}`)

@@ -24,6 +24,7 @@ import {
   newOrderSlot,
   patchExecuteForOrder
 } from './order-mark.js'
+import { asCapture } from './row-shots.js'
 import type {
   CapturedCommand,
   OrderSlot,
@@ -34,6 +35,7 @@ import type {
   SeleniumDriverLike,
   WebElementPromiseCtor
 } from './types.js'
+import { noteAlertSession } from './unexpected-alerts.js'
 import {
   tagElementConditions,
   trackWaits,
@@ -367,7 +369,8 @@ function stashDriverOriginals(driverProto: Patchable): void {
   const ts = driverProto.takeScreenshot
   if (typeof ts === 'function') {
     const orig = ts as (this: unknown) => unknown
-    originals.takeScreenshot = (driver) => orig.call(driver) as Promise<string>
+    originals.takeScreenshot = (driver) =>
+      asCapture(() => orig.call(driver)) as Promise<string>
   }
   const es = driverProto.executeScript
   if (typeof es === 'function') {
@@ -377,7 +380,7 @@ function stashDriverOriginals(driverProto: Patchable): void {
       ...args: unknown[]
     ) => unknown
     originals.executeScript = (driver, script, ...args) =>
-      orig.call(driver, script, ...args) as Promise<unknown>
+      asCapture(() => orig.call(driver, script, ...args)) as Promise<unknown>
   }
   const mg = driverProto.manage
   if (typeof mg === 'function') {
@@ -388,22 +391,26 @@ function stashDriverOriginals(driverProto: Patchable): void {
   const url = driverProto.getCurrentUrl
   if (typeof url === 'function') {
     const orig = url as (this: unknown) => unknown
-    originals.getCurrentUrl = (driver) => orig.call(driver) as Promise<string>
+    originals.getCurrentUrl = (driver) =>
+      asCapture(() => orig.call(driver)) as Promise<string>
   }
   const title = driverProto.getTitle
   if (typeof title === 'function') {
     const orig = title as (this: unknown) => unknown
-    originals.getTitle = (driver) => orig.call(driver) as Promise<string>
+    originals.getTitle = (driver) =>
+      asCapture(() => orig.call(driver)) as Promise<string>
   }
   const source = driverProto.getPageSource
   if (typeof source === 'function') {
     const orig = source as (this: unknown) => unknown
-    originals.getPageSource = (driver) => orig.call(driver) as Promise<string>
+    originals.getPageSource = (driver) =>
+      asCapture(() => orig.call(driver)) as Promise<string>
   }
   const handle = driverProto.getWindowHandle
   if (typeof handle === 'function') {
     const orig = handle as (this: unknown) => unknown
-    originals.getWindowHandle = (driver) => orig.call(driver) as Promise<string>
+    originals.getWindowHandle = (driver) =>
+      asCapture(() => orig.call(driver)) as Promise<string>
   }
 }
 
@@ -439,12 +446,14 @@ function patchWebElement(
   const gt = elProto.getText
   if (typeof gt === 'function') {
     const orig = gt as (this: unknown) => unknown
-    elementOriginals.getText = (el) => orig.call(el) as Promise<string>
+    elementOriginals.getText = (el) =>
+      asCapture(() => orig.call(el)) as Promise<string>
   }
   const gtn = elProto.getTagName
   if (typeof gtn === 'function') {
     const orig = gtn as (this: unknown) => unknown
-    elementOriginals.getTagName = (el) => orig.call(el) as Promise<string>
+    elementOriginals.getTagName = (el) =>
+      asCapture(() => orig.call(el)) as Promise<string>
   }
   const wrappedEl = wrapPrototype(
     WebElement.prototype,
@@ -480,6 +489,7 @@ function patchBuilder(
       }
     }
     const driver = originalBuild.apply(this, args) as SeleniumDriverLike
+    noteAlertSession(this, driver)
     let onDriverCreatedPromise: Promise<unknown> | undefined
     try {
       const result = hooks.onDriverCreated(driver)

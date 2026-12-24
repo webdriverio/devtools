@@ -52,6 +52,7 @@ from .constants import (
     EXECUTE_SCRIPT_COMMANDS,
     LOGGER_NAME,
     NAVIGATION_COMMANDS,
+    PROMPT_CAPABILITY,
     SKIP_COMMANDS,
     SKIP_STACK_FRAMES,
 )
@@ -298,6 +299,8 @@ _state: dict = {
     # a quit belonged to. Weak keys also let an abandoned driver be collected
     # instead of holding its recorder open for the rest of the run.
     "sessions": weakref.WeakKeyDictionary(),
+    # Sessions whose alerts the adapter left open, see _dismiss_unexpected_alert.
+    "alert_drivers": weakref.WeakSet(),
     "output_dir": None,  # test-results dir beside the test file (see output_dir.py)
     "default_suite": None,  # synthesized suite for non-framework (script) runs
     # Set by enable()'s excepthook when an exception reaches top level. The
@@ -828,23 +831,46 @@ def _flush_page_collector(capturer: SessionCapturer, entry: dict) -> None:
     capturer.send_order_events(payload.order_events)
 
 
-def _enable_bidi_capability(params: Any) -> None:
+def _enable_bidi_capability(params: Any) -> bool:
     """Request BiDi at session creation by injecting ``webSocketUrl`` into the
     newSession capabilities — the one point (before the session exists) where we
     can. This makes console/network capture work out-of-box, matching the JS
-    adapters. Opt out with ``DEVTOOLS_BIDI=0``. Never blocks a session."""
+    adapters. Opt out with ``DEVTOOLS_BIDI=0``. Never blocks a session. True when
+    it is this that leaves the session's alerts open."""
     if os.environ.get(ENV_BIDI, "").strip().lower() in ("0", "false", "no", "off"):
-        return
+        return False
     try:
         caps = params.get("capabilities") if isinstance(params, dict) else None
         if not isinstance(caps, dict):
-            return
+            return False
         always = caps.get("alwaysMatch")
         if not isinstance(always, dict):
             always = {}
             caps["alwaysMatch"] = always
-        always.setdefault(BIDI_CAPABILITY, True)
+        if BIDI_CAPABILITY in always:
+            return False
+        always[BIDI_CAPABILITY] = True
+        # On a BiDi session the browser dismisses an alert the moment it opens, unless told to leave it to the test.
+        # A capability set in both places is refused, so a browser that names its own keeps it.
+        own = [always, *(caps.get("firstMatch") or [])]
+        if not any(PROMPT_CAPABILITY in match for match in own):
+            always[PROMPT_CAPABILITY] = "ignore"
+            return True
     except Exception:  # noqa: BLE001 — capability injection is best-effort
+        pass
+    return False
+
+
+def _dismiss_unexpected_alert(driver: Any, orig_execute: Any, exc: BaseException) -> None:
+    """Dismiss an alert that failed a command, as WebDriver does by default. The
+    adapter left it open for the test to answer, and it would fail every later command."""
+    if type(exc).__name__ != "UnexpectedAlertPresentException":
+        return
+    if driver not in _state["alert_drivers"]:
+        return
+    try:
+        orig_execute(driver, "w3cDismissAlert")
+    except Exception:  # noqa: BLE001 — the page may have closed it meanwhile
         pass
 
 
@@ -1374,7 +1400,11 @@ def install(
                 capture_final_frame(self)
                 _on_quit(capturer, self)
             elif driver_command == "newSession":
-                _enable_bidi_capability(params)  # request BiDi before the session opens
+                # Request BiDi before the session opens.
+                if _enable_bidi_capability(params):
+                    _state["alert_drivers"].add(self)
+                else:
+                    _state["alert_drivers"].discard(self)
                 interceptor_network.note_session_request(self, params)
             return orig_execute(self, driver_command, params)
 
@@ -1392,6 +1422,7 @@ def install(
         try:
             result = orig_execute(self, driver_command, params)
         except BaseException as exc:  # capture then re-raise unchanged
+            _dismiss_unexpected_alert(self, orig_execute, exc)
             page_seq_end = _order_end(self, driver_command, poll, entry)
             failed = capturer.capture_command(
                 command=driver_command,

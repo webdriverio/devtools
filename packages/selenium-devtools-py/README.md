@@ -292,10 +292,13 @@ performance data.
 
 **BiDi is auto-enabled** — the adapter injects the `webSocketUrl` capability
 into the `newSession` request so console/network work out-of-box (opt out with
-`DEVTOOLS_BIDI=0`). **Screencast** needs `ffmpeg` on PATH to encode the
-`.webm`; without it, recording is skipped (one warning, no error). Trace mode
-encodes no `.webm` at all — the frames are the filmstrip — so it needs no
-`ffmpeg`.
+`DEVTOOLS_BIDI=0`). With it, a session that sets no `unhandledPromptBehavior`
+gets `ignore`, since a BiDi session otherwise dismisses every alert before the
+test can answer it. An alert the test did not expect fails the command that
+meets it and is then dismissed, as WebDriver does by default. **Screencast**
+needs `ffmpeg` on PATH to encode the `.webm`; without it, recording is skipped
+(one warning, no error). Trace mode encodes no `.webm` at all — the frames are
+the filmstrip — so it needs no `ffmpeg`.
 
 ### Assertions
 

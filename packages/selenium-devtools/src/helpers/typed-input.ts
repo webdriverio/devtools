@@ -2,6 +2,8 @@
 
 import { noteTypedInput } from '@wdio/devtools-core'
 
+import { asCapture } from '../row-shots.js'
+
 interface ElementWithProperty {
   getProperty: (name: string) => Promise<unknown>
 }
@@ -22,5 +24,7 @@ export function noteTypedIntoElement(
   if (nativeApp || !hasGetProperty(element)) {
     return Promise.resolve()
   }
-  return noteTypedInput(args, () => element.getProperty('type'))
+  return noteTypedInput(args, () =>
+    asCapture(() => element.getProperty('type'))
+  )
 }
