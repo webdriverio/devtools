@@ -6,6 +6,7 @@ import {
   collapsedAssertResult,
   FILL_METHODS,
   formatActionTitle,
+  openedAddress,
   type TraceAction
 } from '@wdio/devtools-shared'
 
@@ -50,6 +51,10 @@ function buildActionParams(
   cmd: CommandLog
 ): Record<string, unknown> {
   const rawArgs = argsOf(action, cmd)
+  const url = rawArgs.length === 1 ? openedAddress(cmd) : undefined
+  if (url !== undefined) {
+    return { url }
+  }
   const isValueMethod = FILL_METHODS.has(action.method)
   if (action.class === 'Element' && isValueMethod && rawArgs.length >= 2) {
     return { selector: rawArgs[0], value: rawArgs[1] }

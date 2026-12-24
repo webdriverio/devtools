@@ -111,6 +111,19 @@ describe('buildActionEvents', () => {
     expect(before.params['0']).toBe('You logged out of the secure area!')
   })
 
+  it('titles a raw protocol call by its address or locator, as any other', () => {
+    const commands = [
+      cmd('get', { args: [{ url: 'https://shop.test/' }] }),
+      cmd('clickElement', { args: [{ id: 'f.5E15.e.19' }], selector: '#save' })
+    ]
+    const [open, click] = buildActionEvents(commands, pageId, wallTime).filter(
+      (e) => e.type === 'before'
+    )
+    expect(open.title).toBe('Page.navigate("https://shop.test/")')
+    expect(open.params).toEqual({ url: 'https://shop.test/' })
+    expect(click.title).toBe('Element.click("#save")')
+  })
+
   it('returns empty array for no commands', () => {
     expect(buildActionEvents([], pageId, wallTime)).toEqual([])
   })

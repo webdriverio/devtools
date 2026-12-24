@@ -42,6 +42,20 @@ function unattributedLines(lines: string[]): string[] {
 }
 
 describe('generateTranscript', () => {
+  it('names the element and the text of a raw protocol call', () => {
+    const args = [{ id: 'f.5E15.e.19', text: 'ada', value: ['a', 'd', 'a'] }]
+    const lines = transcript([
+      cmd('sendKeysToElement', { args, selector: '#user', timestamp: 1 }),
+      cmd('clickElement', {
+        args: [{ id: 'f.5E15.e.20' }],
+        selector: '#save',
+        timestamp: 2
+      })
+    ])
+    expect(lines).toContain('1. Element.fill("#user")  value="ada"')
+    expect(lines).toContain('2. Element.click("#save")')
+  })
+
   // Nightwatch enqueues an assert and issues the next command in the SAME
   // millisecond, so start times tie and only `sequence` — the issue counter —
   // separates them. buildActionEvents breaks the tie that way; the transcript

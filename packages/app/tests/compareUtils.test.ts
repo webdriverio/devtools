@@ -23,6 +23,16 @@ const cmd = (
   }) as never
 
 describe('compareUtils', () => {
+  it('tells clicks on two elements apart by what each was found by, since their ids say nothing', () => {
+    const click = (id: string, selector?: string) =>
+      Object.assign(cmd('clickElement', [{ id }]), { selector })
+    const [save, remove] = [click('a', '#save'), click('b', '#delete')]
+    expect(commandsEqual(save, click('c', '#save'))).toBe(true)
+    expect(commandsEqual(save, click('c'))).toBe(true)
+    expect(commandsEqual(save, remove)).toBe(false)
+    expect(classifyDivergence(save, remove)).toBe('args')
+  })
+
   it('commandsEqual ignores `result` (W3C element refs drift across sessions) but catches command/args/error diffs', () => {
     // Identical → equal
     expect(commandsEqual(cmd('url', ['/a']), cmd('url', ['/a']))).toBe(true)
@@ -45,6 +55,31 @@ describe('compareUtils', () => {
     ).toBe(false)
     // Missing side
     expect(commandsEqual(undefined, cmd('url'))).toBe(false)
+  })
+
+  it('reads a step on the same element in two sessions as the same step', () => {
+    const chrome = (frame: string, text: string) =>
+      cmd('sendKeysToElement', [
+        { text, id: `f.${frame.repeat(32)}.d.${frame.repeat(32)}.e.3` }
+      ])
+    expect(classifyDivergence(chrome('A', 'x'), chrome('B', 'x'))).toBe('none')
+    expect(commandsEqual(chrome('A', 'x'), chrome('B', 'x'))).toBe(true)
+    expect(classifyDivergence(chrome('A', 'x'), chrome('B', 'y'))).toBe('args')
+    const firefox = (tail: string) =>
+      cmd('clickElement', [{ id: `0b3a1c52-7d1e-4b52-9a34-${tail}` }])
+    expect(
+      classifyDivergence(firefox('aaaaaaaaaaaa'), firefox('bbbbbbbbbbbb'))
+    ).toBe('none')
+  })
+
+  it('tells two ids the test typed apart', () => {
+    const typed = (id: string) => cmd('setValue', ['#order', id])
+    expect(
+      commandsEqual(
+        typed('0b3a1c52-7d1e-4b52-9a34-aaaaaaaaaaaa'),
+        typed('0b3a1c52-7d1e-4b52-9a34-bbbbbbbbbbbb')
+      )
+    ).toBe(false)
   })
 
   it('classifyDivergence labels every kind correctly', () => {

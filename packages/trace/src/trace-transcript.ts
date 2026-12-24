@@ -68,6 +68,12 @@ function capturedSteps(
   return captured
 }
 
+/** The text an argument typed; the Python adapter's holds it beside the element's id. */
+function typedText(arg: unknown): string {
+  const { text } = Object(arg) as { text?: unknown }
+  return typeof text === 'string' ? text : String(arg)
+}
+
 /**
  * Generate a human/LLM-readable Markdown transcript from captured commands.
  */
@@ -88,13 +94,20 @@ export function generateTranscript(
       ? entry.command
       : undefined
     const parts: string[] = [
-      stripAnsi(formatActionTitle(action, rawArgs, undefined, assertCommand))
+      stripAnsi(
+        formatActionTitle(
+          action,
+          rawArgs,
+          { locator: entry.selector },
+          assertCommand
+        )
+      )
     ]
 
     if (FILL_METHODS.has(action.method) && rawArgs) {
       const valueIdx = rawArgs.length >= 2 ? 1 : 0
       if (rawArgs[valueIdx] !== undefined) {
-        parts.push(`value="${stripAnsi(String(rawArgs[valueIdx]))}"`)
+        parts.push(`value="${stripAnsi(typedText(rawArgs[valueIdx]))}"`)
       }
     }
 

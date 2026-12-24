@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { ACTION_MAP } from '@wdio/devtools-shared'
 import {
   assertTitleValue,
+  commonCommand,
   formatActionTitle,
   mapCommandToAction,
   openedAddress
@@ -286,6 +287,76 @@ describe('assertTitleValue', () => {
     const cut = assertTitleValue('x'.repeat(50))
     expect(cut).toBe(`"${'x'.repeat(38)}…`)
     expect(cut).toHaveLength(40)
+  })
+})
+
+describe('formatActionTitle for a raw protocol call', () => {
+  it('shows the address it opened', () => {
+    expect(
+      formatActionTitle({ class: 'Page', method: 'navigate' }, [
+        { url: 'https://shop.test/login' }
+      ])
+    ).toBe('Page.navigate("https://shop.test/login")')
+  })
+
+  it('shows the locator, never a reference that changes every run', () => {
+    const click = { class: 'Element', method: 'click' }
+    const args = [{ id: 'f.5E155CF0.d.34ED.e.19' }]
+    expect(formatActionTitle(click, args, { locator: '#save' })).toBe(
+      'Element.click("#save")'
+    )
+    expect(formatActionTitle(click, args)).toBe('Element.click()')
+    expect(formatActionTitle(click, [], { locator: '#save' })).toBe(
+      'Element.click("#save")'
+    )
+  })
+
+  it('tells one frame from another', () => {
+    const goto = { class: 'Frame', method: 'goto' }
+    expect(formatActionTitle(goto, [{ id: 1 }])).toBe('Frame.goto("{"id":1}")')
+  })
+
+  it('keeps an options object the test passed', () => {
+    expect(
+      formatActionTitle({ class: 'Element', method: 'click' }, [
+        { button: 'right' }
+      ])
+    ).toBe('Element.click("{"button":"right"}")')
+  })
+})
+
+describe("formatActionTitle names the element, not the call's wire form", () => {
+  // Regression: Selenium's `element.sendKeys('nobody')` was titled by the text it typed.
+  it('titles typing by its field', () => {
+    const fill = { class: 'Element', method: 'fill' }
+    expect(formatActionTitle(fill, ['nobody'], { selector: '#user' })).toBe(
+      'Element.fill("#user")'
+    )
+    expect(formatActionTitle(fill, ['nobody'])).toBe('Element.fill("nobody")')
+  })
+
+  it('titles a raw lookup by its locator', () => {
+    const find = { class: 'Element', method: 'find' }
+    const args = [{ using: 'css selector', value: '#user' }]
+    expect(formatActionTitle(find, args)).toBe('Element.find("#user")')
+    expect(formatActionTitle(find, args, { selector: '#name' })).toBe(
+      'Element.find("#name")'
+    )
+  })
+})
+
+describe('commonCommand', () => {
+  it.each([
+    ['clickElement', 'click'],
+    ['sendKeysToElement', 'setValue'],
+    ['sendKeys', 'setValue'],
+    ['getElementText', 'getText'],
+    ['get', 'url'],
+    ['goBack', 'back'],
+    ['somethingNew', 'somethingNew'],
+    ['constructor', 'constructor']
+  ])('names %s as %s', (command, common) => {
+    expect(commonCommand(command)).toBe(common)
   })
 })
 

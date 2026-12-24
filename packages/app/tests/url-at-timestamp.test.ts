@@ -82,6 +82,16 @@ describe('commandPageUrl', () => {
     expect(commandPageUrl(getText, [getText], mutations)).toBe('https://a.com')
   })
 
+  it('reads a destination recorded as protocol parameters', () => {
+    const get = cmd('get', 100, [{ url: 'https://a.com' }])
+    expect(commandPageUrl(get, [get], [])).toBe('https://a.com')
+  })
+
+  it('follows a window switched to by its address', () => {
+    const back = cmd('switchWindow', 500, ['https://a.com'])
+    expect(commandPageUrl(back, [urlB, back], [])).toBe('https://a.com')
+  })
+
   it('ignores non-URL navigation args (e.g. back/switchWindow)', () => {
     const back = cmd('back', 500, [])
     expect(commandPageUrl(back, [urlB, back], [])).toBe('https://b.com')

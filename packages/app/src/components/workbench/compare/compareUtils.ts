@@ -43,7 +43,7 @@ export function commandsEqual(
   if (a.command !== b.command) {
     return false
   }
-  if (stableStringify(a.args) !== stableStringify(b.args)) {
+  if (!sameArgs(a, b)) {
     return false
   }
   // Skip `result` comparison: W3C element refs get a fresh id each session.
@@ -71,7 +71,7 @@ export function classifyDivergence(
   if (a.command !== b.command) {
     return 'commandName'
   }
-  if (stableStringify(a.args) !== stableStringify(b.args)) {
+  if (!sameArgs(a, b)) {
     return 'args'
   }
   if (errorText(a.error) !== errorText(b.error)) {
@@ -131,13 +131,27 @@ export function extractExpectedFromStepText(
   return stripped || undefined
 }
 
-function stableStringify(value: unknown): string {
+/** The key of an element's id in what a WebDriver command sends and receives. */
+const ELEMENT_KEY = 'element-6066-11e4-a52e-4f735466cecf'
+
+/** What a step was called with, apart from the ids of the elements it was called on, which are new in every session. */
+function stableArgs({ command, args }: CommandLog): string {
+  // Selenium's own element commands, such as `clickElement`, name theirs `id`.
+  const isId = (key: string) =>
+    key === ELEMENT_KEY || (key === 'id' && /element/i.test(command))
   try {
-    return JSON.stringify(value, sortedReplacer)
+    return JSON.stringify(args, (key, value) =>
+      isId(key) ? 'element' : sortedReplacer(key, value)
+    )
   } catch {
-    return String(value)
+    return String(args)
   }
 }
+
+/** Whether both were called with the same, on elements found the same way where both runs recorded how. */
+const sameArgs = (a: CommandLog, b: CommandLog): boolean =>
+  stableArgs(a) === stableArgs(b) &&
+  (!a.selector || !b.selector || a.selector === b.selector)
 
 function sortedReplacer(_key: string, value: unknown) {
   if (value && typeof value === 'object' && !Array.isArray(value)) {
