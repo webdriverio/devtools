@@ -319,6 +319,7 @@ class TestAlertsOnABidiSession(unittest.TestCase):
             self.request({"alwaysMatch": {"webSocketUrl": False}}), {"webSocketUrl": False}
         )
 
+    @unittest.skipUnless(_HAS_SELENIUM, "selenium is not installed")
     def test_an_unexpected_alert_is_dismissed_after_the_command_it_fails(self):
         from selenium.common.exceptions import UnexpectedAlertPresentException
         from selenium.webdriver.remote.command import Command
