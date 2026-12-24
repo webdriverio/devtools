@@ -59,6 +59,8 @@ export interface FileSavedWsPayload {
   file: string
   /** Whether the run recorded this file, rather than one beside it. */
   recorded: boolean
+  /** The tests and suites whose name the save took out of the file, by uid: a filter for the old name would run nothing. */
+  renamed?: string[]
 }
 
 /** Discriminated-union envelope for every message that crosses the WS. */
