@@ -5,6 +5,7 @@
  */
 
 import {
+  failedCommands,
   resolveRunCapabilities,
   runnerOf,
   runPayload,
@@ -21,8 +22,9 @@ import {
 } from '@wdio/devtools-shared'
 
 import type { ActiveRun, TimeWindowNode } from './baseline/types.js'
-import { freshRun } from './baseline/utils.js'
-import { sliceRunByTest } from './trace-slice.js'
+import { deriveState, freshRun } from './baseline/utils.js'
+import { namedForRows, parentsOf, rowNodes, subtreeOf } from './live-tree.js'
+import { sliceRun } from './trace-slice.js'
 
 const STATE_ORDER: Record<TestStatus, number> = {
   failed: 0,
@@ -35,14 +37,17 @@ const STATE_ORDER: Record<TestStatus, number> = {
 function testStatus(
   node: TimeWindowNode,
   preserved: (uid: string) => boolean,
-  parent: string | undefined
+  parent: string | undefined,
+  rowError: string | undefined
 ): LiveTestStatus {
+  const error =
+    node.error?.message || (node.state === 'failed' ? rowError : undefined)
   return {
     uid: node.uid,
     title: node.fullTitle ?? node.title ?? node.uid,
     ...(node.file ? { file: node.file } : {}),
     state: node.state ?? 'pending',
-    ...(node.error?.message ? { error: stripAnsi(node.error.message) } : {}),
+    ...(error ? { error: stripAnsi(error) } : {}),
     ...(node.start !== undefined ? { start: node.start } : {}),
     // An adapter may stamp a running test's end with its start.
     ...(node.end !== undefined && node.state !== 'running'
@@ -53,12 +58,19 @@ function testStatus(
   }
 }
 
-function parentsOf(nodes: ActiveRun['nodes']): Map<string, string> {
-  const parents = new Map<string, string>()
-  for (const node of nodes.values()) {
-    node.childUids.forEach((child) => parents.set(child, node.uid))
+/** The error of each test's last failed row, for an adapter that reports the outcome alone. */
+function rowErrors(run: Readonly<ActiveRun>): Map<string, string> {
+  const errors = new Map<string, string>()
+  const failed = failedCommands(run.commands).filter(
+    (row) => row.error?.message
+  )
+  if (failed.length) {
+    const nodeOf = rowNodes(run)
+    for (const row of failed) {
+      errors.set(nodeOf(row)?.uid ?? '', row.error!.message)
+    }
   }
-  return parents
+  return errors
 }
 
 export function liveRunStatus(
@@ -75,9 +87,15 @@ export function liveRunStatus(
   }
   const tests: LiveTestStatus[] = []
   const parents = parentsOf(run.nodes)
+  const errors = rowErrors(run)
   for (const node of run.nodes.values()) {
     if (node.kind === 'test') {
-      const test = testStatus(node, preserved, parents.get(node.uid))
+      const test = testStatus(
+        node,
+        preserved,
+        parents.get(node.uid),
+        errors.get(node.uid)
+      )
       counts[test.state]++
       tests.push(test)
     }
@@ -97,17 +115,34 @@ export function liveRunStatus(
   }
 }
 
-/** One test's own part of the run, as its trace slice holds it, timed from the test's start like a preserved run; undefined for a uid with no finished window. */
+/** The part of the run that belongs to one test, step or suite, timed from its start like a preserved run; undefined for a uid that has not finished. */
 export function testRun(
   run: Readonly<ActiveRun>,
   uid: string
 ): ActiveRun | undefined {
+  const node = run.nodes.get(uid)
   // An adapter may stamp a running test's end with its start, which would slice it short.
-  if (run.nodes.get(uid)?.state === 'running') {
+  if (!node || deriveState(node, run.nodes) === 'running') {
     return undefined
   }
-  const slice = sliceRunByTest(run).find((each) => each.uid === uid)
-  return slice && { ...slice.run, startedAt: slice.node.start ?? run.startedAt }
+  const subtree = subtreeOf(node, run.nodes)
+  const starts = subtree.flatMap(({ start }) => start ?? [])
+  const ends = subtree.flatMap(({ end }) => end ?? [])
+  if (!starts.length || !ends.length) {
+    return undefined
+  }
+  const window = { start: Math.min(...starts), end: Math.max(...ends) }
+  const nodeOf = rowNodes(run)
+  const own = new Set(subtree)
+  const commands = run.commands.filter((row) => {
+    const at = nodeOf(row)
+    return at !== undefined && own.has(at)
+  })
+  const nodes = namedForRows({ commands, nodes: run.nodes }, nodeOf)
+  return {
+    ...sliceRun(run, commands, window, nodes),
+    startedAt: window.start
+  }
 }
 
 /** A preserved attempt in the accumulator's shape, so the same writer builds its zip. */

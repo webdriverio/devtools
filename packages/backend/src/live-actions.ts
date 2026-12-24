@@ -23,6 +23,8 @@ import {
   rerunRequest,
   testRun
 } from './live-run.js'
+import { withPageTexts } from './live-page-text.js'
+import { namedForRows, rowNodes } from './live-tree.js'
 import { activeRunTraceBytes, hasExportableData } from './trace-export.js'
 
 /** What the live routes and tools read: the run and its preserved attempts, as `baselineStore` holds them. */
@@ -45,19 +47,22 @@ export interface LiveOutcome<T> {
 
 const LIVE_SESSION = 'live'
 
-function runFor(
+async function runFor(
   { uid, baseline }: LiveRunQuery,
   deps: LiveRouteDeps
-): Readonly<ActiveRun> | undefined {
+): Promise<Readonly<ActiveRun> | undefined> {
   const run = deps.activeRun()
   if (!uid) {
-    return run
+    const named = { ...run, nodes: namedForRows(run, rowNodes(run)) }
+    return withPageTexts(named, run, 'failures')
   }
   if (baseline) {
     const attempt = deps.get(uid)
-    return attempt && preservedRun(attempt, run.metadata)
+    const preserved = attempt && preservedRun(attempt, run.metadata)
+    return preserved && withPageTexts(preserved, preserved, 'every row')
   }
-  return testRun(run, uid)
+  const test = testRun(run, uid)
+  return test && withPageTexts(test, run, 'every row')
 }
 
 /** The zip of the run a query names, built now; an error when there is nothing to build. */
@@ -65,14 +70,14 @@ export async function liveTraceBytes(
   query: LiveRunQuery,
   deps: LiveRouteDeps
 ): Promise<LiveOutcome<Buffer>> {
-  const run = runFor(query, deps)
+  const run = await runFor(query, deps)
   if (!run) {
     return {
       code: 404,
       body: {
         error: query.baseline
           ? 'No preserved run for this uid'
-          : 'No finished test with this uid'
+          : 'No finished test or suite with this uid'
       }
     }
   }

@@ -243,11 +243,22 @@ describe('a trace with waits and failures', () => {
     expect(click.title.length).toBeLessThanOrEqual(MAX_TITLE_CHARS)
   })
 
-  it('lists each failure once, by start, each console line and request naming the action last started', async () => {
+  it('lists each failure once, the failed actions first, each console line and request naming the action last started', async () => {
     const handle = await openRun()
     const callIdOf = (prefix: string) =>
       byTitle(traceActions(handle).items, prefix).callId
     expect(traceErrors(handle).items).toEqual([
+      expect.objectContaining({
+        kind: 'action',
+        timeMs: 1_000,
+        callId: callIdOf('Element.waitForDisplayed'),
+        message: 'element ("#never") still not displayed'
+      }),
+      expect.objectContaining({
+        kind: 'action',
+        timeMs: 2_100,
+        message: 'Assertion failed'
+      }),
       {
         kind: 'console',
         timeMs: 50,
@@ -260,17 +271,6 @@ describe('a trace with waits and failures', () => {
         message: 'HTTP 500 Server Error',
         method: 'GET',
         status: 500
-      }),
-      expect.objectContaining({
-        kind: 'action',
-        timeMs: 1_000,
-        callId: callIdOf('Element.waitForDisplayed'),
-        message: 'element ("#never") still not displayed'
-      }),
-      expect.objectContaining({
-        kind: 'action',
-        timeMs: 2_100,
-        message: 'Assertion failed'
       }),
       expect.objectContaining({
         kind: 'request',

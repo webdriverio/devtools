@@ -158,6 +158,10 @@ export interface TraceError {
   method?: string
   url?: string
   status?: number
+  /** A failed request's id, for `traceNetworkRequest`. */
+  requestId?: string
+  /** How often the same console error or failed request came, when more than once; the row is the first. */
+  times?: number
 }
 
 /** A suite, test or step the trace records, with its outcome read from its rows. */
