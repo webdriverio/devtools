@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { openDashboard } from '../src/helpers/dashboardLauncher.js'
 import {
   gracefulShutdown,
+  registerProcessHooks,
   type ProcessHookPlugin
 } from '../src/helpers/processHooks.js'
 import {
@@ -86,5 +87,24 @@ describe('a run whose dashboard was closed', () => {
     process.exitCode = result
     await completeShutdown(ctx('live'), Date.now())
     expect(exit).toHaveBeenCalledWith(code)
+  })
+})
+
+describe('a parallel worker its runner ends', () => {
+  // Regression: Vitest ends its workers with SIGTERM, which closed the dashboard of the whole run.
+  it("leaves the run's dashboard open", async () => {
+    const exit = exitSpy()
+    const on = vi.spyOn(process, 'on').mockReturnThis()
+    registerProcessHooks(plugin)
+    const terminate = on.mock.calls.find(([event]) => event === 'SIGTERM')![1]
+    openDashboard('localhost', 3000)
+    vi.stubEnv('VITEST_POOL_ID', '1')
+    terminate()
+    await vi.waitFor(() => expect(exit).toHaveBeenCalledWith(143))
+    expect(closeDashboardWindow).not.toHaveBeenCalled()
+
+    vi.unstubAllEnvs()
+    await gracefulShutdown(plugin, 130)
+    expect(closeDashboardWindow).toHaveBeenCalledOnce()
   })
 })

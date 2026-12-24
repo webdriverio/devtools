@@ -26,6 +26,7 @@
     "demo:nightwatch:mobile": "pnpm --filter @wdio/nightwatch-devtools example:mobile",
     "demo:selenium": "pnpm --filter @wdio/selenium-devtools example",
     "demo:selenium:race": "pnpm --filter @wdio/selenium-devtools example:race",
+    "demo:selenium:parallel": "pnpm --filter @wdio/selenium-devtools example:parallel",
     "demo:selenium:mobile": "pnpm --filter @wdio/selenium-devtools example:mobile",
     "demo:python": "python3 examples/selenium-py/scripts/web_form.py",
     "demo:python:login": "python3 examples/selenium-py/scripts/login.py",

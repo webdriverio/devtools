@@ -43,6 +43,7 @@ each drive a site of their own.
 | `pnpm demo:python:race`      | Python + pytest, live, the race example's test against the same racy site |
 | `pnpm demo:wdio:parallel`    | WebdriverIO + Mocha, live, three spec files in three browsers at once, on one dashboard |
 | `pnpm demo:nightwatch:parallel` | Nightwatch with `test_workers`, live, the same                |
+| `pnpm demo:selenium:parallel` | Selenium + Mocha `--parallel`, live, the same                   |
 | `pnpm demo:wdio:mobile`      | WebdriverIO against Appium                                       |
 | `pnpm demo:nightwatch:mobile` | Nightwatch against Appium                                       |
 | `pnpm demo:selenium:mobile`  | Selenium against Appium                                          |
@@ -178,7 +179,7 @@ per-scenario hooks, BDD `describe/it` does not, so per-test trace slicing
 degrades to session scope there.
 
 **`selenium-js/`** — one directory per JS runner, plus `race/` for the order
-test (Mocha). The adapter is required via `--require @wdio/selenium-devtools`,
+test and `parallel/` for one spec file per worker (both Mocha). The adapter is required via `--require @wdio/selenium-devtools`,
 so each runner's own config is all that differs.
 
 **`selenium-py/`** — `scripts/` holds the plain-script cases, which have no test

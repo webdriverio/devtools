@@ -19,6 +19,5 @@ Framework-specific behavior is contained in `runner.ts` and `framework-filters.t
 ## Known debt
 
 - **A CLI must be its own tsup leaf entry.** tsup hoists a module body shared by two entries into `dist/chunk-*.js`, where `import.meta.url` never equals `process.argv[1]`. `show-trace.ts` imports `start` from `index.ts`, which made index shared, so a "start if run directly" guard in `index.ts` is dead in every build. The live server is therefore its own leaf, `packages/backend/src/server.ts` (built to `dist/server.js`, shipped as the `devtools-backend` bin); `index.ts` stays library-only. A wrong tsup entry list fails silently, not with an error.
-- `packages/backend/src/index.ts` is over the cap (504 lines by eslint's max-lines). The baseline route handlers are the next piece to move out, as `trace-routes.ts` was; they share `broadcastToClients` with the rest of the file.
-- `packages/backend/src/baselineStore.ts` is over the cap (511 lines by eslint's max-lines, 11 over 500). Rerun tracking lives in `baseline/rerun-outcome.ts` (`RerunTracker`), not in the store.
+- `packages/backend/src/index.ts` is over the cap (562 lines by eslint's max-lines). The baseline route handlers are the next piece to move out, as `trace-routes.ts` was; they share `broadcastToClients` with the rest of the file.
 - `packages/backend/src/baselineStore.ts` is over the cap (538 lines by eslint's max-lines, 38 over 500). Rerun tracking lives in `baseline/rerun-outcome.ts` (`RerunTracker`), not in the store.
