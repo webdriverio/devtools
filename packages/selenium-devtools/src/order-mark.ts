@@ -59,7 +59,7 @@ function pendingIn(
 }
 
 /** An element argument still being found (`findElement(x).click()`): the mark waits for it, or it would be read before the find ends. */
-function elementsFound(command: unknown): Promise<unknown> | undefined {
+export function elementsFound(command: unknown): Promise<unknown> | undefined {
   const params = (
     command as { getParameters?: () => unknown } | null
   )?.getParameters?.()
@@ -123,7 +123,7 @@ function waitsOnPage(driver: object, command: unknown): boolean {
   )
 }
 
-function commandName(command: unknown): string {
+export function commandName(command: unknown): string {
   const getName = (command as { getName?: () => unknown } | null)?.getName
   const name: unknown =
     typeof getName === 'function' ? getName.call(command) : undefined

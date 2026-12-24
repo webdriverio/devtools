@@ -3,6 +3,7 @@ import {
   BidiNetworkEvents,
   buildBidiSinks,
   errorMessage,
+  OpenDialogs,
   PageBodies
 } from '@wdio/devtools-core'
 import { startPageBodies } from './page-bodies.js'
@@ -13,10 +14,26 @@ const log = logger('@wdio/devtools-service:bidi-listeners')
 interface BidiCapture {
   network: BidiNetworkEvents
   pageBodies: PageBodies
+  dialogs: OpenDialogs
 }
 
 // reloadSession keeps the browser object, so its listeners, their rows and their page-body reader outlive the session they began in.
 const captureOf = new WeakMap<WebdriverIO.Browser, BidiCapture>()
+
+/** What the page has asked for since then; undefined when BiDi reports no network here. */
+export function pageActivitySince(
+  browser: WebdriverIO.Browser,
+  wallTime: number
+): ReturnType<BidiNetworkEvents['activitySince']> | undefined {
+  return captureOf.get(browser)?.network.activitySince(wallTime)
+}
+
+/** The browser's open dialogs (alert, confirm, prompt); undefined when BiDi reports none here. */
+export function openDialogs(
+  browser: WebdriverIO.Browser
+): OpenDialogs | undefined {
+  return captureOf.get(browser)?.dialogs
+}
 
 /** A reloaded session starts from no tracked rows, and registers a collector of its own, for the listeners already attached. */
 export async function restartBidiCapture(
@@ -25,6 +42,7 @@ export async function restartBidiCapture(
   const capture = browser && captureOf.get(browser)
   if (browser && capture) {
     capture.network.reset()
+    capture.dialogs.clear()
     await startPageBodies(browser, capture.pageBodies)
   }
 }
@@ -52,7 +70,8 @@ export async function attachBidiListeners(
     (level, message) => log[level](message),
     pageBodies
   )
-  captureOf.set(browser, { network, pageBodies })
+  const dialogs = new OpenDialogs()
+  captureOf.set(browser, { network, pageBodies, dialogs })
   log.info('Setting up BiDi network event listeners...')
 
   browser.on('network.beforeRequestSent', (event) => network.requestSent(event))
@@ -63,6 +82,12 @@ export async function attachBidiListeners(
     network.responseCompleted(event)
   )
   browser.on('network.fetchError', (event) => network.fetchError(event))
+  browser.on('browsingContext.userPromptOpened', ({ context }) =>
+    dialogs.opened(context)
+  )
+  browser.on('browsingContext.userPromptClosed', ({ context }) =>
+    dialogs.closed(context)
+  )
   // WDIO's log event type is a broader union than the handler's narrower
   // shape; the handler narrows at runtime, so the cast stays at this seam.
   type BidiLogEntry = Parameters<typeof capturer.handleLogEntryAdded>[0]
@@ -70,20 +95,30 @@ export async function attachBidiListeners(
     capturer.handleLogEntryAdded(event as unknown as BidiLogEntry)
   })
 
-  await subscribeResponseStarted(browser)
+  await subscribeCaptureEvents(browser)
 
   log.info('✓ BiDi network + log event listeners registered')
   await startPageBodies(browser, pageBodies)
 }
 
 /**
- * Subscribe the one network event WDIO leaves unsubscribed. A subscription
+ * Subscribe the events WDIO leaves unsubscribed. A subscription
  * belongs to its session, so this runs again after `reloadSession`; WDIO then
  * re-subscribes only its own events.
  */
-export async function subscribeResponseStarted(
+export async function subscribeCaptureEvents(
   browser: WebdriverIO.Browser
 ): Promise<void> {
+  // Its own call, so a browser that lacks the event keeps the network one.
+  try {
+    await browser.sessionSubscribe({
+      events: ['browsingContext.userPromptClosed']
+    })
+  } catch (err) {
+    log.warn(
+      `BiDi browsingContext.userPromptClosed unavailable; commands after a dialog get no screenshot: ${errorMessage(err)}`
+    )
+  }
   try {
     await browser.sessionSubscribe({ events: ['network.responseStarted'] })
   } catch (err) {

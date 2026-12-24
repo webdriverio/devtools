@@ -30,6 +30,7 @@ Nightwatch adapter (`packages/nightwatch-devtools/src`): plugin hooks, the queue
   - Capture runs in a pre-quit `After` (`order:1000`). The `order:-1` finalize runs after browser quit, when there is no `sessionId`. This requires `traceGranularity:'test'`.
   - Cucumber's client has no reporter, so `results.*` is never populated. `helpers/nativeAssertions.ts` `observedAssertOutcome` reads the outcome from the assertion's promise. A fulfilment of `undefined` stays neutral: that is an assertion that never ran.
   - The native-assert buffer is per test unit (`resetTestTracking` at `wrapBrowserOnce`), not per step.
+- **Live mode: a row's screenshot goes over BiDi beside the test (`row-shots.ts`), and is dropped rather than shown for the wrong page.** One is started only once the test pauses for 20 ms, because the browser runs the next command slower while it takes one. A command that can change the page drops the shots not taken yet, or its row would show the page after it; the ones kept, and waited for, are a page load's (every page needs a picture) and those of a command that took 250 ms or longer, whose own time hides the wait. So a click followed at once by another action has no picture of its own. A test's end and the quit take the shots still due; `holdPageChanges` wraps Nightwatch's `HttpRequest.send` for that, because its queue shows a command when the test enqueues it, not when it runs. No shot is asked for while a dialog is open, since it would be answered only after the dialog closes. Without BiDi, on Appium and on Chrome 156/157 every row takes the classic call, which holds the test up.
 - **The cucumber screencast poller logs `socket hang up` warnings.** It keeps issuing `/screenshot` into the session Nightwatch quits per scenario. Fix: stop the recorder before the quit.
 - **Assert target comes from the call.** `helpers/assertTarget.ts` is an allowlist transcribed from Nightwatch's own assertion signatures. Don't use a "first string argument" heuristic: `title*`/`url*` and node:assert mirrors take a plain value first.
 
@@ -38,8 +39,8 @@ Nightwatch adapter (`packages/nightwatch-devtools/src`): plugin hooks, the queue
 Caps are eslint `warn`, not a CI gate.
 
 - `packages/nightwatch-devtools/src/index.ts` is over the cap. The remainder is the declarative `PluginInternals` accessor bag plus delegators and the factory; accepted as is.
-- `packages/nightwatch-devtools/src/session.ts` is over the cap (574 lines by eslint's max-lines, 74 over 500). `captureNetworkFromPerformanceLogs` and `drainCollector` are coupled to Nightwatch browser state; extracting them means rewriting that coupling.
-- `packages/nightwatch-devtools/src/helpers/browserProxy.ts` is 507 lines by eslint's max-lines, 7 over 500.
+- `packages/nightwatch-devtools/src/session.ts` is over the cap (600 lines by eslint's max-lines, 100 over 500). `captureNetworkFromPerformanceLogs` and `drainCollector` are coupled to Nightwatch browser state; extracting them means rewriting that coupling.
+- `packages/nightwatch-devtools/src/helpers/browserProxy.ts` is 526 lines by eslint's max-lines, 26 over 500.
 
 ## Test coverage gaps
 

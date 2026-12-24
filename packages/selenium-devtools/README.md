@@ -300,7 +300,7 @@ DevTools.configure({ port: 4000, hostname: '0.0.0.0' })
 ```
 
 #### `captureScreenshots` — turn off per-command screenshots
-**Default:** `true` (a screenshot is taken after every Selenium command). Set to `false` for faster tests on long suites where you don't need visual debugging.
+**Default:** `true` (in live mode, a screenshot is taken after every Selenium command; a trace takes its own pictures and ignores this option). Set to `false` for faster tests on long suites where you don't need visual debugging.
 
 ```javascript
 DevTools.configure({ captureScreenshots: false })
@@ -409,7 +409,7 @@ The trace uses a portable NDJSON schema, so the same `.zip` (or `ndjson-director
 | `port` | `number` | `3000` | Port for the DevTools backend server. Auto-incremented if already in use. |
 | `hostname` | `string` | `'localhost'` | Hostname the backend server binds to. |
 | `openUi` | `boolean` | `true` | Auto-open the DevTools UI in a new Chrome window. Set `false` for CI. |
-| `captureScreenshots` | `boolean` | `true` | Capture a screenshot after every WebDriver command. |
+| `captureScreenshots` | `boolean` | `true` | Capture a screenshot after every WebDriver command. Live mode only. |
 | `headless` | `boolean` | `false` | Run the **test** browser headless (injects `--headless=old`). The DevTools UI window is unaffected. |
 | `screencast` | `ScreencastOptions` | `{ enabled: false }` | Per-session `.webm` video recording. See sub-options below. |
 | `rerunCommand` | `string` | auto | Command template for per-test rerun. `{{testName}}` is substituted. Auto-derived from runner argv if omitted. |

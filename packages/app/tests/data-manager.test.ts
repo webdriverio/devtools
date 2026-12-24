@@ -315,6 +315,8 @@ const publishedUids = (manager: DataManagerController): string[] =>
   )
 
 beforeEach(() => {
+  // A hidden page handles each message as it arrives; message-batch.test.ts covers the visible one.
+  vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
   FakeSocket.opened = []
   fetchedUrls = []
   warnings = []

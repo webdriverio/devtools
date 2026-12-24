@@ -289,8 +289,12 @@ export function installFakeBackend(
     restore() {
       globalThis.fetch = nativeFetch
       globalThis.WebSocket = NativeSocket
+      delete (document as { hidden?: boolean }).hidden
     }
   }
+
+  // A hidden page takes each message as it comes, so a spec sees one as soon as it is sent.
+  Object.defineProperty(document, 'hidden', { configurable: true, value: true })
 
   globalThis.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(

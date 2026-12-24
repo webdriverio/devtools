@@ -286,6 +286,7 @@ describe('DevToolsAppLauncher', () => {
       expect(params).not.toHaveProperty('automationProtocol')
       expect(params.capabilities).toEqual(
         expect.objectContaining({
+          'wdio:enforceWebDriverClassic': true,
           'goog:chromeOptions': expect.objectContaining({
             excludeSwitches: ['enable-automation']
           })

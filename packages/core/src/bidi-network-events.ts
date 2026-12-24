@@ -250,17 +250,10 @@ export class BidiNetworkEvents {
     }
   }
 
-  /** For a client that delivers each event to its own listener. */
+  /** Closes the row a response answers, then reads a page load's HTML onto it. A completed hop can no longer fail, so its
+   *  started answer is not needed. */
   responseCompleted(event: unknown): void {
-    this.forgetStarted(event)
-    this.closeAnswered(event)
-  }
-
-  /** Closes the row a response answers, then reads a page load's HTML onto it,
-   *  leaving its started answer kept. For selenium-webdriver's inspector, which
-   *  also hands `responseStarted` to its `responseCompleted` callback: that
-   *  answer is freed by {@link forgetStarted}, off the socket by method. */
-  closeAnswered(event: unknown): void {
+    forgetStartedResponse(event, this.#started)
     handleBidiResponseCompleted(event, this.#rows, this.#sinks, this.#log)
     this.#pageBodies.attachToRows(
       event,
@@ -269,9 +262,18 @@ export class BidiNetworkEvents {
     )
   }
 
-  /** A completed hop can no longer fail, so its started answer is not needed. */
-  forgetStarted(event: unknown): void {
-    forgetStartedResponse(event, this.#started)
+  /** What the page has asked for since then: nothing, something still loading, or only things that finished. */
+  activitySince(wallTime: number): 'none' | 'loading' | 'done' {
+    let activity: 'none' | 'done' = 'none'
+    for (const row of this.#rows.values()) {
+      if (row.timestamp >= wallTime) {
+        if (row.endTime === undefined) {
+          return 'loading'
+        }
+        activity = 'done'
+      }
+    }
+    return activity
   }
 
   /** A new session on the same client: its request ids name none of these rows. */

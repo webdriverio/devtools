@@ -1,6 +1,7 @@
 import os
 import sys
 import tempfile
+import threading
 import unittest
 from unittest import mock
 
@@ -721,9 +722,27 @@ class TestScreencastAttributionAcrossSessions(unittest.TestCase):
         second.execute("get", {"url": "https://b/"})
         second.execute("quit")
         first.execute("quit")
+        instrumentation.encode_queue.finish()
         self.assertEqual([v["sessionId"] for v in self._videos()], ["sess-b", "sess-a"])
         self.assertEqual([v["videoFile"] for v in self._videos()],
                          ["sess-b.webm", "sess-a.webm"])
+
+    # Regression: each quit waited for ffmpeg, about a second per test in live mode.
+    def test_a_quit_does_not_wait_for_its_video_and_the_teardown_does(self):
+        quit_returned = threading.Event()
+
+        def slow(recorder, session_id, **_kwargs):
+            self.assertTrue(quit_returned.wait(5))
+            return {"video_path": "v", "video_file": "v", "frame_count": 1,
+                    "duration": 1, "start_time": 1}
+
+        driver = MultiSessionDriver("sess-a")
+        driver.execute("get", {"url": "https://a/"})
+        with mock.patch.object(StubRecorder, "finalize", slow):
+            driver.execute("quit")
+            quit_returned.set()
+            instrumentation.uninstall()
+        self.assertEqual([v["sessionId"] for v in self._videos()], ["sess-a"])
 
 
 class SessionlessQuitDriver(MultiSessionDriver):
@@ -774,6 +793,7 @@ class TestQuitTargetsItsOwnSession(unittest.TestCase):
         second.execute("get", {"url": "https://b/"})
         first.execute("quit")  # clears its own session_id before we see it
         self.assertEqual(live_session_ids(), {"sess-b"})
+        instrumentation.encode_queue.finish()
         videos = [d for s, d in self.tx.sent if s == "screencast"]
         self.assertEqual([v["sessionId"] for v in videos], ["sess-a"])
 

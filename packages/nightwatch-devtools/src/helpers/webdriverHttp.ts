@@ -7,6 +7,7 @@
 // Unguarded, one such probe stranded the whole per-action snapshot capture; the
 // in-page script probe merely timed out, leaving empty a11y trees.
 
+import { createRequire } from 'node:module'
 import logger from '@wdio/logger'
 import {
   webdriverExecute as coreExecute,
@@ -48,6 +49,15 @@ interface ConfiguredWebDriver {
   ssl: unknown
   username: unknown
   accessKey: unknown
+}
+
+const NIGHTWATCH_HTTP = /[\\/]nightwatch[\\/]lib[\\/]http[\\/]request\.js$/
+
+/** The HTTP request class Nightwatch has loaded, which every command it sends goes through. */
+export function nightwatchHttpRequest(): unknown {
+  const { cache } = createRequire(import.meta.url)
+  const loaded = Object.keys(cache).find((file) => NIGHTWATCH_HTTP.test(file))
+  return loaded && cache[loaded]?.exports
 }
 
 /** The driver settings as configured, with no defaults applied. */

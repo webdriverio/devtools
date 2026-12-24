@@ -4,6 +4,12 @@ WebdriverIO service plugin (`packages/service/src`): WDIO hook binding, the comm
 
 ## Design notes
 
+### Live reads run beside the test
+
+A live row's screenshot goes over BiDi through `background-capture.ts`, past WebdriverIO's command wrapper: the wrapper skips every command's hooks while any hook runs, so a wrapped read would lose the user's rows. Before a command that can change the page `settleBackground` drops a shot not taken yet, and waits for one worth it (`keepsShot`: a page load's, or a command's that took 250 ms); at test end it waits for all. Which commands can change the page is `skipsCapture` in shared: a BiDi read a WebdriverIO command is made of (`browsingContextLocateNodes` under `$`) has hooks of its own, so one missing from `READ_ONLY_COMMANDS` drops the shot of the click before it. Without BiDi the classic call still holds the next command up. A screenshot asked for while a dialog is open is never answered, so none is sent then (`openDialogs`). The shot itself, its dialog check and its ceiling are core's `bidiShots`, which Selenium and Nightwatch use too.
+
+A row can be replaced by a retry or an assertion before its screenshot arrives, so rows are matched by `id`, not by object.
+
 The page a test ends on is drained once more in `#finalizePerScenario`, in live and trace mode: matchers poll with internal commands, which drain nothing, so the page after a last click would otherwise never arrive.
 
 ### One DOM snapshot per action, taken before it
@@ -41,7 +47,7 @@ Accepted residual: a navigation that has not committed when the anchor is read s
 Caps are eslint `warn`, not a CI gate.
 
 - `packages/service/src/index.ts` is over the cap. The command-hook family (`beforeCommand`/`afterCommand`/`#commandStack`/`#drainAfterLiveCommand`) is the next extraction; `before()` is also over the function cap.
-- `packages/service/src/session.ts` is over the cap (535 lines by eslint's max-lines, 35 over 500).
+- `packages/service/src/session.ts` is over the cap (657 lines by eslint's max-lines, 157 over 500).
 
 ## Test coverage gaps
 

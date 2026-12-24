@@ -306,11 +306,13 @@ class SeleniumDevToolsPlugin {
         return
       }
       log.info('⏳ Waiting for DevTools UI to connect…')
-      const timer = new Promise<void>((resolve) =>
-        setTimeout(resolve, UI_READY_TIMEOUT_MS)
-      )
-      await Promise.race([this.#sessionCapturer.awaitClientConnected(), timer])
-      log.info('✓ DevTools UI ready — proceeding with tests')
+      if (
+        await this.#sessionCapturer.awaitClientConnected(UI_READY_TIMEOUT_MS)
+      ) {
+        log.info('✓ DevTools UI ready — proceeding with tests')
+      } else {
+        log.warn('DevTools UI did not connect; running the tests without it')
+      }
     })()
     return this.#uiReadyPromise
   }
@@ -511,6 +513,7 @@ class SeleniumDevToolsPlugin {
   // open; otherwise allure closes the test before attachment() runs.
   async endTest(state: TestStats['state'] = 'passed', error?: string) {
     await endReplayedTest(this.#sessionCapturer, () => this.#drainPage())
+    await this.#sessionCapturer?.settleRowShots()
     const ended = this.#testManager?.getCurrentTest() ?? null
     tmEndTest(this.#getInternals(), state, error)
     await settlePageResources(this.#getInternals())
@@ -528,6 +531,7 @@ class SeleniumDevToolsPlugin {
 
   async endScenario(state: TestStats['state'] = 'passed', error?: string) {
     await endReplayedTest(this.#sessionCapturer, () => this.#drainPage())
+    await this.#sessionCapturer?.settleRowShots()
     const ended = this.#testManager?.getCurrentTest() ?? null
     tmEndScenario(this.#getInternals(), state, error)
     await settlePageResources(this.#getInternals())

@@ -62,7 +62,8 @@ def bytes_text(value: Any) -> Optional[str]:
     return value["value"]
 
 
-def _execute(network: Any, method: str, params: Dict[str, Any]) -> Any:
+def execute(network: Any, method: str, params: Dict[str, Any]) -> Any:
+    """Send one BiDi command over the driver's connection and wait for its result."""
     # selenium has no public way to send one BiDi command; its generated modules send through the same pair.
     from selenium.webdriver.common.bidi.common import command_builder
 
@@ -76,7 +77,7 @@ def start(driver: Any, stats: Dict[str, Any]) -> bool:
     try:
         result = call_with_timeout(
             driver,
-            lambda _cancelled: _execute(network, "network.addDataCollector", params),
+            lambda _cancelled: execute(network, "network.addDataCollector", params),
             BIDI_SETUP_TIMEOUT_S,
             None,
             "network.addDataCollector",
@@ -94,7 +95,7 @@ def start(driver: Any, stats: Dict[str, Any]) -> bool:
 def _body_of(recorder: Dict[str, Any], request_id: str) -> Optional[str]:
     params = {"dataType": "response", "collector": recorder["collector"], "request": request_id, "disown": True}
     try:
-        result = call_within(PAGE_BODY_TIMEOUT_S, lambda: _execute(recorder["network"], "network.getData", params))
+        result = call_within(PAGE_BODY_TIMEOUT_S, lambda: execute(recorder["network"], "network.getData", params))
     except Exception as exc:  # noqa: BLE001, the row stays as it was
         _warn_once(recorder, str(exc))
         return None

@@ -91,6 +91,8 @@ export {
 // "controlled by automated test software" infobar.
 export const DEFAULT_LAUNCH_CAPS: WebdriverIO.Capabilities = {
   browserName: 'chrome',
+  // Over BiDi, WebdriverIO follows every element the dashboard draws, which slows it and fills the terminal.
+  'wdio:enforceWebDriverClassic': true,
   'goog:chromeOptions': {
     excludeSwitches: ['enable-automation'],
     // production:
@@ -195,6 +197,9 @@ export const STEPS_GLOBAL_SEARCH_MAX_DEPTH = 5
 
 /** Frames searched below a command hook for the spec line: an expect matcher's read sits 16 frames below it. */
 export const SPEC_FRAME_SEARCH_DEPTH = 40
+
+/** How long after a click or navigation its page may still be loading: its timings are read then, and a trace's next picture waits no longer. */
+export const PAGE_SETTLE_MS = 500
 
 /** How long a test's end waits for the service's own command hooks, which a wait's timeout can leave running past it. */
 export const HOOKS_SETTLE_TIMEOUT_MS = 10_000

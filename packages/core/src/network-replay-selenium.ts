@@ -5,53 +5,7 @@ import {
 
 import { blockedRequestOf, type InterceptTransport } from './network-replay.js'
 import type { OrderPage } from './ordered-replay.js'
-
-/** selenium-webdriver's BiDi connection (`driver.getBidi()`), cast at this boundary: the module ships no types. */
-interface SeleniumBidi {
-  send(command: { method: string; params: unknown }): Promise<unknown>
-  subscribe(events: string | string[]): Promise<unknown>
-  socket: { on(event: 'message', listener: (raw: unknown) => void): void }
-}
-
-function isSeleniumBidi(value: unknown): value is SeleniumBidi {
-  const bidi = value as Partial<SeleniumBidi> | undefined
-  return (
-    typeof bidi?.send === 'function' &&
-    typeof bidi.subscribe === 'function' &&
-    typeof bidi.socket?.on === 'function'
-  )
-}
-
-// selenium-webdriver resolves an error reply rather than rejecting it, and older versions resolve the whole reply.
-async function sendOrThrow(
-  bidi: SeleniumBidi,
-  method: string,
-  params: unknown
-): Promise<{ intercept?: string; script?: string }> {
-  const reply = (await bidi.send({ method, params })) as {
-    type?: string
-    error?: string
-    message?: string
-    result?: { intercept?: string; script?: string }
-    intercept?: string
-    script?: string
-  }
-  if (reply?.type === 'error') {
-    throw new Error(`${method}: ${reply.error} ${reply.message ?? ''}`.trim())
-  }
-  return reply?.result ?? reply ?? {}
-}
-
-async function seleniumBidi(
-  driver: unknown
-): Promise<SeleniumBidi | undefined> {
-  const getBidi = (driver as { getBidi?: () => Promise<unknown> })?.getBidi
-  if (typeof getBidi !== 'function') {
-    return undefined
-  }
-  const bidi = await getBidi.call(driver)
-  return isSeleniumBidi(bidi) ? bidi : undefined
-}
+import { bidiSender, seleniumBidi, type BidiSend } from './selenium-bidi.js'
 
 /** The replay transport over a selenium-webdriver driver's BiDi connection, or undefined when it has none. */
 export async function seleniumInterceptTransport(
@@ -61,15 +15,12 @@ export async function seleniumInterceptTransport(
   if (!bidi) {
     return undefined
   }
+  const send = bidiSender(bidi)
   return {
     async addIntercept(params) {
       await bidi.subscribe('network.beforeRequestSent')
-      const { intercept } = await sendOrThrow(
-        bidi,
-        'network.addIntercept',
-        params
-      )
-      if (!intercept) {
+      const { intercept } = await send('network.addIntercept', params)
+      if (typeof intercept !== 'string') {
         throw new Error('network.addIntercept answered without an intercept id')
       }
       return intercept
@@ -92,22 +43,19 @@ export async function seleniumInterceptTransport(
       })
     },
     removeIntercept: (intercept) =>
-      sendOrThrow(bidi, 'network.removeIntercept', { intercept }),
-    provideResponse: (params) =>
-      sendOrThrow(bidi, 'network.provideResponse', params),
-    continueRequest: (request) =>
-      sendOrThrow(bidi, 'network.continueRequest', { request }),
-    failRequest: (request) =>
-      sendOrThrow(bidi, 'network.failRequest', { request })
+      send('network.removeIntercept', { intercept }),
+    provideResponse: (params) => send('network.provideResponse', params),
+    continueRequest: (request) => send('network.continueRequest', { request }),
+    failRequest: (request) => send('network.failRequest', { request })
   }
 }
 
-async function bidiOf(driver: unknown): Promise<SeleniumBidi> {
+async function sendTo(driver: unknown): Promise<BidiSend> {
   const bidi = await seleniumBidi(driver)
   if (!bidi) {
     throw new Error('the session offers no WebDriver BiDi')
   }
-  return bidi
+  return bidiSender(bidi)
 }
 
 /**
@@ -125,19 +73,15 @@ export function seleniumOrderPage(
       return isOrderReplayResult(result) ? result : undefined
     },
     async addPreloadScript(functionDeclaration) {
-      const { script } = await sendOrThrow(
-        await bidiOf(driver),
-        'script.addPreloadScript',
-        { functionDeclaration }
-      )
-      if (!script) {
+      const { script } = await (
+        await sendTo(driver)
+      )('script.addPreloadScript', { functionDeclaration })
+      if (typeof script !== 'string') {
         throw new Error('script.addPreloadScript answered without a script id')
       }
       return script
     },
     removePreloadScript: async (script) =>
-      sendOrThrow(await bidiOf(driver), 'script.removePreloadScript', {
-        script
-      })
+      (await sendTo(driver))('script.removePreloadScript', { script })
   }
 }

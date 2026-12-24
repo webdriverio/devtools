@@ -14,30 +14,33 @@ export type BidiSend = (
 /** selenium-webdriver's BiDi connection (`driver.getBidi()`), cast at this boundary: the module ships no types. */
 interface SeleniumBidi {
   send(command: { method: string; params: unknown }): Promise<unknown>
+  subscribe(events: string | string[]): Promise<unknown>
+  socket: { on(event: 'message', listener: (raw: unknown) => void): void }
 }
 
 function isSeleniumBidi(value: unknown): value is SeleniumBidi {
+  const bidi = value as Partial<SeleniumBidi> | undefined
   return (
-    typeof (value as Partial<SeleniumBidi> | undefined)?.send === 'function'
+    typeof bidi?.send === 'function' &&
+    typeof bidi.subscribe === 'function' &&
+    typeof bidi.socket?.on === 'function'
   )
 }
 
-/**
- * Sends raw BiDi commands over a selenium-webdriver driver's connection, or undefined when it has none. selenium
- * resolves an error reply rather than rejecting it, and older versions resolve the whole reply, so both are unwrapped.
- * Call it after the inspectors attach: racing `getBidi()`'s cache opens a second websocket.
- */
-export async function seleniumBidiSend(
+/** The driver's BiDi connection, undefined when it has none. Call it after the inspectors attach: racing `getBidi()`'s cache opens a second websocket. */
+export async function seleniumBidi(
   driver: unknown
-): Promise<BidiSend | undefined> {
+): Promise<SeleniumBidi | undefined> {
   const getBidi = (driver as { getBidi?: () => Promise<unknown> })?.getBidi
   if (typeof getBidi !== 'function') {
     return undefined
   }
   const bidi = await getBidi.call(driver)
-  if (!isSeleniumBidi(bidi)) {
-    return undefined
-  }
+  return isSeleniumBidi(bidi) ? bidi : undefined
+}
+
+/** Raw BiDi commands over the connection. selenium resolves an error reply rather than rejecting it, and older versions resolve the whole reply, so both are unwrapped. */
+export function bidiSender(bidi: Pick<SeleniumBidi, 'send'>): BidiSend {
   return async (method, params) => {
     const reply = (await bidi.send({ method, params })) as {
       type?: string
@@ -50,6 +53,14 @@ export async function seleniumBidiSend(
     }
     return reply?.result ?? reply ?? {}
   }
+}
+
+/** {@link bidiSender} on a driver's connection, or undefined when it has none. */
+export async function seleniumBidiSend(
+  driver: unknown
+): Promise<BidiSend | undefined> {
+  const bidi = await seleniumBidi(driver)
+  return bidi && bidiSender(bidi)
 }
 
 /** The page-body commands over any raw BiDi sender. */

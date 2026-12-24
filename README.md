@@ -122,7 +122,7 @@ Want a portable artifact instead of a live UI (CI / agent diffing)? Switch to **
 
 ### 🧐 Debugging Capabilities
 - **Command Logging**: Detailed capture of all WebDriver commands with arguments and results
-- **Screenshot Capture**: Automatic screenshots after each command for visual debugging
+- **Screenshot Capture**: Automatic screenshots after each command for visual debugging. In live mode they are taken over WebDriver BiDi beside the test rather than between its commands, so they do not slow it down; only a page load waits for its picture. An action followed at once by another, before the browser could take one, has none of its own
 - **Source Code Mapping**: View the exact line of code that triggered each command
 - **Console Logs**: Capture and display application console output with timestamps and log levels
 - **Network Logs**: Monitor and inspect HTTP requests/responses including headers, payloads, timing, and status codes. Where the driver exposes no BiDi (Safari, Appium), the page's own Resource Timing still lists every request with its timing and size. A request still waiting for its answer when the test ends, such as a slow API the test timed out on, is listed with no status, in the dashboard and in the trace; where only Resource Timing fills the tab, a request appears once it finishes

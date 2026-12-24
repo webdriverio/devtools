@@ -22,7 +22,9 @@ describe('skipsCapture', () => {
     'getElementAriaRole',
     'isVisible',
     'title',
-    'getDomAttribute'
+    'getDomAttribute',
+    // Regression: `$` looks an element up with it, which dropped the picture of the click before.
+    'browsingContextLocateNodes'
   ])('is true for %s', (command) => {
     expect(skipsCapture(command)).toBe(true)
   })

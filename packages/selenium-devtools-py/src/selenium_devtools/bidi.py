@@ -54,6 +54,8 @@ from .constants import (
     BIDI_CAPABILITY,
     BIDI_EARLY_EVENT_LIMIT,
     BIDI_LEVEL_MAP,
+    BIDI_DIALOG_CLOSED,
+    BIDI_DIALOG_OPENED,
     BIDI_NET_BEFORE_REQUEST,
     BIDI_NET_FETCH_ERROR,
     BIDI_NET_RESPONSE_COMPLETED,
@@ -61,6 +63,8 @@ from .constants import (
     BIDI_STARTED_RESPONSE_LIMIT,
     LOGGER_NAME,
     PYTHON_MINIMUM_VERSION,
+    ANSWER_POLL_S,
+    SELENIUM_DEFAULT_ANSWER_POLL_S,
     SELENIUM_MINIMUM_VERSION,
 )
 from .frames import network_row_id
@@ -576,7 +580,7 @@ def network_unavailable_reason(exc: Exception) -> str:
 def event_params(event: Any) -> Dict[str, Any]:
     """The BiDi event params dict.
 
-    ``_RawEvent`` passes selenium's params straight through, so this is already a
+    ``RawEvent`` passes selenium's params straight through, so this is already a
     dict on every healthy path. It stays as the boundary check because the value
     comes from selenium's dispatch rather than from us: a future release that
     hands the callback something else is then an empty dict and a warning from
@@ -585,7 +589,7 @@ def event_params(event: Any) -> Dict[str, Any]:
     return event if isinstance(event, dict) else {}
 
 
-class _RawEvent:
+class RawEvent:
     """The deserializer selenium's dispatch expects, passing params through.
 
     Selenium identifies an event by ``event_class`` and deserializes it with
@@ -636,7 +640,7 @@ def _add_raw_event_handler(
     window exists.
     """
     manager = network._event_manager
-    wrapper = _RawEvent(bidi_event)
+    wrapper = RawEvent(bidi_event)
     callback_id = manager.conn.add_callback(wrapper, callback)
     # Recorded the moment the callback exists, BEFORE the two steps that can
     # raise. Recording it after them instead leaves the one registration in
@@ -943,6 +947,13 @@ def _subscribe_via_event_manager(
     return True
 
 
+def watch_dialogs(driver: Any, opened: Any, closed: Any) -> bool:
+    """Report each dialog (alert, confirm, prompt) as it opens and closes; False when the browser reports none."""
+    return _subscribe_via_event_manager(
+        driver, {BIDI_DIALOG_OPENED: opened, BIDI_DIALOG_CLOSED: closed}, {"ok": False}, optional=True
+    )
+
+
 def network_summary(stats: Optional[Dict[str, Any]]) -> Optional[str]:
     """One line describing what network capture actually did, or None when there
     is nothing worth saying.
@@ -972,6 +983,13 @@ def network_summary(stats: Optional[Dict[str, Any]]) -> Optional[str]:
     return summary
 
 
+def answer_promptly(driver: Any) -> None:
+    """Shorten selenium's wait between looks for a websocket answer, unless the user chose their own."""
+    config = getattr(getattr(driver, "command_executor", None), "client_config", None)
+    if getattr(config, "websocket_interval", None) == SELENIUM_DEFAULT_ANSWER_POLL_S:
+        config.websocket_interval = ANSWER_POLL_S
+
+
 def attach(
     driver: Any, capturer: SessionCapturer, stats: Optional[Dict[str, Any]] = None
 ) -> bool:
@@ -990,6 +1008,7 @@ def attach(
             "options.web_socket_url = True to capture console/network"
         )
         return False
+    answer_promptly(driver)
     # One worker for both, so the two cannot race selenium's lazy BiDi connection setup.
     def subscribe(cancelled: Cancellation) -> bool:
         console = not cancelled.is_set() and _attach_console(driver, capturer, cancelled)

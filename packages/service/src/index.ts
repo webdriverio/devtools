@@ -81,7 +81,7 @@ import { ScreencastLifecycle } from './screencast-lifecycle.js'
 import {
   attachBidiListeners,
   restartBidiCapture,
-  subscribeResponseStarted
+  subscribeCaptureEvents
 } from './bidi-listeners.js'
 import { wdioInterceptTransport } from './network-replay.js'
 import { type ServiceOptions, TraceType } from './types.js'
@@ -783,6 +783,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
       )
       return
     }
+    await this.#sessionCapturer.pageLoaded(this.#browser)
     // Drain the collector one final time while the session is still alive, so the
     // DOM the LAST command produced is recorded — a closing navigation (e.g. a
     // logout landing back on the login page) fires no subsequent beforeCommand,
@@ -901,6 +902,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
         `a command hook was still running ${HOOKS_SETTLE_TIMEOUT_MS} ms after its test ended`
       )
     }
+    await this.#sessionCapturer.settleBackground()
     for (const id of this.#commandStack.takeOpenRows()) {
       this.#sessionCapturer.closeOpenRow(id, error, endedAt)
     }
@@ -1079,6 +1081,14 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     if (placing) {
       await placing
     }
+    if (!issuedByService && !skipsCapture(command)) {
+      const reading = this.#sessionCapturer.settleBackground(
+        command === 'deleteSession' || command === 'closeWindow'
+      )
+      if (reading) {
+        await reading
+      }
+    }
     // Flush the outgoing page's buffered mutations (e.g. field edits from prior
     // fills — value/checked changes fire no page transition) BEFORE a navigating
     // command discards its collector, else the replay shows empty inputs. Runs
@@ -1121,6 +1131,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
       const previousEnd =
         this.#lastCommandWhere((cmd) => !skipsCapture(cmd))?.timestamp ??
         Date.now()
+      await this.#sessionCapturer.pageLoaded(this.#browser)
       const snap = await this.#preActionSnapshot(
         this.#browser,
         command,
@@ -1316,6 +1327,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     if (!this.#browser) {
       return
     }
+    await this.#sessionCapturer.settleBackground()
 
     // The last action's result is captured by the NEXT action's pre-capture, so
     // a session that ends without one — a standalone run has no per-test hook to
@@ -1359,7 +1371,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     }
     await this.#ensureInjected('reloadSession')
     if (this.#browser?.isBidi && observesPage(this.#options.mode)) {
-      await subscribeResponseStarted(this.#browser)
+      await subscribeCaptureEvents(this.#browser)
     }
     await this.#nativeNetwork?.start(this.#browser)
     await restartBidiCapture(this.#browser)

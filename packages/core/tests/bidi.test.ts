@@ -567,23 +567,18 @@ describe('handleBidi* under selenium-webdriver dispatch', () => {
   })
 })
 
-describe('attachNetworkInspector and the socket it reads failures from', () => {
-  /** A selenium-webdriver inspector: callbacks per event, and the BiDi
-   *  connection it subscribed on, whose socket carries every frame. */
+describe('attachNetworkInspector and the socket it reads', () => {
+  /** A selenium-webdriver inspector, and the BiDi
+   *  connection it subscribes on, whose socket carries every frame. */
   function fakeInspector({ refuse = false } = {}) {
-    const callbacks: Record<string, (e: unknown) => void> = {}
     const listeners: ((raw: unknown) => void)[] = []
     const subscribed: string[] = []
     const inspector = {
-      beforeRequestSent: async (cb: (e: unknown) => void) => {
-        callbacks.request = cb
-      },
-      responseCompleted: async (cb: (e: unknown) => void) => {
-        callbacks.response = cb
-      },
+      beforeRequestSent: async () => {},
+      responseCompleted: async () => {},
       bidi: {
         subscribe: async (events: string | string[]) => {
-          if (refuse) {
+          if (refuse && typeof events === 'string') {
             throw new Error('unknown event')
           }
           subscribed.push(...(Array.isArray(events) ? events : [events]))
@@ -599,12 +594,12 @@ describe('attachNetworkInspector and the socket it reads failures from', () => {
       listeners.forEach((listener) => listener(Buffer.from(text)))
     const frame = (method: string, params: unknown) =>
       raw(JSON.stringify({ method, params }))
-    return { inspector, callbacks, subscribed, frame, raw }
+    return { inspector, subscribed, frame, raw }
   }
 
   it('closes a request the browser gave up on through the socket', async () => {
     const { sinks, replacements } = makeSinks()
-    const { inspector, callbacks, subscribed, frame } = fakeInspector()
+    const { inspector, subscribed, frame } = fakeInspector()
     const attached = await attachNetworkInspector(
       {},
       async () => inspector,
@@ -613,10 +608,12 @@ describe('attachNetworkInspector and the socket it reads failures from', () => {
     )
     expect(attached).toBe(true)
     expect(subscribed).toEqual([
+      'network.beforeRequestSent',
+      'network.responseCompleted',
       'network.responseStarted',
       'network.fetchError'
     ])
-    callbacks.request({
+    frame('network.beforeRequestSent', {
       request: { request: 'R1', url: 'https://x/beacon', method: 'GET' },
       timestamp: 1,
       initiator: { type: 'other' }
@@ -633,11 +630,11 @@ describe('attachNetworkInspector and the socket it reads failures from', () => {
     })
   })
 
-  it('reads only failure frames off the socket, and only JSON ones', async () => {
+  it('reads each frame once, by its method, and only JSON ones', async () => {
     const { sinks, networkRequests, replacements } = makeSinks()
-    const { inspector, callbacks, frame, raw } = fakeInspector()
+    const { inspector, frame, raw } = fakeInspector()
     await attachNetworkInspector({}, async () => inspector, sinks, silentLog)
-    callbacks.request({
+    frame('network.beforeRequestSent', {
       request: { request: 'R1', url: 'https://x/', method: 'GET' },
       timestamp: 1,
       initiator: { type: 'other' }
@@ -647,14 +644,14 @@ describe('attachNetworkInspector and the socket it reads failures from', () => {
       response: { status: 200, headers: [] }
     })
     expect(() => raw('not json')).not.toThrow()
-    expect(replacements).toEqual([])
+    expect(replacements).toHaveLength(1)
     expect(networkRequests).toHaveLength(1)
   })
 
   it('stays attached when the browser refuses the failure subscription', async () => {
     const warnings: string[] = []
     const { sinks, networkRequests } = makeSinks()
-    const { inspector, callbacks } = fakeInspector({ refuse: true })
+    const { inspector, frame } = fakeInspector({ refuse: true })
     const attached = await attachNetworkInspector(
       {},
       async () => inspector,
@@ -663,7 +660,7 @@ describe('attachNetworkInspector and the socket it reads failures from', () => {
     )
     expect(attached).toBe(true)
     expect(warnings.join('\n')).toContain('network.fetchError unavailable')
-    callbacks.request({
+    frame('network.beforeRequestSent', {
       request: { request: 'R1', url: 'https://x/', method: 'GET' },
       timestamp: 1,
       initiator: { type: 'other' }
@@ -713,10 +710,9 @@ describe('attachNetworkInspector with an inspector that has a fetchError hook', 
     initiator: { type: 'other' }
   })
 
-  it('subscribes failures through the hook, not the socket', async () => {
+  it('subscribes by callback where the inspector exposes no connection', async () => {
     const { sinks, replacements } = makeSinks()
     const callbacks: Record<string, (e: unknown) => void> = {}
-    const subscribed: string[] = []
     const inspector = {
       beforeRequestSent: async (cb: (e: unknown) => void) => {
         callbacks.request = cb
@@ -726,16 +722,9 @@ describe('attachNetworkInspector with an inspector that has a fetchError hook', 
       },
       fetchError: async (cb: (e: unknown) => void) => {
         callbacks.failure = cb
-      },
-      bidi: {
-        subscribe: async (events: string | string[]) => {
-          subscribed.push(...(Array.isArray(events) ? events : [events]))
-        },
-        socket: { on: () => {} }
       }
     }
     await attachNetworkInspector({}, async () => inspector, sinks, silentLog)
-    expect(subscribed).toEqual(['network.responseStarted'])
     callbacks.request(requestEventFor('R1'))
     // selenium-webdriver hands every network event to every hook's callback.
     callbacks.failure(requestEventFor('R1'))

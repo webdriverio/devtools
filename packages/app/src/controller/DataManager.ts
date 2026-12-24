@@ -60,6 +60,7 @@ import {
   replaceCommand,
   mergeSessionMetadata
 } from './contextUpdates.js'
+import { MessageBatch } from './message-batch.js'
 
 export class DataManagerController implements ReactiveController {
   #ws?: WebSocket
@@ -90,6 +91,9 @@ export class DataManagerController implements ReactiveController {
   playerArchiveContextProvider: ContextProvider<typeof playerArchiveContext>
   recordingsContextProvider: ContextProvider<typeof recordingsContext>
 
+  readonly #messages = new MessageBatch<MessageEvent>((event) =>
+    this.#handleSocketMessage(event)
+  )
   #playerMode = false
   /** The page does not know yet what it will show: a served trace, or a live run. */
   connecting = !HOSTED_PLAYER
@@ -293,7 +297,7 @@ export class DataManagerController implements ReactiveController {
       this.connecting = false
       archivedResources.passThrough(window.location.origin)
       this.hasConnectionProvider.setValue(true)
-      ws.addEventListener('message', this.#handleSocketMessage.bind(this))
+      ws.addEventListener('message', (event) => this.#messages.push(event))
       return this.#host.requestUpdate()
     })
 
@@ -311,6 +315,7 @@ export class DataManagerController implements ReactiveController {
     if (this.#ws) {
       this.#ws.close()
       this.#ws = undefined
+      this.#messages.clear()
     }
   }
 

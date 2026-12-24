@@ -45,6 +45,7 @@ import { TestManager } from './helpers/testManager.js'
 import { SuiteManager } from './helpers/suiteManager.js'
 import { BrowserProxy } from './helpers/browserProxy.js'
 import { prepareReplaySession } from './helpers/order-mark.js'
+import { startRowShots } from './row-shots.js'
 import type { ScreencastRecorder } from './screencast.js'
 import {
   rotateScreencastForSession,
@@ -328,6 +329,9 @@ async function armCaptureForSession(
   }
   await tryRegisterPreload(ctx, browser)
   await tryAttachBidi(ctx, browser)
+  if (startsBackend(ctx.mode)) {
+    ctx.sessionCapturer.rowShots = await startRowShots(browser)
+  }
   await armReplay(ctx, browser)
   await ctx.sessionCapturer.nativeNetwork.start({
     requested: requestsInterceptedNetwork(browser.desiredCapabilities),
@@ -394,6 +398,7 @@ async function armReplacedSession(
   // `bidiActive` would keep the perf-log network path gated off behind
   // inspectors that no longer receive anything.
   ctx.sessionCapturer.preloadRegistered = false
+  ctx.sessionCapturer.rowShots = undefined
   ctx.sessionCapturer.bidiActive = false
   ctx.sessionCapturer.bidiNetworkObserved = false
   ctx.sessionCapturer.loadsListedByLog = []

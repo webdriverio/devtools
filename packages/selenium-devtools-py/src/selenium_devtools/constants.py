@@ -231,6 +231,14 @@ BIDI_NET_BEFORE_REQUEST = "network.beforeRequestSent"
 BIDI_NET_RESPONSE_COMPLETED = "network.responseCompleted"
 BIDI_NET_FETCH_ERROR = "network.fetchError"
 BIDI_NET_RESPONSE_STARTED = "network.responseStarted"
+BIDI_DIALOG_OPENED = "browsingContext.userPromptOpened"
+BIDI_DIALOG_CLOSED = "browsingContext.userPromptClosed"
+# Ceiling on the wait for screenshots taken beside the test; mirrors core's SNAPSHOT_DRIVER_PROBE_TIMEOUT_MS.
+ROW_SHOT_TIMEOUT_S = 4.0
+# From this long, a command's own time hides the two frames its screenshot takes; mirrors core's WORTH_WAITING_MS.
+ROW_SHOT_WORTH_WAITING_MS = 250
+# A screenshot slows the command that runs beside it, so one begins once the test pauses; mirrors core's PAUSE_MS.
+ROW_SHOT_PAUSE_S = 0.02
 # Responses held for a request event not yet delivered; past this the oldest is dropped.
 BIDI_EARLY_EVENT_LIMIT = 256
 # Started responses of hops still loading, kept for a fetch error that may close one; past this the oldest is dropped.
@@ -242,6 +250,11 @@ BIDI_STARTED_RESPONSE_LIMIT = 256
 # than raising an AttributeError, and so the surface guards know what they apply
 # to. Also the reason ``requires-python`` is >=3.10: selenium 4.44 requires it.
 SELENIUM_MINIMUM_VERSION = (4, 44)
+
+#: Selenium sleeps this long between looks for a BiDi or CDP answer. At its own default, 0.1 s, each of
+#: a session's dozen setup messages cost a tenth of a second.
+SELENIUM_DEFAULT_ANSWER_POLL_S = 0.1
+ANSWER_POLL_S = 0.005
 # The interpreter that selenium version needs, which is why ``requires-python``
 # is >=3.10. Held here so a runtime message can tell the two failures apart: an
 # old selenium on a new python is an upgrade away, an old selenium on python 3.9

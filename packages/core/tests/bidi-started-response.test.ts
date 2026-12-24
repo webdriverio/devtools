@@ -166,18 +166,16 @@ describe('forgetStartedResponse', () => {
 })
 
 describe('attachNetworkInspector reading responseStarted off the socket', () => {
-  /** A selenium-webdriver inspector: every frame with params reaches every
-   *  callback, without its method, and the socket carries the frame itself. */
+  /** A selenium-webdriver inspector, whose socket carries every frame. */
   function fakeInspector({ refuseStarted = false } = {}) {
-    const callbacks: ((e: unknown) => void)[] = []
     const listeners: ((raw: unknown) => void)[] = []
     const subscribed: string[] = []
-    const register = async (cb: (e: unknown) => void) => {
-      callbacks.push(cb)
+    const unused = async () => {
+      throw new Error('the socket carries every event')
     }
     const inspector = {
-      beforeRequestSent: register,
-      responseCompleted: register,
+      beforeRequestSent: unused,
+      responseCompleted: unused,
       bidi: {
         subscribe: async (event: string | string[]) => {
           if (refuseStarted && event === 'network.responseStarted') {
@@ -193,7 +191,6 @@ describe('attachNetworkInspector reading responseStarted off the socket', () => 
       }
     }
     const deliver = (method: string, params: unknown) => {
-      callbacks.forEach((cb) => cb(params))
       const raw = Buffer.from(JSON.stringify({ method, params }))
       listeners.forEach((listener) => listener(raw))
     }
@@ -205,6 +202,8 @@ describe('attachNetworkInspector reading responseStarted off the socket', () => 
     const { inspector, subscribed, deliver } = fakeInspector()
     await attachNetworkInspector({}, async () => inspector, sinks, silentLog)
     expect(subscribed).toEqual([
+      'network.beforeRequestSent',
+      'network.responseCompleted',
       'network.responseStarted',
       'network.fetchError'
     ])
@@ -222,8 +221,6 @@ describe('attachNetworkInspector reading responseStarted off the socket', () => 
     const { inspector, deliver } = fakeInspector()
     await attachNetworkInspector({}, async () => inspector, sinks, silentLog)
     deliver('network.beforeRequestSent', scriptRequest)
-    // The inspector's responseCompleted callback sees this frame too; only the
-    // socket's method says it started, so the answer is not freed on arrival.
     deliver('network.responseStarted', slowDownload)
     for (let i = 0; i < 300; i++) {
       deliver('network.responseStarted', finishedResponse(i))
@@ -235,6 +232,17 @@ describe('attachNetworkInspector reading responseStarted off the socket', () => 
       status: 200,
       error: 'net::ERR_ABORTED'
     })
+  })
+
+  it('keeps what a request was for, which selenium-webdriver drops', async () => {
+    const { sinks, pushed } = makeSinks()
+    const { inspector, deliver } = fakeInspector()
+    await attachNetworkInspector({}, async () => inspector, sinks, silentLog)
+    deliver('network.beforeRequestSent', {
+      ...scriptRequest,
+      request: { ...scriptRequest.request, destination: 'script' }
+    })
+    expect(pushed[0]?.destination).toBe('script')
   })
 
   it('still closes failures as status 0 when responseStarted is refused', async () => {
@@ -250,7 +258,7 @@ describe('attachNetworkInspector reading responseStarted off the socket', () => 
       (level, message) => level === 'warn' && warnings.push(message)
     )
     expect(attached).toBe(true)
-    expect(subscribed).toEqual(['network.fetchError'])
+    expect(subscribed).not.toContain('network.responseStarted')
     expect(warnings.join('\n')).toContain('network.responseStarted unavailable')
     deliver('network.beforeRequestSent', scriptRequest)
     deliver('network.fetchError', scriptAborted)

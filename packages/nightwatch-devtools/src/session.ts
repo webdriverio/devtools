@@ -7,11 +7,13 @@ import {
   drainCollectorWithRecovery,
   errorMessage,
   foldedStartTime,
+  keepsShot,
   loadInjectableScript,
   NativeNetworkCapture,
   pollUntilReady,
   serializeError,
   type CapturedPerformancePayload,
+  type PageShots,
   type SessionCapturerOptions
 } from '@wdio/devtools-core'
 import {
@@ -92,6 +94,9 @@ export class SessionCapturer extends SessionCapturerBase {
    *  notice a navigation after the fact — re-injection and the settle poll — have
    *  nothing left to do and stand down. */
   preloadRegistered = false
+
+  /** A read-only command's row takes its screenshot beside the test through these; undefined where only the classic call works. */
+  rowShots: PageShots | undefined
 
   // Populated by captureCommand when mode === 'trace' (set by the plugin).
   traceMode: DevToolsMode = 'live'
@@ -554,6 +559,19 @@ export class SessionCapturer extends SessionCapturerBase {
    */
   takeScreenshotViaHttp(browser: NightwatchBrowser): Promise<string | null> {
     return webdriverGet<string>(browser, 'screenshot')
+  }
+
+  /** The page after `command`, beside the test where BiDi serves; null for one the next command left no time for. */
+  async takeRowScreenshot(
+    browser: NightwatchBrowser,
+    command: string,
+    tookMs = 0
+  ): Promise<string | null> {
+    if (!this.rowShots) {
+      return this.takeScreenshotViaHttp(browser)
+    }
+    const keep = keepsShot(command, tookMs)
+    return (await this.rowShots.request(keep)) ?? null
   }
 
   protected override onSourceReadError(filePath: string, err: unknown): void {

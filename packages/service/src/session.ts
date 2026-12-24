@@ -5,7 +5,12 @@ import { parse } from 'stack-trace'
 import { SevereServiceError } from 'webdriverio'
 import type { WebDriverCommands } from '@wdio/protocols'
 
-import { PAGE_TRANSITION_COMMANDS } from './constants.js'
+import {
+  backgroundShots,
+  DeferredRead,
+  pageLoaded
+} from './background-capture.js'
+import { PAGE_SETTLE_MS, PAGE_TRANSITION_COMMANDS } from './constants.js'
 import {
   decorateSelector,
   forgetElementSelectors,
@@ -14,19 +19,17 @@ import {
   rememberElementSelector,
   selectorForCommand
 } from './command-selectors.js'
-import {
-  isNativeAppSession,
-  sessionHasDocument,
-  observesPage
-} from '@wdio/devtools-shared'
+import { isNativeAppSession, sessionHasDocument } from '@wdio/devtools-shared'
 import { isAppiumSession } from './mobile.js'
 import {
   applyPerformanceData,
+  CAPTURE_PERFORMANCE_SCRIPT,
   collectorDrainExpression,
   drainCollectorWithRecovery,
   errorMessage,
   foldedStartTime,
   isSessionGoneError,
+  keepsShot,
   loadCollectorSource,
   loadInjectableScript,
   LOG_SOURCES,
@@ -34,6 +37,9 @@ import {
   RetryTracker,
   runningMatcherCall,
   SessionCapturerBase,
+  webdriverExecute,
+  type CapturedPerformancePayload,
+  type PageShots,
   type SessionCapturerOptions
 } from '@wdio/devtools-core'
 import { startsBackend } from '@wdio/devtools-shared'
@@ -56,6 +62,7 @@ import {
   screenshotWithin
 } from './capture-calls.js'
 import type { CommandNesting } from './command-stack.js'
+import { resolveWebDriverAddress } from './webdriver-address.js'
 import { WaitRows } from './wait-rows.js'
 
 const log = logger('@wdio/devtools-service:SessionCapturer')
@@ -76,6 +83,9 @@ export class SessionCapturer extends SessionCapturerBase {
   /** This run's collector preload: a kept session outlives the run, so it is removed when the run ends. */
   #preloadScript: string | undefined
   #replacedDocumentInLastDrain = false
+  #background: PageShots | undefined
+  #timings = new DeferredRead()
+  #pageChange: { startedAt: number; endedAt: number } | undefined
   /** Whether BiDi has delivered at least one network event. `browser.isBidi`
    *  says a session advertised BiDi; Appium's shim advertises it and sends
    *  nothing, so only a delivered event makes BiDi the network source. */
@@ -224,20 +234,13 @@ export class SessionCapturer extends SessionCapturerBase {
       ...(nesting.parentId === undefined ? {} : { parentId: nesting.parentId }),
       ...(pageSeq ? { pageSeq } : {})
     }
-    // A native session takes one in LIVE mode, where it is the only visual it
-    // can have: no DOM to replay, and the per-action snapshot is trace-only, so
-    // skipping it left the player with nothing for any command and the device
-    // pane falling back to desktop browser chrome. Trace mode is excluded
-    // because the per-action pre-capture already screenshots this command — two
-    // Appium round trips at ~1.2s each is the cost #351 exists to remove. A
-    // mobile BROWSER session keeps the old behaviour throughout: it replays
-    // from its mutation stream.
-    const nativeLiveCapture =
-      startsBackend(this.traceMode) && isNativeAppSession(browser.capabilities)
-    if (
-      observesPage(this.traceMode) &&
-      (!isAppiumSession(browser) || nativeLiveCapture)
-    ) {
+    // Live only: a trace's pictures are its per-action snapshots. A mobile BROWSER session has neither, since a screenshot
+    // costs it an Appium round trip of about a second and its page replays from the mutation stream.
+    const takesShot =
+      startsBackend(this.traceMode) &&
+      (!isAppiumSession(browser) || isNativeAppSession(browser.capabilities))
+    const shots = takesShot ? backgroundShots(browser) : undefined
+    if (takesShot && !shots) {
       try {
         commandLogEntry.screenshot = await screenshotWithin(
           browser,
@@ -275,6 +278,18 @@ export class SessionCapturer extends SessionCapturerBase {
     }
 
     this.#recordRow(commandLogEntry, nesting)
+    if (shots) {
+      this.#background = shots
+      void shots
+        .request(
+          keepsShot(
+            cmd,
+            commandLogEntry.timestamp -
+              (commandStartTime ?? commandLogEntry.timestamp)
+          )
+        )
+        .then((shot) => this.#attachShot(commandLogEntry, shot))
+    }
     // Capture trace + perf on commands that could trigger a page transition.
     // Skipped when there is no document to run either script in; a mobile
     // BROWSER session has one, so it keeps both.
@@ -282,10 +297,49 @@ export class SessionCapturer extends SessionCapturerBase {
       sessionHasDocument(browser.capabilities, this.currentContext) &&
       PAGE_TRANSITION_COMMANDS.includes(command)
     ) {
+      const endedAt = commandLogEntry.timestamp
+      this.#pageChange = { startedAt: commandStartTime ?? endedAt, endedAt }
       await Promise.all([
         this.#capturePerformance(browser, commandLogEntry, args),
         this.captureTrace(browser)
       ])
+    }
+  }
+
+  /** What still has to be read from the page as it is now, before a command changes it (`ending` false) or the test ends; undefined when nothing is. */
+  settleBackground(ending = true): Promise<unknown> | undefined {
+    const shots = ending
+      ? this.#background?.settled()
+      : this.#background?.beforeChange()
+    const timings = this.#timings.flush()
+    return shots || timings ? Promise.all([shots, timings]) : undefined
+  }
+
+  /** Waits for the page the last click or navigation is loading, so a trace's next picture shows it. */
+  async pageLoaded(browser: WebdriverIO.Browser): Promise<void> {
+    const change = this.#pageChange
+    this.#pageChange = undefined
+    if (change) {
+      await pageLoaded(browser, change)
+    }
+  }
+
+  /** The row an entry ended up as: a retry or an assertion folds it into another object under the same `_id`. */
+  #rowOf(entry: CommandLog & { _id?: number }): CommandLog | undefined {
+    const log = this.commandsLog as (CommandLog & { _id?: number })[]
+    for (let i = log.length - 1; i >= 0; i--) {
+      if (log[i] === entry || log[i]!._id === entry._id) {
+        return log[i]
+      }
+    }
+    return undefined
+  }
+
+  #attachShot(entry: CommandLog, shot: string | undefined): void {
+    const row = shot ? this.#rowOf(entry) : undefined
+    if (row) {
+      row.screenshot = shot
+      this.sendReplaceCommand(row.timestamp, row)
     }
   }
 
@@ -421,12 +475,16 @@ export class SessionCapturer extends SessionCapturerBase {
   }
 
   /** Replaces a plain-value row with the same `expect`'s later run, keeping the first run's start. */
-  replaceExpectCommand(previous: CommandLog, entry: CommandLog): void {
+  replaceExpectCommand(
+    previous: CommandLog & { _id?: number },
+    entry: CommandLog & { _id?: number }
+  ): void {
     const index = this.commandsLog.indexOf(previous)
     if (index === -1) {
       this.captureExpectCommand(entry)
       return
     }
+    entry._id = previous._id
     entry.startTime = foldedStartTime(previous.startTime, entry.startTime)
     this.commandsLog[index] = entry
     this.sendReplaceCommand(previous.timestamp, entry)
@@ -477,7 +535,6 @@ export class SessionCapturer extends SessionCapturerBase {
     ) {
       return false
     }
-    // Replaced by timestamp: a top-level read carries no public `id`, only a wait and the rows it issued do.
     const merged: CommandLog & { _id?: number } = {
       ...entry,
       _id: last._id,
@@ -517,12 +574,41 @@ export class SessionCapturer extends SessionCapturerBase {
     entry: CommandLog,
     args: unknown[]
   ): Promise<void> {
+    const address = resolveWebDriverAddress(browser)
+    // The delay lets the navigation's own entries fill in.
+    if (!address) {
+      await new Promise((resolve) => setTimeout(resolve, PAGE_SETTLE_MS))
+      return this.#readPerformance(entry, args, () =>
+        readPerformanceWithin(browser)
+      )
+    }
+    this.#timings.schedule(
+      () =>
+        this.#readPerformance(entry, args, async () => {
+          const payload = await webdriverExecute<CapturedPerformancePayload>(
+            address,
+            browser.sessionId,
+            CAPTURE_PERFORMANCE_SCRIPT
+          )
+          return payload ?? undefined
+        }),
+      PAGE_SETTLE_MS
+    )
+  }
+
+  async #readPerformance(
+    entry: CommandLog,
+    args: unknown[],
+    read: () => Promise<CapturedPerformancePayload | undefined>
+  ): Promise<void> {
     try {
-      // Brief settle so navigation entries are populated before we read them.
-      await new Promise((resolve) => setTimeout(resolve, 500))
-      const payload = await readPerformanceWithin(browser)
-      if (applyPerformanceData(entry, payload, args[0] as string | undefined)) {
-        this.sendReplaceCommand(entry.timestamp, entry)
+      const payload = await read()
+      const row = this.#rowOf(entry)
+      if (
+        row &&
+        applyPerformanceData(row, payload, args[0] as string | undefined)
+      ) {
+        this.sendReplaceCommand(row.timestamp, row)
       }
     } catch (err) {
       const msg = errorMessage(err)

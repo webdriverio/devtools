@@ -83,23 +83,15 @@ describe('BidiNetworkEvents', () => {
     })
   })
 
-  it('frees the started answer once the hop completes, and closeAnswered alone leaves it', () => {
-    const closedOnly = recordingSinks()
-    const kept = new BidiNetworkEvents(closedOnly.sinks, () => {})
-    kept.requestSent(sent)
-    kept.responseStarted(started)
-    kept.closeAnswered(completed)
-    kept.fetchError(failed)
+  it('frees the started answer once the hop completes', () => {
+    const { rows, sinks } = recordingSinks()
+    const events = new BidiNetworkEvents(sinks, () => {})
+    events.requestSent(sent)
+    events.responseStarted(started)
+    events.responseCompleted(completed)
+    events.fetchError(failed)
 
-    const completedSinks = recordingSinks()
-    const freed = new BidiNetworkEvents(completedSinks.sinks, () => {})
-    freed.requestSent(sent)
-    freed.responseStarted(started)
-    freed.responseCompleted(completed)
-    freed.fetchError(failed)
-
-    expect(closedOnly.rows.get('R1')?.status).toBe(404)
-    expect(completedSinks.rows.get('R1')?.status).toBe(0)
+    expect(rows.get('R1')?.status).toBe(0)
   })
 
   it("gives an open fetch or XHR its started answer's status, so a stream that never completes reads as answered", () => {
@@ -140,5 +132,19 @@ describe('BidiNetworkEvents', () => {
     expect(rows.get('R2')).toMatchObject({ status: 200, statusText: 'OK' })
     expect(rows.get('R3')).toMatchObject({ status: 200, statusText: 'OK' })
     expect(rows.get('R1')?.status).toBeUndefined()
+  })
+
+  it('tells a page still loading from one that asked for nothing or has finished', () => {
+    const events = new BidiNetworkEvents(recordingSinks().sinks, () => {})
+    const before = Date.now()
+    expect(events.activitySince(before)).toBe('none')
+    events.requestSent(sent)
+    expect(events.activitySince(before)).toBe('loading')
+    expect(events.activitySince(Date.now() + 1000)).toBe('none')
+    events.responseCompleted({
+      request: { request: 'R1' },
+      response: { status: 200, headers: [] }
+    })
+    expect(events.activitySince(before)).toBe('done')
   })
 })

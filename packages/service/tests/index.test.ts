@@ -22,7 +22,7 @@ import {
 import {
   attachBidiListeners,
   restartBidiCapture,
-  subscribeResponseStarted
+  subscribeCaptureEvents
 } from '../src/bidi-listeners.js'
 import { specFrameBelow } from '../src/call-source.js'
 import type * as CallSource from '../src/call-source.js'
@@ -63,6 +63,8 @@ const mockSessionCapturerInstance = {
   mergeMetadata: vi.fn(),
   injectScript: vi.fn().mockResolvedValue(undefined),
   captureTrace: vi.fn().mockResolvedValue(undefined),
+  settleBackground: vi.fn(),
+  pageLoaded: vi.fn(async () => {}),
   resetScriptInjection: vi.fn(),
   removePreload: vi.fn().mockResolvedValue(undefined),
   noteResolvedSelector: vi.fn(),
@@ -83,7 +85,7 @@ const mockSessionCapturerInstance = {
 
 vi.mock('../src/bidi-listeners.js', () => ({
   attachBidiListeners: vi.fn(),
-  subscribeResponseStarted: vi.fn(),
+  subscribeCaptureEvents: vi.fn(),
   restartBidiCapture: vi.fn()
 }))
 
@@ -748,6 +750,7 @@ describe('DevtoolsService - Internal Command Filtering', () => {
     // Regression: the page a test's last click opened never reached the dashboard, since no command followed to read it.
     it('waits for the page a test ends on and drains it', async () => {
       await service.afterTest({ file: '/specs/a.ts', title: 't' } as any)
+      expect(mockSessionCapturerInstance.pageLoaded).toHaveBeenCalled()
       expect(mockSessionCapturerInstance.captureTrace).toHaveBeenCalledWith(
         mockBrowser,
         true
@@ -980,7 +983,7 @@ describe('DevtoolsService - Screencast Integration', () => {
     await service.before({} as any, [], mockBrowser)
     vi.clearAllMocks()
     await service.onReload('old-session', 'new-session')
-    expect(subscribeResponseStarted).toHaveBeenCalledWith(mockBrowser)
+    expect(subscribeCaptureEvents).toHaveBeenCalledWith(mockBrowser)
   })
 
   it('re-arms replay on the reloaded session, whose intercept the old one took with it', async () => {

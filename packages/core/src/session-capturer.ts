@@ -423,8 +423,7 @@ export abstract class SessionCapturerBase implements ReleasableCapturer {
   /**
    * Send a CommandLog over the WS. If the entry already has an `_id` (set by
    * the adapter's `captureCommand` during buffering), use it; otherwise
-   * allocate a fresh one. The `_id` is the de-dup key and is stripped from
-   * the broadcast payload — it's adapter-internal bookkeeping.
+   * allocate a fresh one. The `_id` is the de-dup key.
    * Returns the id, or 0 if the entry had no `_id` and none could be assigned.
    */
   sendCommand(command: CommandLog & { _id?: number }): number {
@@ -436,27 +435,27 @@ export abstract class SessionCapturerBase implements ReleasableCapturer {
       return id
     }
     this.sentCommandIds.add(id)
-    const toSend = { ...command }
-    delete toSend._id
-    this.sendUpstream('commands', [toSend])
+    this.sendUpstream('commands', [this.#wireRow(command)])
     return id
   }
 
   /**
-   * Emit a `replaceCommand` event swapping an earlier entry in-place. Strips
-   * the adapter-internal `_id` field before sending — that's bookkeeping for
-   * the local `sentCommandIds` set and shouldn't reach the UI.
+   * Emit a `replaceCommand` event swapping an earlier entry in-place.
    */
   sendReplaceCommand(
     oldTimestamp: number,
     command: CommandLog & { _id?: number }
   ): void {
-    const toSend = { ...command }
-    delete toSend._id
     this.sendUpstream(WS_SCOPE.replaceCommand, {
       oldTimestamp,
-      command: toSend
+      command: this.#wireRow(command)
     })
+  }
+
+  /** The row as it is sent. It keeps its `_id` as its public `id`, or a late replace could land on another row of the same millisecond. */
+  #wireRow({ _id, ...row }: CommandLog & { _id?: number }): CommandLog {
+    const id = row.id ?? _id
+    return id === undefined ? row : { ...row, id }
   }
 
   /**

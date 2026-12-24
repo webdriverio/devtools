@@ -29,7 +29,11 @@ import {
   rememberReadValue,
   toError
 } from '@wdio/devtools-core'
-import { isWaitCommand, observesPage } from '@wdio/devtools-shared'
+import {
+  isWaitCommand,
+  observesPage,
+  startsBackend
+} from '@wdio/devtools-shared'
 import type { SessionCapturer } from '../session.js'
 import type { TestManager } from './testManager.js'
 import type {
@@ -673,7 +677,7 @@ export class BrowserProxy {
   }
 
   /**
-   * Fire-and-forget: pull a screenshot via the WebDriver HTTP endpoint and
+   * Fire-and-forget: take a screenshot past Nightwatch's command queue and
    * attach it to an already-captured command entry. The `suffix` is appended
    * to the log line so retried-command screenshots show `(retry)`. Errors
    * are silently swallowed — screenshots are best-effort and shouldn't fail
@@ -681,13 +685,21 @@ export class BrowserProxy {
    */
   private attachScreenshot(
     browser: NightwatchBrowser,
-    entry: { timestamp?: number; screenshot?: string | null },
+    entry: {
+      timestamp?: number
+      startTime?: number
+      screenshot?: string | null
+    },
     methodName: string,
     suffix = ''
   ): void {
+    // A trace's pictures are its per-action snapshots.
+    if (!startsBackend(this.sessionCapturer.traceMode)) {
+      return
+    }
     const ts = entry.timestamp ?? 0
     this.sessionCapturer
-      .takeScreenshotViaHttp(browser)
+      .takeRowScreenshot(browser, methodName, ts - (entry.startTime ?? ts))
       .then((screenshot) => {
         // A retry has replaced the row meanwhile, and its replacement carries the same `id`.
         if (
