@@ -427,10 +427,10 @@ class NightwatchDevToolsPlugin {
     if (this.options.captureAssertions && observesPage(this.options.mode)) {
       wireAssertCapture(
         () => this.sessionCapturer,
-        // Rows are tagged per-`it` (BrowserProxy.rowTestUid); `#currentTestUid`
+        // Rows are tagged per-`it` (BrowserProxy.assertionTestUid); `#currentTestUid`
         // — the lifecycle test, which the BDD interface pins to the module's
         // first `it` — is only the fallback, and stays the artifact/slice key.
-        () => this.browserProxy?.rowTestUid() ?? this.#currentTestUid(),
+        () => this.browserProxy?.assertionTestUid() ?? this.#currentTestUid(),
         () => this.browserProxy?.scopeReadValuesToRowTest()
       )
     }

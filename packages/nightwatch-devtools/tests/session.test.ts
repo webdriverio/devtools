@@ -53,6 +53,39 @@ describe('SessionCapturer.captureCommand', () => {
     ])
   })
 
+  // Regression: a `waitUntil` that reads two elements lost its earlier rounds each time the first was read again.
+  it("keeps a folded row's first start, whatever ran between its attempts", async () => {
+    const cap = new SessionCapturer({})
+    const read = (sequence: number, startTime: number, timestamp: number) => ({
+      sequence,
+      startTime,
+      timestamp
+    })
+    await cap.captureCommand(
+      'getText',
+      ['#a'],
+      '',
+      undefined,
+      read(1, 1000, 1100)
+    )
+    await cap.captureCommand(
+      'getText',
+      ['#b'],
+      '',
+      undefined,
+      read(2, 1100, 1900)
+    )
+    const { entry } = cap.replaceCommand(
+      (cap.commandsLog[0] as CommandLogWithId)._id,
+      'getText',
+      ['#a'],
+      'done',
+      undefined,
+      read(3, 1950, 2000)
+    )
+    expect([entry.startTime, entry.timestamp]).toEqual([1000, 2000])
+  })
+
   it('pushes the entry into commandsLog with a stable _id', async () => {
     const cap = makeCapturer()
     await cap.captureCommand('click', ['#btn'], { ok: true }, undefined)
