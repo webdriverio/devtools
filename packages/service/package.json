@@ -48,6 +48,11 @@
     }
   },
   "types": "./dist/index.d.ts",
+  "files": [
+    "dist",
+    "bin",
+    "README.md"
+  ],
   "typeScriptVersion": "^5.0.0",
   "scripts": {
     "dev": "vite build --watch",
@@ -58,8 +63,6 @@
   "dependencies": {
     "@babel/parser": "^8.1.0",
     "@babel/traverse": "^8.1.0",
-    "@babel/types": "^8.1.0",
-    "@types/yazl": "^3.3.1",
     "@wdio/devtools-backend": "workspace:^",
     "@wdio/devtools-script": "workspace:^",
     "@wdio/elements": "workspace:^",
@@ -73,7 +76,7 @@
   },
   "license": "MIT",
   "devDependencies": {
-    "@types/babel__core": "^7.20.5",
+    "@babel/types": "^8.1.0",
     "@types/babel__traverse": "^7.28.0",
     "@types/fluent-ffmpeg": "^2.1.28",
     "@types/stack-trace": "^0.0.33",

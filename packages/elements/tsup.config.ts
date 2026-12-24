@@ -7,7 +7,6 @@ export default defineConfig({
   format: ['esm'],
   dts: INLINE_PRIVATE_TYPES,
   splitting: false,
-  sourcemap: true,
   clean: true,
   platform: 'node',
   outDir: 'dist'

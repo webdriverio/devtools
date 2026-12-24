@@ -68,7 +68,6 @@
     "@wdio/logger": "^10.0.0",
     "@xmldom/xmldom": "^0.9.12",
     "stacktrace-parser": "^0.1.11",
-    "webdriverio": "^10.0.2",
     "ws": "^8.23.0",
     "xpath": "^0.0.36"
   },

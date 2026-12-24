@@ -9,8 +9,10 @@
     "directory": "packages/script"
   },
   "type": "module",
-  "types": "./types.d.ts",
   "exports": "./dist/script.js",
+  "files": [
+    "dist"
+  ],
   "typeScriptVersion": "^5.0.0",
   "scripts": {
     "dev": "vite",

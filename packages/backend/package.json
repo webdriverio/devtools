@@ -40,9 +40,9 @@
   ],
   "typeScriptVersion": "^5.0.0",
   "scripts": {
-    "dev": "run-p dev:*",
+    "dev": "pnpm run --parallel \"/^dev:/\"",
     "dev:ts": "tsup src/index.ts src/show-trace.ts src/server.ts --format esm --dts --watch",
-    "dev:app": "nodemon --watch ./dist ./dist/server.js",
+    "dev:app": "node --watch ./dist/server.js",
     "build": "tsup",
     "lint": "eslint .",
     "prepublishOnly": "pnpm build"
@@ -73,7 +73,6 @@
     "@wdio/devtools-shared": "workspace:^",
     "@wdio/devtools-trace": "workspace:^",
     "@wdio/devtools-trace-query": "workspace:^",
-    "nodemon": "^3.1.14",
     "tsup": "^8.5.1",
     "typescript": "6.0.3"
   },
