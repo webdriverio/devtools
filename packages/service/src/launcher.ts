@@ -10,8 +10,9 @@ import {
   startsBackend,
   liveMcpLines
 } from '@wdio/devtools-shared'
-import { resolveRunId } from '@wdio/devtools-core'
+import { resolveRunId, say } from '@wdio/devtools-core'
 import { DEFAULT_LAUNCH_CAPS } from './constants.js'
+import { keepExitCodeOnInterrupt } from './exit-code.js'
 import { OTEL_SPECIFIER, pushRunManifests } from './otel-push.js'
 import { resolveServiceOutputDir, type OutputDirConfig } from './output-dir.js'
 import { configPathFromArgv, detectInvocationSpecs } from './invocation-args.js'
@@ -176,21 +177,35 @@ export class DevToolsAppLauncher {
     setWarmRerunHandler(this.#warmReruns)
   }
 
-  async onComplete(_exitCode: number, config: OutputDirConfig) {
+  async onComplete(
+    exitCode: number,
+    config: OutputDirConfig,
+    _capabilities?: unknown,
+    results?: { finished: number }
+  ) {
     await this.#pushOtel(config)
     await this.#windowOpening
     if (this.#browser) {
       logger.setLevel('webdriver', 'warn')
-      log.info('Please close the browser window to finish...')
+      say('Tests are done. Close the dashboard window to finish.')
+      // WebdriverIO reports a start-up error only after this hook, and passes 0 meanwhile; a run that finished no spec keeps the interrupt's failure.
+      const stopKeepingExitCode = keepExitCodeOnInterrupt(
+        exitCode || (results?.finished === 0 ? 1 : 0)
+      )
       while (true) {
         try {
           await this.#browser.getTitle()
           await new Promise((res) => setTimeout(res, 1000))
         } catch {
-          log.info('Browser window closed, stopping DevTools app')
+          say(
+            exitCode
+              ? 'Dashboard closed. Tests failed, so this run ends with an error code.'
+              : 'Dashboard closed.'
+          )
           break
         }
       }
+      stopKeepingExitCode()
       try {
         await this.#browser.deleteSession()
       } catch (err) {

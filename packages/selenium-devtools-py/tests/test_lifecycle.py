@@ -6,6 +6,7 @@ and the shutdown path's hard-exit timer is asserted on rather than run.
 
 import os
 import sys
+import signal
 import threading
 import unittest
 from unittest import mock
@@ -249,6 +250,50 @@ class TestWaitForShutdown(unittest.TestCase):
         self.assertTrue(lifecycle.dashboard_window_open())
         lifecycle._handle = BrowserHandle(proc=FakeProc(alive=False))
         self.assertFalse(lifecycle.dashboard_window_open())
+
+    def test_ctrl_c_while_waiting_closes_the_dashboard_and_does_not_interrupt(self):
+        interrupt = mock.Mock()
+        lifecycle._prev_sigint = interrupt
+        lifecycle._has_waiter = True
+
+        with mock.patch.object(lifecycle.time, "monotonic") as clock:
+            clock.return_value = 10.0
+            lifecycle._on_signal(signal.SIGINT, None)
+            self.assertTrue(lifecycle._shutdown_event.is_set())
+            clock.return_value = 10.002  # passed on by the package manager
+            lifecycle._on_signal(signal.SIGINT, None)
+            interrupt.assert_not_called()
+
+            clock.return_value = 12.0  # impatient, during teardown
+            lifecycle._on_signal(signal.SIGINT, None)
+        interrupt.assert_called_once()
+
+    # Regression: teardown put the runner's handler back within the repeat window, so the repeat interrupted it.
+    def test_the_repeat_of_a_ctrl_c_is_waited_for_before_the_runner_gets_its_handler_back(self):
+        interrupt = mock.Mock()
+        before = signal.signal(signal.SIGINT, interrupt)
+        try:
+            lifecycle.register_exit_handlers(lambda: None, None)
+            lifecycle._has_waiter = True
+            lifecycle._on_signal(signal.SIGINT, None)
+            repeat = threading.Timer(0.1, os.kill, (os.getpid(), signal.SIGINT))
+            repeat.start()
+
+            lifecycle.unregister_exit_handlers()
+
+            repeat.join()
+            interrupt.assert_not_called()
+            self.assertIs(signal.getsignal(signal.SIGINT), interrupt)
+        finally:
+            signal.signal(signal.SIGINT, before)
+
+    def test_ctrl_c_during_the_tests_interrupts_them(self):
+        interrupt = mock.Mock()
+        lifecycle._prev_sigint = interrupt
+
+        lifecycle._on_signal(signal.SIGINT, None)
+
+        interrupt.assert_called_once()
 
     def test_wait_returns_false_on_timeout(self):
         self.assertFalse(lifecycle.wait_for_shutdown(timeout=0.01))

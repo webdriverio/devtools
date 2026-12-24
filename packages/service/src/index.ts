@@ -1,6 +1,7 @@
 /// <reference types="../../script/types.d.ts" />
 import logger from '@wdio/logger'
 import {
+  announceTraces,
   attachTraceArtifact,
   beginDriverCommand,
   captureAndAttachScreenshot,
@@ -1331,18 +1332,9 @@ export default class DevToolsHookService implements Services.ServiceInstance {
 
     // Clean up console patching
     this.#sessionCapturer.cleanup()
-    this.#announceTraces()
+    announceTraces(this.#artifacts)
     // Last, once everything above has cleaned up: a kept session is reused only after a run that got here.
     await reportKeptSessionClean()
-  }
-
-  /** WDIO configs usually run at `logLevel: 'warn'`, hiding core's info line; printed after cleanup so it never lands in a trace's console. */
-  #announceTraces() {
-    for (const { kind, path, retained } of this.#artifacts) {
-      if (kind === 'trace' && retained && path) {
-        process.stdout.write(`DevTools trace saved to ${path}\n`)
-      }
-    }
   }
 
   /**

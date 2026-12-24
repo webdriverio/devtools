@@ -9,6 +9,7 @@
 
 import { liveMcpLines } from '@wdio/devtools-shared'
 
+import { exitCleanlyOnSignal } from './exit-on-signal.js'
 import { start } from './index.js'
 import { parseServerArgs, SERVER_USAGE } from './server-args.js'
 
@@ -37,9 +38,6 @@ async function run(args: string[]): Promise<void> {
   }
 }
 
-// Exiting on a signal runs the 'exit' handlers, which remove this dashboard's record for `devtools-mcp`.
-for (const signal of ['SIGTERM', 'SIGINT'] as const) {
-  process.once(signal, () => process.exit(0))
-}
+exitCleanlyOnSignal()
 
 void run(process.argv.slice(2))

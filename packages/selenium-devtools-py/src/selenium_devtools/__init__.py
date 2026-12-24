@@ -286,6 +286,11 @@ def export_trace(output_dir: Optional[str] = None) -> Optional[str]:
         _export_lock.release()
 
 
+def skip_trace() -> None:
+    """This process has no trace to write: pytest-xdist's controller runs no test itself."""
+    _active["traced"] = True
+
+
 def _export_trace(
     capturer: Optional[SessionCapturer], output_dir: Optional[str]
 ) -> Optional[str]:
@@ -565,6 +570,11 @@ def get_capturer() -> Optional[SessionCapturer]:
 def mcp_enabled() -> bool:
     """Whether this run started its dashboard with the MCP tools on (``mcp``)."""
     return bool(_active["mcp"])
+
+
+def trace_enabled() -> bool:
+    """Whether this run writes a trace instead of showing a live dashboard."""
+    return bool(_active["trace"])
 
 
 def dashboard_url() -> Optional[str]:

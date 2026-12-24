@@ -9,25 +9,19 @@ vi.mock('@wdio/devtools-backend', () => ({
 
 vi.mock('../src/run-lifecycle.js', async (importOriginal) => ({
   ...(await importOriginal<typeof lifecycle>()),
-  // A window that is still opening when the run ends, as on a run shorter than Chrome's launch.
-  openDevtoolsBrowser: vi.fn(async (ctx: lifecycle.RunLifecycleCtx) => {
-    await new Promise((resolve) => setTimeout(resolve, 1500))
-    ctx.devtoolsBrowser = {} as WebdriverIO.Browser
+  openDashboardWindow: vi.fn((ctx: lifecycle.RunLifecycleCtx) => {
+    ctx.dashboard = {} as lifecycle.DashboardWindow
   }),
-  waitForDevtoolsBrowserClose: vi.fn(async () => {})
+  waitForDashboardClose: vi.fn(async () => {})
 }))
 
-describe('a live run that ends before the dashboard window opens', () => {
+describe('a live run that ends before the dashboard has loaded', () => {
   // Regression: after() read the missing window as a rerun and never waited for the dashboard to close.
-  it(
-    'still waits for the dashboard window to close',
-    { timeout: 10000 },
-    async () => {
-      delete process.env.DEVTOOLS_APP_REUSE
-      const plugin = new NightwatchDevToolsPlugin({ mode: 'live', port: 39418 })
-      await plugin.before()
-      await plugin.after()
-      expect(lifecycle.waitForDevtoolsBrowserClose).toHaveBeenCalledTimes(1)
-    }
-  )
+  it('still waits for the dashboard window to close', async () => {
+    delete process.env.DEVTOOLS_APP_REUSE
+    const plugin = new NightwatchDevToolsPlugin({ mode: 'live', port: 39418 })
+    await plugin.before()
+    await plugin.after()
+    expect(lifecycle.waitForDashboardClose).toHaveBeenCalledTimes(1)
+  })
 })

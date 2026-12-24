@@ -74,7 +74,7 @@ export { ANSI_REGEX, CONSOLE_METHODS, LOG_SOURCES } from '@wdio/devtools-core'
 
 export { SPINNER_RE } from '@wdio/devtools-core'
 
-import { DEFAULTS_BASE, TIMING_BASE } from '@wdio/devtools-shared'
+import { DEFAULTS_BASE } from '@wdio/devtools-shared'
 import type { TestRunnerId } from '@wdio/devtools-shared'
 
 export const DEFAULTS = {
@@ -84,7 +84,6 @@ export const DEFAULTS = {
 } as const
 
 export const TIMING = {
-  ...TIMING_BASE,
   /** Selenium boots fast — 2s is enough for the dashboard to attach. */
   UI_CONNECTION_WAIT: 2000,
   /** How long the detached backend waits, once no dashboard or run is connected, before it exits; covers a dashboard reload. */

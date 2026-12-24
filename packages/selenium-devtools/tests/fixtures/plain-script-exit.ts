@@ -15,7 +15,6 @@ await onDriverEnd(ctx)
 
 registerProcessHooks({
   isReuse: false,
-  options: { port: 0 },
   sessionCapturer: capturer,
   clearKeepAlive: () => {},
   onSessionEnd: () => onSessionEnd(ctx)

@@ -13,6 +13,7 @@ Framework-specific behavior is contained in `runner.ts` and `framework-filters.t
 - Don't turn the `framework-filters` dispatch into a table lookup. It is a `switch` over `TestRunnerId` so CodeQL's `unvalidated-dynamic-method-call` query trusts the call site.
 
 - **The dashboard's MCP tools are one list, served two ways.** `src/mcp/tools.ts` defines them; the `/mcp` route answers them in-process (`mcp/handlers.ts`) and the `devtools-mcp` bin (`src/mcp-stdio.ts`, its own tsup leaf like `server.ts`) forwards each call to a running dashboard it finds under `~/.wdio-devtools/live` (`liveDashboards` in `mcp/discovery.ts`, `LiveDashboardSelection` in `mcp/live-selection.ts`): the only one running, else the one the user picked with `live_select` (`mcp/forward.ts` adds `live_dashboards` and `live_select`, and sends a trace id's calls to the dashboard that opened it). `/api/live/*` and `/mcp` exist only in a run with `mcp` on a loopback bind (an all-interfaces bind records `localhost`; any other host gets a warning and no MCP), and are guarded by the same `onlyLocalCallers` hook as the run, stop and baseline routes (registered in `mcp/enable.ts`). A dashboard started with `mcp` writes its record after it listens and removes it on exit; a record whose process is gone is dropped by the next reader.
+- **A clean end is not an error.** `src/exit-on-signal.ts` ends the server and `show-trace` with status 0 on Ctrl+C, so a package manager prints no failure over a run the user closed.
 
 ## Known debt
 

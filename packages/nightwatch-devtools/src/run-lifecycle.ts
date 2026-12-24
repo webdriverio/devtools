@@ -6,12 +6,18 @@
  * Extracted from `index.ts` to keep that file under the file-size cap.
  */
 
+import { spawn, type ChildProcess } from 'node:child_process'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import * as os from 'node:os'
 import logger from '@wdio/logger'
-import { remote } from 'webdriverio'
-import { errorMessage } from '@wdio/devtools-core'
+import {
+  closeDashboardWindow,
+  dashboardChromeArgs,
+  errorMessage,
+  findChromeBinary,
+  say
+} from '@wdio/devtools-core'
 import {
   REUSE_ENV,
   RUNNER_ENV,
@@ -39,6 +45,13 @@ import {
 
 const log = logger('@wdio/nightwatch-devtools:run-lifecycle')
 
+/** The Chrome this run opened for its dashboard. */
+export interface DashboardWindow {
+  chrome: ChildProcess
+  /** Settles once no dashboard is open any more. */
+  closed: Promise<void>
+}
+
 export interface RunLifecycleCtx {
   options: {
     hostname: string
@@ -50,8 +63,7 @@ export interface RunLifecycleCtx {
   readonly suiteManager: SuiteManager | undefined
   readonly testManager: TestManager
   readonly sessionCapturer: SessionCapturer | undefined
-  devtoolsBrowser: WebdriverIO.Browser | undefined
-  userDataDir: string | undefined
+  dashboard: DashboardWindow | undefined
   passCount: number
   failCount: number
   skipCount: number
@@ -77,7 +89,7 @@ export function handleReuseMode(ctx: RunLifecycleCtx): void {
 
 export interface PluginBeforeCtx extends RunLifecycleCtx {
   setConfigPath(v: string | undefined): void
-  openDevtoolsBrowserAt(url: string): void
+  openDashboardAt(url: string, closed: Promise<void>): void
   handleReuse(): void
   // The plugin instance to assign to the global slot for cucumber hooks.
   plugin: unknown
@@ -130,7 +142,12 @@ export async function runPluginBefore(ctx: PluginBeforeCtx): Promise<void> {
       // A relative path in a flag (`--test tests/a.js`) resolves against the launch directory, not the config's.
       process.env[RUNNER_ENV.RUNNER_CWD] ??= process.cwd()
       log.info('🚀 Starting DevTools backend...')
-      const { port } = await start(ctx.options)
+      let markClosed = () => {}
+      const closed = new Promise<void>((resolve) => (markClosed = resolve))
+      const { port } = await start({
+        ...ctx.options,
+        idleExit: { afterMs: TIMING.DASHBOARD_RELOAD, onIdle: markClosed }
+      })
       ctx.options.port = port
       const url = `http://${ctx.options.hostname}:${ctx.options.port}`
       log.info(`✓ Backend started on port ${ctx.options.port}`)
@@ -141,8 +158,7 @@ export async function runPluginBefore(ctx: PluginBeforeCtx): Promise<void> {
           `${liveMcpLines(ctx.options.hostname, ctx.options.port).join('\n')}\n`
         )
       }
-      // Not awaited: the backend replays what the run sent before the window connects.
-      ctx.openDevtoolsBrowserAt(url)
+      ctx.openDashboardAt(url, closed)
     }
     ;(globalThis as Record<string, unknown>)[PLUGIN_GLOBAL_KEY] = ctx.plugin
   } catch (err) {
@@ -151,38 +167,34 @@ export async function runPluginBefore(ctx: PluginBeforeCtx): Promise<void> {
   }
 }
 
-export async function openDevtoolsBrowser(
+export function openDashboardWindow(
   ctx: RunLifecycleCtx,
-  url: string
-): Promise<void> {
+  url: string,
+  closed: Promise<void>
+): void {
+  const chromeBin = findChromeBinary()
+  if (!chromeBin) {
+    log.warn(`Chrome not found. Please open the dashboard yourself: ${url}`)
+    return
+  }
   try {
-    // Unique user data directory per instance to prevent conflicts.
-    ctx.userDataDir = path.join(
-      os.tmpdir(),
-      `nightwatch-devtools-${ctx.options.port}-${Date.now()}`
+    const profile = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'nightwatch-devtools-ui-')
     )
-    if (!fs.existsSync(ctx.userDataDir)) {
-      fs.mkdirSync(ctx.userDataDir, { recursive: true })
-    }
-    ctx.devtoolsBrowser = await remote({
-      logLevel: 'info',
-      capabilities: {
-        browserName: 'chrome',
-        'goog:chromeOptions': {
-          excludeSwitches: ['enable-automation'],
-          args: [
-            '--window-size=1600,1200',
-            `--user-data-dir=${ctx.userDataDir}`,
-            '--no-first-run',
-            '--no-default-browser-check'
-          ]
-        }
-      }
+    const chrome = spawn(chromeBin, dashboardChromeArgs(profile, url), {
+      stdio: 'ignore'
     })
-    await ctx.devtoolsBrowser.url(url)
+    chrome.on('error', (err) =>
+      log.error(`Failed to open the dashboard: ${err.message}. Open ${url}`)
+    )
+    // On exit rather than after the wait: Nightwatch ends the process itself on a Ctrl-C.
+    process.once('exit', () => {
+      chrome.kill()
+      closeDashboardWindow(path.basename(profile))
+    })
+    ctx.dashboard = { chrome, closed }
   } catch (err) {
-    log.error(`Failed to open DevTools UI: ${errorMessage(err)}`)
-    log.info(`Please manually open: ${url}`)
+    log.error(`Failed to open the dashboard: ${errorMessage(err)}. Open ${url}`)
   }
 }
 
@@ -220,49 +232,28 @@ export function logRunSummary(ctx: RunLifecycleCtx): void {
   }
 }
 
-export async function waitForDevtoolsBrowserClose(
+/** Waits until the user closes the dashboard or presses Ctrl-C, then ends the run. */
+export async function waitForDashboardClose(
   ctx: RunLifecycleCtx
 ): Promise<void> {
-  if (!ctx.devtoolsBrowser) {
+  if (!ctx.dashboard) {
     return
   }
-  ;(logger as { setLevel: (ns: string, lvl: string) => void }).setLevel(
-    'webdriver',
-    'warn'
-  )
-  let exitBySignal = false
-  const signalHandler = () => {
-    exitBySignal = true
-    log.info('\n✓ Exiting... Browser window will remain open')
-    process.exit(0)
-  }
-  process.once('SIGINT', signalHandler)
-  process.once('SIGTERM', signalHandler)
-  while (true) {
-    try {
-      await ctx.devtoolsBrowser.getTitle()
-      await new Promise((res) => setTimeout(res, TIMING.BROWSER_POLL_INTERVAL))
-    } catch {
-      if (!exitBySignal) {
-        log.info('Browser window closed, stopping DevTools app')
-        break
-      }
+  const { chrome, closed } = ctx.dashboard
+  say('Tests are done. Close the dashboard window to finish.')
+  process.once('exit', () => say('Dashboard closed.'))
+  await new Promise<void>((resolve) => {
+    // Not `once`: a package manager passes on a Ctrl-C the terminal already sent, and the second would then end the process half way.
+    process.on('SIGINT', resolve)
+    process.on('SIGTERM', resolve)
+    // On macOS Chrome outlives its last window, so there only the backend knows.
+    void closed.then(resolve)
+    if (chrome.exitCode === null && chrome.signalCode === null) {
+      chrome.once('exit', () => resolve())
+    } else {
+      resolve()
     }
-  }
-  if (exitBySignal) {
-    return
-  }
-  process.removeListener('SIGINT', signalHandler)
-  process.removeListener('SIGTERM', signalHandler)
-  ;(logger as { setLevel: (ns: string, lvl: string) => void }).setLevel(
-    'webdriver',
-    'info'
-  )
-  try {
-    await ctx.devtoolsBrowser.deleteSession()
-  } catch {
-    /* session already closed */
-  }
+  })
   await stop()
   process.exit(0)
 }

@@ -1,71 +1,121 @@
+import type * as childProcess from 'node:child_process'
+import { spawn } from 'node:child_process'
+import { EventEmitter } from 'node:events'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { remote } from 'webdriverio'
 
-import { start } from '@wdio/devtools-backend'
+import type * as core from '@wdio/devtools-core'
+import { closeDashboardWindow, findChromeBinary } from '@wdio/devtools-core'
+import { start, stop } from '@wdio/devtools-backend'
 import {
-  openDevtoolsBrowser,
+  openDashboardWindow,
   runPluginBefore,
+  waitForDashboardClose,
   type PluginBeforeCtx,
   type RunLifecycleCtx
 } from '../src/run-lifecycle.js'
 
-vi.mock('webdriverio', () => ({ remote: vi.fn() }))
+vi.mock('node:child_process', async (importOriginal) => ({
+  ...(await importOriginal<typeof childProcess>()),
+  spawn: vi.fn()
+}))
+vi.mock('@wdio/devtools-core', async (importOriginal) => ({
+  ...(await importOriginal<typeof core>()),
+  findChromeBinary: vi.fn(),
+  closeDashboardWindow: vi.fn()
+}))
 vi.mock('@wdio/devtools-backend', () => ({ start: vi.fn(), stop: vi.fn() }))
 
-function makeCtx(): RunLifecycleCtx {
-  // openDevtoolsBrowser reads only these fields; the managers and reporter are irrelevant here.
-  return {
-    options: { hostname: 'localhost', port: 3000 },
-    devtoolsBrowser: undefined,
-    userDataDir: undefined
-  } as unknown as RunLifecycleCtx
-}
+const URL = 'http://localhost:3000'
 
-describe('openDevtoolsBrowser', () => {
-  const browser = { url: vi.fn().mockResolvedValue(undefined) }
-  let ctx: RunLifecycleCtx
+const fakeChrome = () =>
+  Object.assign(new EventEmitter(), {
+    exitCode: null,
+    signalCode: null,
+    kill: vi.fn()
+  })
+
+describe('the dashboard window', () => {
+  // Only the window is read or written here; the managers and reporter are irrelevant.
+  const newCtx = () => ({ dashboard: undefined }) as unknown as RunLifecycleCtx
+  let chrome: ReturnType<typeof fakeChrome>
 
   beforeEach(() => {
-    vi.mocked(remote).mockResolvedValue(browser as never)
-    ctx = makeCtx()
+    chrome = fakeChrome()
+    vi.mocked(spawn).mockReturnValue(chrome as never)
+    vi.mocked(findChromeBinary).mockReturnValue('/opt/chrome')
+    vi.spyOn(process, 'exit').mockReturnValue(undefined as never)
+    vi.spyOn(process.stdout, 'write').mockReturnValue(true)
   })
+
+  const profiles = () =>
+    vi
+      .mocked(spawn)
+      .mock.calls.map(([, args]) => args[0].replace('--user-data-dir=', ''))
 
   afterEach(() => {
-    if (ctx.userDataDir) {
-      fs.rmSync(ctx.userDataDir, { recursive: true, force: true })
+    for (const profile of profiles()) {
+      fs.rmSync(profile, { recursive: true, force: true })
     }
+    vi.restoreAllMocks()
     vi.clearAllMocks()
+    process.removeAllListeners('SIGINT')
+    process.removeAllListeners('SIGTERM')
   })
 
-  it('opens the dashboard over WebDriver, which needs no `devtools` package', async () => {
-    await openDevtoolsBrowser(ctx, 'http://localhost:3000')
-
-    const [params] = vi.mocked(remote).mock.calls[0]
-    expect(params).not.toHaveProperty('automationProtocol')
-    expect(params.capabilities).not.toHaveProperty('wdio:devtoolsOptions')
-    expect(params.capabilities).toEqual(
-      expect.objectContaining({
-        browserName: 'chrome',
-        'goog:chromeOptions': expect.objectContaining({
-          excludeSwitches: ['enable-automation'],
-          args: expect.arrayContaining([`--user-data-dir=${ctx.userDataDir}`])
-        })
-      })
+  it('opens in a Chrome of its own', () => {
+    const ctx = newCtx()
+    openDashboardWindow(ctx, URL, new Promise(() => {}))
+    expect(spawn).toHaveBeenCalledWith(
+      '/opt/chrome',
+      expect.arrayContaining([
+        expect.stringContaining('--user-data-dir='),
+        URL
+      ]),
+      { stdio: 'ignore' }
     )
-    expect(browser.url).toHaveBeenCalledWith('http://localhost:3000')
-    expect(ctx.devtoolsBrowser).toBe(browser)
   })
 
-  it('leaves the run going when the window cannot be opened', async () => {
-    vi.mocked(remote).mockRejectedValue(new Error('no chromedriver'))
+  it('leaves the run going when there is no Chrome to open it in', async () => {
+    vi.mocked(findChromeBinary).mockReturnValue(null)
+    const ctx = newCtx()
+    openDashboardWindow(ctx, URL, new Promise(() => {}))
+    expect(ctx.dashboard).toBeUndefined()
+    await waitForDashboardClose(ctx)
+    expect(process.exit).not.toHaveBeenCalled()
+  })
 
-    await expect(
-      openDevtoolsBrowser(ctx, 'http://localhost:3000')
-    ).resolves.toBeUndefined()
-    expect(ctx.devtoolsBrowser).toBeUndefined()
+  it.each([
+    ['its last page is closed', (close: () => void) => close()],
+    ['Chrome exits', () => chrome.emit('exit')],
+    ['Ctrl-C is pressed', () => process.emit('SIGINT')]
+  ])('ends the run when %s', async (_how, end) => {
+    const ctx = newCtx()
+    let close = () => {}
+    openDashboardWindow(ctx, URL, new Promise((resolve) => (close = resolve)))
+    const waiting = waitForDashboardClose(ctx)
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    expect(process.exit).not.toHaveBeenCalled()
+    end(close)
+    await waiting
+    expect(stop).toHaveBeenCalled()
+    expect(process.exit).toHaveBeenCalledWith(0)
+  })
+
+  // Regression: each live run left its Chrome profile, tens of megabytes, in the temp folder.
+  it('closes its Chrome and removes the profile however the process ends', () => {
+    const before = process.listeners('exit')
+    openDashboardWindow(newCtx(), URL, new Promise(() => {}))
+    const [onExit] = process
+      .listeners('exit')
+      .filter((listener) => !before.includes(listener))
+    onExit(0)
+    expect(chrome.kill).toHaveBeenCalled()
+    expect(closeDashboardWindow).toHaveBeenCalledWith(
+      path.basename(profiles()[0])
+    )
   })
 })
 
@@ -91,7 +141,7 @@ describe('runPluginBefore', () => {
     ({
       options: { hostname: 'localhost', port: 39417, mode: 'live' },
       setConfigPath: vi.fn(),
-      openDevtoolsBrowserAt: vi.fn(async () => {}),
+      openDashboardAt: vi.fn(),
       handleReuse: vi.fn(),
       plugin: {}
     }) as unknown as PluginBeforeCtx
@@ -134,14 +184,15 @@ describe('runPluginBefore', () => {
     delete process.env.DEVTOOLS_RUNNER_CWD
   })
 
-  // Regression: before() returns while the dashboard window is still opening.
-  it('starts the tests without waiting for the dashboard window', async () => {
+  it('opens the dashboard, told by the backend once none is open any more', async () => {
     delete process.env.DEVTOOLS_APP_REUSE
     vi.mocked(start).mockResolvedValueOnce({ port: 39417 } as never)
-    const opening = vi.fn(() => new Promise<void>(() => {}))
-    const liveCtx = { ...ctx(), openDevtoolsBrowserAt: opening }
-    await runPluginBefore(liveCtx as unknown as PluginBeforeCtx)
-    expect(opening).toHaveBeenCalledWith('http://localhost:39417')
+    const liveCtx = ctx()
+    await runPluginBefore(liveCtx)
+    const [url, closed] = vi.mocked(liveCtx.openDashboardAt).mock.calls[0]
+    expect(url).toBe('http://localhost:39417')
+    vi.mocked(start).mock.lastCall![0]!.idleExit!.onIdle()
+    await expect(closed).resolves.toBeUndefined()
   }, 1000)
 
   it('starts the backend with the dashboard tools on and prints how to connect an AI, past the logger', async () => {

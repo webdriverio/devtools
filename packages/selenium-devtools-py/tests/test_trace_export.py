@@ -6,10 +6,12 @@ can go wrong: the reply lands on another thread, the socket outlives a single
 export, the backend can refuse, and none of it may take the run down.
 """
 
+import io
 import os
 import threading
 import time
 import unittest
+from contextlib import redirect_stdout
 from unittest import mock
 
 import selenium_devtools as devtools
@@ -64,6 +66,18 @@ class TestRequestingAnExport(unittest.TestCase):
         self.assertEqual(data["outputDir"], "/out")
         self.assertEqual(data["sessionId"], "sess-1")
         self.assertTrue(data["requestId"])
+
+    def test_every_path_is_printed_since_logging_hides_info_lines(self):
+        for reply, printed in (
+            ({"path": "/out/a.zip"}, "DevTools trace saved to /out/a.zip\n"),
+            (
+                {"path": "/out/a.zip", "paths": ["/out/a.zip", "/out/b.zip"]},
+                "DevTools trace saved to /out/a.zip\nDevTools trace saved to /out/b.zip\n",
+            ),
+        ):
+            with self.subTest(reply=reply), redirect_stdout(io.StringIO()) as out:
+                trace_export.export(FakeTransport(reply=reply), output_dir="/out", session_id="s")
+            self.assertEqual(out.getvalue(), printed)
 
     def test_a_reported_failure_is_none_rather_than_a_raise(self):
         tx = FakeTransport(reply={"error": "nothing captured for this run"})

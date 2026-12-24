@@ -322,6 +322,8 @@ Set to `'telemetry'` for a run that only reports its results: no backend, no das
 DevTools.configure({ mode: 'trace' })
 ```
 
+The run prints the path of every trace it kept.
+
 #### `traceGranularity` — one trace per session, spec, or test
 **Default:** `'session'`. `'spec'` writes one trace per spec file; `'test'` writes one per test into `test-results/<spec>-<title>-<browser>[-retryN]/trace.zip` — the smallest, most navigable artifacts and the best pairing with `tracePolicy`. Trace mode only.
 

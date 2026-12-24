@@ -166,7 +166,6 @@ describe('the beforeExit hook', () => {
     const closeWebSocket = vi.fn(async () => {})
     const plugin: ProcessHookPlugin = {
       isReuse: false,
-      options: { port: 0 },
       sessionCapturer: { closeWebSocket, cleanup: vi.fn() },
       clearKeepAlive: vi.fn(),
       onSessionEnd: vi.fn(() => sessionEnd)
@@ -202,6 +201,49 @@ describe('the beforeExit hook', () => {
     expect(plugin.onSessionEnd).toHaveBeenCalledTimes(1)
     expect(closeWebSocket).toHaveBeenCalledTimes(1)
   })
+})
+
+describe('Ctrl-C', () => {
+  const installed: Array<[string, (...a: unknown[]) => void]> = []
+  afterEach(() => {
+    vi.restoreAllMocks()
+    for (const [event, listener] of installed.splice(0)) {
+      process.removeListener(event, listener)
+    }
+  })
+
+  // Regression: closing the finished run's dashboard this way ended a passing run as a failure, then a failed Cucumber run as a pass.
+  it.each([
+    [true, undefined, 0],
+    [true, 1, 1],
+    [false, undefined, 130]
+  ])(
+    'with the finished run waiting for its dashboard: %s, and its result %s, exits with %i',
+    async (waiting, result, code) => {
+      const before = process.exitCode
+      process.exitCode = result
+      const exit = vi
+        .spyOn(process, 'exit')
+        .mockImplementation((() => undefined) as never)
+      installProcessHooks(
+        {
+          isReuse: true,
+          isWaitingForClose: () => waiting,
+          clearKeepAlive: () => (waiting = false),
+          onSessionEnd: vi.fn(async () => {})
+        },
+        installed
+      )
+
+      const interrupt = installed.find(([event]) => event === 'SIGINT')![1]
+      interrupt()
+      interrupt()
+
+      await vi.waitFor(() => expect(exit).toHaveBeenCalledTimes(2))
+      process.exitCode = before
+      expect(exit.mock.calls).toEqual([[code], [code]])
+    }
+  )
 })
 
 describe("a plain script's end", () => {
@@ -242,7 +284,6 @@ describe("a plain script's end", () => {
     const beforeExit = installProcessHooks(
       {
         isReuse: false,
-        options: { port: 0 },
         sessionCapturer: capturer,
         clearKeepAlive: vi.fn(),
         onSessionEnd: () => onSessionEnd(ctx)

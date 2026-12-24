@@ -89,6 +89,30 @@ describe('startDetachedBackend', () => {
     },
     15000
   )
+
+  // Regression: two runs started together ended up in the first one's dashboard, and the second backend was left running.
+  it.skipIf(!backendBuilt)(
+    'reports the port it listens on when another run took the one asked for',
+    async () => {
+      const other = net.createServer()
+      await new Promise<void>((resolve) =>
+        other.listen(0, 'localhost', () => resolve())
+      )
+      const taken = (other.address() as net.AddressInfo).port
+      const { port, pid } = await startDetachedBackend({
+        port: taken,
+        hostname: 'localhost'
+      })
+      try {
+        expect(port).not.toBe(taken)
+        expect(await listening(port)).toBe(true)
+      } finally {
+        process.kill(pid!)
+        await new Promise((resolve) => other.close(resolve))
+      }
+    },
+    15000
+  )
 })
 
 describe('backendStartArgs', () => {

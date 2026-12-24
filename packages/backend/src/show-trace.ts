@@ -9,6 +9,7 @@ import { realpathSync } from 'node:fs'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 
+import { exitCleanlyOnSignal } from './exit-on-signal.js'
 import { start } from './index.js'
 import { collectTraceZips, traceRunFiles } from './trace-files.js'
 
@@ -45,7 +46,10 @@ export async function showTrace(
 ): Promise<void> {
   const port = await serveTraces(typeof paths === 'string' ? [paths] : paths)
   const url = `http://localhost:${port}`
-  console.log(`\n  Trace player running at ${url}\n`)
+  exitCleanlyOnSignal('\n  Trace player stopped.')
+  console.log(
+    `\n  Trace player running at ${url}\n  Press Ctrl+C to stop it.\n`
+  )
   openBrowser(url)
 }
 

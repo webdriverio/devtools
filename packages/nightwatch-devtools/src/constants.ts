@@ -42,7 +42,7 @@ export {
   LOG_SOURCES
 } from '@wdio/devtools-core'
 
-import { DEFAULTS_BASE, TIMING_BASE } from '@wdio/devtools-shared'
+import { DEFAULTS_BASE } from '@wdio/devtools-shared'
 
 export const DEFAULTS = {
   ...DEFAULTS_BASE,
@@ -50,7 +50,10 @@ export const DEFAULTS = {
   FILE_NAME: 'unknown'
 } as const
 
-export const TIMING = TIMING_BASE
+export const TIMING = {
+  /** How long no dashboard must be connected before it counts as closed; covers a reload. */
+  DASHBOARD_RELOAD: 1000
+} as const
 
 export { TEST_STATE } from '@wdio/devtools-shared'
 

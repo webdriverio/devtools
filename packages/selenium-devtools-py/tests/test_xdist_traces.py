@@ -1,0 +1,63 @@
+"""Under pytest-xdist the workers write the traces, so the controller writes none and prints theirs."""
+
+import contextlib
+import io
+import types
+import unittest
+from unittest import mock
+
+import selenium_devtools as devtools
+from selenium_devtools import pytest_plugin, trace_export
+
+
+def _config(*, plugins=(), **attributes):
+    manager = types.SimpleNamespace(hasplugin=lambda name: name in plugins)
+    return types.SimpleNamespace(pluginmanager=manager, **attributes)
+
+
+class TestParallelTraces(unittest.TestCase):
+    def setUp(self):
+        self.active = dict(devtools._active)
+        self.saved = list(trace_export.saved_paths)
+
+    def tearDown(self):
+        devtools._active.clear()
+        devtools._active.update(self.active)
+        trace_export.saved_paths[:] = self.saved
+
+    def test_a_worker_reports_the_paths_it_saved(self):
+        trace_export.saved_paths[:] = ["/out/trace-a.zip"]
+        config = _config(workeroutput={})
+        with mock.patch.object(devtools, "export_trace") as export:
+            pytest_plugin._save_trace(config)
+        export.assert_called_once()
+        self.assertEqual(
+            config.workeroutput, {pytest_plugin._WORKER_TRACES: ["/out/trace-a.zip"]}
+        )
+
+    def test_the_controller_prints_them_and_writes_none(self):
+        reports = pytest_plugin._WorkerTraces()
+        for path in ("/out/trace-a.zip", "/out/trace-b.zip"):
+            node = types.SimpleNamespace(workeroutput={pytest_plugin._WORKER_TRACES: [path]})
+            reports.pytest_testnodedown(node, None)
+        # A worker that crashed has no output.
+        reports.pytest_testnodedown(types.SimpleNamespace(), "crashed")
+        out = io.StringIO()
+        with mock.patch.object(devtools, "_export_trace") as export, mock.patch.object(
+            pytest_plugin, "_worker_traces", reports
+        ), contextlib.redirect_stdout(out):
+            devtools._active.update(trace=True, traced=False)
+            pytest_plugin._save_trace(_config(plugins=("dsession",)))
+            devtools.export_trace()
+        export.assert_not_called()
+        self.assertEqual(
+            out.getvalue().splitlines(),
+            [
+                "DevTools trace saved to /out/trace-a.zip",
+                "DevTools trace saved to /out/trace-b.zip",
+            ],
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()
