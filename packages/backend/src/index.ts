@@ -23,6 +23,7 @@ import { createWorkerMessageHandler } from './worker-message-handler.js'
 import { resolveByteRange } from './video-range.js'
 import { enableDashboardMcp } from './mcp/enable.js'
 import { registerTraceRoutes, type TraceServe } from './trace-routes.js'
+import { SaveWatcher, type SavedFile } from './save-watcher.js'
 import { IdleExit, type IdleExitOptions } from './idle-exit.js'
 import { onlyLocalCallers } from './local-caller.js'
 import { registerPageResourceRoute } from './page-resource-route.js'
@@ -31,6 +32,7 @@ import {
   BASELINE_API,
   TESTS_API,
   BASELINE_WS_SCOPE,
+  RUNNER_ENV,
   COLLECTOR_API,
   COLLECTOR_CONTENT_TYPE,
   ELEMENT_SCRIPTS_API,
@@ -118,6 +120,29 @@ export function broadcastToClients(message: string) {
   })
 }
 
+// Set once a dashboard asks for saves; a dashboard that has not turned them on ignores them.
+let saveWatcher: SaveWatcher | undefined
+let saves = 0
+let lastSaveRun = 0
+
+function watchSources(files: Iterable<string>): void {
+  saveWatcher?.watch(files, process.env[RUNNER_ENV.RUNNER_CWD] || process.cwd())
+}
+
+// Past the replay buffer: a dashboard opened later must not act on an old save.
+function announceSave(file: SavedFile): void {
+  const data = { ...file, save: ++saves }
+  const message: SocketMessage<'fileSaved'> = {
+    scope: WS_SCOPE.fileSaved,
+    data
+  }
+  clients.forEach((client) => {
+    if (client.readyState === WebSocket.OPEN) {
+      client.send(JSON.stringify(message))
+    }
+  })
+}
+
 function replayBufferedMessages(socket: WebSocket) {
   for (const msg of messageBuffer) {
     if (socket.readyState === WebSocket.OPEN) {
@@ -196,6 +221,9 @@ async function handleTestRun(
   if (!body?.uid || !body.entryType) {
     return reply.code(400).send({ error: 'Invalid run payload' })
   }
+  if (body.save !== undefined && body.save <= lastSaveRun) {
+    return reply.send({ ok: true })
+  }
   const refusal = replayRefusal(body.replayFrom)
   if (refusal) {
     return reply.code(refusal.code).send({ error: refusal.error })
@@ -205,6 +233,7 @@ async function handleTestRun(
       .code(RUN_OVERTAKEN_STATUS)
       .send({ error: 'The run was stopped, or another one started' })
   }
+  lastSaveRun = body.save ?? lastSaveRun
   // Printed rather than logged, so it survives a config `logLevel`: a rerun that filters to
   // nothing reports only "spec skipped", and these fields are what decide the filter.
   process.stdout.write(
@@ -259,6 +288,12 @@ function registerTestRoutes(
     testRunner.stop()
     broadcastTestStopped()
     reply.send({ ok: true })
+  })
+
+  s.post(TESTS_API.watch, async (_request, reply) => {
+    saveWatcher ??= new SaveWatcher(announceSave)
+    watchSources(Object.keys(baselineStore.activeRun().sources))
+    return reply.send({ ok: true })
   })
 
   testRunner.onEarlyExit((reason) => broadcastTestStopped(reason))
@@ -482,6 +517,7 @@ function registerWorkerWebSocket(s: FastifyInstance): void {
           videoRegistry,
           broadcastToClients,
           clientCount: () => clients.size,
+          onSources: watchSources,
           onPages: (entries) => testedSites.note(entries),
           replyToWorker: (message) => {
             if (socket.readyState === WebSocket.OPEN) {
@@ -657,6 +693,8 @@ export async function stop() {
   log.info('Shutting down WebdriverIO Devtools application')
   idleExit.disarm()
   forgetDashboard?.()
+  saveWatcher?.stop()
+  saveWatcher = undefined
   // Its request is still open, and the server waits for that.
   testRunner.dropWaiting()
 

@@ -39,6 +39,9 @@
         "$ref": "#/$defs/ConsoleLog"
       }
     },
+    "fileSaved": {
+      "$ref": "#/$defs/FileSavedWsPayload"
+    },
     "logs": {
       "type": "array",
       "items": {
@@ -540,6 +543,26 @@
       "required": [
         "accessibilityTree",
         "elements"
+      ],
+      "additionalProperties": false
+    },
+    "FileSavedWsPayload": {
+      "type": "object",
+      "properties": {
+        "save": {
+          "type": "number"
+        },
+        "file": {
+          "type": "string"
+        },
+        "recorded": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "save",
+        "file",
+        "recorded"
       ],
       "additionalProperties": false
     },
