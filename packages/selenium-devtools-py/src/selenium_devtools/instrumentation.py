@@ -1027,7 +1027,9 @@ def _after_command_capture(
     opening navigation. A row whose screenshot is taken ``beside`` the test hands the recording its frame when it lands."""
     _refresh_snapshot(capturer, entry)
     interceptor_network.forward(capturer, entry.get("interceptor"), throttle=True)
-    if not beside:
+    if beside:
+        _begin_screencast_run(entry)
+    else:
         _record_screencast_frame(entry, frame)
 
 

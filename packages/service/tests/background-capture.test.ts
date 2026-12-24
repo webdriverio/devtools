@@ -60,6 +60,17 @@ describe('backgroundShots', () => {
     expect(send).not.toHaveBeenCalled()
   })
 
+  it('takes the classic call when the browser refuses the BiDi one', async () => {
+    const send = vi.fn(async () => {
+      throw new Error('unknown command')
+    })
+    const { browser } = bidiBrowser({ _bidiHandler: { send } })
+    webdriverGet
+      .mockResolvedValueOnce('window-1')
+      .mockResolvedValueOnce('CLASSIC')
+    expect(await backgroundShots(browser)!.request()).toBe('CLASSIC')
+  })
+
   it.each([
     ['a session without BiDi', { isBidi: false }],
     [
