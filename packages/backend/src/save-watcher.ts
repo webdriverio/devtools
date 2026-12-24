@@ -35,7 +35,6 @@ export class SaveWatcher {
   #extensions = new Set<string>()
   #settling = new Map<string, NodeJS.Timeout>()
   #lastSaved = new Map<string, string>()
-  #startedAt = Date.now()
   #onSave: (save: SavedFile) => void
 
   constructor(onSave: (save: SavedFile) => void) {
@@ -76,6 +75,7 @@ export class SaveWatcher {
     this.#folders.clear()
     this.#settling.clear()
     this.#recorded.clear()
+    this.#lastSaved.clear()
   }
 
   // The folder, not the file: an editor that saves by renaming would leave a file's own watcher on the old one.
@@ -91,8 +91,20 @@ export class SaveWatcher {
       })
       watcher.on('error', (error) => log.warn(`${folder}: ${error.message}`))
       this.#folders.set(folder, watcher)
+      this.#noteVersions(folder)
     } catch (error) {
       log.warn(`Cannot watch ${folder}: ${(error as Error).message}`)
+    }
+  }
+
+  /** What each file is as the watch begins. The clock cannot tell: on Linux a new file's own time can lie a few milliseconds back. */
+  #noteVersions(folder: string): void {
+    for (const name of fs.readdirSync(folder)) {
+      const file = path.join(folder, name)
+      const stat = fs.statSync(file, { throwIfNoEntry: false })
+      if (stat?.isFile() && !this.#lastSaved.has(file)) {
+        this.#lastSaved.set(file, versionOf(stat))
+      }
     }
   }
 
@@ -110,11 +122,7 @@ export class SaveWatcher {
   // macOS also reports changes from just before the watch began, and a change of attributes is not a save.
   #announce(file: string): void {
     const stat = fs.statSync(file, { throwIfNoEntry: false })
-    const last = this.#lastSaved.get(file)
-    if (
-      !stat?.isFile() ||
-      (last ? versionOf(stat) === last : stat.mtimeMs <= this.#startedAt)
-    ) {
+    if (!stat?.isFile() || versionOf(stat) === this.#lastSaved.get(file)) {
       return
     }
     this.#lastSaved.set(file, versionOf(stat))

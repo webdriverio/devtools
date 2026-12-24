@@ -182,6 +182,20 @@ describe('TraceLinkController', () => {
     ])
   })
 
+  it('keeps the tab the address names for the trace it opens, and not for the next', () => {
+    history.replaceState(null, '', '/#tab=network')
+    const watched = requests()
+    const controller = setup({ hasFailure: true })
+    dockReady()
+    controller.tracePicked()
+    expect(watched.tabs).toEqual([{ label: 'network', linked: true }])
+
+    controller.tracePicked()
+    controller.hostDisconnected()
+    watched.stop()
+    expect(watched.tabs.slice(1)).toEqual([{ label: 'errors', linked: true }])
+  })
+
   it('opens a failed trace picked later on the Errors tab, and leaves the tab for a passed one', () => {
     const watched = requests()
     const failed = setup({ hasFailure: true })

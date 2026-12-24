@@ -157,7 +157,7 @@ In a narrow window the panels move under the page, and on a small one the list o
 ### 🎮 Execution Controls
 - **Global Test Running State**: All play buttons automatically disable during test execution to prevent conflicts
 - **Immediate Feedback**: Spinner icons update instantly when tests start
-- **Rerun on save**: With the switch in the tree's toolbar on, saving a test file reruns what was last rerun, or the file's suite when nothing was and the file has one
+- **Rerun on save**: With the switch in the tree's toolbar on, saving a test file reruns what was last rerun, or the file's suite when nothing was and the file has one. When the save renamed that test, its whole suite reruns
 - **Result in the browser tab**: The tab's title shows the run's progress and its result, and the icon carries a small mark for it, so it can stay in the background
 - **The page in its own fonts**: The dashboard's server reads the replayed page's stylesheets and fonts for a live run, since a browser refuses another site's font without CORS headers. It sends no cookies; a file it cannot read, such as one behind a login, is loaded from the site instead
 - **Action List Auto-Clear**: Execution data automatically clears and refreshes on reruns
