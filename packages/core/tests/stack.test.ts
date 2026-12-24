@@ -8,7 +8,8 @@ import {
   getCallSourceFromStack,
   isAssertFromUserCode,
   isPackageSource,
-  isUserCodeFrame
+  isUserCodeFrame,
+  normalizeFilePath
 } from '@wdio/devtools-core'
 
 // Synthetic V8 stacks as captured INSIDE patchedAssert: frames[0] is the
@@ -157,5 +158,18 @@ describe('findOwnPackagesDir', () => {
     const bundled = path.join(root, 'build')
     mkdirSync(bundled, { recursive: true })
     expect(findOwnPackagesDir(bundled)).toBeUndefined()
+  })
+})
+
+describe('normalizeFilePath', () => {
+  // Regression: the path kept the query Mocha adds to reload a spec, so its source could not be read or opened.
+  it("drops a module URL's query, and decodes the path", () => {
+    expect(
+      normalizeFilePath('file:///my%20app/cart.e2e.js?invalidateCache=0.57:3:9')
+    ).toBe('/my app/cart.e2e.js')
+  })
+
+  it('leaves a plain path as it is', () => {
+    expect(normalizeFilePath('/my app/cart?.js:3:9')).toBe('/my app/cart?.js')
   })
 })

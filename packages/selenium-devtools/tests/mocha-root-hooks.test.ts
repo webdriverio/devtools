@@ -69,6 +69,22 @@ describe('mocha root hooks', () => {
     expect(g.afterEach).not.toHaveBeenCalled()
   })
 
+  it('holds the run open until the trace is written, past mocha’s own hook limit', async () => {
+    const { claimMochaRootHooks } = await import('../src/runnerHooks.js')
+    let written = false
+    const cb = callbacks()
+    cb.onTestRunComplete = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 5))
+      written = true
+    }
+    const timeout = vi.fn()
+
+    await claimMochaRootHooks(cb).afterAll.call({ timeout })
+
+    expect(written).toBe(true)
+    expect(timeout).toHaveBeenCalledWith(120_000)
+  })
+
   it('names the outermost describe as the suite of a test in a nested one', async () => {
     const { buildMochaRootHooks } = await import('../src/runnerHooks/mocha.js')
     const cb = callbacks()

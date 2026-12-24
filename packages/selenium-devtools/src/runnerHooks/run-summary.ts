@@ -8,11 +8,12 @@ export interface RunCounters {
   pending: number
 }
 
+/** The runner's hook awaits the result, so `mocha --exit` cannot end the process before the trace is written. */
 export function reportRunComplete(
   counters: RunCounters,
   callbacks: RunnerHookCallbacks,
   log: { info(message: string): void }
-): void {
+): void | Promise<void> {
   const durationMs = Date.now() - counters.runStartTs
   const duration = (durationMs / 1000).toFixed(2)
   log.info(
@@ -20,7 +21,7 @@ export function reportRunComplete(
       (counters.pending ? `, ${counters.pending} pending` : '') +
       ` (${duration}s, ${counters.started} total)`
   )
-  callbacks.onTestRunComplete?.({
+  return callbacks.onTestRunComplete?.({
     passed: counters.passed,
     failed: counters.failed,
     pending: counters.pending,

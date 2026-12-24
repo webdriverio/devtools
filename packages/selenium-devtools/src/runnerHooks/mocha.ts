@@ -1,6 +1,7 @@
 import logger from '@wdio/logger'
 import { errorMessage } from '@wdio/devtools-core'
 import { findTestLineInFile } from '../helpers/utils.js'
+import { RUN_END_TIMEOUT_MS } from '../constants.js'
 import { reportRunComplete, type RunCounters } from './run-summary.js'
 import type {
   MochaRootHooks,
@@ -17,7 +18,7 @@ type MochaGlobals = {
     fn: (this: { currentTest?: MochaTestCtx }) => void | Promise<void>
   ) => void
   before?: (fn: () => void) => void
-  after?: (fn: () => void) => void
+  after?: (fn: MochaRootHooks['afterAll']) => void
 }
 
 export function buildMochaRootHooks(
@@ -44,8 +45,11 @@ export function buildMochaRootHooks(
 function makeMochaRunEnd(
   counters: RunCounters,
   callbacks: RunnerHookCallbacks
-): () => void {
-  return () => reportRunComplete(counters, callbacks, log)
+): MochaRootHooks['afterAll'] {
+  return function () {
+    this?.timeout?.(RUN_END_TIMEOUT_MS)
+    return reportRunComplete(counters, callbacks, log)
+  }
 }
 
 function resolveCallSource(
