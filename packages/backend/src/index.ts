@@ -484,6 +484,7 @@ function registerWorkerWebSocket(s: FastifyInstance): void {
       const isSameRun = Boolean(runId) && runId === activeRunId
       if (!isRerunChild && !isReconnect && !isSameRun) {
         messageBuffer.length = 0
+        saveWatcher?.stop()
         testedSites.clear()
         baselineStore.resetActiveRun()
         baselineStore.untrackRerun()
