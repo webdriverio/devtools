@@ -61,13 +61,15 @@ export function failedLocator(command: CommandLog): string | undefined {
   )
 }
 
-/** The second list are words an app also shows for good, as a status or in a sentence, so they need the dots. */
+/** With more words after it, "Loading" can start a heading, and the second list are words an app also shows for good, so those need the dots. */
 const PLACEHOLDER =
-  /^\W*(loading|please wait|fetching)\b|^\W*(working|processing|updating|saving|pending)\b.*(\.{3}|…)$|^(\.{3}|…|-{1,3}|—)$/i
+  /^\W*(loading|please wait|fetching)\W*$|^\W*(loading|please wait|fetching|working|processing|updating|saving|pending)\b.*(\.{3}|…)$|^(\.{3}|…|-{1,3}|—)$/i
+/** Longer text that starts with such a word is a sentence of the page's own. */
+const MAX_PLACEHOLDER_CHARS = 40
 
 /** Text a page shows while it waits for its content. */
 export function isPlaceholder(text: string): boolean {
-  return PLACEHOLDER.test(text)
+  return text.length <= MAX_PLACEHOLDER_CHARS && PLACEHOLDER.test(text)
 }
 
 /** A value as a matcher printed it, read back: JSON, a quoted string, a matcher around one (`StringContaining "x"`, `contains text 'x'`), else the text itself. */

@@ -256,7 +256,7 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
     })
     if (liveIfNothingToReplay && isNothingToReplay(refusal)) {
       notifyApp(`${refusal.reason} This rerun reaches the live server instead.`)
-      this.#rerunAgainstBaseline(detail, false)
+      this.#rerunAgainstBaseline(detail, false, false, save)
     } else if (refusal) {
       notifyRefusal(refusal)
     }
@@ -326,7 +326,8 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
   #rerunAgainstBaseline(
     detail: TestRunDetail,
     replay: boolean,
-    liveIfNothingToReplay = false
+    liveIfNothingToReplay = false,
+    save?: number
   ): void {
     // Set either way: the live fallback is handed the refused replay's detail.
     const replayFrom = replay ? detail.uid : undefined
@@ -334,7 +335,8 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
       ...detail,
       preserveBaseline: true,
       replayFrom,
-      liveIfNothingToReplay: replay && liveIfNothingToReplay
+      liveIfNothingToReplay: replay && liveIfNothingToReplay,
+      save
     })
   }
 
