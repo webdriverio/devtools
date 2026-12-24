@@ -414,9 +414,10 @@ before xdist spawns any worker — workers are child processes, so they inherit 
 
 Measured with the real plugin against a real backend: `-n 2` and `-n 4` gave 3
 and 5 processes and **one** run id, with the backend seeing three worker connects
-all carrying it. This is where the JS adapters differ — jest/vitest workers and
-nightwatch `test_workers` load their plugin per worker with no launcher-side
-hook, so each reads as its own run.
+all carrying it. The controller starts the dashboard and the workers join it, so
+there is one window whatever the number of workers. In trace mode each worker writes its own archives and prints
+their paths. The JavaScript
+adapters' parallel runs share one dashboard the same way.
 
 What still reads as separate runs genuinely is: two independent `pytest`
 invocations, or a worker started without the environment. Export
@@ -464,7 +465,7 @@ Three things about that are deliberate:
   names its test, so a surviving filter could only narrow that further, usually
   to nothing — which pytest reports as a clean exit, so it would look like it
   worked. The xdist flags go for a second reason: a one-test rerun has nothing
-  to parallelise, and each worker would connect as its own run.
+  to parallelise, so workers would only add their start-up time.
 
 The rerun spawns in pytest's **rootdir**, because a nodeid is reported relative
 to rootdir while a path argument resolves against the process's directory. If

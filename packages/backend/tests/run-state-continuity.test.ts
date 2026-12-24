@@ -338,3 +338,38 @@ describe('run state across worker connects', () => {
     await closeWorker(workerA)
   })
 })
+
+describe('closing the dashboard window', () => {
+  afterEach(async () => {
+    await server?.close()
+    server = undefined
+    baselineStore.resetActiveRun()
+  })
+
+  // Regression: pytest-xdist's workers took the place of the process that waits for the window, so it waited forever.
+  it('tells the first process of a parallel run, whose workers have come and gone', async () => {
+    const { port } = await boot()
+    const controller = await connectWorker(port)
+    const scopes: string[] = []
+    controller.on('message', (data) =>
+      scopes.push((JSON.parse(String(data)) as { scope: string }).scope)
+    )
+    const workers = [await connectWorker(port), await connectWorker(port)]
+    const told: string[] = []
+    workers.forEach((worker) =>
+      worker.on('message', (data) => told.push(String(data)))
+    )
+    const dashboard = new WebSocket(`ws://localhost:${port}${WS_PATHS.client}`)
+    await new Promise((resolve) => dashboard.once('open', resolve))
+    await Promise.all(workers.map(closeWorker))
+    dashboard.close()
+    await waitFor(
+      () => scopes.includes('clientDisconnected'),
+      'the window to be reported closed'
+    )
+    expect(told.filter((data) => data.includes('clientDisconnected'))).toEqual(
+      []
+    )
+    await closeWorker(controller)
+  })
+})
