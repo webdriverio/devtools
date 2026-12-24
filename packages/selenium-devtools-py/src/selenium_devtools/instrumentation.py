@@ -517,6 +517,13 @@ def _capture_action_snapshot(
     return snapshot
 
 
+# Inside a frame the address is the frame's, not the page's, so it is left out.
+_PAGE_TREE_SCRIPT = (
+    "Object.assign({accessibilityTree: %s}, "
+    "window === window.top ? {url: location.href, title: document.title} : {})"
+)
+
+
 def _read_page_trees(
     driver: Any,
     snapshot: ActionSnapshot,
@@ -529,9 +536,10 @@ def _read_page_trees(
     # accessibility tree becomes the A11y tab's text. Capturing only the first
     # left that tab reporting "no accessibility snapshot for this command" with
     # 39 element files sitting in the same archive.
+    # The tree comes with the page's address and title, which head its text: read apart, they would cost two more calls.
     for key, script in (
         ("elements", scripts["elements"]),
-        ("accessibilityTree", scripts["accessibilityTree"]),
+        ("accessibilityTree", _PAGE_TREE_SCRIPT % scripts["accessibilityTree"]),
     ):
         try:
             value = (
@@ -542,8 +550,11 @@ def _read_page_trees(
         except Exception as exc:  # noqa: BLE001 — a missing pane, not a failed run
             _log.debug("%s read failed: %s", key, exc)
             continue
-        if isinstance(value, list) and value:
-            snapshot[key] = value
+        page = value if isinstance(value, dict) else {}
+        nodes = page.get(key) if page else value
+        if isinstance(nodes, list) and nodes:
+            snapshot[key] = nodes
+            snapshot.update({name: page[name] for name in ("url", "title") if page.get(name)})
 
 
 def _read_native_tree(

@@ -142,6 +142,12 @@ function pathOf(url: string): string {
   }
 }
 
+/** Whether `url` names a font by its extension. */
+export function isFontUrl(url: string): boolean {
+  const path = pathOf(url)
+  return FONT_EXTENSIONS.some((ext) => path.endsWith(ext))
+}
+
 /** What a response is, by its content type, with the path deciding only for the untyped types servers give fonts. */
 export function pageResourceKind(
   url: string,
@@ -160,11 +166,10 @@ export function pageResourceKind(
     return 'font'
   }
   if (UNTYPED.has(type)) {
-    const path = pathOf(url)
-    if (FONT_EXTENSIONS.some((ext) => path.endsWith(ext))) {
+    if (isFontUrl(url)) {
       return 'font'
     }
-    if (path.endsWith('.css')) {
+    if (pathOf(url).endsWith('.css')) {
       return 'stylesheet'
     }
   }

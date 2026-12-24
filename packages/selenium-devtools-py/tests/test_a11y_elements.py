@@ -105,6 +105,12 @@ class TestCapturingPerAction(unittest.TestCase):
             self.scripts_run.append(script)
             if self._raises:
                 raise RuntimeError("no such session")
+            if "accessibilityTree:" in script:
+                return {
+                    "accessibilityTree": self._elements,
+                    "url": "http://shop.test/login",
+                    "title": "Shop",
+                }
             return self._elements
 
     def _capture(self, driver, *, trace=True, a11y=True, scripts=SCRIPTS, shot="c2hvdA=="):
@@ -181,6 +187,15 @@ class TestCapturingPerAction(unittest.TestCase):
 
         self.assertEqual(len(driver.scripts_run), 2)
         self.assertIn("elements", snaps[0])
+
+    def test_the_tree_comes_with_the_address_and_title_that_head_its_text(self):
+        driver = self.Driver(elements=[{"selector": "#go"}])
+        [snapshot] = self._capture(driver)
+
+        self.assertEqual(snapshot["url"], "http://shop.test/login")
+        self.assertEqual(snapshot["title"], "Shop")
+        self.assertEqual(snapshot["accessibilityTree"], [{"selector": "#go"}])
+        self.assertEqual(len(driver.scripts_run), 2)
 
     # Two reads, two panes. Capturing only `elements` left the A11y tab
     # reporting "no accessibility snapshot for this command" while 39 element

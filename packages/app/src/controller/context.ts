@@ -52,6 +52,19 @@ export const selectedTestUidContext = createContext<string | undefined>(
   Symbol('selectedTestUidContext')
 )
 
+/** A browser session's recorded video, by its session. */
+export interface Recording {
+  sessionId: string
+  /** When its first frame was taken, and how long it is, in milliseconds. */
+  startTime?: number
+  duration?: number
+}
+
+/** The run's recordings, in the order they became ready; empty when a run starts. */
+export const recordingsContext = createContext<Recording[]>(
+  Symbol('recordingsContext')
+)
+
 /** Screenshot filmstrip reconstructed from a trace.zip, each frame named by
  *  its entry in `playerArchiveContext`; populated only in player mode. */
 export const framesContext = createContext<TracePlayerFrame[]>(

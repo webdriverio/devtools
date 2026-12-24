@@ -745,6 +745,15 @@ describe('DevtoolsService - Internal Command Filtering', () => {
       expect(mockSessionCapturerInstance.captureTrace).toHaveBeenCalledTimes(1)
     })
 
+    // Regression: the page a test's last click opened never reached the dashboard, since no command followed to read it.
+    it('waits for the page a test ends on and drains it', async () => {
+      await service.afterTest({ file: '/specs/a.ts', title: 't' } as any)
+      expect(mockSessionCapturerInstance.captureTrace).toHaveBeenCalledWith(
+        mockBrowser,
+        true
+      )
+    })
+
     it('does not drain in trace mode', async () => {
       // Trace mode runs the per-action snapshot path instead, which needs the
       // page-settle surface the shared stub doesn't carry.
@@ -814,6 +823,7 @@ describe('DevtoolsService - Internal Command Filtering', () => {
         ['#username', 'foobar'],
         {}
       )
+      await telemetryService.afterTest({ file: '/a.ts', title: 't' } as any)
       expect(mockSessionCapturerInstance.captureTrace).not.toHaveBeenCalled()
     })
 

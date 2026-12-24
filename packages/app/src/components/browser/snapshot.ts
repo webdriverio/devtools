@@ -34,7 +34,7 @@ import {
   replayMutations
 } from './mutation-replay.js'
 
-import { customElement, property, query } from 'lit/decorators.js'
+import { customElement, property, query, state } from 'lit/decorators.js'
 import { PageHandoff } from './page-handoff.js'
 import { PlayerFrames } from './player-frame.js'
 import {
@@ -52,7 +52,9 @@ import {
   commandContext,
   framesContext,
   playerArchiveContext,
-  type PlayerArchive
+  recordingsContext,
+  type PlayerArchive,
+  type Recording
 } from '../../controller/context.js'
 import { OPEN_DOCK_TAB_EVENT } from '../../controller/constants.js'
 import type { Metadata, MetadataBySession } from '@wdio/devtools-shared'
@@ -64,15 +66,6 @@ import '~icons/mdi/select-multiple.js'
 /** Narrowest browser frame: its address bar, page tools and view switch side by side. */
 const MIN_BROWSER_FRAME_WIDTH = 480
 
-declare global {
-  interface WindowEventMap {
-    'screencast-ready': CustomEvent<{
-      sessionId: string
-      startTime?: number
-      duration?: number
-    }>
-  }
-}
 /** Narrowest header over a phone: its name, the page tools and the view switch. */
 const MIN_PHONE_HEADER_WIDTH = 340
 
@@ -88,27 +81,17 @@ export class DevtoolsBrowser extends Element {
   #liveFollow = new LiveFollow()
   /** Follow steps and selections run one at a time: each rebuilds the replay's shared fragment. */
   #following: Promise<void> = Promise.resolve()
+  /** The step the replay shows, and the document it was drawn in. */
+  #replayed?: { at: TraceMutation; in?: Document | null }
   /** Base64 PNG of the screenshot for the currently selected command, or null. */
   #screenshotData: string | null = null
   /** The selected command is of the run before this one: what this run's page looked like says nothing about it. */
   #fromEarlierRun = false
   /** A player trace's frame for the selected command, read from its zip. */
   #playerFrames = new PlayerFrames(() => this.requestUpdate())
-  /**
-   * All recorded videos received from the backend, in arrival order. A new
-   * entry is pushed for every browser session (initial + after every
-   * reloadSession() call). `startTime`/`duration` (recording first-frame
-   * timestamp and total span in ms) drive the scrubber's action markers.
-   */
-  #videos: Array<{
-    sessionId: string
-    url: string
-    startTime?: number
-    duration?: number
-  }> = []
-  /** Index into #videos of the currently displayed video. */
   /** The skeleton over the page, until there is one to see. */
   #handoff = new PageHandoff(this)
+  /** Index into `recordings` of the one shown. */
   #activeVideoIdx = 0
   /**
    * Which view is active in the browser panel.
@@ -116,6 +99,8 @@ export class DevtoolsBrowser extends Element {
    * 'snapshot' — show DOM mutations replay and per-command screenshots
    */
   #viewMode: 'snapshot' | 'video' = 'snapshot'
+  /** The actions captured when a recording took the view by itself; one more means the run went on, in another test. */
+  #actionsAtRecording?: number
   /** When on, outline the elements the test interacted with (their command
    *  target selectors) on the replayed page; click a box to copy its locator. */
   #overlayOn = false
@@ -125,6 +110,8 @@ export class DevtoolsBrowser extends Element {
   /** Whoever holds this browser keeps a picture over it until the page is there, so it draws no skeleton. */
   @property({ type: Boolean, reflect: true })
   covered = false
+
+  /** The step a followed run is at: parallel workers each have a page, and its own is the one to show. */
 
   @consume({ context: metadataContext, subscribe: true })
   metadata: Metadata | undefined = undefined
@@ -143,6 +130,10 @@ export class DevtoolsBrowser extends Element {
 
   @consume({ context: playerArchiveContext, subscribe: true })
   archive: PlayerArchive | undefined = undefined
+
+  @consume({ context: recordingsContext, subscribe: true })
+  @state()
+  recordings: Recording[] = []
 
   static styles = [
     ...Element.styles,
@@ -182,8 +173,7 @@ export class DevtoolsBrowser extends Element {
       ['app-mutation-highlight', this.#highlightMutation],
       ['app-mutation-select', this.#handleMutationSelect],
       ['a11y-highlight', this.#highlightBySelector],
-      ['show-command', this.#handleShowCommand],
-      ['screencast-ready', this.#handleScreencastReady]
+      ['show-command', this.#handleShowCommand]
     ]
   }
 
@@ -491,11 +481,29 @@ export class DevtoolsBrowser extends Element {
   // Before render, so a followed run's list skips the first-capture render that `render()` gives every other list.
   willUpdate(changed: PropertyValues) {
     super.willUpdate(changed)
+    if (changed.has('recordings')) {
+      this.#recordingsChanged(
+        changed.get('recordings') as Recording[] | undefined
+      )
+    }
     // A trace in the player starts at its first capture and never follows.
     const player = Boolean(this.archive) || Boolean(this.frames?.length)
     this.#liveFollow.observe(this.mutations ?? [], !player)
     if (this.#liveFollow.following) {
       this.#fromEarlierRun = false
+    }
+    this.#leaveRecordingWhenTheRunGoesOn()
+  }
+
+  #leaveRecordingWhenTheRunGoesOn() {
+    if (this.#actionsAtRecording === undefined) {
+      return
+    }
+    const actions = this.commands?.length ?? 0
+    if (actions > this.#actionsAtRecording) {
+      this.#setViewMode('snapshot')
+    } else {
+      this.#actionsAtRecording = actions
     }
   }
 
@@ -520,12 +528,21 @@ export class DevtoolsBrowser extends Element {
     if (url) {
       this.#activeUrl = url
     }
-    this.#onReplayed()
+    this.#onReplayed(mutations[step.to])
     this.requestUpdate()
   }
 
-  #onReplayed() {
+  #onReplayed(at: TraceMutation) {
+    this.#replayed = { at, in: this.iframe?.contentDocument }
     void this.#handoff.drawn()
+  }
+
+  /** Firefox swaps a new frame's first document for another one once it loads, and what was drawn goes with it. */
+  #onFrameLoad = () => {
+    const replayed = this.#replayed
+    if (replayed && replayed.in !== this.iframe?.contentDocument) {
+      this.#queue(() => this.#renderBrowserState(this.#replayed?.at))
+    }
   }
 
   async #handleMutation(mutation: TraceMutation) {
@@ -535,28 +552,21 @@ export class DevtoolsBrowser extends Element {
     this.#replay.apply(mutation)
   }
 
-  #handleScreencastReady = (event: Event) => {
-    const { sessionId, startTime, duration } = (
-      event as CustomEvent<{
-        sessionId: string
-        startTime?: number
-        duration?: number
-      }>
-    ).detail
-    this.#videos.push({
-      sessionId,
-      url: `/api/video/${sessionId}`,
-      startTime,
-      duration
-    })
-    // Always show the latest video and switch to video mode automatically
-    this.#activeVideoIdx = this.#videos.length - 1
-    this.#viewMode = 'video'
-    this.requestUpdate()
+  /** One that arrives while the page is open is shown at once; a run that starts has none. */
+  #recordingsChanged(before: readonly Recording[] | undefined): void {
+    const { length } = this.recordings
+    this.#activeVideoIdx = Math.max(0, length - 1)
+    if (!length) {
+      this.#viewMode = 'snapshot'
+    } else if (this.hasUpdated && length > (before?.length ?? 0)) {
+      this.#viewMode = 'video'
+      this.#actionsAtRecording = this.commands?.length ?? 0
+    }
   }
 
   #setViewMode(mode: 'snapshot' | 'video') {
     this.#viewMode = mode
+    this.#actionsAtRecording = undefined
     this.requestUpdate()
   }
 
@@ -565,22 +575,28 @@ export class DevtoolsBrowser extends Element {
     this.requestUpdate()
   }
 
+  get #activeVideo(): Recording | undefined {
+    return this.recordings[this.#activeVideoIdx]
+  }
+
   /** URL of the currently selected video, or null when no videos exist. */
   get #activeVideoUrl(): string | null {
-    return this.#videos[this.#activeVideoIdx]?.url ?? null
+    return this.#activeVideo
+      ? `/api/video/${this.#activeVideo.sessionId}`
+      : null
   }
 
   /** Recording window of the active video — feeds the scrubber's markers. */
   get #activeRecording(): { startTime?: number; duration?: number } {
-    const v = this.#videos[this.#activeVideoIdx]
-    return { startTime: v?.startTime, duration: v?.duration }
+    const { startTime, duration } = this.#activeVideo ?? {}
+    return { startTime, duration }
   }
 
   /** URL for the address bar: in video mode the selected recording's page URL
    *  (looked up by its sessionId), else the snapshot's resolved URL. */
   get #displayUrl(): string | undefined {
     if (this.#viewMode === 'video') {
-      const sessionId = this.#videos[this.#activeVideoIdx]?.sessionId
+      const sessionId = this.#activeVideo?.sessionId
       const sessionUrl = sessionId
         ? this.metadataBySession?.[sessionId]?.url
         : undefined
@@ -603,9 +619,10 @@ export class DevtoolsBrowser extends Element {
     // Follow the selected command's page in the address bar — commands carry no
     // URL, so resolve it from the navigation active at the command's time.
     if (command) {
-      this.#activeUrl =
-        commandPageUrl(command, this.commands ?? [], this.mutations ?? []) ??
-        this.#activeUrl
+      this.#activeUrl = this.#fromEarlierRun
+        ? undefined
+        : (commandPageUrl(command, this.commands ?? [], this.mutations ?? []) ??
+          this.#activeUrl)
     }
     // Switch to snapshot mode so the command snapshot is visible instead of the
     // video, and let that render LAND before replaying into it. In video mode
@@ -625,7 +642,7 @@ export class DevtoolsBrowser extends Element {
       this.commands ?? [],
       this.mutations ?? []
     )
-    if (target) {
+    if (target && !this.#fromEarlierRun) {
       await this.#renderBrowserState(target)
     }
   }
@@ -789,7 +806,7 @@ export class DevtoolsBrowser extends Element {
      * scroll changed element into view
      */
     const mutation = mutations[mutationIndex]
-    this.#onReplayed()
+    this.#onReplayed(mutation)
     if (mutation.target) {
       const el = this.#replay.query(mutation.target)
       if (el) {
@@ -809,8 +826,9 @@ export class DevtoolsBrowser extends Element {
     if (!command) {
       return null
     }
-    if (command.screenshot) {
-      return command.screenshot
+    // This run's pictures say nothing of a step of the one before.
+    if (command.screenshot || this.#fromEarlierRun) {
+      return command.screenshot ?? null
     }
     const cmds = this.commands ?? []
     const idx = cmds.indexOf(command)
@@ -824,7 +842,7 @@ export class DevtoolsBrowser extends Element {
 
   /** Latest screenshot from any command — auto-updates the preview as tests run. */
   get #latestAutoScreenshot(): string | null {
-    if (!this.commands?.length) {
+    if (!this.commands?.length || this.#fromEarlierRun) {
       return null
     }
     for (let i = this.commands.length - 1; i >= 0; i--) {
@@ -861,7 +879,7 @@ export class DevtoolsBrowser extends Element {
   }
 
   #renderViewToggle() {
-    if (this.#videos.length === 0) {
+    if (this.recordings.length === 0) {
       return nothing
     }
     return html`
@@ -881,7 +899,7 @@ export class DevtoolsBrowser extends Element {
           Screencast
         </button>
         ${
-          this.#videos.length > 1
+          this.recordings.length > 1
             ? html`<select
                 class="compact-select video-select"
                 aria-label="Recording"
@@ -893,7 +911,7 @@ export class DevtoolsBrowser extends Element {
                   this.#setViewMode('video')
                 }}
               >
-                ${this.#videos.map(
+                ${this.recordings.map(
                   (_v, i) =>
                     html`<option
                       value=${i}
@@ -988,6 +1006,7 @@ export class DevtoolsBrowser extends Element {
             class="origin-top-left"
             sandbox="allow-same-origin"
             title="The page at the selected action"
+            @load="${this.#onFrameLoad}"
           ></iframe>
         </div>
         ${this.#renderStandIn()}

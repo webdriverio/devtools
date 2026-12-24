@@ -4,7 +4,10 @@
 import { type ComponentChildren, type VNode, h, toChildArray } from 'preact'
 
 import { documentBaseUrl } from '@wdio/devtools-shared'
-import type { ResourceRewriter } from './archived-resources.js'
+import {
+  isStylesheetLink,
+  type ResourceRewriter
+} from './archived-resources.js'
 import { isBooleanAttribute } from './boolean-attribute.js'
 import {
   isUnsafeReplayAttribute,
@@ -78,7 +81,12 @@ function withArchivedResources(
 ): { props: Record<string, unknown>; children: unknown[] } {
   const next = { ...props }
   if (type === 'link' && typeof next.href === 'string') {
-    next.href = rewrite.href(next.href) ?? next.href
+    const read = rewrite.href(next.href, isStylesheetLink(next.rel, next.as))
+    if (read) {
+      next.href = read
+      // It hashes the site's file, and the copy's own references are rewritten.
+      delete next.integrity
+    }
   }
   if (typeof next.style === 'string') {
     next.style = rewrite.css(next.style)
@@ -92,7 +100,7 @@ function withArchivedResources(
   return { props: next, children: nextChildren }
 }
 
-/** `rewrite` points stored stylesheets and fonts at the trace's copies; without it every URL stays live. */
+/** `rewrite` points stylesheets and fonts at the trace's copies or the live dashboard's server; without it every URL stays live. */
 export function transform(
   node: TransformInput,
   rewrite?: ResourceRewriter

@@ -1,4 +1,4 @@
-// The `url()` and `@import` references in CSS text, found by a single linear scan (never a regex, which backtracks on hostile input).
+// The `url()`, `@import` and `image-set()` references in CSS text, found by a single linear scan (never a regex, which backtracks on hostile input).
 
 export type CssUrlKind = 'url' | 'import'
 
@@ -6,7 +6,7 @@ export interface CssUrlReference {
   /** The URL as written, quotes and escapes removed; not yet resolved. */
   url: string
   kind: CssUrlKind
-  /** The token's span: `url(` to `)` inclusive, or an `@import` string with its quotes. */
+  /** The token's span: `url(` to `)` inclusive, or an `@import` or `image-set()` string with its quotes. */
   start: number
   end: number
 }
@@ -145,10 +145,52 @@ function readUrlFunction(
   return { ref: { url, kind, start, end: i + 1 }, end: i + 1 }
 }
 
+/** The `@import` at `start`: its string or `url()`, or no `ref` for anything else. */
+function readImport(
+  css: string,
+  start: number
+): { ref?: CssUrlReference; end: number } {
+  const at = skipSpace(css, start + IMPORT.length)
+  if (css[at] === '"' || css[at] === "'") {
+    const { value, end } = readString(css, at)
+    return { ref: { url: value, kind: 'import', start: at, end }, end }
+  }
+  return isUrlFunction(css, at)
+    ? readUrlFunction(css, at, 'import')
+    : { end: Math.max(at, start + 1) }
+}
+
+const IMAGE_SET = 'image-set'
+
+/** Follows parentheses, to tell an `image-set()`'s own strings, which are image URLs, from its `type()`s and any other string. */
+class ImageSetScope {
+  #depth = 0
+  #opened = 0
+
+  get holdsUrls(): boolean {
+    return this.#opened > 0 && this.#depth === this.#opened
+  }
+
+  read(css: string, i: number): void {
+    const ch = css[i]
+    if (ch === '(') {
+      this.#depth++
+      if (startsWithAt(css, i - IMAGE_SET.length, IMAGE_SET)) {
+        this.#opened = this.#depth
+      }
+    } else if (ch === ')' || ch === '}') {
+      // A `}` ends the declaration, so one unclosed parenthesis cannot misplace the rest.
+      this.#depth = ch === ')' ? Math.max(this.#depth - 1, 0) : 0
+      this.#opened = this.#depth < this.#opened ? 0 : this.#opened
+    }
+  }
+}
+
 /** Every URL reference in `css`, in source order. */
 export function cssUrlReferences(css: string): CssUrlReference[] {
   const refs: CssUrlReference[] = []
   let i = 0
+  const scope = new ImageSetScope()
   while (i < css.length) {
     const ch = css[i]
     if (ch === '/' && css[i + 1] === '*') {
@@ -157,26 +199,24 @@ export function cssUrlReferences(css: string): CssUrlReference[] {
       continue
     }
     if (ch === '"' || ch === "'") {
-      i = readString(css, i).end
+      const str = readString(css, i)
+      if (scope.holdsUrls) {
+        refs.push({ url: str.value, kind: 'url', start: i, end: str.end })
+      }
+      i = str.end
       continue
     }
+    if (ch === '\\' && (css[i + 1] === '(' || css[i + 1] === ')')) {
+      i += 2
+      continue
+    }
+    scope.read(css, i)
     if (ch === '@' && startsWithAt(css, i, IMPORT)) {
-      const at = skipSpace(css, i + IMPORT.length)
-      if (css[at] === '"' || css[at] === "'") {
-        const str = readString(css, at)
-        refs.push({ url: str.value, kind: 'import', start: at, end: str.end })
-        i = str.end
-        continue
+      const read = readImport(css, i)
+      if (read.ref) {
+        refs.push(read.ref)
       }
-      if (isUrlFunction(css, at)) {
-        const read = readUrlFunction(css, at, 'import')
-        if (read.ref) {
-          refs.push(read.ref)
-        }
-        i = read.end
-        continue
-      }
-      i = Math.max(at, i + 1)
+      i = read.end
       continue
     }
     if ((ch === 'u' || ch === 'U') && isUrlFunction(css, i)) {
@@ -208,10 +248,9 @@ export function rewriteCssUrls(
     if (next === undefined) {
       continue
     }
-    const isImportString =
-      ref.kind === 'import' && css[ref.start] !== 'u' && css[ref.start] !== 'U'
+    const isString = css[ref.start] === '"' || css[ref.start] === "'"
     out += css.slice(last, ref.start)
-    out += isImportString ? quoted(next) : `url(${quoted(next)})`
+    out += isString ? quoted(next) : `url(${quoted(next)})`
     last = ref.end
   }
   return last === 0 ? css : out + css.slice(last)

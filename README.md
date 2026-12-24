@@ -145,6 +145,7 @@ In a narrow window the panels move under the page, and on a small one the list o
 ### 🎮 Execution Controls
 - **Global Test Running State**: All play buttons automatically disable during test execution to prevent conflicts
 - **Immediate Feedback**: Spinner icons update instantly when tests start
+- **The page in its own fonts**: The dashboard's server reads the replayed page's stylesheets and fonts for a live run, since a browser refuses another site's font without CORS headers. It sends no cookies; a file it cannot read, such as one behind a login, is loaded from the site instead
 - **Action List Auto-Clear**: Execution data automatically clears and refreshes on reruns
 - **Metadata Tracking**: Test duration, status, and execution timestamps
 
@@ -154,7 +155,7 @@ In a narrow window the panels move under the page, and on a small one the list o
   - **WebdriverIO**: CDP push mode for Chrome/Chromium (efficient, no per-command overhead); polling fallback for other browsers
   - **Selenium WebDriver**: CDP push mode when the session advertises a CDP endpoint (Chromium); polling otherwise, Safari and Appium included
   - **Nightwatch.js**: Polling mode (Nightwatch doesn't expose a stable CDP escape hatch); works on every browser Nightwatch supports
-- **Per-Session Videos**: Each browser session (including sessions created by `browser.reloadSession()`) produces its own recording, selectable from a dropdown in the UI
+- **Per-Session Videos**: Each browser session (including sessions created by `browser.reloadSession()`) produces its own recording, selectable from a dropdown in the UI. A finished recording takes the preview until the run goes on, which brings the live page back
 - **Smart Trimming**: Leading blank frames before the first URL navigation are automatically removed so videos start at the first meaningful page action
 
 > For setup, configuration options, and prerequisites see each adapter's README: **[WebdriverIO](./packages/service/README.md#screencast-recording)** · **[Selenium](./packages/selenium-devtools/README.md)** · **[Nightwatch](./packages/nightwatch-devtools/README.md#screencast)**.

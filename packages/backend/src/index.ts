@@ -25,6 +25,7 @@ import { enableDashboardMcp } from './mcp/enable.js'
 import { registerTraceRoutes, type TraceServe } from './trace-routes.js'
 import { IdleExit, type IdleExitOptions } from './idle-exit.js'
 import { onlyLocalCallers } from './local-caller.js'
+import { registerPageResourceRoute } from './page-resource-route.js'
 import {
   BASELINE_API,
   TESTS_API,
@@ -618,6 +619,7 @@ async function listenOnFreePort(
   registerCollectorRoute(server, collectorSource)
   registerElementScriptsRoute(server)
   registerPageScriptsRoute(server)
+  registerPageResourceRoute(server, host)
   registerTestRoutes(server, host, port)
   registerBaselineRoutes(server)
   const workerConnected = () =>

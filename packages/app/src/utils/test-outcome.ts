@@ -110,6 +110,10 @@ export function deriveEntryOutcome(entry: OutcomeEntry): EntryOutcome {
   if (children === OUTCOME.RUNNING || reported === OUTCOME.QUEUED) {
     return OUTCOME.RUNNING
   }
+  // A rerun of one test reports its suite passed, whatever the others in it last did.
+  if (reported === OUTCOME.PASSED && children === OUTCOME.FAILED) {
+    return OUTCOME.FAILED
+  }
   return reported ?? children
 }
 

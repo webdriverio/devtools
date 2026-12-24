@@ -27,7 +27,9 @@ import {
   framesContext,
   actionGroupsContext,
   transcriptContext,
-  playerArchiveContext
+  playerArchiveContext,
+  recordingsContext,
+  type Recording
 } from './context.js'
 import { BASELINE_WS_SCOPE, WS_SCOPE } from '@wdio/devtools-shared'
 import { HOSTED_PLAYER } from './constants.js'
@@ -86,6 +88,7 @@ export class DataManagerController implements ReactiveController {
   actionGroupsContextProvider: ContextProvider<typeof actionGroupsContext>
   transcriptContextProvider: ContextProvider<typeof transcriptContext>
   playerArchiveContextProvider: ContextProvider<typeof playerArchiveContext>
+  recordingsContextProvider: ContextProvider<typeof recordingsContext>
 
   #playerMode = false
   /** The page does not know yet what it will show: a served trace, or a live run. */
@@ -122,6 +125,7 @@ export class DataManagerController implements ReactiveController {
     )
     this.selectedTestUidContextProvider = this.#provide(selectedTestUidContext)
     this.framesContextProvider = this.#provide(framesContext, [])
+    this.recordingsContextProvider = this.#provide(recordingsContext, [])
     this.actionGroupsContextProvider = this.#provide(
       actionGroupsContext,
       undefined
@@ -287,6 +291,7 @@ export class DataManagerController implements ReactiveController {
 
     ws.addEventListener('open', () => {
       this.connecting = false
+      archivedResources.passThrough(window.location.origin)
       this.hasConnectionProvider.setValue(true)
       ws.addEventListener('message', this.#handleSocketMessage.bind(this))
       return this.#host.requestUpdate()
@@ -339,16 +344,10 @@ export class DataManagerController implements ReactiveController {
       return true
     }
     if (scope === 'screencast') {
-      const { sessionId, startTime, duration } = data as {
-        sessionId: string
-        startTime?: number
-        duration?: number
-      }
-      window.dispatchEvent(
-        new CustomEvent('screencast-ready', {
-          detail: { sessionId, startTime, duration }
-        })
-      )
+      this.recordingsContextProvider.setValue([
+        ...this.recordingsContextProvider.value,
+        data as Recording
+      ])
       return true
     }
     if (scope === WS_SCOPE.clearExecutionData) {
@@ -438,6 +437,7 @@ export class DataManagerController implements ReactiveController {
     this.logsContextProvider.setValue([])
     this.consoleLogsContextProvider.setValue([])
     this.networkRequestsContextProvider.setValue([])
+    this.recordingsContextProvider.setValue([])
 
     // Keep suitesContextProvider intact - test list stays visible
     // Keep metadata and sources - they're environment-level

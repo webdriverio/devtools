@@ -771,7 +771,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
   }
 
   async #finalizePerScenario() {
-    if (!capturesTrace(this.#options.mode) || !this.#browser) {
+    if (!observesPage(this.#options.mode) || !this.#browser) {
       return
     }
     const { lastAction, sessionId } = this.#finalCaptureTarget()
@@ -790,6 +790,9 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     // otherwise never be captured before teardown. forceAnchor: the destination's
     // async initial anchor may not have run yet, so anchor it synchronously here.
     await this.#sessionCapturer.captureTrace(this.#browser, true)
+    if (!capturesTrace(this.#options.mode)) {
+      return
+    }
     const navigated = await this.#settlePageResources(this.#browser)
     // Named after the action it captures, because that is what it is: every
     // other row's result comes from the NEXT action's pre-capture, so the last
