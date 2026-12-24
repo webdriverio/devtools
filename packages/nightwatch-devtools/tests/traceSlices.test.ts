@@ -1,12 +1,18 @@
+import { readFileSync } from 'node:fs'
+import { runInNewContext } from 'node:vm'
+import ts from 'typescript'
 import { describe, it, expect, vi } from 'vitest'
 import { buildSpecCapturer } from '@wdio/devtools-core'
+import { shouldRetainTrace, TestAttemptTracker } from '@wdio/devtools-core'
 import type { SpecRange, TraceArtifact } from '@wdio/devtools-core'
+import * as cuc from '../src/cucumber-lifecycle.js'
 import {
   recordTestSliceBoundary,
   recordSpecSliceBoundary,
   flushTestSlice,
   type TestSliceCtx
 } from '../src/trace-slices.js'
+import { PLUGIN_GLOBAL_KEY } from '../src/plugin-global-key.js'
 import type { SessionCapturer } from '../src/session.js'
 import type { TraceGranularity } from '../src/types.js'
 
@@ -103,6 +109,60 @@ describe('test granularity — flushTestSlice', () => {
     const { ctx, flushTraceRange } = makeCtx(true, 'test')
     flushTestSlice(ctx)
     expect(flushTraceRange).not.toHaveBeenCalled()
+  })
+
+  it('captures before finalize and quit under Cucumber LIFO After', async () => {
+    const tracker = new TestAttemptTracker()
+    const base = makeCtx(true, 'test').ctx
+    const step = { state: 'running', end: null }
+    const scen = { uid: 's1', state: 'running', tests: [step] }
+    let cur: unknown = scen
+    tracker.recordStart('s1', 'a.feature')
+
+    const log: string[] = []
+    const noop = () => {}
+    const cap = async () => void log.push('cap')
+    const sc = base.sessionCapturer as unknown as Record<string, unknown>
+    sc.snapshotCaptures = []
+    sc.captureTraceAtTestEnd = sc.captureFinalFrame = cap
+    const stub = new Proxy(noop, { get: () => noop })
+    const fields: Record<string, unknown> = {
+      ...base,
+      flushTraceRange: (r: SpecRange) => {
+        const outcomes = tracker.forTest(r.testUid!, 0)
+        const opt = { outcomes, attemptInfoAvailable: true }
+        const d = shouldRetainTrace('retain-on-failure', opt)
+        log.push(`flush:${scen.state}:${step.state}:${d.retain}:${!d.failOpen}`)
+      },
+      getCurrentScenarioSuite: () => cur,
+      setCurrentScenarioSuite: (s: unknown) => (cur = s),
+      recordOutcome: tracker.recordOutcome.bind(tracker),
+      emitTestArtifacts: (id: string, f: boolean) =>
+        void log.push(`art:${id}:${f}:${tracker.forTest(id, 0)[0]?.state}`)
+    }
+    const get = (t: typeof fields, k: string) => (k in t ? t[k] : stub)
+    const p = new Proxy(fields, { get })
+    const ctx = p as unknown as cuc.CucumberLifecycleCtx
+    recordTestSliceBoundary(ctx, 'a.feature', 's1')
+
+    type Hook = (this: unknown, arg: unknown) => Promise<void>
+    const hooks: Hook[] = [async () => void log.push('quit')]
+    const url = new URL('../src/helpers/cucumberHooks.cts', import.meta.url)
+    const js = ts.transpileModule(readFileSync(url, 'utf8'), {}).outputText
+    const After = (...a: unknown[]) => hooks.push(a.at(-1) as Hook)
+    const api = { Before: noop, BeforeStep: noop, AfterStep: noop, After }
+    const before = cuc.captureCucumberScenarioBeforeQuit.bind(null, ctx)
+    const after = cuc.finalizeCucumberScenario.bind(null, ctx)
+    const plugin = { cucumberBeforeQuit: before, cucumberAfter: after }
+    const globalThis = { [PLUGIN_GLOBAL_KEY]: plugin }
+    const require = (s: string) => (s[0] === '@' ? api : { PLUGIN_GLOBAL_KEY })
+    runInNewContext(js, { require, globalThis })
+    const arg = { result: { status: 'FAILED' }, pickle: { uri: 'a.feature' } }
+    for (const h of hooks.reverse()) {
+      await h.call({ browser: {} }, arg)
+    }
+    const want = 'cap|cap|flush:failed:failed:true:true|art:s1:true:failed|quit'
+    expect([cur, log.join('|')]).toEqual([null, want])
   })
 })
 

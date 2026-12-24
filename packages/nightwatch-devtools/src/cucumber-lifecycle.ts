@@ -239,29 +239,29 @@ export async function finalizeCucumberScenario(
       ctx.setCurrentScenarioSuite(null)
       ctx.setCurrentStep(null)
       ctx.setCurrentTest(null)
+      // Flush and emit after stamping the settled outcome above so
+      // failure-retention policies keep the trace, video, and screenshot.
+      flushTestSlice(ctx)
+      await ctx.emitTestArtifacts(
+        scenario.uid,
+        scenarioState === TEST_STATE.FAILED
+      )
     }
-    // The trace capture, slice flush, and per-test artifacts need a live
-    // WebDriver session — by this hook (cucumber After order:-1) the browser is
-    // already quit. They run in captureCucumberScenarioBeforeQuit (order:1000,
-    // pre-quit); this hook keeps only the settled-outcome bookkeeping.
   } catch (err) {
     log.error(`Failed to finalize Cucumber scenario: ${errorMessage(err)}`)
   }
 }
 
 /**
- * Live-session work for a cucumber scenario — runs at the cucumber `After`
- * `order:1000` hook, BEFORE Nightwatch quits the browser (its quit hook is
- * `order:0`; `finalizeCucumberScenario` is `order:-1`, after quit, so it reads
- * the settled outcome). Trace capture, the slice flush, and per-test artifacts
- * all need a live WebDriver session — at finalize the session is gone and the
- * flush bails, writing no zip. Trace test-state may be pre-outcome for a
- * scenario that fails on a Nightwatch assertion (see packages/nightwatch-devtools/CLAUDE.md known debt).
+ * Live-session work for a cucumber scenario — runs first in our `After` hook
+ * (before `finalizeCucumberScenario` and before Nightwatch's earlier-registered
+ * `After` quits the browser). Only calls that need the live WebDriver session
+ * and active scenario run here; `finalizeCucumberScenario` then stamps the
+ * outcome and flushes the trace slice and per-test artifacts.
  */
 export async function captureCucumberScenarioBeforeQuit(
   ctx: CucumberLifecycleCtx,
-  browser: NightwatchBrowser,
-  result: CucumberResult
+  browser: NightwatchBrowser
 ): Promise<void> {
   const scenario = ctx.getCurrentScenarioSuite()
   try {
@@ -285,11 +285,6 @@ export async function captureCucumberScenarioBeforeQuit(
     }
     await ctx.sessionCapturer.captureTraceAtTestEnd(browser)
     await ctx.sessionCapturer.captureFinalFrame()
-    flushTestSlice(ctx)
-    await ctx.emitTestArtifacts(
-      scenario?.uid,
-      cucumberResultToTestState(result) === TEST_STATE.FAILED
-    )
   } catch (err) {
     log.error(
       `Failed to capture Cucumber scenario before quit: ${errorMessage(err)}`
