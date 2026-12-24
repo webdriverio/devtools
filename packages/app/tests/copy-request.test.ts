@@ -99,6 +99,13 @@ describe('asFetch', () => {
     expect(code).toContain('fetch("http://app.test/api/orders?ids[]=1", ')
     expect(JSON.parse(init)).toEqual({ method: 'POST', headers, body })
   })
+
+  it("asks for the browser's cookies when the request had some", () => {
+    expect(asFetch(request({ requestHeaders: { Cookie: 'a=1' } }))).toContain(
+      '"credentials": "include"'
+    )
+    expect(asFetch(request())).not.toContain('credentials')
+  })
 })
 
 describe('lacksBody', () => {
