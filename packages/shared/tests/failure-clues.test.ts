@@ -255,6 +255,7 @@ describe('failureClues', () => {
 
   it('finds the data the page received and did not show', () => {
     const [clue] = cluesFor(mismatch('3', '0'), {
+      commands: [command('$$', 4900, { args: ['.order'] })],
       networkRequests: [
         request('/api/orders', 4000, {
           responseBody: '{"items":[{"id":1},{"id":2},{"id":3}]}'
@@ -264,6 +265,28 @@ describe('failureClues', () => {
     expect(clue.headline).toBe(
       'GET /api/orders returned 3 entries in "items", but the page showed 0'
     )
+  })
+
+  it('does not name a list of the same length that the check has nothing to do with', () => {
+    const [clue] = cluesFor(mismatch('3', '0'), {
+      commands: [command('$$', 4900, { args: ['.order'] })],
+      networkRequests: [
+        request('/api/flags', 4000, {
+          responseBody: '{"items":[{"id":1},{"id":2},{"id":3}]}'
+        })
+      ]
+    })
+    expect(clue.kind).toBe(FAILURE_CLUE.VALUE_DIFFERS)
+  })
+
+  it('calls a request that failed only after the check still open', () => {
+    const kinds = cluesFor(mismatch('Welcome', 'Loading...'), {
+      networkRequests: [
+        request('/api/orders', 1000, { endTime: 9000, status: 500 })
+      ]
+    }).map((clue) => clue.kind)
+    expect(kinds).toContain(FAILURE_CLUE.PENDING_REQUEST)
+    expect(kinds).not.toContain(FAILURE_CLUE.FAILED_REQUEST)
   })
 
   it('does not say so of data that arrived after the check failed', () => {
