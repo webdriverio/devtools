@@ -12,6 +12,7 @@ import { TraceRunController } from './controller/trace-run.js'
 import { KeyboardController } from './controller/keyboard.js'
 import {
   HOSTED_PLAYER,
+  SHOW_SHORTCUTS_EVENT,
   TRACE_RUN_SELECT_EVENT
 } from './controller/constants.js'
 import {
@@ -96,6 +97,8 @@ export class WebdriverIODevtoolsApplication extends Element {
     })
   }
 
+  #showShortcuts = () => (this.showShortcuts = true)
+
   // Popout mode: when opened via the Compare tab's "↗ Pop out" button the
   // URL carries ?view=compare&uid=<testUid>. The app then renders only the
   // Compare panel full-viewport (no header, no sidebar, no workbench tabs).
@@ -132,6 +135,7 @@ export class WebdriverIODevtoolsApplication extends Element {
     // previously selected test's baseline after clicking a different test.
     this.addEventListener('app-test-select', this.#onTestSelect)
     this.addEventListener(TRACE_RUN_SELECT_EVENT, this.#onTraceRunSelect)
+    window.addEventListener(SHOW_SHORTCUTS_EVENT, this.#showShortcuts)
     if (HOSTED_PLAYER) {
       document.title = 'WebdriverIO Trace Viewer'
     }
@@ -167,6 +171,7 @@ export class WebdriverIODevtoolsApplication extends Element {
     super.disconnectedCallback()
     this.removeEventListener('app-test-select', this.#onTestSelect)
     this.removeEventListener(TRACE_RUN_SELECT_EVENT, this.#onTraceRunSelect)
+    window.removeEventListener(SHOW_SHORTCUTS_EVENT, this.#showShortcuts)
   }
 
   #onTestSelect = (event: Event): void => {
