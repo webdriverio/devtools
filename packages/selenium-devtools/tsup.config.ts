@@ -6,6 +6,5 @@ export default defineConfig({
   entry: ['src/index.ts'],
   format: ['esm'],
   dts: INLINE_PRIVATE_TYPES,
-  sourcemap: true,
   clean: true
 })

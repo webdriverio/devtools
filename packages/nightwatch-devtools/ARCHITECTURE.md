@@ -867,9 +867,7 @@ async beforeEach(browser: NightwatchBrowser) {
 |---------|---------|---------|
 | `@wdio/devtools-backend` | workspace:* | Server infrastructure (Fastify + WebSocket) |
 | `@wdio/logger` | ^9.6.0 | Logging framework |
-| `webdriverio` | ^9.18.0 | Browser automation (for opening UI) |
 | `ws` | ^8.18.3 | WebSocket client |
-| `import-meta-resolve` | ^4.2.0 | Module resolution |
 | `stacktrace-parser` | ^0.1.10 | Parse stack traces for call sources |
 
 ### Dev Dependencies

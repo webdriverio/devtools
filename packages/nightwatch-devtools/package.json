@@ -66,16 +66,13 @@
     "@wdio/logger": "^10.0.0",
     "@xmldom/xmldom": "^0.9.12",
     "fluent-ffmpeg": "^2.1.3",
-    "import-meta-resolve": "^4.2.0",
     "stacktrace-parser": "^0.1.11",
-    "webdriverio": "^10.0.2",
     "ws": "^8.23.0",
     "xpath": "^0.0.36"
   },
   "devDependencies": {
     "@cucumber/cucumber": "^13.0.0",
     "@types/node": "26.6.6",
-    "@types/ws": "^8.18.2",
     "@wdio/devtools-core": "workspace:^",
     "@wdio/devtools-shared": "workspace:^",
     "nightwatch": "^3.16.0",
