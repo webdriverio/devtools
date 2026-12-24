@@ -455,6 +455,17 @@ describe('wdio-devtools', () => {
       expect(shadowAll(overlay(app), BACKDROP)).toHaveLength(1)
     })
 
+    // Regression: with single-letter shortcuts off, ? is off too, and nothing led back to the switch.
+    it('opens the overlay by the button in the header', async () => {
+      const { app } = await liveApp(METADATA)
+
+      const header = shadow(app, 'wdio-devtools-header')!
+      shadow(header, '[aria-label="Keyboard shortcuts"]')!.click()
+      await settle(app)
+
+      expect(overlay(app).open).toBe(true)
+    })
+
     it('closes it again on a second ?', async () => {
       const { app } = await liveApp(METADATA)
 
