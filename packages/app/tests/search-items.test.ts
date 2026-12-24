@@ -68,6 +68,24 @@ describe('SearchIndex', () => {
     expect(index().find('login missing')).toEqual([])
   })
 
+  it('finds the reads inside a wait, each once', () => {
+    const wait = command('Browser.waitUntil()', 1, { id: 7 })
+    const read = (at: number, title: string) =>
+      command(title, at, { command: 'getText', parentId: 7 })
+    const commands = [
+      wait,
+      read(2, 'Element.getText("#total")'),
+      read(3, 'Element.getText("#total")'),
+      read(4, 'Element.getText("#state")')
+    ]
+    const [group] = index({ commands }).find('gettext')
+    expect(group.items).toHaveLength(2)
+    expect(group.items[0].target).toEqual({
+      type: 'command',
+      command: commands[1]
+    })
+  })
+
   it('finds what stands past the end of the label it shows', () => {
     const [group] = index({
       requests: [request(`http://app.test/?q=${'x'.repeat(400)}&token=late`)]

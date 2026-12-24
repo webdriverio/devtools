@@ -59,9 +59,12 @@ function clueLine(clue: FailureClue): string {
 }
 
 function stepsSection({ failed, commands }: FailurePromptInput): string {
-  const top = commands.filter((command) => command.parentId === undefined)
-  const at = top.indexOf(failed)
-  const upTo = top.slice(Math.max(0, at + 1 - MAX_STEPS), at + 1)
+  // A failed check inside a wait has a parent, and is listed all the same.
+  const steps = commands.filter(
+    (command) => command.parentId === undefined || command === failed
+  )
+  const at = steps.indexOf(failed)
+  const upTo = steps.slice(Math.max(0, at + 1 - MAX_STEPS), at + 1)
   return `## Steps up to the failure\n${upTo.map((step, index) => `${index + 1}. ${titleOf(step)}${step === failed ? '  <- failed' : ''}`).join('\n')}`
 }
 
