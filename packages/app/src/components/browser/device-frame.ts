@@ -8,7 +8,7 @@
 
 import type { DeviceInfo, ImageSize } from '@wdio/devtools-shared'
 import { deviceLabel } from '@wdio/devtools-shared'
-import { html, type nothing, type TemplateResult } from 'lit'
+import { html, nothing, type TemplateResult } from 'lit'
 
 /**
  * Padding plus border across one axis. Both come out of the size set on a
@@ -84,14 +84,15 @@ export function deviceFrameSize(
  */
 export function renderDeviceChrome(
   device: DeviceInfo,
-  viewToggle: TemplateResult | typeof nothing
+  tools: TemplateResult | typeof nothing,
+  below: TemplateResult | typeof nothing = nothing
 ): TemplateResult {
   return html`
     <header class="device-chrome flex flex-wrap items-center">
       <span class="device-label truncate" title=${deviceLabel(device)}
         >${deviceLabel(device)}</span
       >
-      ${viewToggle}
+      ${tools}${below}
     </header>
   `
 }

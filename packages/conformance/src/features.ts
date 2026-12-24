@@ -340,10 +340,28 @@ export const FEATURES = [
     cells: allCovered('packages/shared/tests/failure-clue-elements.test.ts')
   },
   {
+    id: 'run-search',
+    name: 'Search over actions, tests, requests and console (`Cmd`/`Ctrl` + `K`)',
+    tables: ['readme-dashboard', 'cross-framework'],
+    cells: allCovered('packages/app/tests/search-items.test.ts')
+  },
+  {
     id: 'studio',
     name: 'The page between the tests and the panels, with playback under it, live and in the trace player',
     tables: ['readme-dashboard', 'cross-framework'],
     cells: allCovered('packages/app/tests/studio-story.test.ts')
+  },
+  {
+    id: 'selector-tester',
+    name: 'Selector tester on the replayed page',
+    tables: ['readme-dashboard', 'cross-framework'],
+    cells: allCovered('packages/shared/tests/selector-query.test.ts')
+  },
+  {
+    id: 'network-export',
+    name: 'Copy a request as cURL or `fetch`, download requests as HAR',
+    tables: ['readme-dashboard', 'cross-framework'],
+    cells: allCovered('packages/shared/tests/network-har.test.ts')
   },
   {
     id: 'failed-command-errors',

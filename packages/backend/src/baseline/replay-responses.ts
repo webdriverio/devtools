@@ -1,4 +1,5 @@
 import {
+  headerValue,
   MASKED_VALUE,
   schemeOf,
   type NetworkRequest,
@@ -6,7 +7,6 @@ import {
   type RecordedRequest,
   type ReplayResponse
 } from '@wdio/devtools-shared'
-import { headerValue } from '@wdio/devtools-trace/content-type'
 
 /** The body is served decoded and whole, and over no proxy, so these would describe a different payload. */
 const UNSERVABLE_HEADERS = new Set([

@@ -5,6 +5,7 @@ import { strFromU8 } from 'fflate'
 import { portableSha1Hex } from './sha1-portable.js'
 import { storedEntry, storedSourceHash } from './trace-reader-entries.js'
 import {
+  headerContentType,
   isDeviceInfo,
   isOrderEvent,
   isRequestType,
@@ -25,7 +26,6 @@ import {
   type Viewport
 } from '@wdio/devtools-shared'
 
-import { headerContentType } from './content-type.js'
 import { isRecord } from './is-record.js'
 import { LOG_LEVEL_SET } from './trace-reader-constants.js'
 import type {

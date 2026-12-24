@@ -56,11 +56,17 @@ import {
   type PlayerArchive,
   type Recording
 } from '../../controller/context.js'
-import { OPEN_DOCK_TAB_EVENT } from '../../controller/constants.js'
+import {
+  OPEN_DOCK_TAB_EVENT,
+  TRY_SELECTOR_EVENT
+} from '../../controller/constants.js'
 import type { Metadata, MetadataBySession } from '@wdio/devtools-shared'
 
 import '../placeholder.js'
 import './screencast-player.js'
+import './selector-tester.js'
+import type { DevtoolsSelectorTester } from './selector-tester.js'
+import '~icons/mdi/eyedropper.js'
 import '~icons/mdi/select-multiple.js'
 
 /** Narrowest browser frame: its address bar, page tools and view switch side by side. */
@@ -106,6 +112,8 @@ export class DevtoolsBrowser extends Element {
   #overlayOn = false
   /** How many elements the overlay outlined; it says so when there are none. */
   #outlined = 0
+  /** The selector being tried on the page; undefined while its bar is closed. */
+  #triedSelector?: string
 
   /** Whoever holds this browser keeps a picture over it until the page is there, so it draws no skeleton. */
   @property({ type: Boolean, reflect: true })
@@ -146,6 +154,12 @@ export class DevtoolsBrowser extends Element {
   @query('iframe')
   iframe?: HTMLIFrameElement
 
+  @query('.page-tool.pick')
+  private selectorTool?: HTMLButtonElement
+
+  @query('wdio-devtools-selector-tester')
+  selectorTester?: DevtoolsSelectorTester
+
   @query('header')
   header?: HTMLIFrameElement
 
@@ -173,7 +187,8 @@ export class DevtoolsBrowser extends Element {
       ['app-mutation-highlight', this.#highlightMutation],
       ['app-mutation-select', this.#handleMutationSelect],
       ['a11y-highlight', this.#highlightBySelector],
-      ['show-command', this.#handleShowCommand]
+      ['show-command', this.#handleShowCommand],
+      [TRY_SELECTOR_EVENT, this.#handleTrySelector]
     ]
   }
 
@@ -739,6 +754,7 @@ export class DevtoolsBrowser extends Element {
   // in #sizeSnapshotToViewport is the one point that holds for both a replay and
   // a resize; reading element rects any earlier yields pre-layout positions).
   #redrawOverlay() {
+    this.selectorTester?.refresh()
     if (!this.#overlayOn) {
       clearElementOverlay(this.iframe)
       return
@@ -853,6 +869,51 @@ export class DevtoolsBrowser extends Element {
     return null
   }
 
+  #handleTrySelector = (event: Event) => {
+    this.#setViewMode('snapshot')
+    // After the step just selected has replaced the page, which would lose the scroll to the match.
+    this.#queue(() => this.#trySelector((event as CustomEvent<string>).detail))
+  }
+
+  async #trySelector(selector: string | undefined) {
+    this.#triedSelector = selector
+    // An open bar holds what was typed since, so the binding alone would miss the same selector asked for again.
+    if (this.selectorTester && selector !== undefined) {
+      this.selectorTester.selector = selector
+    }
+    this.requestUpdate()
+    await this.updateComplete
+    if (selector === undefined) {
+      this.selectorTool?.focus()
+    } else {
+      await this.selectorTester?.focusInput()
+    }
+  }
+
+  /** The next element clicked on the page fills the selector bar, which opens for it. */
+  async #pickOnPage() {
+    if (this.#viewMode === 'video') {
+      this.#setViewMode('snapshot')
+      await this.updateComplete
+    }
+    if (this.#triedSelector === undefined) {
+      await this.#trySelector('')
+    }
+    this.selectorTester?.togglePicking()
+  }
+
+  #renderSelectorTester() {
+    return this.#triedSelector === undefined || this.#viewMode === 'video'
+      ? nothing
+      : html`<wdio-devtools-selector-tester
+          .page=${() => this.iframe?.contentDocument}
+          .selector=${this.#triedSelector}
+          .runner=${this.metadata?.runner}
+          @picking=${() => this.requestUpdate()}
+          @close=${() => void this.#trySelector(undefined)}
+        ></wdio-devtools-selector-tester>`
+  }
+
   /** The tools that read the replayed page, shown only when there is one. */
   #renderPageTools(replays: boolean) {
     if (!replays) {
@@ -866,6 +927,14 @@ export class DevtoolsBrowser extends Element {
             : nothing
         }</output
       >
+      <button
+        class="page-tool pick"
+        title="Click an element to get its locator, or type a selector to try it"
+        aria-pressed=${Boolean(this.selectorTester?.picking)}
+        @click=${() => void this.#pickOnPage()}
+      >
+        <icon-mdi-eyedropper aria-hidden="true"></icon-mdi-eyedropper>Pick
+      </button>
       <button
         class="page-tool"
         title="Outline the elements the test used"
@@ -1050,12 +1119,13 @@ export class DevtoolsBrowser extends Element {
     const phone = this.#phone
     const onPhone = this.#onPhone
     const tools = html`${this.#renderPageTools(replays)}${this.#renderViewToggle()}`
+    const tester = replays ? this.#renderSelectorTester() : nothing
     return html`
       <section class="${onPhone ? 'on-phone' : ''}">
         ${
           phone
-            ? renderDeviceChrome(phone.device, tools)
-            : renderBrowserChrome(this.#displayUrl, tools)
+            ? renderDeviceChrome(phone.device, tools, tester)
+            : renderBrowserChrome(this.#displayUrl, tools, tester)
         }
         ${renderScreen(
           this.#renderViewport(replays),

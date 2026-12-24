@@ -16,6 +16,8 @@ export interface KeyboardOptions {
   isPlayer: () => boolean
   /** Toggle the shortcuts help overlay. */
   toggleHelp: () => void
+  /** Open the search over the run, or close it. */
+  toggleSearch: () => void
 }
 
 function isTyping(event: KeyboardEvent): boolean {
@@ -92,6 +94,17 @@ export const isSwitchedOff = ({ key }: KeyboardEvent): boolean =>
 const inDialog = (event: KeyboardEvent): boolean =>
   event.composedPath().some((node) => node instanceof HTMLDialogElement)
 
+const IS_MAC = /mac|iphone|ipad/i.test(navigator.platform)
+
+/** How the search shortcut reads on this machine. */
+export const SEARCH_KEY_LABEL = IS_MAC ? '⌘K' : 'Ctrl K'
+
+const isSearchKey = (event: KeyboardEvent): boolean =>
+  (IS_MAC ? event.metaKey : event.ctrlKey) &&
+  !event.altKey &&
+  !event.shiftKey &&
+  event.key.toLowerCase() === 'k'
+
 export function emit(name: string, detail?: unknown): void {
   window.dispatchEvent(new CustomEvent(name, { detail }))
 }
@@ -132,6 +145,11 @@ export class KeyboardController implements ReactiveController {
   }
 
   #onKey = (event: KeyboardEvent): void => {
+    if (isSearchKey(event)) {
+      event.preventDefault()
+      this.#opts.toggleSearch()
+      return
+    }
     if (
       event.metaKey ||
       event.ctrlKey ||

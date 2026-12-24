@@ -8,6 +8,7 @@ import '~icons/mdi/moon-waning-crescent.js'
 import '~icons/mdi/check.js'
 import '~icons/mdi/keyboard-outline.js'
 import '~icons/mdi/upload.js'
+import '~icons/mdi/magnify.js'
 
 import {
   applyDarkMode,
@@ -17,10 +18,13 @@ import {
 } from '../controller/theme.js'
 import {
   HOSTED_PLAYER,
+  OPEN_SEARCH_EVENT,
   SHOW_SHORTCUTS_EVENT,
+  SWITCH_THEME_EVENT,
   TRACE_FILE_ACCEPT
 } from '../controller/constants.js'
 import { crossfade } from '../utils/crossfade.js'
+import { SEARCH_KEY_LABEL } from '../controller/keyboard.js'
 import { announceTraceSources, takePickedSources } from '../utils/trace-file.js'
 import './progress-button.js'
 import type { ButtonProgress } from './progress-button.js'
@@ -50,10 +54,12 @@ export class DevtoolsHeader extends Element {
     // Another window stored a theme, or the OS flipped while nothing is stored:
     // either way the icon has to follow, or it contradicts the document.
     this.#unwatchTheme = onThemeChange((dark) => this.#renderTheme(dark))
+    window.addEventListener(SWITCH_THEME_EVENT, this.#switchMode)
   }
 
   disconnectedCallback(): void {
     super.disconnectedCallback()
+    window.removeEventListener(SWITCH_THEME_EVENT, this.#switchMode)
     this.#unwatchTheme?.()
     this.#unwatchTheme = undefined
   }
@@ -95,6 +101,32 @@ export class DevtoolsHeader extends Element {
         color: var(--vscode-foreground);
       }
 
+      .search {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        width: min(340px, 34vw);
+        margin: 0 auto;
+        padding: 4px 8px 4px 10px;
+        border-radius: 10px;
+        font-size: 12.5px;
+        color: var(--vscode-descriptionForeground);
+        background: var(--raised);
+        transition: color 0.15s;
+      }
+      .search:hover {
+        color: var(--vscode-foreground);
+      }
+      .search:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 1px;
+      }
+      .search kbd {
+        margin-left: auto;
+        font-family: inherit;
+        font-size: 11px;
+      }
+      .search span,
       h1 {
         white-space: nowrap;
       }
@@ -102,6 +134,15 @@ export class DevtoolsHeader extends Element {
         h1 {
           position: absolute;
           clip-path: inset(50%);
+        }
+      }
+      @media (width < 520px) {
+        .search {
+          width: auto;
+          padding-right: 10px;
+        }
+        .search :is(span, kbd) {
+          display: none;
         }
       }
 
@@ -129,6 +170,7 @@ export class DevtoolsHeader extends Element {
     return html`
       <icon-custom-logo></icon-custom-logo>
       <h1>WebdriverIO Devtools</h1>
+      ${this.searchable ? this.#searchButton() : nothing}
       <nav
         aria-label="Dashboard settings"
         class="${this.searchable ? '' : 'ml-auto'} mr-3 flex items-center"
@@ -158,6 +200,19 @@ export class DevtoolsHeader extends Element {
         </button>
       </nav>
     `
+  }
+
+  #searchButton() {
+    return html`<button
+      class="search"
+      aria-label="Search this run"
+      aria-keyshortcuts="${SEARCH_KEY_LABEL === '⌘K' ? 'Meta+K' : 'Control+K'}"
+      @click="${() => window.dispatchEvent(new CustomEvent(OPEN_SEARCH_EVENT))}"
+    >
+      <icon-mdi-magnify aria-hidden="true"></icon-mdi-magnify>
+      <span>Search this run</span>
+      <kbd aria-hidden="true">${SEARCH_KEY_LABEL}</kbd>
+    </button>`
   }
 
   @query('input[type="file"]') traceInput?: HTMLInputElement

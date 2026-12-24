@@ -2,6 +2,7 @@ import { Element } from '@core/element'
 import { PillGlide } from '../pill-glide.js'
 import {
   isTransportFailure,
+  networkRequestsToHarFile,
   requestStatusKind,
   type NetworkRequest
 } from '@wdio/devtools-shared'
@@ -39,9 +40,12 @@ import {
   renderNetworkRequestDetail
 } from './network/request-detail.js'
 import { StoredResponseBodies } from './network/stored-bodies.js'
+import { saveFile } from '../../utils/save-file.js'
 import { SELECT_REQUEST_EVENT } from '../../controller/constants.js'
 
 import '../placeholder.js'
+import '../copy-button.js'
+import '~icons/mdi/download.js'
 import { networkSkin, toolbarSkin } from '../studio/skins/tables.js'
 
 const COMPONENT = 'wdio-devtools-network'
@@ -166,6 +170,18 @@ export class DevtoolsNetwork extends Element {
     void this.#revealSelected()
   }
 
+  async #downloadHar() {
+    const requests = await this.#storedBodies.withBodies(
+      this.#filterRequests(),
+      this.archive
+    )
+    saveFile(
+      'network.har',
+      JSON.stringify(networkRequestsToHarFile(requests)),
+      'application/json'
+    )
+  }
+
   #renderNetworkHeader() {
     return html`
       <div class="network-header">
@@ -190,6 +206,13 @@ export class DevtoolsNetwork extends Element {
             `
           )}
         </div>
+        <button
+          class="har-download"
+          title="Download the listed requests as a HAR file"
+          @click="${this.#downloadHar}"
+        >
+          <icon-mdi-download aria-hidden="true"></icon-mdi-download>HAR
+        </button>
       </div>
     `
   }

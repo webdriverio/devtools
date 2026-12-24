@@ -2,7 +2,11 @@ import { Element } from '@core/element'
 import { html, css, nothing, type PropertyValues } from 'lit'
 import { customElement, property } from 'lit/decorators.js'
 
-import { characterKeysOn, switchCharacterKeys } from '../controller/keyboard.js'
+import {
+  characterKeysOn,
+  SEARCH_KEY_LABEL,
+  switchCharacterKeys
+} from '../controller/keyboard.js'
 import { shortcutsSkin } from './studio/skins/dialogs.js'
 
 const COMPONENT = 'wdio-devtools-shortcuts'
@@ -17,6 +21,7 @@ const SHORTCUTS: Array<[string, string, ('player' | 'live')?]> = [
   ['F', 'Go to the failure'],
   ['P', 'Show or hide the panels'],
   ['T', 'Find a test', 'live'],
+  [SEARCH_KEY_LABEL, 'Search this run'],
   ['?', 'Toggle this help']
 ]
 
