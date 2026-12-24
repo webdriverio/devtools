@@ -65,14 +65,26 @@ describe('failureClues: ordinary page text', () => {
     ).toBe(FAILURE_CLUE.MISSING_ELEMENT)
   })
 
-  it.each(['Saving...', 'Processing your order…', 'Loading'])(
-    'still reads %j as a page that was not ready',
+  it.each(['Loading history', 'Fetching rights', 'Pending orders'])(
+    'takes the heading %j for text of its own',
     (text) => {
-      expect(cluesFor(mismatch('"Saved"', JSON.stringify(text)))[0].kind).toBe(
-        FAILURE_CLUE.READ_TOO_EARLY
-      )
+      expect(
+        cluesFor(mismatch('"Upload history"', JSON.stringify(text)))[0]?.kind
+      ).not.toBe(FAILURE_CLUE.READ_TOO_EARLY)
     }
   )
+
+  it.each([
+    'Saving...',
+    'Processing your order…',
+    'Loading',
+    'Please wait',
+    'Loading orders…'
+  ])('still reads %j as a page that was not ready', (text) => {
+    expect(cluesFor(mismatch('"Saved"', JSON.stringify(text)))[0].kind).toBe(
+      FAILURE_CLUE.READ_TOO_EARLY
+    )
+  })
 })
 
 describe('failureClues: what a response held', () => {

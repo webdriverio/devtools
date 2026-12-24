@@ -43,6 +43,20 @@ describe('buildFailurePrompt', () => {
     expect(text).not.toContain('after it')
   })
 
+  it('lists the steps before a failed check that a wait made', () => {
+    const wait = { ...step('waitUntil', 2), id: 7 }
+    const poll = { ...step('poll', 2), parentId: 7 }
+    const check = { ...failed, parentId: 7 }
+    const text = prompt({
+      failed: check,
+      commands: [step('open page', 1), wait, poll, check]
+    })
+
+    expect(text).toContain(
+      '1. open page\n2. waitUntil\n3. Element.click("#login")  <- failed'
+    )
+  })
+
   it('marks the failing line among the lines around it', () => {
     const text = prompt({})
 

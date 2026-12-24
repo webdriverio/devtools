@@ -13,8 +13,6 @@ import { networkRequestWindow } from './network-window.js'
 import { parseSnapshotLine } from './snapshot-format.js'
 import type { CommandLog, NetworkRequest } from './types.js'
 
-/** Longer text that starts with such a word is a sentence of the page's own. */
-const MAX_LOADING_CHARS = 40
 const MAX_MESSAGE_CHARS = 200
 /** With no earlier look at the page, longer text is more likely its help than a message. */
 const MAX_UNSEEN_MESSAGE_CHARS = 80
@@ -48,10 +46,7 @@ const linesOf = (snapshot = '') =>
 /** What the page showed in place of its content when the test failed. */
 export function loadingText({ failed }: FailureScene): string | undefined {
   return linesOf(failed.snapshotText).find(
-    ({ name }) =>
-      name.length <= MAX_LOADING_CHARS &&
-      isPlaceholder(name) &&
-      /[a-z](\.{3}|…)$|^\w+$/i.test(name)
+    ({ name }) => /[a-z]/i.test(name) && isPlaceholder(name)
   )?.name
 }
 
@@ -144,6 +139,14 @@ export function isPendingTied(scene: FailureScene, start: number): boolean {
   )
 }
 
+/** The check read text the page did show: a server failure elsewhere on the page does not explain which text that was. */
+function readOtherText({ failed, message }: FailureScene): boolean {
+  const { actual } = failureValues(failed)
+  return (
+    typeof actual === 'string' && actual.trim() !== '' && !MISSING.test(message)
+  )
+}
+
 /** `moved`: the page went elsewhere right after. */
 export function isRequestTied(
   scene: FailureScene,
@@ -161,8 +164,7 @@ export function isRequestTied(
   }
   return (
     !isRenamed(scene) &&
-    (status >= 500 ||
-      !status ||
+    (((status >= 500 || !status) && !readOtherText(scene)) ||
       type === 'script' ||
       !/^(GET|HEAD)$/i.test(method) ||
       followsLastStep(scene, start) ||

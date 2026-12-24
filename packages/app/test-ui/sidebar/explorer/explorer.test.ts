@@ -1182,6 +1182,34 @@ describe('wdio-devtools-sidebar-explorer', () => {
       )
     })
 
+    it('keeps the number of the save that asked, so two dashboards start one live rerun', async () => {
+      const requests = recordBackend({ respond: refuseReplays })
+      const explorer = await mountExplorer(
+        mixedStateRun.registry,
+        mochaMetadata
+      )
+      const { uid } = mixedStateRun.failing
+
+      explorer.dispatchEvent(
+        new CustomEvent('app-test-run', {
+          detail: {
+            uid,
+            entryType: 'test',
+            replayFrom: uid,
+            liveIfNothingToReplay: true,
+            save: 4
+          }
+        })
+      )
+      await flush()
+      await flush()
+
+      expect(requests.map(({ body }) => [body.replayFrom, body.save])).toEqual([
+        [uid, 4],
+        [undefined, 4]
+      ])
+    })
+
     it('does not turn an asked-for replay into a live rerun', async () => {
       const requests = recordBackend({ respond: refuseReplays })
       await mountExplorer(mixedStateRun.registry, mochaMetadata)
