@@ -169,6 +169,38 @@ describe('buildActionEvents with assert commands', () => {
     expect(afterOf(events, row.callId)?.error?.message).toContain('Timed out')
   })
 
+  it('titles an element wait with its selector, not the options it was given', () => {
+    const commands: CommandLog[] = [
+      {
+        command: 'waitForExist',
+        selector: '#never-there',
+        args: [{ timeout: 5000 }],
+        startTime: WALL + 10,
+        timestamp: WALL + 5010
+      },
+      {
+        command: 'waitForDisplayed',
+        selector: '#flash',
+        args: [{ timeout: 3000, reverse: true }],
+        startTime: WALL + 5020,
+        timestamp: WALL + 5030
+      },
+      {
+        command: 'click',
+        selector: '#go',
+        args: ['#go'],
+        startTime: WALL + 5040,
+        timestamp: WALL + 5050
+      }
+    ]
+    const events = buildActionEvents(commands, 'page@1', WALL)
+    expect(befores(events).map((row) => row.title)).toEqual([
+      'Element.waitForExist("#never-there")',
+      'Element.waitForDisplayed("#flash")',
+      'Element.click("#go")'
+    ])
+  })
+
   it('falls back to a command-named message when the result carries none', () => {
     const commands: CommandLog[] = [
       {
