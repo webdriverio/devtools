@@ -264,6 +264,16 @@ describe('a live run, whose stylesheets and fonts come through the dashboard', (
     expect(other.getAttribute('integrity')).toBe('sha384-x')
   })
 
+  it('drops a hash the page set before the address', () => {
+    const doc = document.implementation.createHTMLDocument()
+    doc.head.innerHTML = `<base href="${PAGE}"><link rel="stylesheet" integrity="sha384-x">`
+    const link = doc.querySelector('link')!
+    expect(live().attributeValue(link, 'href', '/a.css')).toBe(
+      served('https://site.test/a.css')
+    )
+    expect(link.hasAttribute('integrity')).toBe(false)
+  })
+
   it('takes a preloaded stylesheet, which the page turns into its stylesheet later', () => {
     const preload = (as: string) => {
       const host = document.createElement('div')

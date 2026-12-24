@@ -19,6 +19,7 @@ export const DOCK_TABS_READY_EVENT = 'app-dock-tabs-ready'
 export const DOCK_TAB_CHANGE_EVENT = 'app-dock-tab-change'
 /** Opens a dock tab; `linked` matches the label without case and leaves the remembered tab alone, `whenMounted` opens a tab not shown yet once it is, and `key` opens only the tab rendered for it (its `data-key`). A collapsed dock opens with it. */
 export const OPEN_DOCK_TAB_EVENT = 'open-dock-tab'
+export const SHOW_SHORTCUTS_EVENT = 'app-show-shortcuts'
 /** Opens a request's detail in the Network tab; the event's detail is the request's id. */
 export const SELECT_REQUEST_EVENT = 'select-network-request'
 /** Scrolls the Console tab to a line and marks it; the event's detail is its timestamp. */

@@ -309,6 +309,7 @@ export abstract class StoryView extends RunInputs {
     }
     const step = this.#stepOf(command)
     if (step) {
+      this.player.stop()
       this.following = false
       this.activeKey = step.key
     }

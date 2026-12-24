@@ -1,8 +1,10 @@
 // What the summary's Markdown and its player command make of recorded text, apart from reading any trace.
 
 import { describe, expect, it } from 'vitest'
+import { FAILURE_CLUE } from '@wdio/devtools-shared'
 import { traceLabelText } from '../src/trace-summary-cli.js'
 import { summaryMarkdown } from '../src/trace-summary-markdown.js'
+import type { FailureCause } from '../src/types.js'
 import type {
   FailedTestSummary,
   SummaryReport
@@ -77,6 +79,25 @@ describe('summary Markdown of recorded text', () => {
     for (const heading of headings.slice(0, 2)) {
       expect(heading).toMatch(/^## (`+) .*[^`] \1$|^## (`+)[^ `].*[^ `]\2$/)
     }
+  })
+
+  it('keeps what was only recorded nearby apart from the likely cause', () => {
+    const [failed] = report.failedTests
+    const causes = [
+      { kind: FAILURE_CLUE.FAILED_REQUEST, likely: true, text: 'answered 500' },
+      { kind: FAILURE_CLUE.PAGE_ERROR, text: 'an older warning' }
+    ] as FailureCause[]
+    const listed = summaryMarkdown(
+      {
+        ...report,
+        failedTests: [{ ...failed, failure: { ...failed.failure!, causes } }]
+      },
+      4_000,
+      900_000
+    )
+    expect(listed).toMatch(
+      /\*\*Likely cause\*\*\n\n- `answered 500`\n\n\*\*Recorded nearby\*\*\n\n- `an older warning`/
+    )
   })
 
   it('trims a code span rather than padding it unevenly', () => {

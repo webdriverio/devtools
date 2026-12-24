@@ -657,6 +657,8 @@ def pytest_configure(config) -> None:  # noqa: ANN001
     _enabled = _resolve_enabled(config)
     if _opted_in():
         if config.pluginmanager.hasplugin("xdist"):
+            # The process may run pytest more than once.
+            _worker_traces.paths.clear()
             config.pluginmanager.register(_worker_traces)
         _enable_assertion_pass_hook(config)
         global _rootdir

@@ -7,7 +7,8 @@ export interface FailureValues {
   actual?: unknown
 }
 
-const ASSERTION_COMMAND = /^(expect|assert|verify)(\.|$)/
+/** An `expect` matcher's arguments are what it expects and its options, never what it read. */
+const ASSERTION_COMMAND = /^(assert|verify)(\.|$)/
 
 export function failureMessage(command: CommandLog): string {
   return stripAnsi(rowFailure(command)?.message ?? '')

@@ -14,6 +14,7 @@ import {
   type FailureValues
 } from './failure-values.js'
 import { isFailedRequest } from './network-status.js'
+import { networkRequestWindow } from './network-window.js'
 import type { NetworkRequest } from './types.js'
 
 /** Two values this alike are one message mistyped, not the app reporting another. */
@@ -73,7 +74,9 @@ function findReceived(
   matches: (leaf: Leaf) => boolean
 ): Received | undefined {
   for (const request of [...scene.requests].reverse()) {
-    if (isFailedRequest(request)) {
+    // One that answered after the failure cannot be what the test should have seen.
+    const arrived = networkRequestWindow(request).end <= scene.failedAt
+    if (!arrived || isFailedRequest(request)) {
       continue
     }
     const leaf = valuesIn(parsedBody(request)).find(matches)

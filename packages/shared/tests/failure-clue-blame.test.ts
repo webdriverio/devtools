@@ -42,7 +42,7 @@ describe('failureClues: ordinary page text', () => {
       mismatch(JSON.stringify(expected), JSON.stringify(got)),
       nightwatchMismatch(expected, got),
       failing(`expected '${got}' to equal '${expected}'`, {
-        command: 'expect.toBe',
+        command: 'assert.equal',
         args: [got, expected]
       })
     ]) {

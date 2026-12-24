@@ -21,6 +21,7 @@ export {
   TRACE_ERROR_KIND
 } from './constants.js'
 export { traceConsole } from './console.js'
+export { traceErrors } from './errors.js'
 export { traceActionWithCauses, traceFailureCauses } from './failure-causes.js'
 export { traceNetwork } from './network.js'
 export { traceNetworkRequest } from './network-request.js'

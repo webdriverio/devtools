@@ -266,6 +266,30 @@ describe('failureClues', () => {
     )
   })
 
+  it('does not say so of data that arrived after the check failed', () => {
+    const kinds = cluesFor(mismatch('3', '0'), {
+      networkRequests: [
+        request('/api/orders', 4000, {
+          endTime: 9000,
+          responseBody: '{"items":[{"id":1},{"id":2},{"id":3}]}'
+        })
+      ]
+    }).map((clue) => clue.kind)
+    expect(kinds).toContain(FAILURE_CLUE.PENDING_REQUEST)
+    expect(kinds).not.toContain(FAILURE_CLUE.DATA_NOT_SHOWN)
+  })
+
+  it("does not read a matcher's expected value and options as what it got", () => {
+    const thrown = command('expect.toHaveText', 5000, {
+      args: ['Your username is invalid!', { wait: 500 }],
+      error: { name: 'Error', message: 'no such window' }
+    })
+    expect(failureValues(thrown)).toEqual({})
+    expect(cluesFor(thrown).map((clue) => clue.kind)).not.toContain(
+      FAILURE_CLUE.PAGE_MESSAGE
+    )
+  })
+
   it("points at the expectation when the page shows the server's own value", () => {
     const [clue] = cluesFor(mismatch('"Hi, Ada Lovelace"', '"Hi, Ada"'), {
       networkRequests: [

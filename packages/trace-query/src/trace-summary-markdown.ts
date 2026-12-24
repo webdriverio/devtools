@@ -70,14 +70,17 @@ function causeLines(cause: FailureCause): string[] {
 }
 
 function causesBlock({ causes = [] }: SummaryFailure): string[] {
-  const [first] = causes
-  return first
-    ? listBlock(
-        clueHeading(first.kind, first.likely === true),
-        causes.flatMap(causeLines),
-        undefined
-      )
-    : []
+  const byHeading = new Map<string, string[]>()
+  for (const cause of causes) {
+    const heading = clueHeading(cause.kind, cause.likely === true)
+    byHeading.set(heading, [
+      ...(byHeading.get(heading) ?? []),
+      ...causeLines(cause)
+    ])
+  }
+  return [...byHeading].flatMap(([heading, lines]) =>
+    listBlock(heading, lines, undefined)
+  )
 }
 
 function failureBlocks({ failure }: FailedTestSummary): string[] {

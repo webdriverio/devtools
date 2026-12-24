@@ -340,7 +340,11 @@ export class SessionCapturer extends SessionCapturerBase {
       // Error objects don't JSON.stringify well.
       error: serializeError(error),
       timestamp: meta.timestamp || Date.now(),
-      startTime: this.#ranFrom(meta.startTime, meta.sequence),
+      // A folded row keeps the start its first attempt was given.
+      startTime:
+        publicId === undefined
+          ? this.#ranFrom(meta.startTime, meta.sequence)
+          : meta.startTime,
       sequence: meta.sequence,
       callSource: meta.callSource,
       testUid: meta.testUid,

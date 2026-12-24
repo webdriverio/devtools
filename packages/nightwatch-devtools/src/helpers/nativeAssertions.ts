@@ -431,6 +431,22 @@ function finalizeAssertionRow(
   log.info(`[assert] ${entry.title} → ${outcome.passed ? 'pass' : 'fail'}`)
 }
 
+/** A command queued behind an assertion ran after it, which its row could not know while the assertion was still buffered. */
+function startAfterAssertion(
+  capturer: SessionCapturer,
+  sequence: number | undefined,
+  end: number
+): void {
+  for (const row of capturer.commandsLog) {
+    const wasBehind =
+      (row.sequence ?? -1) > (sequence ?? Infinity) && row.timestamp >= end
+    if (wasBehind && row.startTime !== undefined && row.startTime < end) {
+      row.startTime = end
+      capturer.sendReplaceCommand(row.timestamp, row)
+    }
+  }
+}
+
 /**
  * Emit the native assertion rows at test-end: correlate the recorded calls with
  * `results.assertions`, then send each row with pass/fail (`result`) + the
@@ -495,6 +511,7 @@ export async function captureNativeAssertions(
           )
         )
       queueEnd = Math.max(queueEnd, timing.endTime)
+      startAfterAssertion(capturer, call.entry.sequence, timing.endTime)
       finalizeAssertionRow(capturer, call, outcome, timing, screenshot, testUid)
       return
     }

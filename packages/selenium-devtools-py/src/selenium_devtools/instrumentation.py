@@ -513,7 +513,7 @@ def _capture_action_snapshot(
         _read_page_trees(driver, snapshot, timer)
     elif _state["a11y"] and driver_is_native_app(driver):
         _read_native_tree(driver, snapshot, timer)
-    if snapshot.keys() <= {"timestamp", "command"}:
+    if snapshot.keys() <= {"timestamp", "command", "url", "title"}:
         return None
     _state["action_snapshots"].append(snapshot)
     return snapshot
@@ -556,7 +556,7 @@ def _read_page_trees(
         nodes = page.get(key) if page else value
         if isinstance(nodes, list) and nodes:
             snapshot[key] = nodes
-            snapshot.update({name: page[name] for name in ("url", "title") if page.get(name)})
+        snapshot.update({name: page[name] for name in ("url", "title") if page.get(name)})
 
 
 def _read_native_tree(
@@ -1027,7 +1027,9 @@ def _after_command_capture(
     opening navigation. A row whose screenshot is taken ``beside`` the test hands the recording its frame when it lands."""
     _refresh_snapshot(capturer, entry)
     interceptor_network.forward(capturer, entry.get("interceptor"), throttle=True)
-    if not beside:
+    if beside:
+        _begin_screencast_run(entry)
+    else:
         _record_screencast_frame(entry, frame)
 
 
