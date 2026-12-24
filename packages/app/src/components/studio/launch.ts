@@ -1,6 +1,7 @@
 import type { Metadata, RunnerRequestBody } from '@wdio/devtools-shared'
 
 import type { SuiteStatsFragment } from '../../controller/types.js'
+import { actionsByEntry } from '../sidebar/entry-actions.js'
 import { findEntry, runDetailOf, runRequestOf } from '../sidebar/run-detail.js'
 import { isRunDisabledDetail } from '../sidebar/runnerCapabilities.js'
 import type { TestEntry, TestRunDetail } from '../sidebar/types.js'
@@ -34,11 +35,21 @@ export function stepsOf(
   suites: Suites,
   uid: string
 ): StoryStep[] {
-  const entry = findEntry(rootEntries(suites), uid)
-  const inside = new Set(entry ? uidsIn(entry) : [uid])
+  const roots = rootEntries(suites)
+  const entry = findEntry(roots, uid)
+  const inside = entry ? uidsIn(entry) : [uid]
+  if (lanes.some((lane) => inside.includes(lane.uid))) {
+    return steps.filter(({ lane }) => inside.includes(lanes[lane].uid))
+  }
+  // A Cucumber step has no lane of its own; its actions stand in its scenario's.
+  const { byUid } = actionsByEntry(
+    steps.map(({ command }) => command),
+    [],
+    roots
+  )
+  const own = new Set(inside.flatMap((at) => byUid.get(at)?.commands ?? []))
   return steps.filter(
-    ({ command, lane }) =>
-      inside.has(lanes[lane].uid) || inside.has(command.testUid ?? '')
+    ({ command }) => own.has(command) || inside.includes(command.testUid ?? '')
   )
 }
 
