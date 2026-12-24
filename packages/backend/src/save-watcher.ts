@@ -69,6 +69,7 @@ export class SaveWatcher {
     this.#watchFolder(path.dirname(file))
   }
 
+  /** Forgets the run; the sources of the next one can be watched after it. */
   stop(): void {
     this.#folders.forEach((watcher) => watcher.close())
     this.#settling.forEach((timer) => clearTimeout(timer))
@@ -76,6 +77,7 @@ export class SaveWatcher {
     this.#settling.clear()
     this.#recorded.clear()
     this.#lastSaved.clear()
+    this.#extensions.clear()
   }
 
   // The folder, not the file: an editor that saves by renaming would leave a file's own watcher on the old one.
