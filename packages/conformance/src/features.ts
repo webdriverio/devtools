@@ -396,7 +396,7 @@ export const FEATURES = [
         'With `test_workers` or Cucumber `--parallel`.'
       ),
       'selenium-devtools-py': covered(
-        `${PYTHON}test_xdist_traces.py`,
+        `${PYTHON}test_xdist_dashboard.py`,
         'With `pytest -n` (pytest-xdist).'
       )
     }

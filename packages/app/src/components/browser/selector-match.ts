@@ -23,6 +23,23 @@ function byXPath(doc: Document, expression: string): Element[] {
   ).filter((node): node is Element => node?.nodeType === 1)
 }
 
+/** What `query` finds in the page as it was replayed: a box drawn on it could be the last child, or shift the count. */
+function withoutMarks<T>(doc: Document, query: () => T): T {
+  const marks = Array.from(
+    doc.querySelectorAll(PLAYER_MARK_SELECTOR),
+    (mark) => ({ mark, parent: mark.parentNode, next: mark.nextSibling })
+  )
+  marks.forEach(({ mark }) => mark.remove())
+  try {
+    return query()
+  } finally {
+    // Last first, so that the one each stood before is back already.
+    marks
+      .reverse()
+      .forEach(({ mark, parent, next }) => parent?.insertBefore(mark, next))
+  }
+}
+
 /** Every element of a replayed page `selector` matches, in document order, as `runner` would find them. */
 export function matchSelector(
   doc: Document,
@@ -34,12 +51,12 @@ export function matchSelector(
     return { problem: query.reason }
   }
   try {
-    const found =
-      query.kind === 'xpath'
-        ? byXPath(doc, query.value)
-        : Array.from(doc.querySelectorAll(query.value))
     return {
-      elements: found.filter((el) => !el.closest(PLAYER_MARK_SELECTOR))
+      elements: withoutMarks(doc, () =>
+        query.kind === 'xpath'
+          ? byXPath(doc, query.value)
+          : Array.from(doc.querySelectorAll(query.value))
+      )
     }
   } catch {
     return {

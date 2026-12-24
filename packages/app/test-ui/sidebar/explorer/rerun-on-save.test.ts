@@ -63,7 +63,7 @@ const mountExplorer = async (
 
 async function save(explorer: Element, file: string, recorded = true) {
   window.dispatchEvent(
-    new CustomEvent(FILE_SAVED_EVENT, { detail: { file, recorded } })
+    new CustomEvent(FILE_SAVED_EVENT, { detail: { file, recorded, save: 1 } })
   )
   await new Promise((resolve) => setTimeout(resolve, 0))
   await settle(explorer as DevtoolsSidebarExplorer)
@@ -98,9 +98,14 @@ describe('rerun on save', () => {
     localStorage.setItem(RERUN_ON_SAVE_KEY, 'true')
     const explorer = await mountExplorer(suiteRegistry(profileSuite))
 
+    const cleared: Event[] = []
+    explorer.addEventListener('clear-execution-data', (e) => cleared.push(e))
+
     await save(explorer, profileSuite.file ?? SPEC_FILE)
 
     expect(runs()).toEqual([profileSuite.uid])
+    // Another dashboard's rerun for this save may be under way, and the backend leaves this one out.
+    expect(cleared).toEqual([])
   })
 
   it('leaves the first run to finish, then runs the save it held', async () => {

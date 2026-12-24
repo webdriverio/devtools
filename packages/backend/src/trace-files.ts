@@ -57,7 +57,17 @@ export function traceRunFiles(
   })
 }
 
-/** The deepest folder holding every file, so a report that is sent to someone names no path of this machine. */
+/** The files as a report lists them. It is sent to others, so it names no path of this machine. */
+export function reportFiles(files: readonly string[]): TraceRunFile[] {
+  return traceRunFiles(files, commonFolder(files)).map((trace, i) =>
+    // Two Windows drives share no folder.
+    path.isAbsolute(trace.path)
+      ? { ...trace, path: `${i + 1}/${path.basename(trace.file)}` }
+      : trace
+  )
+}
+
+/** The deepest folder holding every file. */
 export function commonFolder(files: readonly string[]): string {
   return files
     .map((file) => path.dirname(file))

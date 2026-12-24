@@ -36,7 +36,14 @@ describe('SaveWatcher', () => {
 
     await vi.waitFor(() => expect(saves).toHaveLength(1), 2000)
     await quiet()
-    expect(saves).toEqual([{ file: 'login.e2e.ts', recorded: true }])
+    expect(saves).toEqual([
+      {
+        file: 'login.e2e.ts',
+        recorded: true,
+        before: 'before',
+        after: 'after!'
+      }
+    ])
   })
 
   it('sees an editor that saves by renaming, more than once', async () => {
@@ -49,7 +56,25 @@ describe('SaveWatcher', () => {
       await vi.waitFor(() => expect(saves).toHaveLength(count), 2000)
       await quiet()
     }
-    expect(saves[1]).toEqual({ file: `file://${file}`, recorded: true })
+    expect(saves[1]).toEqual({
+      file: `file://${file}`,
+      recorded: true,
+      before: 'after 1',
+      after: 'after 2'
+    })
+  })
+
+  it('sees a second save in the same tick of the clock', async () => {
+    const file = inRoot('login.e2e.ts')
+    const tick = new Date('2030-01-01')
+    watcher.watch([file], root)
+
+    for (const count of [1, 2]) {
+      await fs.writeFile(inRoot('swap'), `after ${count}`)
+      await fs.utimes(inRoot('swap'), tick, tick)
+      await fs.rename(inRoot('swap'), file)
+      await vi.waitFor(() => expect(saves).toHaveLength(count), 2000)
+    }
   })
 
   it('announces a helper beside the spec as not recorded, and no other kind of file', async () => {

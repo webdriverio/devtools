@@ -238,8 +238,9 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
     }
     this.#onSave.launched(isRunAll(detail) ? undefined : detail)
 
-    // Clear execution data before triggering rerun. A replay can still be refused, so its clear is the backend's, sent once it starts.
-    if (!detail.replayFrom) {
+    // Clear execution data before triggering rerun. A replay can still be refused and a save can already have its rerun,
+    // from another dashboard, so their clear is the backend's, sent once the run starts.
+    if (!detail.replayFrom && save === undefined) {
       this.dispatchEvent(
         new CustomEvent('clear-execution-data', {
           detail: { uid: detail.uid, entryType: detail.entryType },

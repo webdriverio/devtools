@@ -68,6 +68,14 @@ describe('SearchIndex', () => {
     expect(index().find('login missing')).toEqual([])
   })
 
+  it('finds what stands past the end of the label it shows', () => {
+    const [group] = index({
+      requests: [request(`http://app.test/?q=${'x'.repeat(400)}&token=late`)]
+    }).find('token=late')
+
+    expect(group.items[0].label.length).toBeLessThanOrEqual(300)
+  })
+
   it('finds page text at the first action that saw it, once', () => {
     const [group] = index().find('pay now')
 

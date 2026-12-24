@@ -24,6 +24,7 @@ import { resolveByteRange } from './video-range.js'
 import { enableDashboardMcp } from './mcp/enable.js'
 import { registerTraceRoutes, type TraceServe } from './trace-routes.js'
 import { SaveWatcher, type SavedFile } from './save-watcher.js'
+import { renamedIn, testFilesOf } from './baseline/saved-names.js'
 import { IdleExit, type IdleExitOptions } from './idle-exit.js'
 import { onlyLocalCallers } from './local-caller.js'
 import { registerPageResourceRoute } from './page-resource-route.js'
@@ -131,8 +132,9 @@ function watchSources(files: Iterable<string>): void {
 }
 
 // Past the replay buffer: a dashboard opened later must not act on an old save.
-function announceSave(file: SavedFile): void {
-  const data = { ...file, save: ++saves }
+function announceSave({ before, after, ...file }: SavedFile): void {
+  const renamed = renamedIn(baselineStore.activeRun().nodes, before, after)
+  const data = { ...file, renamed, save: ++saves }
   const message: SocketMessage<'fileSaved'> = {
     scope: WS_SCOPE.fileSaved,
     data
@@ -201,7 +203,10 @@ function replayRefusal(
       error: 'No preserved run to replay for the requested uid'
     }
   }
-  return replayResponses(baseline).length > 0
+  const failures = replayRequests(baseline).some(
+    ({ failed, beforeTest }) => failed && !beforeTest
+  )
+  return failures || replayResponses(baseline).length > 0
     ? undefined
     : { code: NOTHING_TO_REPLAY_STATUS, error: NOTHING_TO_REPLAY }
 }
@@ -286,7 +291,10 @@ function registerTestRoutes(
 
   s.post(TESTS_API.watch, async (_request, reply) => {
     saveWatcher ??= new SaveWatcher(announceSave)
-    watchSources(Object.keys(baselineStore.activeRun().sources))
+    watchSources([
+      ...Object.keys(baselineStore.activeRun().sources),
+      ...testFilesOf(baselineStore.activeRun().nodes)
+    ])
     return reply.send({ ok: true })
   })
 
