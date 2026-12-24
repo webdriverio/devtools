@@ -1125,6 +1125,13 @@ class TestTheStreamIsOpenedByTheCommandHook(unittest.TestCase):
 
         self.assertEqual(self.push.seed, "c2hvdA==")
 
+    def test_a_row_whose_picture_comes_later_opens_the_gate_too(self):
+        instrumentation._after_command_capture(
+            self.cap, {"screencast_push": self.push, "screencast": None}, None, beside=True
+        )
+
+        self.assertEqual((self.push.began, self.push.seed), (1, None))
+
     def test_the_gate_opens_after_the_command_not_before(self):
         # Before the command, the page is still whatever preceded it — on a
         # fresh driver an unpainted about:blank that the browser keeps pushing

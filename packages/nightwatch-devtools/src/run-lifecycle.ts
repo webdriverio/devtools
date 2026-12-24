@@ -25,7 +25,7 @@ import {
   liveMcpLines,
   startsBackend
 } from '@wdio/devtools-shared'
-import { start, stop } from '@wdio/devtools-backend'
+import { dashboardIsOpen, start, stop } from '@wdio/devtools-backend'
 
 import type { SessionCapturer } from './session.js'
 import type { TestReporter } from './reporter.js'
@@ -45,9 +45,9 @@ import {
 
 const log = logger('@wdio/nightwatch-devtools:run-lifecycle')
 
-/** The Chrome this run opened for its dashboard. */
+/** The dashboard this run started, and the Chrome it opened for it, when it found one. */
 export interface DashboardWindow {
-  chrome: ChildProcess
+  chrome?: ChildProcess
   /** Settles once no dashboard is open any more. */
   closed: Promise<void>
 }
@@ -172,6 +172,7 @@ export function openDashboardWindow(
   url: string,
   closed: Promise<void>
 ): void {
+  ctx.dashboard = { closed }
   const chromeBin = findChromeBinary()
   if (!chromeBin) {
     log.warn(`Chrome not found. Please open the dashboard yourself: ${url}`)
@@ -240,6 +241,11 @@ export async function waitForDashboardClose(
     return
   }
   const { chrome, closed } = ctx.dashboard
+  // With no window of its own, it waits only for a dashboard the user opened.
+  if (!chrome && !dashboardIsOpen()) {
+    await stop()
+    return
+  }
   say('Tests are done. Close the dashboard window to finish.')
   process.once('exit', () => say('Dashboard closed.'))
   await new Promise<void>((resolve) => {
@@ -248,6 +254,9 @@ export async function waitForDashboardClose(
     process.on('SIGTERM', resolve)
     // On macOS Chrome outlives its last window, so there only the backend knows.
     void closed.then(resolve)
+    if (!chrome) {
+      return
+    }
     if (chrome.exitCode === null && chrome.signalCode === null) {
       chrome.once('exit', () => resolve())
     } else {
@@ -255,5 +264,4 @@ export async function waitForDashboardClose(
     }
   })
   await stop()
-  process.exit(0)
 }

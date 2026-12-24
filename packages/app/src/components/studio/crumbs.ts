@@ -35,20 +35,26 @@ const STATE_WORD: Partial<Record<Lane['state'], string>> = {
   pending: 'Waiting'
 }
 
+/** Opens the list on a window too small to keep it beside the page. */
+export const treeButton = ({
+  tests,
+  onTree
+}: Pick<Crumbs, 'tests' | 'onTree'>) =>
+  html`<button
+    class="tool open-tree"
+    title="List the tests (T)"
+    aria-label="List the tests"
+    aria-expanded="${tests}"
+    @click="${onTree}"
+  >
+    <icon-lucide-panel-left></icon-lucide-panel-left>
+  </button>`
+
 /** Which test is on screen and what to do with it. */
 export function crumbs(of: Crumbs) {
   const { lane, lanes, panels } = of
   return html`<header class="crumbs">
-    <button
-      class="tool open-tree"
-      title="List the tests (T)"
-      aria-label="List the tests"
-      aria-expanded="${of.tests}"
-      @click="${of.onTree}"
-    >
-      <icon-lucide-panel-left></icon-lucide-panel-left>
-    </button>
-    ${lanes.length > 1 ? stepper(of) : nothing}
+    ${treeButton(of)} ${lanes.length > 1 ? stepper(of) : nothing}
     ${
       lane
         ? html`<div class="path">

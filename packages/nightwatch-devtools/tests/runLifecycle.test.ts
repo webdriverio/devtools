@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type * as core from '@wdio/devtools-core'
 import { closeDashboardWindow, findChromeBinary } from '@wdio/devtools-core'
-import { start, stop } from '@wdio/devtools-backend'
+import { dashboardIsOpen, start, stop } from '@wdio/devtools-backend'
 import {
   openDashboardWindow,
   runPluginBefore,
@@ -26,7 +26,11 @@ vi.mock('@wdio/devtools-core', async (importOriginal) => ({
   findChromeBinary: vi.fn(),
   closeDashboardWindow: vi.fn()
 }))
-vi.mock('@wdio/devtools-backend', () => ({ start: vi.fn(), stop: vi.fn() }))
+vi.mock('@wdio/devtools-backend', () => ({
+  start: vi.fn(),
+  stop: vi.fn(),
+  dashboardIsOpen: vi.fn(() => false)
+}))
 
 const URL = 'http://localhost:3000'
 
@@ -78,30 +82,50 @@ describe('the dashboard window', () => {
     )
   })
 
-  it('leaves the run going when there is no Chrome to open it in', async () => {
+  // Regression: the backend was left running, so a machine with no Chrome never ended the run.
+  it('ends the run when there is no Chrome and nobody opened the dashboard', async () => {
     vi.mocked(findChromeBinary).mockReturnValue(null)
     const ctx = newCtx()
     openDashboardWindow(ctx, URL, new Promise(() => {}))
-    expect(ctx.dashboard).toBeUndefined()
     await waitForDashboardClose(ctx)
-    expect(process.exit).not.toHaveBeenCalled()
+    expect(stop).toHaveBeenCalled()
+  })
+
+  it('waits for a dashboard the user opened when there is no Chrome', async () => {
+    vi.mocked(findChromeBinary).mockReturnValue(null)
+    vi.mocked(dashboardIsOpen).mockReturnValueOnce(true)
+    const ctx = newCtx()
+    let close = () => {}
+    openDashboardWindow(ctx, URL, new Promise((resolve) => (close = resolve)))
+    const waiting = waitForDashboardClose(ctx)
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    expect(stop).not.toHaveBeenCalled()
+    close()
+    await waiting
+    expect(stop).toHaveBeenCalled()
+  })
+
+  it('leaves alone a backend another process started', async () => {
+    await waitForDashboardClose(newCtx())
+    expect(stop).not.toHaveBeenCalled()
   })
 
   it.each([
     ['its last page is closed', (close: () => void) => close()],
     ['Chrome exits', () => chrome.emit('exit')],
     ['Ctrl-C is pressed', () => process.emit('SIGINT')]
-  ])('ends the run when %s', async (_how, end) => {
+  ])('ends the run with its own result when %s', async (_how, end) => {
     const ctx = newCtx()
     let close = () => {}
     openDashboardWindow(ctx, URL, new Promise((resolve) => (close = resolve)))
     const waiting = waitForDashboardClose(ctx)
     await new Promise((resolve) => setTimeout(resolve, 5))
-    expect(process.exit).not.toHaveBeenCalled()
+    expect(stop).not.toHaveBeenCalled()
     end(close)
     await waiting
     expect(stop).toHaveBeenCalled()
-    expect(process.exit).toHaveBeenCalledWith(0)
+    // Regression: it ended with 0, so a run with failed tests reported success.
+    expect(process.exit).not.toHaveBeenCalled()
   })
 
   // Regression: each live run left its Chrome profile, tens of megabytes, in the temp folder.
