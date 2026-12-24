@@ -20,6 +20,9 @@ import type { TestEntry, TestRunDetail, TestRunRequest } from './types.js'
 const NOTHING_TO_RERUN =
   'Rerun on save cannot tell which test to run. Rerun one, and each save runs it again.'
 
+const startedNoOther = (file: string, when: string) =>
+  `${file.split(/[\\/]/).pop()} was saved ${when}, so it started no other. Save it again to rerun.`
+
 /** Whether two spellings name one file: a runner can report a spec's path relative and its source's absolute. */
 function sameFile(a: string | undefined, b: string): boolean {
   if (!a) {
@@ -145,6 +148,8 @@ export const rerunOnSaveStyles = css`
 const QUIET_MS = 1000
 /** A file saved this soon after the run it started had ended was most likely written by that run. */
 const WRITTEN_BY_RUN_MS = 5000
+/** Runs that each write a new file would follow each other for ever without an end to it. */
+const MAX_WAITED_FILES = 5
 
 /** WebdriverIO suites carry no state while they run, so between two tests only the missing end says the run goes on. */
 function isRunning(roots: readonly TestEntry[]): boolean {
@@ -167,7 +172,8 @@ export class RerunOnSave implements ReactiveController {
   #last?: TestRunDetail
   /** A save waiting for the run in progress to end. */
   #held?: FileSavedWsPayload
-  #afterHeld = false
+  /** The files saved during a run, up to a save that found none going on: seen again, a file is most likely written by each run. */
+  #waited = new Set<string>()
   /** Old names stay in the tree after the rerun that found the new ones, so a uid put here stays. */
   #renamed = new Set<string>()
   #quiet?: ReturnType<typeof setTimeout>
@@ -263,7 +269,6 @@ export class RerunOnSave implements ReactiveController {
     this.#dropHeld()
     if (held) {
       this.#rerun(held)
-      this.#afterHeld = true
     }
   }
 
@@ -275,9 +280,9 @@ export class RerunOnSave implements ReactiveController {
     const saved = event.detail
     const { file, recorded } = saved
     // The first run is left to finish. A file the run did not record may be one the run itself writes beside its
-    // sources, so it waits too, and a run started by such a wait starts no other.
+    // sources, so it waits too, and starts no other run when the next one saves it again.
     if ((!this.#last || !recorded) && isRunning(this.#options.entries())) {
-      this.#held = this.#afterHeld ? undefined : saved
+      this.#hold(saved)
       return
     }
     if (
@@ -285,17 +290,27 @@ export class RerunOnSave implements ReactiveController {
       Date.now() - this.#endedAt < WRITTEN_BY_RUN_MS
     ) {
       this.#startedBy = undefined
-      notifyApp(
-        `${file.split(/[\\/]/).pop()} was saved as the run it started ended, so it started no other. Save it again to rerun.`
-      )
+      notifyApp(startedNoOther(file, 'as the run it started ended'))
       return
     }
+    this.#waited.clear()
     this.#rerun(saved)
     this.#startedBy = recorded ? undefined : file
   }
 
+  #hold(saved: FileSavedWsPayload): void {
+    const { file } = saved
+    const isNew =
+      !this.#waited.has(file) && this.#waited.size < MAX_WAITED_FILES
+    if (isNew || this.#held?.file === file) {
+      this.#held = saved
+    } else if (!this.#held) {
+      notifyApp(startedNoOther(file, 'during the run another save had started'))
+    }
+    this.#waited.add(file)
+  }
+
   #rerun({ file, save }: FileSavedWsPayload): void {
-    this.#afterHeld = false
     const request = runForSave(file, this.#options.entries(), this.#last, [
       ...this.#renamed
     ])

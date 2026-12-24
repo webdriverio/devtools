@@ -13,6 +13,20 @@ const inRoot = (name: string) => path.join(root, name)
 /** Longer than the watcher settles for, so an unwanted save would have arrived. */
 const quiet = () => new Promise((resolve) => setTimeout(resolve, 400))
 
+/** Watches, and waits until saves arrive: on macOS a watch begins some time after it was asked for. */
+async function watching(sources: string[]) {
+  watcher.watch(sources, root)
+  await vi.waitFor(
+    async () => {
+      await fs.writeFile(inRoot('ready.ts'), String(Date.now()))
+      expect(saves).not.toEqual([])
+    },
+    { timeout: 4000, interval: 300 }
+  )
+  await quiet()
+  saves.length = 0
+}
+
 beforeEach(async () => {
   root = await fs.realpath(
     await fs.mkdtemp(path.join(os.tmpdir(), 'save-watcher-'))
@@ -29,7 +43,7 @@ afterEach(async () => {
 
 describe('SaveWatcher', () => {
   it('announces one save, under the path the run recorded', async () => {
-    watcher.watch(['login.e2e.ts'], root)
+    await watching(['login.e2e.ts'])
 
     await fs.writeFile(inRoot('login.e2e.ts'), 'after')
     await fs.appendFile(inRoot('login.e2e.ts'), '!')
@@ -48,7 +62,7 @@ describe('SaveWatcher', () => {
 
   it('sees an editor that saves by renaming, more than once', async () => {
     const file = inRoot('login.e2e.ts')
-    watcher.watch([`file://${file}`], root)
+    await watching([`file://${file}`])
 
     for (const count of [1, 2]) {
       await fs.writeFile(inRoot('swap'), `after ${count}`)
@@ -67,7 +81,7 @@ describe('SaveWatcher', () => {
   it('sees a second save in the same tick of the clock', async () => {
     const file = inRoot('login.e2e.ts')
     const tick = new Date('2030-01-01')
-    watcher.watch([file], root)
+    await watching([file])
 
     for (const count of [1, 2]) {
       await fs.writeFile(inRoot('swap'), `after ${count}`)
@@ -78,7 +92,7 @@ describe('SaveWatcher', () => {
   })
 
   it('announces a helper beside the spec as not recorded, and no other kind of file', async () => {
-    watcher.watch([inRoot('login.e2e.ts')], root)
+    await watching([inRoot('login.e2e.ts')])
 
     await fs.writeFile(inRoot('trace.json'), '{}')
     await fs.writeFile(inRoot('login.page.ts'), 'page')
@@ -88,17 +102,28 @@ describe('SaveWatcher', () => {
     expect(saves).toEqual([{ file: inRoot('login.page.ts'), recorded: false }])
   })
 
+  it('announces a new file whose own time lies before the watch began', async () => {
+    const back = new Date(Date.now() - 5000)
+    await fs.writeFile(inRoot('old.page.ts'), 'old')
+    await watching([inRoot('login.e2e.ts')])
+
+    await fs.writeFile(inRoot('login.page.ts'), 'page')
+    await fs.utimes(inRoot('login.page.ts'), back, back)
+    await fs.chmod(inRoot('old.page.ts'), 0o600)
+
+    await vi.waitFor(() => expect(saves).toHaveLength(1), 2000)
+    await quiet()
+    expect(saves).toEqual([{ file: inRoot('login.page.ts'), recorded: false }])
+  })
+
   it('still watches the sources after one whose path cannot be read', async () => {
-    watcher.watch(
-      [
-        'file:///a%2Fb.ts',
-        'file://server/x.ts',
-        `${'x'.repeat(5000)}.ts`,
-        'null\0byte.ts',
-        'login.e2e.ts'
-      ],
-      root
-    )
+    await watching([
+      'file:///a%2Fb.ts',
+      'file://server/x.ts',
+      `${'x'.repeat(5000)}.ts`,
+      'null\0byte.ts',
+      'login.e2e.ts'
+    ])
 
     await fs.writeFile(inRoot('login.e2e.ts'), 'after')
 
@@ -106,10 +131,11 @@ describe('SaveWatcher', () => {
   })
 
   it('says nothing of a deleted file, a touched permission or a source that is not on disk', async () => {
-    watcher.watch(
-      [inRoot('login.e2e.ts'), 'http://localhost/app.js', 'gone/spec.ts'],
-      root
-    )
+    await watching([
+      inRoot('login.e2e.ts'),
+      'http://localhost/app.js',
+      'gone/spec.ts'
+    ])
 
     await fs.chmod(inRoot('login.e2e.ts'), 0o600)
     await quiet()
