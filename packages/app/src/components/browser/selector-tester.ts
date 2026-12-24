@@ -44,6 +44,7 @@ function verdict(match: SelectorMatch): { text: string; tone: string } {
 
 /** Tries a selector on the replayed page as it is typed, and reads one off an element picked there. */
 @customElement(COMPONENT)
+/** `selector` is dispatched when it changes, for whoever mounts the bar again after a recording. */
 export class DevtoolsSelectorTester extends Element {
   /** The replayed page's document, which a new step can replace. */
   @property({ attribute: false })
@@ -89,6 +90,9 @@ export class DevtoolsSelectorTester extends Element {
   protected updated(changed: PropertyValues<this>): void {
     if (changed.has('picking')) {
       this.dispatchEvent(new Event('picking'))
+    }
+    if (changed.has('selector')) {
+      this.dispatchEvent(new Event('selector'))
     }
   }
 

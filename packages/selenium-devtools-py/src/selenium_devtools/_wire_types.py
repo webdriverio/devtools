@@ -147,10 +147,14 @@ class ElementScriptsResponse(TypedDict):
     elements: str
 
 
-class FileSavedWsPayload(TypedDict):
+class _FileSavedWsPayloadRequired(TypedDict):
     save: float
     file: str
     recorded: bool
+
+
+class FileSavedWsPayload(_FileSavedWsPayloadRequired, total=False):
+    renamed: List[str]
 
 
 class _MetadataRequired(TypedDict):

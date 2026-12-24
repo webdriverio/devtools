@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url'
 
 import { exitCleanlyOnSignal } from './exit-on-signal.js'
 import { start } from './index.js'
-import { collectTraceZips, commonFolder, traceRunFiles } from './trace-files.js'
+import { collectTraceZips, reportFiles, traceRunFiles } from './trace-files.js'
 import { writeTraceReport } from './trace-report.js'
 
 const USAGE = `Usage: show-trace <trace.zip | folder>... [--html <file>]
@@ -76,7 +76,7 @@ async function writeReport(
     )
   }
   const zips = await zipsIn(paths)
-  const traces = traceRunFiles(zips, commonFolder(zips))
+  const traces = reportFiles(zips)
   const bytes = await writeTraceReport(traces, file)
   const megabytes = bytes / BYTES_PER_MB
   console.log(
