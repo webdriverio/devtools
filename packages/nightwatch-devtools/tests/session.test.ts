@@ -760,7 +760,13 @@ describe('SessionCapturer.captureTrace and BiDi evidence', () => {
           : batches[Math.min(drains++, batches.length - 1)]
         res.end(
           JSON.stringify({
-            value: batch && { mutations: [], networkRequests: batch }
+            value: batch && {
+              mutations: [],
+              consoleLogs: [
+                { type: 'log', args: ['from the page'], timestamp: 1 }
+              ],
+              networkRequests: batch
+            }
           })
         )
       })
@@ -843,6 +849,29 @@ describe('SessionCapturer.captureTrace and BiDi evidence', () => {
       await cap.captureTrace(browser)
       await cap.captureTrace(browser)
       expect(cap.networkRequests.map((r) => r.id)).toEqual(['1000-R1', 'rt-2'])
+    } finally {
+      await close()
+    }
+  })
+
+  it('takes the page console from BiDi alone once BiDi delivered a console entry', async () => {
+    const { buildBidiSinks } = await import('../src/bidi.js')
+    const { handleBidiConsoleEntry } = await import('@wdio/devtools-core')
+    const { browser, close } = await drainingServer()
+    const cap = makeCapturer(browser)
+    cap.bidiActive = true
+    try {
+      await cap.captureTrace(browser)
+      handleBidiConsoleEntry(
+        { level: 'info', text: 'from bidi', timestamp: 1 },
+        buildBidiSinks(cap),
+        () => {}
+      )
+      await cap.captureTrace(browser)
+      expect(cap.consoleLogs.map((c) => c.args)).toEqual([
+        ['from the page'],
+        ['from bidi']
+      ])
     } finally {
       await close()
     }

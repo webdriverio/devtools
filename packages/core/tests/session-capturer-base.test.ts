@@ -36,7 +36,6 @@ class TestSessionCapturer extends SessionCapturerBase {
       replayBlocked?: unknown
     },
     opts?: {
-      skipConsoleLogs?: boolean
       driverServesNetwork?: boolean
     }
   ) {
@@ -131,13 +130,31 @@ describe('mergeMetadata — the driver-side writer', () => {
 })
 
 describe('processTracePayload — BiDi gating (the duplicate-suppression contract)', () => {
-  it('skips consoleLogs entirely when skipConsoleLogs is set', () => {
-    cap.process(
-      { consoleLogs: [{ type: 'info', args: ['x'], timestamp: 1 }] },
-      { skipConsoleLogs: true }
-    )
+  it('starts with no BiDi console evidence', () => {
+    expect(cap.bidiConsoleSince).toBeUndefined()
+  })
+
+  it('skips consoleLogs entirely once BiDi has delivered a console entry', () => {
+    cap.bidiConsoleSince = 1
+    cap.process({
+      consoleLogs: [{ type: 'info', args: ['x'], timestamp: 1 }]
+    })
     expect(cap.consoleLogs).toEqual([])
     expect(cap.upstream.find((u) => u.scope === 'consoleLogs')).toBeUndefined()
+  })
+
+  it('keeps the lines stamped before the first BiDi console entry in a batch that spans the switch', () => {
+    // BiDi stamps a line 0 to 1 ms after the collector's copy of it, so the copy at 99 is BiDi's line at 100.
+    cap.bidiConsoleSince = 100
+    cap.process({
+      consoleLogs: [
+        { type: 'log', args: ['before BiDi served'], timestamp: 50 },
+        { type: 'log', args: ['first BiDi line'], timestamp: 99 },
+        { type: 'log', args: ['same ms'], timestamp: 100 },
+        { type: 'log', args: ['later'], timestamp: 150 }
+      ]
+    })
+    expect(cap.consoleLogs.map((l) => l.args)).toEqual([['before BiDi served']])
   })
 
   it('still pushes consoleLogs/networkRequests when no gate is set, tagging logs source="browser"', () => {

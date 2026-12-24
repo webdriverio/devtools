@@ -3,10 +3,8 @@ import {
   type BidiHandlerSinks,
   type CaptureCallGuard,
   attachBidiHandlers as attachBidiHandlersCore,
-  buildBidiSinks as buildBidiSinksCore,
   errorMessage
 } from '@wdio/devtools-core'
-import type { SessionCapturer } from './session.js'
 
 const log = logger('@wdio/selenium-devtools:bidi')
 
@@ -14,6 +12,7 @@ const log = logger('@wdio/selenium-devtools:bidi')
 // here so existing internal imports from './bidi.js' continue to resolve.
 export {
   arrayHeadersToObject,
+  buildBidiSinks,
   loadSeleniumSubmodule,
   type BidiHandlerSinks
 } from '@wdio/devtools-core'
@@ -117,10 +116,4 @@ export async function attachBidiHandlers(
     (level, message) => log[level](message),
     guard
   )
-}
-
-export function buildBidiSinks(capturer: SessionCapturer): BidiHandlerSinks {
-  return buildBidiSinksCore(capturer, () => {
-    capturer.bidiConsoleObserved = true
-  })
 }

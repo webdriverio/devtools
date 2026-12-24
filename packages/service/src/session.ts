@@ -26,6 +26,7 @@ import {
   drainCollectorWithRecovery,
   errorMessage,
   foldedStartTime,
+  fromRemoteValue,
   isSessionGoneError,
   loadCollectorSource,
   loadInjectableScript,
@@ -718,19 +719,6 @@ export class SessionCapturer extends SessionCapturerBase {
   }
 
   // Protocol-level capture survives pages that rewrite their own console.
-  #stringifyBidiLogArg(
-    a: { type?: string; value?: unknown } | undefined
-  ): string {
-    if (a && 'value' in a && a.value !== undefined) {
-      try {
-        return typeof a.value === 'string' ? a.value : JSON.stringify(a.value)
-      } catch {
-        return String(a.value)
-      }
-    }
-    return `[${a?.type ?? 'unknown'}]`
-  }
-
   #mapBidiLogType(method?: string, level?: string): ConsoleLogs['type'] {
     const methodToType: Record<string, ConsoleLogs['type']> = {
       log: 'log',
@@ -757,15 +745,20 @@ export class SessionCapturer extends SessionCapturerBase {
     timestamp?: number
     args?: Array<{ type?: string; value?: unknown }>
   }) {
+    const timestamp =
+      typeof event.timestamp === 'number' ? event.timestamp : Date.now()
+    // The page's collector patches console methods only, so an uncaught exception has no copy to drop.
+    if (event.type !== 'javascript') {
+      this.bidiConsoleSince ??= timestamp
+    }
     const type = this.#mapBidiLogType(event.method, event.level)
-    const args: string[] = Array.isArray(event.args)
-      ? event.args.map((a) => this.#stringifyBidiLogArg(a))
+    const args = Array.isArray(event.args)
+      ? event.args.map(fromRemoteValue)
       : event.text
         ? [event.text]
         : []
     const entry: ConsoleLogs = {
-      timestamp:
-        typeof event.timestamp === 'number' ? event.timestamp : Date.now(),
+      timestamp,
       type,
       args,
       source: LOG_SOURCES.BROWSER

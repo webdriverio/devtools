@@ -1,6 +1,10 @@
 import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest'
 import { resourceUrlKey } from '@wdio/devtools-shared'
-import { loadInjectableScript } from '@wdio/devtools-core'
+import {
+  handleBidiConsoleEntry,
+  handleBidiJsException,
+  loadInjectableScript
+} from '@wdio/devtools-core'
 import { SessionCapturer } from '../src/session.js'
 import { getDriverOriginals } from '../src/driverPatcher.js'
 import { buildDriverMetadata } from '../src/helpers/driverMetadata.js'
@@ -560,6 +564,19 @@ describe('selenium SessionCapturer.captureTrace and BiDi evidence', () => {
     expect(cap.consoleLogs.map((c) => c.args)).toEqual([['from the page']])
   })
 
+  it('keeps the page’s console while BiDi has delivered only an uncaught exception', async () => {
+    const { buildBidiSinks } = await import('../src/bidi.js')
+    drainAnswers()
+    const cap = makeCapturer({ id: 'd' })
+    cap.bidiActive = true
+    handleBidiJsException({ text: 'boom' }, buildBidiSinks(cap), () => {})
+    await cap.captureTrace()
+    expect(cap.consoleLogs.map((c) => c.args)).toEqual([
+      ['boom'],
+      ['from the page']
+    ])
+  })
+
   it('withholds the console and Resource Timing once BiDi delivered, and folds the page fetch into its BiDi row', async () => {
     const { buildBidiSinks } = await import('../src/bidi.js')
     drainAnswers()
@@ -583,7 +600,11 @@ describe('selenium SessionCapturer.captureTrace and BiDi evidence', () => {
       startTime: 1002,
       wallTime: 1002
     })
-    sinks.pushConsoleLog({ type: 'log', args: ['from bidi'], timestamp: 1 })
+    handleBidiConsoleEntry(
+      { level: 'info', text: 'from bidi', timestamp: 1 },
+      sinks,
+      () => {}
+    )
     await cap.captureTrace()
     expect(cap.networkRequests.map((r) => [r.id, r.responseBody])).toEqual([
       ['bidi-1', undefined],
