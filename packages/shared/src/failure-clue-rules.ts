@@ -36,7 +36,7 @@ const PAGE_FILE = /\.(css|js|mjs|json|png|jpe?g|gif|svg|ico|woff2?|ttf|map)$/i
 const LATER_STEP_COST = 10
 const MAX_LATER_COST = 40
 /** What only happened nearby is worth less than the failed step's own words. */
-const BYSTANDER = 48
+export const BYSTANDER = 48
 /** The browser reports these for pages that work. */
 const HARMLESS = /ResizeObserver loop/
 
@@ -206,13 +206,19 @@ function failedRequestClue(
   }
 }
 
+/** A request that failed only after the step did explains nothing about it: it was still open then. */
+const hadFailed = (scene: FailureScene, request: NetworkRequest): boolean =>
+  isFailedRequest(request) &&
+  networkRequestWindow(request).end <= scene.failedAt
+
 /** Failed requests, the page's own load first; past the second they are one outage, so they are counted rather than listed. */
 export function failedRequestClues(scene: FailureScene): FailureClue[] {
   const isPage = (request: NetworkRequest) =>
     request.type === 'document' && !PAGE_FILE.test(pathOf(request.url))
   const failed = scene.requests
     .filter(
-      (request) => isFailedRequest(request) && requestWeight(scene, request) > 0
+      (request) =>
+        hadFailed(scene, request) && requestWeight(scene, request) > 0
     )
     .sort(
       (a, b) =>
@@ -266,7 +272,7 @@ export function pendingRequestClues(scene: FailureScene): FailureClue[] {
       (request) =>
         APP_REQUESTS.has(request.type as RequestType) &&
         isOwnSite(request.url, scene.siteUrl) &&
-        !isFailedRequest(request) &&
+        !hadFailed(scene, request) &&
         !loadedWithPage(scene, request) &&
         isUnanswered(scene, request)
     )

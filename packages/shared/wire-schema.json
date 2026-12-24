@@ -557,6 +557,12 @@
         },
         "recorded": {
           "type": "boolean"
+        },
+        "renamed": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       },
       "required": [

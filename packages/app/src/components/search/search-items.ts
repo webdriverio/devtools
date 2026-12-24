@@ -75,8 +75,7 @@ const MAX_LABEL_CHARS = 300
 /** Page text is searched from here on; one or two letters match every page. */
 const MIN_PAGE_CHARS = 3
 
-const oneLine = (text: string) =>
-  text.replace(/\s+/g, ' ').trim().slice(0, MAX_LABEL_CHARS)
+const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim()
 
 const titleOf = (command: CommandLog) => oneLine(actionText(command))
 
@@ -261,7 +260,12 @@ function grouped(items: readonly SearchItem[]): SearchGroup[] {
   }
   return [...groups].map(([kind, all]) => ({
     kind,
-    items: all.slice(0, PER_GROUP),
+    // Matched whole, and cut only to be shown.
+    items: all.slice(0, PER_GROUP).map((item) => ({
+      ...item,
+      label: item.label.slice(0, MAX_LABEL_CHARS),
+      detail: item.detail?.slice(0, MAX_LABEL_CHARS)
+    })),
     more: Math.max(0, all.length - PER_GROUP)
   }))
 }

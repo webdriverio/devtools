@@ -1657,6 +1657,28 @@ describe('wdio-devtools-browser', () => {
       expect(shadowAll(el, RECORDING_OPTION)).toHaveLength(2)
     })
 
+    it('keeps the selector that was typed while the recording is looked at', async () => {
+      const el = await mountBrowser({
+        ...loginTrace,
+        recordings: [{ sessionId: VIDEO_SESSION_ID, ...RECORDING }]
+      })
+      await replayedPage(el)
+      shadow<HTMLButtonElement>(el, '.page-tool')!.click()
+      await settle(el)
+      const bar = () => shadow<DevtoolsSelectorTester>(el, SELECTOR_BAR)!
+      const input = shadow<HTMLInputElement>(bar(), 'input')!
+      input.value = '#username'
+      input.dispatchEvent(new Event('input'))
+      await settle(el)
+
+      shadowAll(el, VIEW_BUTTON)[1].click()
+      await settle(el)
+      expect(bar()).toBe(null)
+      shadowAll(el, VIEW_BUTTON)[0].click()
+      await settle(el)
+      expect(bar().selector).toBe('#username')
+    })
+
     // Regression: the player kept them itself, so closing it lost the run's recordings, and a rerun added to the last run's.
     it('offers the recordings a player mounted later finds, on the page first', async () => {
       const el = await mountBrowser({
@@ -1694,6 +1716,7 @@ describe('wdio-devtools-browser', () => {
         'the picture of the step'
       )
       expect(el.iframe).toBeFalsy()
+      expect(shadow(el, ADDRESS_BAR)?.textContent).not.toContain('http')
     })
 
     // Regression: one without a picture of its own was shown over the new run's last page.

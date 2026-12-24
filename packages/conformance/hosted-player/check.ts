@@ -1,8 +1,10 @@
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 
 import { remote } from 'webdriverio'
+import { writeTraceReport } from '@wdio/devtools-backend/trace-report'
 import { formatTraceLink, TRACE_URL_PARAM } from '@wdio/devtools-shared'
 import { parseTraceZip } from '@wdio/devtools-trace/trace-reader'
 
@@ -195,6 +197,27 @@ async function openTrace(
 ): Promise<void> {
   await openLanding(browser, baseUrl)
   await pickFile(browser, trace.zipPath)
+  await expectTrace(browser, trace, observed)
+}
+
+/** The page `show-trace --html` writes, opened from disk as whoever it is sent to does. */
+async function openReport(
+  browser: Browser,
+  current: TraceToOpen,
+  workDir: string,
+  observed: Observed
+): Promise<void> {
+  const file = path.join(workDir, 'report.html')
+  await writeTraceReport([{ file: current.zipPath, path: 'login.zip' }], file)
+  await browser.url(pathToFileURL(file).href)
+  await expectTrace(browser, { ...current, name: 'HTML report' }, observed)
+}
+
+async function expectTrace(
+  browser: Browser,
+  trace: TraceToOpen,
+  observed: Observed
+): Promise<void> {
   const opened = await waitForState(
     browser,
     (state) =>
@@ -445,9 +468,10 @@ export async function checkHostedPlayer({
         current,
         serveZip(current.zipPath)
       )
+      await openReport(browser, current, workDir, observed)
     } else {
       log(
-        `?${TRACE_URL_PARAM}= not checked: a deployed player has no zip on its own origin`
+        `?${TRACE_URL_PARAM}= and the HTML report not checked: a deployed player has no zip on its own origin`
       )
     }
     await openHostileTrace(browser, baseUrl, workDir)
