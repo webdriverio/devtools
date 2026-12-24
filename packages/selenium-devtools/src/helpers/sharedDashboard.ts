@@ -7,8 +7,6 @@ import os from 'node:os'
 import path from 'node:path'
 import { isMainThread } from 'node:worker_threads'
 
-import { isPortInUse } from './utils.js'
-
 export interface SharedDashboard {
   port: number
   /** Workers that sent ids of their own would each read as a new run. */
@@ -25,6 +23,8 @@ const WORKER_ENVS = [
   'CUCUMBER_WORKER_ID'
 ]
 const POLL_MS = 100
+/** Long enough for a dashboard on a busy machine; nothing listens at the port of one that is gone. */
+const ANSWER_MS = 5000
 
 /** The process whose workers share a dashboard, or undefined outside a worker. Jest names a worker in band too, where there is no parent to speak to. */
 export function runnerPid(
@@ -98,6 +98,16 @@ export function forgetSharedDashboard(file: string): void {
   fs.rmSync(file, { force: true })
 }
 
+/** Asked rather than told by the port being taken: another process can hold it for a moment, to see whether it is free. */
+const answers = (port: number, hostname: string): Promise<boolean> =>
+  fetch(`http://${hostname}:${port}/`, {
+    method: 'HEAD',
+    signal: AbortSignal.timeout(ANSWER_MS)
+  }).then(
+    () => true,
+    () => false
+  )
+
 function claim(file: string): boolean {
   try {
     fs.writeFileSync(file, '', { flag: 'wx' })
@@ -130,7 +140,7 @@ export async function joinSharedDashboard(
         return { file }
       }
       const dashboard = readSharedDashboard(file)
-      if (dashboard && (await isPortInUse(dashboard.port, hostname))) {
+      if (dashboard && (await answers(dashboard.port, hostname))) {
         return { dashboard }
       }
       if (dashboard || Date.now() > deadline) {
