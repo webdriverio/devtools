@@ -28,16 +28,20 @@ interface CucumberApi {
   BeforeStep(options: any, fn: (this: any, arg: any) => Promise<void>): void
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   AfterStep(options: any, fn: (this: any, arg: any) => Promise<void>): void
+  AfterAll(fn: () => Promise<void>): void
 }
 
 // @cucumber/cucumber is NOT a direct dependency of this package.
 // At runtime this require() is resolved from the user's project (via Cucumber's
 // own loader), so it always gets the same singleton the step definitions use.
 // eslint-disable-next-line @typescript-eslint/no-var-requires
-const { Before, After, BeforeStep, AfterStep } = require('@cucumber/cucumber') as CucumberApi
+const { Before, After, BeforeStep, AfterStep, AfterAll } = require('@cucumber/cucumber') as CucumberApi
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
-const { PLUGIN_GLOBAL_KEY } = require('../plugin-global-key.js') as { PLUGIN_GLOBAL_KEY: string }
+const { PLUGIN_GLOBAL_KEY, PLUGIN_GLOBALS_KEY } = require('../plugin-global-key.js') as {
+  PLUGIN_GLOBAL_KEY: string
+  PLUGIN_GLOBALS_KEY: string
+}
 
 // The plugin instance is stored here by NightwatchDevToolsPlugin.before()
 interface CucumberPluginBridge {
@@ -48,8 +52,29 @@ interface CucumberPluginBridge {
   cucumberAfterStep(browser: unknown, result: unknown, pickleStep: unknown, pickle: unknown): Promise<void>
 }
 
+interface WorkerGlobals {
+  beforeChildProcess(): Promise<void>
+  afterChildProcess(): Promise<void>
+}
+
+/** Set in a `--parallel` worker, where Nightwatch calls none of the plugin's own hooks. */
+let startedHere: WorkerGlobals | undefined
+
+async function runningPlugin(): Promise<CucumberPluginBridge | undefined> {
+  const scope = globalThis as Record<string, unknown>
+  if (!scope[PLUGIN_GLOBAL_KEY] && scope[PLUGIN_GLOBALS_KEY]) {
+    startedHere = scope[PLUGIN_GLOBALS_KEY] as WorkerGlobals
+    await startedHere.beforeChildProcess()
+  }
+  return scope[PLUGIN_GLOBAL_KEY] as CucumberPluginBridge | undefined
+}
+
+AfterAll(async () => {
+  await startedHere?.afterChildProcess()
+})
+
 Before({ order: 1000 }, async function (this: any, { pickle }: any) {
-  const plugin = (globalThis as Record<string, unknown>)[PLUGIN_GLOBAL_KEY] as CucumberPluginBridge | undefined
+  const plugin = await runningPlugin()
   if (this.browser && plugin) {
     await plugin.cucumberBefore(this.browser, pickle)
   }

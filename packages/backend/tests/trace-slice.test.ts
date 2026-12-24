@@ -7,6 +7,7 @@
  */
 
 import { describe, it, expect } from 'vitest'
+import { noteWorker } from '@wdio/devtools-shared'
 import { sliceRunByTest } from '../src/trace-slice.js'
 import { freshRun } from '../src/baseline/utils.js'
 import type { ActiveRun, TimeWindowNode } from '../src/baseline/types.js'
@@ -131,6 +132,22 @@ describe('sliceRunByTest', () => {
     )
 
     expect(sliced).toEqual([])
+  })
+
+  it("leaves out what a parallel worker's test did at the same time", () => {
+    const mine = { command: 'a', args: [], timestamp: 150, testUid: 't1' }
+    const line = (text: string) => ({
+      type: 'log' as const,
+      args: [text],
+      timestamp: 150
+    })
+    const consoleLogs = [line('mine'), line('theirs')]
+    noteWorker([mine, consoleLogs[0]], 1)
+    noteWorker([consoleLogs[1]], 2)
+    const [first] = sliceRunByTest(
+      run({ nodes: twoTests, commands: [mine], consoleLogs })
+    )
+    expect(first!.run.consoleLogs).toEqual([consoleLogs[0]])
   })
 
   it('ignores suites', () => {

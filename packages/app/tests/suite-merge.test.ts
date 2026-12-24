@@ -120,6 +120,27 @@ describe('mergeTests', () => {
     expect(merged[0]?.end).toBe(2000)
   })
 
+  // Regression: in a parallel run, a test another worker was still running stayed on its spinner for good.
+  it('takes the result of a sibling that was still running when the rerun began', () => {
+    const merged = mergeTests(
+      [
+        test('target', { state: 'running', start: 5000 }),
+        test('elsewhere', { state: 'running', start: 1000 }),
+        test('queued', { state: 'pending' })
+      ],
+      [
+        test('elsewhere', { state: 'failed', start: 1000 }),
+        test('queued', { state: 'running', start: 6000 })
+      ],
+      { activeRerunTestUid: 'target' }
+    )
+    expect(merged.map((t) => [t.uid, t.state])).toEqual([
+      ['target', 'running'],
+      ['elsewhere', 'failed'],
+      ['queued', 'running']
+    ])
+  })
+
   it('freezes sibling tests during a single-test rerun', () => {
     const prev = [
       test('target', { state: 'failed', start: 1000 }),

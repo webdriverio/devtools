@@ -1,3 +1,8 @@
+import { workerOf } from '@wdio/devtools-shared'
+
+/** How long a parallel worker's page may stand still before the preview moves to one that changes. */
+export const QUIET_MS = 3000
+
 /** What the preview applies to follow the page: a rebuild at the newest mutation, or the new ones from `from` to `to`. */
 export interface FollowStep {
   rebuild: boolean
@@ -19,6 +24,12 @@ export class LiveFollow {
   #first: unknown
   /** The document the applied state lives in: a new one (the view swapped it) is rebuilt. */
   #target: unknown
+
+  /** The worker whose page is followed, when several run at once. */
+  #worker: number | undefined
+  /** The followed page's last change, and when it arrived: by this clock, since a remote browser's may be off. */
+  #last: unknown
+  #lastAt = 0
 
   get following(): boolean {
     return this.#on
@@ -48,6 +59,41 @@ export class LiveFollow {
     this.#on = false
     this.#pinned = true
     this.#watching = false
+  }
+
+  /** The followed page's own mutations: parallel workers each change another page. `waiting` when another page changed since, to be asked again once this one has been quiet long enough. A `watched` worker's page is followed whatever the others do. */
+  page<T extends object>(
+    mutations: readonly T[],
+    now: number = Date.now(),
+    watched?: number
+  ): { own: readonly T[]; waiting: boolean } {
+    if (watched !== undefined) {
+      const own = mutations.filter((m) => workerOf(m) === watched)
+      if (own.length) {
+        this.#through = watched === this.#worker ? this.#through : -1
+        this.#worker = watched
+        return { own, waiting: false }
+      }
+    }
+    const newest = mutations[mutations.length - 1]
+    const own = mutations.filter((m) => workerOf(m) === this.#worker)
+    const last = own[own.length - 1]
+    if (!newest || newest === last) {
+      return { own, waiting: false }
+    }
+    if (last !== this.#last) {
+      this.#last = last
+      this.#lastAt = now
+    }
+    if (last && now - this.#lastAt <= QUIET_MS) {
+      return { own, waiting: true }
+    }
+    this.#worker = workerOf(newest)
+    this.#through = -1
+    return {
+      own: mutations.filter((m) => workerOf(m) === this.#worker),
+      waiting: false
+    }
   }
 
   /** The step that brings `target` up to the newest of `mutations`, or undefined when there is nothing to apply. */

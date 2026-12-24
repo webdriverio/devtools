@@ -107,6 +107,7 @@ const videoRegistry = new Map<string, string>()
 const MESSAGE_BUFFER_LIMIT = 10000
 const messageBuffer: string[] = []
 const testedSites = new TestedSites()
+let workerConnections = 0
 
 export function broadcastToClients(message: string) {
   messageBuffer.push(message)
@@ -513,6 +514,7 @@ function registerWorkerWebSocket(s: FastifyInstance): void {
       socket.on(
         'message',
         createWorkerMessageHandler({
+          worker: ++workerConnections,
           baselineStore,
           testRunner,
           videoRegistry,

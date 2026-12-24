@@ -219,6 +219,31 @@ describe('runPluginBefore', () => {
     await expect(closed).resolves.toBeUndefined()
   }, 1000)
 
+  it('tells the test workers which run, dashboard and config are theirs', async () => {
+    delete process.env.DEVTOOLS_APP_REUSE
+    delete process.env.DEVTOOLS_RUN_ID
+    const config = path.join(pkg, 'nw.conf.js')
+    fs.writeFileSync(config, '')
+    process.argv = ['/usr/bin/node', nightwatchBin, '--config', config]
+    vi.mocked(start).mockResolvedValueOnce({ port: 39419 } as never)
+    await runPluginBefore(ctx())
+    expect(process.env).toMatchObject({
+      DEVTOOLS_RUN_ID: expect.any(String),
+      DEVTOOLS_APP_REUSE: '1',
+      DEVTOOLS_APP_HOST: 'localhost',
+      DEVTOOLS_APP_PORT: '39419'
+    })
+
+    // A worker thread has its environment and none of its arguments.
+    process.argv = ['/usr/bin/node', 'task.js']
+    vi.mocked(start).mockClear()
+    const worker = ctx()
+    await runPluginBefore(worker)
+    expect(worker.handleReuse).toHaveBeenCalled()
+    expect(worker.setConfigPath).toHaveBeenCalledWith(config)
+    expect(start).not.toHaveBeenCalled()
+  })
+
   it('starts the backend with the dashboard tools on and prints how to connect an AI, past the logger', async () => {
     delete process.env.DEVTOOLS_APP_REUSE
     vi.mocked(start).mockClear()

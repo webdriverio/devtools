@@ -2,7 +2,9 @@ import {
   ACTION_SNAPSHOT_PAGE_SOURCE_KEY,
   failedCommands,
   isNativePlatform,
+  noteWorker,
   orderEventTime,
+  workerOf,
   type ActionSnapshot,
   type CommandLog,
   type OrderEvent,
@@ -93,13 +95,16 @@ export function withValidNativeSource(snap: ActionSnapshot): ActionSnapshot {
   if (pageSource === undefined && platform === undefined) {
     return snap
   }
-  return {
+  const valid = {
     ...rest,
     ...(typeof pageSource === 'string' && pageSource.trim()
       ? { pageSource }
       : {}),
     ...(isNativePlatform(platform) ? { platform } : {})
   }
+  // Known by the object, which this one replaces.
+  noteWorker([valid], workerOf(snap))
+  return valid
 }
 
 /** The browser a session's metadata names, if any. */

@@ -1,8 +1,10 @@
 // Which tree row each action belongs to, so a test's actions are listed under the test itself.
 
 import {
+  besideWorkersOf,
   indexRows,
   ownerResolver,
+  workerOf,
   type CommandLog,
   type RowIndex
 } from '@wdio/devtools-shared'
@@ -100,18 +102,24 @@ export function actionsByEntry(
   }
 }
 
-/** Each document load with the command running when it happened: the first to end after it, else the last one. */
+/** Each document load with its own worker's command running when it happened: the first to end after it, else the last one. */
 function loadOwners(
   loads: readonly TraceMutation[],
   commands: readonly CommandLog[]
 ): [TraceMutation, CommandLog | undefined][] {
   const sorted = [...commands].sort((a, b) => a.timestamp - b.timestamp)
-  return loads.map((load) => [
-    load,
-    sorted[
-      Math.min(firstEndingAtOrAfter(sorted, load.timestamp), sorted.length - 1)
-    ]
-  ])
+  const byWorker = new Map<number | undefined, CommandLog[]>()
+  const beside = (load: TraceMutation) => {
+    const worker = workerOf(load)
+    const own = byWorker.get(worker) ?? sorted.filter(besideWorkersOf([load]))
+    byWorker.set(worker, own)
+    return own
+  }
+  return loads.map((load) => {
+    const own = beside(load)
+    const at = firstEndingAtOrAfter(own, load.timestamp)
+    return [load, own[Math.min(at, own.length - 1)]]
+  })
 }
 
 /** Moves the actions a row ran after its children started (an `after` hook's) out of its scope, into one listed below them. */

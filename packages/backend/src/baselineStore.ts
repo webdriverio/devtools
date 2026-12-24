@@ -8,6 +8,7 @@ import {
   isResourceReRead,
   networkRequestOverlaps,
   WS_SCOPE,
+  besideWorkersOf,
   replaceCommandIndex,
   type ActionSnapshot,
   type Metadata
@@ -55,27 +56,37 @@ function appendArray<T>(target: T[], data: unknown): void {
 
 class BaselineStore {
   #activeRun: ActiveRun = freshRun()
+  /** Each worker's last metadata: parallel ones can run different browsers. */
+  #metadataOf = new Map<number | undefined, Metadata>()
   #baselines = new Map<string, PreservedAttempt>()
   #reruns = new RerunTracker()
 
   resetActiveRun() {
     log.debug('resetting activeRun')
     this.#activeRun = freshRun()
+    this.#metadataOf.clear()
   }
 
   /** Returns the baseline whose rerun outcome this event recorded, for the dashboards to be told. */
-  recordEvent(scope: string, data: unknown): PreservedAttempt | undefined {
+  recordEvent(
+    scope: string,
+    data: unknown,
+    worker?: number
+  ): PreservedAttempt | undefined {
     if (!data) {
       return undefined
     }
     if (scope === 'suites') {
-      this.#ingestSuites(data)
+      this.#ingestSuites(data, worker)
       return this.#recordRerunOutcome()
     }
     if (scope === WS_SCOPE.replayReport) {
       return this.#reruns.reported(data, this.#activeRun.nodes)
         ? this.#recordRerunOutcome()
         : undefined
+    }
+    if (scope === 'metadata') {
+      this.#metadataOf.set(worker, data as Metadata)
     }
     this.#recordStream(scope, data)
     // An adapter can send a test's failed row after the test's end.
@@ -227,19 +238,19 @@ class BaselineStore {
     }
   }
 
-  #ingestSuites(payload: unknown) {
+  #ingestSuites(payload: unknown, worker?: number) {
     const chunks = Array.isArray(payload) ? payload : [payload]
     for (const chunk of chunks) {
       if (!chunk || typeof chunk !== 'object') {
         continue
       }
       for (const suite of Object.values(chunk as Record<string, unknown>)) {
-        this.#walkSuite(suite)
+        this.#walkSuite(suite, worker)
       }
     }
   }
 
-  #walkSuite(node: unknown) {
+  #walkSuite(node: unknown, worker?: number) {
     if (!node || typeof node !== 'object') {
       return
     }
@@ -251,7 +262,7 @@ class BaselineStore {
     const childUids: string[] = []
     const tests = Array.isArray(n.tests) ? (n.tests as unknown[]) : []
     for (const t of tests) {
-      this.#walkTest(t, childUids)
+      this.#walkTest(t, childUids, worker)
     }
     const subSuites = Array.isArray(n.suites) ? (n.suites as unknown[]) : []
     for (const s of subSuites) {
@@ -259,12 +270,12 @@ class BaselineStore {
       if (typeof subUid === 'string') {
         childUids.push(subUid)
       }
-      this.#walkSuite(s)
+      this.#walkSuite(s, worker)
     }
-    this.#updateNode(uid, 'suite', n, childUids)
+    this.#updateNode(uid, 'suite', n, childUids, worker)
   }
 
-  #walkTest(node: unknown, parentChildUids: string[]) {
+  #walkTest(node: unknown, parentChildUids: string[], worker?: number) {
     if (!node || typeof node !== 'object') {
       return
     }
@@ -274,7 +285,7 @@ class BaselineStore {
       return
     }
     parentChildUids.push(uid)
-    this.#updateNode(uid, 'test', n, [])
+    this.#updateNode(uid, 'test', n, [], worker)
   }
 
   #previousAttemptCommands(previous: TimeWindowNode): Set<CommandLogLike> {
@@ -293,7 +304,8 @@ class BaselineStore {
     uid: string,
     kind: 'suite' | 'test',
     n: Record<string, unknown>,
-    childUids: string[]
+    childUids: string[],
+    worker?: number
   ) {
     const existing = this.#activeRun.nodes.get(uid)
     const incomingStart = toMs(n.start)
@@ -341,7 +353,9 @@ class BaselineStore {
       browserName:
         existing?.end !== undefined && !isNewRun
           ? existing.browserName
-          : (browserNameOf(this.#activeRun.metadata) ?? existing?.browserName),
+          : (browserNameOf(
+              this.#metadataOf.get(worker) ?? this.#activeRun.metadata
+            ) ?? existing?.browserName),
       childUids: childUids.length > 0 ? childUids : (existing?.childUids ?? [])
     })
   }
@@ -472,6 +486,7 @@ class BaselineStore {
     }
     const inWindow = (t: number | undefined) =>
       t !== undefined && t >= window.start && t <= window.end
+    const own = besideWorkersOf(commands)
     const steps: PreservedStep[] = []
     this.#collectStepsRecursive(node, steps)
     return {
@@ -482,14 +497,16 @@ class BaselineStore {
       test: this.#buildTestSnapshot(node, commands),
       steps: steps.length > 0 ? steps : undefined,
       commands,
-      consoleLogs: this.#activeRun.consoleLogs.filter((c) =>
-        inWindow(c.timestamp)
+      consoleLogs: this.#activeRun.consoleLogs.filter(
+        (c) => own(c) && inWindow(c.timestamp)
       ),
-      networkRequests: this.#activeRun.networkRequests.filter((r) =>
-        networkRequestOverlaps(r, window)
+      networkRequests: this.#activeRun.networkRequests.filter(
+        (r) => own(r) && networkRequestOverlaps(r, window)
       ),
-      mutations: this.#activeRun.mutations.filter((m) => inWindow(m.timestamp)),
-      ...orderEventsWithin(this.#activeRun.orderEvents, inWindow),
+      mutations: this.#activeRun.mutations.filter(
+        (m) => own(m) && inWindow(m.timestamp)
+      ),
+      ...orderEventsWithin(this.#activeRun.orderEvents.filter(own), inWindow),
       sources: { ...this.#activeRun.sources },
       browserName: node.browserName
     }

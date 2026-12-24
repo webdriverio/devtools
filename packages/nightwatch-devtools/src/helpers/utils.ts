@@ -10,7 +10,7 @@ import {
   serializeError,
   toError
 } from '@wdio/devtools-core'
-import { NIGHTWATCH_CONFIG_FILENAMES } from '@wdio/devtools-shared'
+import { NIGHTWATCH_CONFIG_FILENAMES, RUNNER_ENV } from '@wdio/devtools-shared'
 import { TEST_FILE_PATTERN, NIGHTWATCH_CONFIG_FLAGS } from '../constants.js'
 import type {
   NightwatchTestCase,
@@ -460,6 +460,12 @@ export function resolveNightwatchConfig(): string | undefined {
     if (fs.existsSync(resolved)) {
       return resolved
     }
+  }
+
+  // A worker thread has none of the runner's arguments, so it reads what the runner found before it looks for one itself.
+  const inherited = process.env[RUNNER_ENV.NIGHTWATCH_CONFIG]
+  if (inherited && fs.existsSync(inherited)) {
+    return inherited
   }
 
   // Fallback: walk up the directory tree

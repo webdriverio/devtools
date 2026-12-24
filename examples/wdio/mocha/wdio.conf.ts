@@ -17,8 +17,7 @@ export const config: WebdriverIO.Config = {
   runner: 'local',
   specs: ['./specs/**/*.e2e.ts'],
   exclude: [],
-  // Live mode drives a single-session dashboard; >1 worker streams two sessions
-  // into it at once and neither renders cleanly. One instance = readable demo.
+  // One browser at a time keeps the demo easy to follow; the dashboard shows parallel ones too.
   maxInstances: 1,
   capabilities: [
     {

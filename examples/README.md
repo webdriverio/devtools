@@ -41,6 +41,8 @@ each drive a site of their own.
 | `pnpm demo:python:login`     | Python, plain script (login flow)                                |
 | `pnpm demo:python:pytest`    | Python + pytest; under `DEVTOOLS_MODE=trace`, one archive per failing test |
 | `pnpm demo:python:race`      | Python + pytest, live, the race example's test against the same racy site |
+| `pnpm demo:wdio:parallel`    | WebdriverIO + Mocha, live, three spec files in three browsers at once, on one dashboard |
+| `pnpm demo:nightwatch:parallel` | Nightwatch with `test_workers`, live, the same                |
 | `pnpm demo:wdio:mobile`      | WebdriverIO against Appium                                       |
 | `pnpm demo:nightwatch:mobile` | Nightwatch against Appium                                       |
 | `pnpm demo:selenium:mobile`  | Selenium against Appium                                          |
@@ -164,12 +166,14 @@ modelled on the racy page of AutomatedTester's order-based replay prototype.
 
 **`wdio/`** — `mocha/` carries the spec variants (`specs/`, `retry/` for the
 flaky test, `replay/` for the network-replay test and `race/` for the order
-test), each with its own `wdio.*.conf.ts`. `cucumber/` carries the feature
+test), each with its own `wdio.*.conf.ts`. `parallel/` runs three spec files
+at once. `cucumber/` carries the feature
 files. `pageobjects/` is shared by both, which is why it sits beside them rather
 than inside either.
 
 **`nightwatch/`** — `bdd/` uses Nightwatch's `describe/it` interface, `cucumber/`
-its Cucumber runner, and `race/` the order test (`nightwatch.race.conf.cjs`). The two interfaces capture differently: Cucumber exposes
+its Cucumber runner, `parallel/` one spec file per test worker
+(`nightwatch.parallel.conf.cjs`), and `race/` the order test (`nightwatch.race.conf.cjs`). The two interfaces capture differently: Cucumber exposes
 per-scenario hooks, BDD `describe/it` does not, so per-test trace slicing
 degrades to session scope there.
 

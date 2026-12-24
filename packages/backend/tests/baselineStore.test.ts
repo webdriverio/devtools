@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest'
+import { noteWorker, workerOf } from '@wdio/devtools-shared'
 
 import { baselineStore } from '../src/baselineStore.js'
 
@@ -55,6 +56,26 @@ describe('baselineStore', () => {
     const snap = baselineStore.snapshot(TEST_UID, 'test')!
     expect(snap.commands.map((c) => c.command)).toEqual(['inside'])
     expect(baselineStore.snapshot('does-not-exist', 'test')).toBeUndefined()
+  })
+
+  it("keeps a parallel worker's rows and browser out of a test's snapshot", () => {
+    const send = (worker: number, scope: string, data: unknown) => {
+      noteWorker(data, worker)
+      baselineStore.recordEvent(scope, data, worker)
+    }
+    const metadata = (browserName: string) => ({
+      capabilities: { browserName }
+    })
+    send(1, 'metadata', metadata('chrome'))
+    send(2, 'metadata', metadata('firefox'))
+    send(1, 'suites', suite({ start: 200, end: 300 }))
+    send(1, 'commands', [{ timestamp: 250, command: 'click', args: [] }])
+    send(1, 'mutations', [{ timestamp: 251, type: 'childList', url: '/a' }])
+    send(2, 'mutations', [{ timestamp: 252, type: 'childList', url: '/b' }])
+
+    const snap = baselineStore.snapshot(TEST_UID, 'test')!
+    expect(snap.mutations).toMatchObject([{ url: '/a' }])
+    expect(snap.browserName).toBe('chrome')
   })
 
   it('attributes commands by call-site line when testUid is mis-tagged (multi-test file)', () => {
@@ -822,7 +843,7 @@ describe('baselineStore — scopes the trace export reads', () => {
   })
 
   it('keeps a native page source only when it is a non-empty string from a known platform', () => {
-    baselineStore.recordEvent('actionSnapshots', [
+    const sent = [
       {
         timestamp: 1,
         command: 'click',
@@ -833,7 +854,9 @@ describe('baselineStore — scopes the trace export reads', () => {
       { timestamp: 3, command: 'click', pageSource: 42 },
       'junk',
       null
-    ])
+    ]
+    noteWorker(sent, 7)
+    baselineStore.recordEvent('actionSnapshots', sent)
 
     const stored = baselineStore.activeRun().actionSnapshots
     expect(stored.map((s) => s.timestamp)).toEqual([1, 2, 3])
@@ -844,6 +867,8 @@ describe('baselineStore — scopes the trace export reads', () => {
     expect(stored[1]).not.toHaveProperty('pageSource')
     expect(stored[1]).not.toHaveProperty('platform')
     expect(stored[2]).not.toHaveProperty('pageSource')
+    // Otherwise a test's own trace takes the pictures of the one beside it.
+    expect(stored.map(workerOf)).toEqual([7, 7, 7])
   })
 
   it('starts a new run with neither carried over', () => {

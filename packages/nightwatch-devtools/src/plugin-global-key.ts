@@ -9,3 +9,6 @@
  * uses `import.meta.url` / `createRequire` and throws when bundled to CJS.
  */
 export const PLUGIN_GLOBAL_KEY = '__nightwatchDevtoolsPlugin'
+
+/** Where the plugin's globals sit in a process that loaded the config. A parallel Cucumber worker loads it too, but Nightwatch calls no global hook there, so the scenario hooks start the plugin from here. */
+export const PLUGIN_GLOBALS_KEY = '__nightwatchDevtoolsGlobals'
