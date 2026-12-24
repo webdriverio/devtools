@@ -127,6 +127,17 @@ describe('the selector bar', () => {
     expect(verdict(el)).toBe(before)
   })
 
+  it('reads the page without the boxes drawn on it, and leaves those where they are', async () => {
+    await open({ selector: 'nav a' })
+    const drawn = page.body.innerHTML
+    expect(page.querySelectorAll(BOX).length).toBe(2)
+    const last = [...page.body.children].filter((child) => !child.matches(BOX))
+    expect(matchSelector(page, 'body > :last-child', 'mocha')).toEqual({
+      elements: [last[last.length - 1]]
+    })
+    expect(page.body.innerHTML).toBe(drawn)
+  })
+
   it('says when nothing matches, a match is hidden or the selector is broken', async () => {
     const el = await open()
     await type(el, '#gone')
@@ -167,6 +178,17 @@ describe('the selector bar', () => {
           match: { elements: [control] }
         })
       }
+    }
+  })
+
+  it('tells apart two elements that share an id', async () => {
+    page.body.innerHTML =
+      '<ul><li id="row"><b></b></li><li id="row"><b></b></li></ul>'
+    for (const target of page.querySelectorAll('b')) {
+      const selector = pickedLocator(target, 'mocha')
+      expect(matchSelector(page, selector, 'mocha')).toEqual({
+        elements: [target]
+      })
     }
   })
 

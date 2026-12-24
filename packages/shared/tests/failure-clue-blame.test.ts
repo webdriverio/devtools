@@ -92,13 +92,17 @@ describe('failureClues: what a response held', () => {
   })
 
   it('names a list of rows as the cause, but not any list of that length', () => {
-    const rows = answering({ items: [{ id: 1 }, { id: 2 }] })
-    expect(blamed(mismatch('2', '0'), rows)).toEqual([
-      'GET /api/me returned 2 entries in "items", but the page showed 0'
+    const commands = [command('$$', 4900, { args: ['.order, .role'] })]
+    const rows = answering({ orders: [{ id: 1 }, { id: 2 }] })
+    expect(blamed(mismatch('2', '0'), { ...rows, commands })).toEqual([
+      'GET /api/me returned 2 entries in "orders", but the page showed 0'
     ])
     expect(blamed(mismatch('"2 orders"', '"0 orders"'), rows)).toHaveLength(1)
     expect(
-      blamed(mismatch('2', '0'), answering({ roles: ['admin', 'staff'] }))
+      blamed(mismatch('2', '0'), {
+        ...answering({ roles: ['admin', 'staff'] }),
+        commands
+      })
     ).toEqual([])
   })
 
