@@ -910,6 +910,11 @@ export class DevtoolsBrowser extends Element {
           .selector=${this.#triedSelector}
           .runner=${this.metadata?.runner}
           @picking=${() => this.requestUpdate()}
+          @selector=${(event: Event) => {
+            this.#triedSelector = (
+              event.target as DevtoolsSelectorTester
+            ).selector
+          }}
           @close=${() => void this.#trySelector(undefined)}
         ></wdio-devtools-selector-tester>`
   }
