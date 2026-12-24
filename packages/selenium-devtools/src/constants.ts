@@ -107,6 +107,9 @@ export { REUSE_ENV } from '@wdio/devtools-shared'
  */
 export const BLANK_FRAME_THRESHOLD_BYTES = 4_000
 
+/** Limit for a runner's end-of-run hook, which writes the trace: mocha's 2 s and jest's and cucumber's 5 s would fail a passing run over a large one. */
+export const RUN_END_TIMEOUT_MS = 120_000
+
 /** Per-prototype "already patched" guard for driverPatcher / assertPatcher. */
 export const PATCHED_SYMBOL = Symbol.for('@wdio/selenium-devtools/patched')
 

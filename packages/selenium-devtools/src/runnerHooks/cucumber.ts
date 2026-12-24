@@ -7,6 +7,7 @@ import type {
   TestStatus
 } from '@wdio/devtools-shared'
 import type { RunnerHookCallbacks } from '../types.js'
+import { RUN_END_TIMEOUT_MS } from '../constants.js'
 import { reportRunComplete, type RunCounters } from './run-summary.js'
 
 const log = logger('@wdio/selenium-devtools:runnerHooks:cucumber')
@@ -15,7 +16,10 @@ type CucumberModule = Record<string, unknown> & {
   Before?: (fn: (testCase: unknown) => void) => void
   After?: (fn: (testCase: unknown) => void | Promise<void>) => void
   BeforeAll?: (fn: () => void) => void
-  AfterAll?: (fn: () => void) => void
+  AfterAll?: (
+    options: { timeout: number },
+    fn: () => void | Promise<void>
+  ) => void
   BeforeStep?: (fn: (arg: unknown) => void) => void
   AfterStep?: (fn: (arg: unknown) => void | Promise<void>) => void
 }
@@ -243,7 +247,9 @@ function registerRunLifecycleHooks(
     counters.runStartTs = Date.now()
     log.info('🧪 Test run starting')
   })
-  AfterAll(() => reportRunComplete(counters, callbacks, log))
+  AfterAll({ timeout: RUN_END_TIMEOUT_MS }, () =>
+    reportRunComplete(counters, callbacks, log)
+  )
 }
 
 function handleScenarioStart(

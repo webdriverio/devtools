@@ -699,7 +699,7 @@ class SeleniumDevToolsPlugin {
       // Reuse mode (rerun child): close the WS now so the child's event
       // loop can drain and the process exits on its own. Skip
       // onSessionEnd's interactive shutdown branch.
-      void this.#sessionCapturer?.closeWebSocket()
+      await this.#sessionCapturer?.closeWebSocket()
       return
     }
     await this.onSessionEnd()
@@ -818,9 +818,7 @@ const runnerHookCallbacks: RunnerHookCallbacks = {
   },
   onScenarioEnd: (state, error) =>
     plugin.endScenario(state === 'pending' ? 'skipped' : state, error),
-  onTestRunComplete: () => {
-    void plugin.finalizeTestRun()
-  }
+  onTestRunComplete: () => plugin.finalizeTestRun()
 }
 
 /** Read by mocha when this package is loaded with `--require`; see `claimMochaRootHooks`. */

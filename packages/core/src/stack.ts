@@ -86,13 +86,16 @@ export function isUserCodeFrame(frame: {
 }
 
 /**
- * Strip the `file://` protocol, any trailing `:line:col` suffix, and
- * percent-decode the result. Node's ESM stack traces use file:// URLs which
+ * Strip the `file://` protocol with a module URL's query (Mocha adds one to
+ * reload a spec), any trailing `:line:col` suffix, and percent-decode the
+ * result. Node's ESM stack traces use file:// URLs which
  * URL-encode spaces — without decoding, `fs.readFile` hits ENOENT on any
  * path that contains one. Falls back to the literal path if decoding fails.
  */
 export function normalizeFilePath(filePath: string): string {
-  const stripped = filePath.replace(/^file:\/\//, '').split(':')[0]
+  const stripped = filePath
+    .replace(/^file:\/\/([^?]*)(\?.*)?$/, '$1')
+    .split(':')[0]
   try {
     return decodeURIComponent(stripped)
   } catch {

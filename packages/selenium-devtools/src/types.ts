@@ -234,7 +234,9 @@ export interface MochaTestCtx {
 /** The four root hooks, in the shape of a mocha root hook plugin's `mochaHooks`. */
 export interface MochaRootHooks {
   beforeAll: () => void
-  afterAll: () => void
+  afterAll: (this: {
+    timeout?: (ms: number) => unknown
+  }) => void | Promise<void>
   beforeEach: (this: { currentTest?: MochaTestCtx }) => void
   afterEach: (this: { currentTest?: MochaTestCtx }) => Promise<void>
 }
@@ -276,5 +278,5 @@ export interface RunnerHookCallbacks {
     failed: number
     pending: number
     durationMs: number
-  }) => void
+  }) => void | Promise<void>
 }

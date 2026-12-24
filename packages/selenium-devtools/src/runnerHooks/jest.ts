@@ -2,6 +2,7 @@ import logger from '@wdio/logger'
 import { errorMessage } from '@wdio/devtools-core'
 import { findTestLineInFile } from '../helpers/utils.js'
 import type { RunnerHookCallbacks } from '../types.js'
+import { RUN_END_TIMEOUT_MS } from '../constants.js'
 import { reportRunComplete } from './run-summary.js'
 
 const log = logger('@wdio/selenium-devtools:runnerHooks:jest')
@@ -162,18 +163,20 @@ function registerJestRunLifecycle(
     state.runStartTs = Date.now()
     log.info('🧪 Test run starting')
   })
-  g.afterAll(() =>
-    reportRunComplete(
-      {
-        runStartTs: state.runStartTs,
-        started: state.testsStarted,
-        passed: state.testsPassed,
-        failed: state.testsFailed,
-        pending: 0
-      },
-      callbacks,
-      log
-    )
+  g.afterAll(
+    () =>
+      reportRunComplete(
+        {
+          runStartTs: state.runStartTs,
+          started: state.testsStarted,
+          passed: state.testsPassed,
+          failed: state.testsFailed,
+          pending: 0
+        },
+        callbacks,
+        log
+      ),
+    RUN_END_TIMEOUT_MS
   )
 }
 
