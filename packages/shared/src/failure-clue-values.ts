@@ -4,7 +4,12 @@ import {
   type FailureScene
 } from './failure-clue-types.js'
 import { pageMessage, pathOf } from './failure-clue-links.js'
-import { oneLine, requestName, seconds } from './failure-clue-rules.js'
+import {
+  BYSTANDER,
+  oneLine,
+  requestName,
+  seconds
+} from './failure-clue-rules.js'
 import { likeness } from './failure-locators.js'
 import {
   failedLocator,
@@ -98,6 +103,39 @@ const holdsRecords = (value: unknown): boolean =>
   Array.isArray(value) &&
   value.every((entry) => entry !== null && typeof entry === 'object')
 
+/** Names any response can have, which tie it to nothing. */
+const GENERIC_WORDS =
+  /^(api|item|data|list|result|value|json|http|www|com|app|get|all|expected|element|test|page|row|equal|length|size|count)$/
+
+/** The words of an address, a selector or a message, without case and plural. */
+const wordsOf = (text: string): Set<string> =>
+  new Set(
+    (
+      text
+        .replace(/([a-z])([A-Z])/g, '$1 $2')
+        .toLowerCase()
+        .match(/[a-z]{3,}/g) ?? []
+    )
+      .map((word) => word.replace(/ies$/, 'y').replace(/s$/, ''))
+      .filter((word) => !GENERIC_WORDS.test(word))
+  )
+
+/** Whether the check, or the read just before it, names what the response is about; an equal count alone is chance. */
+function namesTheSame(
+  scene: FailureScene,
+  { request, leaf }: Received
+): boolean {
+  const { failed, before } = scene
+  const checked = wordsOf(
+    [failed.error?.message, failed.args, before[before.length - 1]?.args]
+      .map((part) => (typeof part === 'string' ? part : JSON.stringify(part)))
+      .join(' ')
+  )
+  return [...wordsOf(`${pathOf(request.url)} ${leaf.key}`)].some((word) =>
+    checked.has(word)
+  )
+}
+
 function dataNotShown(
   scene: FailureScene,
   { expected, actual }: FailureValues,
@@ -133,7 +171,13 @@ function dataNotShown(
   return [
     {
       kind: FAILURE_CLUE.DATA_NOT_SHOWN,
-      weight: entries && !holdsRecords(found.leaf.value) ? 60 : 74,
+      weight: !entries
+        ? 74
+        : !namesTheSame(scene, entries)
+          ? BYSTANDER
+          : holdsRecords(entries.leaf.value)
+            ? 74
+            : 60,
       headline: `${requestName(found.request, scene.siteUrl)} returned ${what}, ${instead}`,
       detail: stillLoading
         ? 'The data had arrived, but the page had not rendered it yet.'

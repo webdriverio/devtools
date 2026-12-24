@@ -1110,7 +1110,8 @@ export class DevtoolsBrowser extends Element {
       !this.#liveFollow.following &&
       this.mutations &&
       this.mutations.length &&
-      !this.#activeUrl
+      !this.#activeUrl &&
+      !this.#fromEarlierRun
     ) {
       this.#setIframeSize()
       this.#renderBrowserState()

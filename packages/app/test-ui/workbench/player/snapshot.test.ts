@@ -1694,6 +1694,7 @@ describe('wdio-devtools-browser', () => {
         'the picture of the step'
       )
       expect(el.iframe).toBeFalsy()
+      expect(shadow(el, ADDRESS_BAR)?.textContent).not.toContain('http')
     })
 
     // Regression: one without a picture of its own was shown over the new run's last page.
