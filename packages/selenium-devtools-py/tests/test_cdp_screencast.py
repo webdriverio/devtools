@@ -10,6 +10,8 @@ took, every frame is acknowledged, and nothing raises out of the websocket's
 reader thread.
 """
 
+import threading
+import time
 import types
 import unittest
 from unittest import mock
@@ -19,32 +21,6 @@ from selenium_devtools.cdp_screencast import cdp_endpoint, start_push_screencast
 
 BIDI_URL = "ws://localhost:9222/session/bidi"
 CDP_URL = "ws://localhost:9222/devtools/page/1"
-
-
-class FakePage:
-    """The generated `devtools.page` module, reduced to what we call."""
-
-    class ScreencastFrame:
-        event_class = "Page.screencastFrame"
-
-    def start_screencast(self, **kwargs):
-        return ("start_screencast", kwargs)
-
-    def stop_screencast(self):
-        return ("stop_screencast", {})
-
-    def screencast_frame_ack(self, session_id):
-        return ("ack", {"session_id": session_id})
-
-
-class FakeTarget:
-    """`devtools.target`, for the attach handshake."""
-
-    def get_targets(self):
-        return ("get_targets", {})
-
-    def attach_to_target(self, target_id, flatten):
-        return ("attach", {"target_id": target_id})
 
 
 class FakeConnection:
@@ -61,18 +37,16 @@ class FakeConnection:
         self.closed += 1
 
     def execute(self, command):
-        name = command[0]
+        message = next(command)
+        name = message["method"]
         if self._fail_on and name == self._fail_on:
             raise RuntimeError(f"{name} refused")
-        self.executed.append(command)
-        if name == "get_targets":
-            return [
-                types.SimpleNamespace(target_id="other-window"),
-                types.SimpleNamespace(target_id="window-1"),
-            ]
-        if name == "attach":
-            return "cdp-session-1"
-        return None
+        self.executed.append((name, message["params"]))
+        if name == "Target.getTargets":
+            return {"targetInfos": [{"targetId": "other-window"}, {"targetId": "window-1"}]}
+        if name == "Target.attachToTarget":
+            return {"sessionId": "cdp-session-1"}
+        return {}
 
     def add_callback(self, event, callback):
         self.callbacks[event.event_class] = callback
@@ -85,7 +59,7 @@ class FakeConnection:
     # ── helpers ───────────────────────────────────────────────────────────────
     def push(self, data="aGk=", session_id=7):
         self.callbacks["Page.screencastFrame"](
-            types.SimpleNamespace(data=data, session_id=session_id, metadata=None)
+            {"data": data, "sessionId": session_id, "metadata": {}}
         )
 
     @property
@@ -94,7 +68,7 @@ class FakeConnection:
 
     @property
     def acks(self):
-        return [kw["session_id"] for name, kw in self.executed if name == "ack"]
+        return [kw["sessionId"] for name, kw in self.executed if name == "Page.screencastFrameAck"]
 
     def args_of(self, command):
         return next(kw for name, kw in self.executed if name == command)
@@ -115,28 +89,19 @@ def fake_driver(*, cdp_url=CDP_URL, version="151.0"):
 
 
 class connected:
-    """Patch the two selenium seams, so no browser and no socket are involved."""
+    """Patch the selenium seam, so no browser and no socket are involved."""
 
-    def __init__(self, connection, *, devtools_raises=False, connect_raises=False):
+    def __init__(self, connection, *, connect_raises=False):
         self.connection = connection
-        self.devtools_raises = devtools_raises
         self.connect_raises = connect_raises
 
     def __enter__(self):
-        devtools = types.SimpleNamespace(page=FakePage(), target=FakeTarget())
-
-        def load(version):
-            if self.devtools_raises:
-                raise RuntimeError(f"no bundled CDP for {version}")
-            return devtools
-
         def open_conn(url, config):
             if self.connect_raises:
                 raise OSError("connection refused")
             return self.connection
 
         self._patches = [
-            mock.patch.object(cdp_screencast, "_load_devtools", load),
             mock.patch.object(cdp_screencast, "_open_connection", open_conn),
         ]
         for p in self._patches:
@@ -177,9 +142,7 @@ class TestItNeedsASocketOfItsOwn(unittest.TestCase):
         self.assertIsNone(start(driver))
 
     def test_a_real_cdp_endpoint_is_used(self):
-        version, url = cdp_endpoint(fake_driver())
-
-        self.assertEqual((version, url), ("151", CDP_URL))
+        self.assertEqual(cdp_endpoint(fake_driver()), CDP_URL)
 
     def test_it_attaches_to_the_window_the_test_is_driving(self):
         # Not simply the first target the browser lists — Page.* would then
@@ -188,7 +151,7 @@ class TestItNeedsASocketOfItsOwn(unittest.TestCase):
 
         start(connection=conn)
 
-        self.assertEqual(conn.args_of("attach")["target_id"], "window-1")
+        self.assertEqual(conn.args_of("Target.attachToTarget")["targetId"], "window-1")
         self.assertEqual(conn.session_id, "cdp-session-1")
 
 
@@ -199,11 +162,8 @@ class TestAvailabilityIsDiscovered(unittest.TestCase):
     def test_a_driver_reporting_no_cdp_declines(self):
         self.assertIsNone(start(fake_driver(cdp_url=None)))
 
-    def test_a_driver_reporting_no_cdp_version_declines(self):
-        self.assertIsNone(start(fake_driver(version=None)))
-
-    def test_an_unbundled_protocol_version_declines(self):
-        self.assertIsNone(start(devtools_raises=True))
+    def test_a_chrome_selenium_bundles_no_protocol_for_still_streams(self):
+        self.assertIsNotNone(start(fake_driver(version=None)))
 
     def test_a_socket_that_will_not_open_declines(self):
         self.assertIsNone(start(connect_raises=True))
@@ -212,11 +172,11 @@ class TestAvailabilityIsDiscovered(unittest.TestCase):
         # Leaving the callback live would keep feeding a stream nobody acks; and
         # asking the browser to stop a screencast it refused to start is what
         # turned one quiet decline into two alarming lines in the user's console.
-        conn = FakeConnection(fail_on="start_screencast")
+        conn = FakeConnection(fail_on="Page.startScreencast")
 
         self.assertIsNone(start(connection=conn))
         self.assertEqual(len(conn.removed), 1)
-        self.assertNotIn("stop_screencast", conn.commands)
+        self.assertNotIn("Page.stopScreencast", conn.commands)
         self.assertEqual(conn.closed, 1)
 
 
@@ -228,7 +188,7 @@ class TestTheStreamStarts(unittest.TestCase):
 
         self.assertIsNotNone(recorder)
         self.assertIn("Page.screencastFrame", conn.callbacks)
-        self.assertIn("start_screencast", conn.commands)
+        self.assertIn("Page.startScreencast", conn.commands)
         self.assertTrue(recorder.streaming)
 
     def test_it_throttles_and_bounds_frames_at_the_source(self):
@@ -237,13 +197,13 @@ class TestTheStreamStarts(unittest.TestCase):
         conn = FakeConnection()
 
         start(connection=conn)
-        kwargs = conn.args_of("start_screencast")
+        kwargs = conn.args_of("Page.startScreencast")
 
         self.assertEqual(
-            kwargs["every_nth_frame"], cdp_screencast.DEFAULT_EVERY_NTH_FRAME
+            kwargs["everyNthFrame"], cdp_screencast.DEFAULT_EVERY_NTH_FRAME
         )
-        self.assertEqual(kwargs["max_width"], cdp_screencast.DEFAULT_MAX_EDGE)
-        self.assertEqual(kwargs["format_"], "png")
+        self.assertEqual(kwargs["maxWidth"], cdp_screencast.DEFAULT_MAX_EDGE)
+        self.assertEqual(kwargs["format"], "png")
 
 
 class TestEveryFrameIsAcknowledged(unittest.TestCase):
@@ -303,7 +263,7 @@ class TestStopping(unittest.TestCase):
 
         recorder.stop()
 
-        self.assertIn("stop_screencast", conn.commands)
+        self.assertIn("Page.stopScreencast", conn.commands)
         self.assertEqual(len(conn.removed), 1)
         self.assertEqual(conn.closed, 1)
 
@@ -314,13 +274,25 @@ class TestStopping(unittest.TestCase):
         recorder.stop()
         recorder.stop()
 
-        self.assertEqual(conn.commands.count("stop_screencast"), 1)
+        self.assertEqual(conn.commands.count("Page.stopScreencast"), 1)
         self.assertEqual(conn.closed, 1)
+
+    def test_a_browser_slow_to_say_goodbye_does_not_hold_the_quit(self):
+        conn = FakeConnection()
+        recorder = start(connection=conn)
+        said_goodbye = threading.Event()
+        conn.close = lambda: said_goodbye.wait(5)
+
+        began = time.monotonic()
+        recorder.stop()
+
+        self.assertLess(time.monotonic() - began, 1)
+        said_goodbye.set()
 
     def test_a_dead_session_does_not_raise_out_of_stop(self):
         conn = FakeConnection()
         recorder = start(connection=conn)
-        conn._fail_on = "stop_screencast"
+        conn._fail_on = "Page.stopScreencast"
 
         recorder.stop()  # teardown must survive a session that already went away
 
@@ -362,9 +334,7 @@ class TestALocalBrowserIsFoundThroughItsDebugger(unittest.TestCase):
         with self._with_debugger():
             resolved = cdp_endpoint(self._driver())
 
-        self.assertEqual(
-            resolved, ("151", "ws://127.0.0.1:53001/devtools/browser/abc")
-        )
+        self.assertEqual(resolved, "ws://127.0.0.1:53001/devtools/browser/abc")
 
     def test_edge_reports_it_under_its_own_key(self):
         with self._with_debugger():

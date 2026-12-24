@@ -1,10 +1,12 @@
 import os
+import socket
 import threading
+import time
 import unittest
 from unittest import mock
 
 from selenium_devtools._contract import ENV_RUN_ID, WORKER_QUERY_RUN_ID
-from selenium_devtools.transport import WSClient
+from selenium_devtools.transport import WSClient, _masked
 
 
 class TestClose(unittest.TestCase):
@@ -22,6 +24,31 @@ class TestClose(unittest.TestCase):
         client.close()  # no socket, no reader — no raise
         self.assertFalse(client.connected)
 
+    def test_close_does_not_wait_for_the_reader_to_time_out(self):
+        ours, backend = socket.socketpair()
+        self.addCleanup(backend.close)
+        ours.settimeout(1.0)
+        client = WSClient("localhost", 1)
+        client._sock = ours
+        client.connected = True
+        client._reader = threading.Thread(target=client._read_loop, daemon=True)
+        client._reader.start()
+
+        client.send_json("logs", ["last row"])
+        began = time.monotonic()
+        client.close()
+
+        self.assertLess(time.monotonic() - began, 0.5)
+        self.assertGreater(len(backend.recv(4096)), 0)  # what was sent still arrives
+
+
+class TestMasking(unittest.TestCase):
+    def test_every_length_is_masked_as_the_protocol_says(self):
+        mask = b"\x01\x80\xff\x00"
+        for size in range(10):
+            payload = bytes(range(size))
+            expected = bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
+            self.assertEqual(_masked(payload, mask), expected)
 
 
 class _FakeSocket:

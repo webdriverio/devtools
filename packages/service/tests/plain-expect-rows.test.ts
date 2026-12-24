@@ -34,6 +34,8 @@ const capturer = vi.hoisted(() => ({
   captureSource: vi.fn().mockResolvedValue(undefined),
   injectScript: vi.fn().mockResolvedValue(undefined),
   captureTrace: vi.fn().mockResolvedValue(undefined),
+  settleBackground: vi.fn(),
+  pageLoaded: vi.fn(async () => {}),
   sendUpstream: vi.fn(),
   mergeMetadata: vi.fn(),
   removePreload: vi.fn().mockResolvedValue(undefined),

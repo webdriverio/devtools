@@ -583,6 +583,7 @@ class NightwatchDevToolsPlugin {
         await this.sessionCapturer?.captureTrace(browser)
       }
     })
+    await this.sessionCapturer?.rowShots?.settled()
     // Cucumber runner manages its own lifecycle via cucumberHooks.cjs
     if (this.#isCucumberRunner) {
       return

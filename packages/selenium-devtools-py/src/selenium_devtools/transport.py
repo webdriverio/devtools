@@ -24,6 +24,13 @@ from .run_id import resolve_run_id
 from .secret_redaction import redact
 
 
+def _masked(payload: bytes, mask: bytes) -> bytes:
+    """The payload XORed with the repeating mask, as one number: byte by byte, a screenshot held the test up 8 ms."""
+    size = len(payload)
+    key = (mask * (size // 4 + 1))[:size]
+    return (int.from_bytes(payload, "little") ^ int.from_bytes(key, "little")).to_bytes(size, "little")
+
+
 class WSClient:
     def __init__(
         self,
@@ -102,7 +109,8 @@ class WSClient:
             except OSError:
                 pass
             try:
-                sock.close()
+                # Wakes the reader, which otherwise notices a close only at its next 1 s timeout.
+                sock.shutdown(socket.SHUT_RDWR)
             except OSError:
                 pass
         reader = self._reader
@@ -110,6 +118,11 @@ class WSClient:
         # reader thread (a clientDisconnected control frame triggering shutdown).
         if reader is not None and reader is not threading.current_thread():
             reader.join(timeout=2.0)
+        if sock is not None:
+            try:
+                sock.close()  # after the reader is out of it, or macOS leaves the reader waiting on a closed socket
+            except OSError:
+                pass
         self.connected = False
 
     # ── sending ──────────────────────────────────────────────────────────────
@@ -140,7 +153,7 @@ class WSClient:
             header += struct.pack(">Q", n)
         mask = os.urandom(4)
         header += mask
-        masked = bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
+        masked = _masked(payload, mask)
         with self._send_lock:
             assert self._sock is not None
             self._sock.sendall(bytes(header) + masked)

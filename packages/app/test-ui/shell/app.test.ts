@@ -286,6 +286,39 @@ describe('wdio-devtools', () => {
       expect(treeLabels(app)).toEqual(loginRun.rowLabels)
     })
 
+    // Every other spec sees each frame at once, as a hidden page does.
+    it('shows a burst a visible page gathered as if each frame had come alone', async () => {
+      const app = await mountApp()
+      const socket = await openClientSocket(backend!)
+      Object.defineProperty(document, 'hidden', {
+        configurable: true,
+        value: false
+      })
+      const [url, click] = loginCommands
+      const passed = { ...click, title: 'signs in' }
+      const shown = () => app.dataManager.commandsContextProvider.value ?? []
+
+      const burst: Frame[] = [
+        METADATA,
+        SUITES,
+        ['commands', [{ ...url, args: ['about:blank'] }]],
+        ['clearExecutionData', {}],
+        SUITES,
+        ['commands', [url]],
+        ['commands', [click]],
+        ['replaceCommand', { oldTimestamp: click.timestamp, command: passed }]
+      ]
+      burst.forEach(([scope, data]) => socket.send(scope, data))
+      expect(shown()).toEqual([])
+
+      await waitFor(() => shown().length === 2, 'the burst to be handed over')
+      await settle(app)
+      await settleTree(app)
+      expect(shown()).toEqual([url, passed])
+      expect(treeLabels(app)).toEqual(loginRun.rowLabels)
+      expect(rowState(app, loginRun.failing.uid)).toBe('failed')
+    })
+
     it('ignores a frame that carries no data', async () => {
       const { app, socket } = await liveApp(METADATA, SUITES)
 

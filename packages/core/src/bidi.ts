@@ -208,88 +208,79 @@ export async function attachLogInspector(
   }
 }
 
-/** Subscribe to one BiDi event and read it off the inspector's socket by its
- *  method; the inspector's own callbacks lose the method, so a `responseStarted`
- *  reaches them looking like a `responseCompleted`. `alsoRead` names events
- *  the inspector already subscribed, read off the same listener without
- *  subscribing again. False when the inspector exposes no connection to
- *  subscribe on. */
-async function onSocketEvent(
-  inspector: NetworkInspector,
-  method: string,
-  handle: (params: unknown) => void,
-  alsoRead: ReadonlyMap<string, (params: unknown) => void> = new Map()
-): Promise<boolean> {
-  const bidi = inspector.bidi
-  if (typeof bidi?.subscribe !== 'function' || !bidi.socket?.on) {
-    return false
-  }
-  await bidi.subscribe(method)
-  const handlers = new Map(alsoRead).set(method, handle)
-  bidi.socket.on('message', (raw) => {
+/** Hands each network event to the reader of its method, off one socket listener. The inspector's own callbacks lose the
+ *  method, so a `responseStarted` reaches them looking like a `responseCompleted`; they drop what selenium's typed
+ *  request leaves out (its destination), and each parses every frame again. */
+function readSocket(
+  socket: { on: (event: 'message', listener: (raw: unknown) => void) => void },
+  readers: Record<string, (params: unknown) => void>
+): void {
+  const byMethod = new Map(Object.entries(readers))
+  socket.on('message', (raw) => {
     try {
-      const frame = JSON.parse(String(raw)) as {
+      const { method, params } = JSON.parse(String(raw)) as {
         method?: string
         params?: unknown
       }
-      const handler =
-        typeof frame.method === 'string'
-          ? handlers.get(frame.method)
-          : undefined
-      handler?.(frame.params)
+      byMethod.get(method ?? '')?.(params)
     } catch {
       /* a frame that is not JSON is not an event */
     }
   })
-  return true
-}
-
-/** A failed fetch closes its row, or it would stay pending forever: through
- *  the inspector's own hook, or off the socket for an inspector without one. */
-async function subscribeFetchErrors(
-  inspector: NetworkInspector,
-  events: BidiNetworkEvents
-): Promise<void> {
-  const handle = (e: unknown) => events.fetchError(e)
-  if (typeof inspector.fetchError === 'function') {
-    await inspector.fetchError(handle)
-    return
-  }
-  await onSocketEvent(inspector, 'network.fetchError', handle)
 }
 
 /** The two failure subscriptions, each optional: the inspector is attached
  *  either way. Without `responseStarted` a request the browser answers and then
  *  cancels reads as status 0; without `fetchError` it stays pending. */
 async function subscribeFailures(
-  inspector: NetworkInspector,
+  bidi: NonNullable<NetworkInspector['bidi']>,
+  log: BidiLogger,
+  signal: AbortSignal
+): Promise<void> {
+  for (const event of ['network.responseStarted', 'network.fetchError']) {
+    if (signal.aborted) {
+      return
+    }
+    try {
+      await bidi.subscribe(event)
+    } catch (err) {
+      log('warn', `BiDi ${event} unavailable: ${errorMessage(err)}`)
+    }
+  }
+}
+
+async function subscribeOnSocket(
+  bidi: NonNullable<NetworkInspector['bidi']>,
   events: BidiNetworkEvents,
   log: BidiLogger,
   signal: AbortSignal
 ): Promise<void> {
-  try {
-    // A completed hop frees its answer. Read off the socket by method: the
-    // inspector's own responseCompleted callback also receives responseStarted,
-    // which would free an answer as it arrives.
-    await onSocketEvent(
-      inspector,
-      'network.responseStarted',
-      (e) => events.responseStarted(e),
-      new Map([['network.responseCompleted', (e) => events.forgetStarted(e)]])
-    )
-  } catch (err) {
-    log(
-      'warn',
-      `BiDi network.responseStarted unavailable: ${errorMessage(err)}`
-    )
-  }
+  readSocket(bidi.socket!, {
+    'network.beforeRequestSent': (e) => events.requestSent(e),
+    'network.responseStarted': (e) => events.responseStarted(e),
+    'network.responseCompleted': (e) => events.responseCompleted(e),
+    'network.fetchError': (e) => events.fetchError(e)
+  })
+  await bidi.subscribe([
+    'network.beforeRequestSent',
+    'network.responseCompleted'
+  ])
+  await subscribeFailures(bidi, log, signal)
+}
+
+/** For an inspector that exposes no connection to subscribe on. */
+async function subscribeByCallback(
+  inspector: NetworkInspector,
+  events: BidiNetworkEvents,
+  signal: AbortSignal
+): Promise<void> {
+  await inspector.beforeRequestSent((e) => events.requestSent(e))
   if (signal.aborted) {
     return
   }
-  try {
-    await subscribeFetchErrors(inspector, events)
-  } catch (err) {
-    log('warn', `BiDi network.fetchError unavailable: ${errorMessage(err)}`)
+  await inspector.responseCompleted((e) => events.responseCompleted(e))
+  if (!signal.aborted) {
+    await inspector.fetchError?.((e) => events.fetchError(e))
   }
 }
 
@@ -329,15 +320,12 @@ export async function attachNetworkInspector(
     if (signal.aborted) {
       return false
     }
-    await inspector.beforeRequestSent((e) => events.requestSent(e))
-    if (signal.aborted) {
-      return false
+    const { bidi } = inspector
+    if (typeof bidi?.subscribe === 'function' && bidi.socket?.on) {
+      await subscribeOnSocket(bidi, events, log, signal)
+    } else {
+      await subscribeByCallback(inspector, events, signal)
     }
-    await inspector.responseCompleted((e) => events.closeAnswered(e))
-    if (signal.aborted) {
-      return false
-    }
-    await subscribeFailures(inspector, events, log, signal)
     if (signal.aborted) {
       return false
     }

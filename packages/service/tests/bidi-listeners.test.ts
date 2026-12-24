@@ -1,8 +1,9 @@
 import { describe, it, expect, vi } from 'vitest'
 import {
   attachBidiListeners,
+  openDialogs,
   restartBidiCapture,
-  subscribeResponseStarted
+  subscribeCaptureEvents
 } from '../src/bidi-listeners.js'
 import type { NetworkRequest } from '@wdio/devtools-shared'
 import type { SessionCapturer } from '../src/session.js'
@@ -97,6 +98,22 @@ describe('attachBidiListeners', () => {
     ])
   })
 
+  it('knows while a dialog is open, in any tab', async () => {
+    const { browser, listeners } = fakeBrowser(async () => {})
+    await attachBidiListeners(
+      browser,
+      fakeCapturer() as unknown as SessionCapturer
+    )
+    const tell = (event: string, context: string) =>
+      listeners.get(`browsingContext.userPrompt${event}`)?.({ context })
+    tell('Opened', 'tab-1')
+    tell('Opened', 'tab-2')
+    tell('Closed', 'tab-1')
+    expect(openDialogs(browser)?.any).toBe(true)
+    tell('Closed', 'tab-2')
+    expect(openDialogs(browser)?.any).toBe(false)
+  })
+
   it('keeps every listener when the browser refuses the subscription', async () => {
     const { browser, listeners } = fakeBrowser(async () => {
       throw new Error('unknown event')
@@ -109,15 +126,17 @@ describe('attachBidiListeners', () => {
       'network.responseStarted',
       'network.responseCompleted',
       'network.fetchError',
+      'browsingContext.userPromptOpened',
+      'browsingContext.userPromptClosed',
       'log.entryAdded'
     ])
   })
 })
 
-describe('subscribeResponseStarted', () => {
+describe('subscribeCaptureEvents', () => {
   it('subscribes the event on the browser’s current session', async () => {
     const { browser } = fakeBrowser(async () => {})
-    await subscribeResponseStarted(browser)
+    await subscribeCaptureEvents(browser)
     expect(browser.sessionSubscribe).toHaveBeenCalledWith({
       events: ['network.responseStarted']
     })
@@ -127,6 +146,6 @@ describe('subscribeResponseStarted', () => {
     const { browser } = fakeBrowser(async () => {
       throw new Error('unknown event')
     })
-    await expect(subscribeResponseStarted(browser)).resolves.toBeUndefined()
+    await expect(subscribeCaptureEvents(browser)).resolves.toBeUndefined()
   })
 })

@@ -849,6 +849,7 @@ def pytest_runtest_logreport(report) -> None:  # noqa: ANN001
         replay_report = network_replay.take_report()
         if replay_report is not None:
             capturer.send_replay_report(replay_report)
+        instrumentation.settle_row_shots()
         instrumentation.settle_page_resources(capturer)
         instrumentation.capture_final_frame()
     instrumentation.drain_native_network(capturer)

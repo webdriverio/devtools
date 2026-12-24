@@ -55,7 +55,11 @@ export function hasPopupBidiHang(capabilities: unknown): boolean {
   return major !== undefined && POPUP_BIDI_HANG_CHROME_MAJORS.includes(major)
 }
 
-function isAppiumCapabilities(capabilities: object): boolean {
+/** An Appium session, native app or mobile browser alike. */
+export function isAppiumCapabilities(capabilities: unknown): boolean {
+  if (!capabilities || typeof capabilities !== 'object') {
+    return false
+  }
   const platform = String(
     (capabilities as BrowserCapabilities).platformName ?? ''
   ).toLowerCase()
@@ -67,10 +71,7 @@ function isAppiumCapabilities(capabilities: object): boolean {
 
 /** Whether capture calls get ceilings: Chrome 156/157 on a desktop session, never an Appium one, whose calls are legitimately slow. */
 export function captureCeilingsApply(capabilities: unknown): boolean {
-  return (
-    hasPopupBidiHang(capabilities) &&
-    !isAppiumCapabilities(capabilities as object)
-  )
+  return hasPopupBidiHang(capabilities) && !isAppiumCapabilities(capabilities)
 }
 
 /** What capture does after a call is cut off, worded for the warning. */

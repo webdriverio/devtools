@@ -192,11 +192,11 @@ export interface OnCommandCtx {
 
 function attachScreenshotAsync(
   capturer: SessionCapturer,
-  entry: CommandLog
+  entry: CommandLog,
+  taken: Promise<string | null>
 ): void {
   const ts = entry.timestamp
-  const attached = capturer
-    .takeScreenshot()
+  const attached = taken
     .then((shot) => {
       if (shot) {
         entry.screenshot = shot
@@ -326,6 +326,20 @@ export async function handleOnCommand(
     return
   }
   startRunnerlessReplay(ctx)
+  const error = cmd.error ? toError(cmd.error) : undefined
+  // Live only: a trace's pictures are its per-action snapshots.
+  const takesShot =
+    ctx.options.captureScreenshots &&
+    startsBackend(ctx.options.mode) &&
+    !cmd.running &&
+    !error
+  // Asked for before the first await, so the test's next command finds it due.
+  const shot = takesShot
+    ? capturer.takeScreenshot(
+        cmd.command,
+        cmd.timestamp - (cmd.startTime ?? cmd.timestamp)
+      )
+    : undefined
   const entry = await captureOrReplaceCommand({
     capturer,
     retryTracker: ctx.retryTracker,
@@ -335,9 +349,8 @@ export async function handleOnCommand(
   if (cmd.running) {
     return
   }
-  const error = cmd.error ? toError(cmd.error) : undefined
-  if (ctx.options.captureScreenshots && !error) {
-    attachScreenshotAsync(capturer, entry)
+  if (shot) {
+    attachScreenshotAsync(capturer, entry, shot)
   }
   // Enrich opaque WebElement results with tag + text preview for the UI.
   if (

@@ -1,29 +1,8 @@
 /**
- * Cross-adapter timing + identifier defaults.
- *
- * The TIMING values are wall-clock milliseconds the adapter's plugin loop
- * waits for (UI render, test/suite boundaries, browser close, WS connection
- * setup). The DEFAULTS provide the canonical TestStats / SuiteStats field
- * defaults so every adapter produces the same shape on the wire.
- *
- * Adapters use or extend these (Selenium adds UI_CONNECTION_WAIT); each has
- * its own SESSION_TITLE / TEST_NAME placeholder.
+ * Cross-adapter identifier defaults: the canonical TestStats / SuiteStats
+ * field defaults, so every adapter produces the same shape on the wire. Each
+ * adapter has its own SESSION_TITLE / TEST_NAME placeholder.
  */
-
-export const TIMING_BASE = {
-  /** ms to let the dashboard render between rapid state updates. */
-  UI_RENDER_DELAY: 150,
-  /** ms to wait after a test starts before flushing initial state. */
-  TEST_START_DELAY: 100,
-  /** ms gap between consecutive suite-finalize broadcasts. */
-  SUITE_COMPLETE_DELAY: 200,
-  /** ms allowed for the browser-close handshake before forcing teardown. */
-  BROWSER_CLOSE_WAIT: 2000,
-  /** ms before first worker WS connection attempt — lets backend bind. */
-  INITIAL_CONNECTION_WAIT: 500,
-  /** ms between browser-window-alive polls. */
-  BROWSER_POLL_INTERVAL: 1000
-} as const
 
 export const DEFAULTS_BASE = {
   /** Synthetic capability ID — present on every CommandLog / TestStats. */

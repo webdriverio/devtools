@@ -25,6 +25,7 @@ from . import (
     bidi_preload,
     capture_timing,
     element_locators,
+    encode_queue,
     frames,
     interceptor_network,
     network_replay,
@@ -33,6 +34,7 @@ from . import (
     page_resources,
     performance,
     read_value_locators,
+    row_shots,
     secret_redaction,
     wait_tracking,
 )
@@ -888,6 +890,7 @@ def _dismiss_unexpected_alert(driver: Any, orig_execute: Any, exc: BaseException
 def _close_entry(capturer: SessionCapturer, entry: dict, replaced: bool = False) -> None:
     """Drain and encode one driver's capture, attributed to the session it was
     recorded under."""
+    _settle_row_shots(entry)
     # Before the encode: a frame still arriving would land after the buffer was
     # read, and the browser keeps sending until it is told to stop.
     _stop_push_screencast(entry)
@@ -927,14 +930,20 @@ def _finalize_screencast(
         # rather than finalizing is what skips the encode.
         recorder.stop()
         return
-    try:
-        info = recorder.finalize(session_id, output_dir=_state.get("output_dir"))
-    except Exception as exc:  # noqa: BLE001
-        _log.warning("screencast finalize threw: %s", exc)
-        return
-    if info is not None:
-        capturer.send_screencast(**info, session_id=session_id)
-        _log.info("screencast saved: %s", info.get("video_path"))
+    # The session ends now; only the encode of what it recorded runs on.
+    recorder.stop()
+    output_dir = _state.get("output_dir")
+
+    def encode() -> None:
+        try:
+            info = recorder.finalize(session_id, output_dir=output_dir)
+            if info is not None:
+                capturer.send_screencast(**info, session_id=session_id)
+                _log.info("screencast saved: %s", info.get("video_path"))
+        except Exception as exc:  # noqa: BLE001
+            _log.warning("screencast finalize threw: %s", exc)
+
+    encode_queue.add(encode)
 
 
 def _driver_window(driver: Any) -> Optional[Viewport]:
@@ -1009,15 +1018,92 @@ def _viewport(driver: Any) -> Optional[Viewport]:
     }
 
 
-def _after_command_capture(capturer: SessionCapturer, entry: dict, frame: Optional[str]) -> None:
+def _after_command_capture(
+    capturer: SessionCapturer, entry: dict, frame: Optional[str], beside: bool = False
+) -> None:
     """Keep the session's page capture current after a command: the snapshot, the interceptor's network rows and the
     screencast. After the command, not before: until it returns, the page is whatever preceded it: on the first
     command of a fresh driver that is an unpainted about:blank, and a pushed stream sends frames of it throughout the
-    opening navigation."""
+    opening navigation. A row whose screenshot is taken ``beside`` the test hands the recording its frame when it lands."""
     _refresh_snapshot(capturer, entry)
     interceptor_network.forward(capturer, entry.get("interceptor"), throttle=True)
+    if beside:
+        _begin_screencast_run(entry)
+    else:
+        _record_screencast_frame(entry, frame)
+
+
+def _record_screencast_frame(entry: dict, frame: Optional[str]) -> None:
     _begin_screencast_run(entry, frame)
     _add_screencast_frame(entry, frame)
+
+
+def _start_row_shots(capturer: SessionCapturer, driver: Any, entry: dict) -> None:
+    """Live only: a trace's rows show their captures."""
+
+    def land(row: dict, shot: str) -> None:
+        row["screenshot"] = shot
+        capturer.send_replace_command(row["timestamp"], row)
+        _record_screencast_frame(entry, shot)
+
+    try:
+        entry["row_shots"] = None if _state["trace"] else row_shots.start(driver, land)
+    except Exception as exc:  # noqa: BLE001, the classic screenshot still serves every row
+        _log.debug("no screenshots beside the test: %s", exc)
+
+
+def _shots_beside(entry: Optional[dict]) -> Optional[row_shots.RowShots]:
+    """The shots a command's row takes its picture from, or None when it takes the classic one."""
+    shots = (entry or {}).get("row_shots")
+    return shots if shots is not None and shots.usable else None
+
+
+def _settle_row_shots(entry: Optional[dict]) -> None:
+    """The last chance for the shots the rows so far asked for."""
+    shots = (entry or {}).get("row_shots")
+    if entry is not None and shots is not None:
+        shots.settle()
+        entry.pop("window", None)
+
+
+def _before_page_change(entry: Optional[dict], command: str) -> None:
+    shots = (entry or {}).get("row_shots")
+    if entry is None or shots is None:
+        return
+    if command == "close":
+        shots.settle()
+    else:
+        shots.before_change()
+    entry.pop("window", None)
+
+
+def settle_row_shots() -> None:
+    """At a test's end: every live session's rows have their screenshots."""
+    for entry in list(_state["sessions"].values()):
+        _settle_row_shots(entry)
+
+
+def _request_shot(driver: Any, entry: dict, shots: row_shots.RowShots, row: dict, keep: bool) -> None:
+    # Read on this thread, the only one that may use the session, and kept until a command that could change it.
+    if "window" not in entry:
+        _internal.active = True
+        try:
+            entry["window"] = driver.current_window_handle
+        except Exception as exc:  # noqa: BLE001, a row without a picture, not a failed run
+            _log.debug("no window to take a row's screenshot of: %s", exc)
+            return
+        finally:
+            _internal.active = False
+    shots.request(row, entry["window"], keep)
+
+
+def _capture_row(capturer: SessionCapturer, entry: Optional[dict], **fields: Any) -> dict:
+    """The command's row; one that replaces a poll's row takes over the screenshot that row still waits for."""
+    shots = (entry or {}).get("row_shots")
+    if shots is None or fields["replaces"] is None:
+        return capturer.capture_command(**fields)
+    with shots.lock:
+        return shots.replaced(capturer.capture_command(**fields))
 
 
 def _has_page(entry: Optional[dict]) -> bool:
@@ -1143,6 +1229,7 @@ def _ensure_session_setup(driver: Any, capturer: SessionCapturer) -> Optional[di
             network_replay.arm(driver, entry["network"], test_running=not _external_suites, ordered=ordered)
     except Exception as exc:  # noqa: BLE001 — capture must never break the test
         _log.warning("BiDi attach threw: %s", exc)
+    _start_row_shots(capturer, driver, entry)
     entry["interceptor"] = interceptor_network.start(
         driver, _guarded_execute_script(driver)
     )
@@ -1426,6 +1513,9 @@ def install(
         _capture_source(capturer, src)  # Source tab: send the test file once
         target = element_locators.selector_for_command(driver_command, params)
         poll = wait_tracking.poll_of(driver_command, params, target)
+        command = _capture_command(driver_command, params)
+        if command not in READ_ONLY_COMMANDS:
+            _before_page_change(entry, command)
         _note_typed_input(self, capturer, orig_execute, driver_command, params)
         order_hooks.note_timeouts(self, driver_command, params)
         # Starts at its place, after what an ordered replay released before it, as it did in the recorded run.
@@ -1435,7 +1525,9 @@ def install(
         except BaseException as exc:  # capture then re-raise unchanged
             _dismiss_unexpected_alert(self, orig_execute, exc)
             page_seq_end = _order_end(self, driver_command, poll, entry)
-            failed = capturer.capture_command(
+            failed = _capture_row(
+                capturer,
+                entry,
                 command=driver_command,
                 args=params,
                 error=exc,
@@ -1450,19 +1542,21 @@ def install(
             wait_tracking.note_poll_row(poll, failed)
             _note_final_frame_driver(self)
             _state["test"].rows.append(
-                (_capture_command(driver_command, params), failed["timestamp"])
+                (command, failed["timestamp"])
             )
             raise
         page_seq_end = _order_end(self, driver_command, poll, entry)
         # WebDriver.execute returns the full response dict; the useful payload
         # is response["value"].
         value = result.get("value") if isinstance(result, dict) else result
-        # One screenshot on this (main) thread, attached to the row and reused
-        # as a screencast frame. Trace mode takes it only with the capture: a
-        # read's row shows the capture before it, as in the JS adapters.
-        command = _capture_command(driver_command, params)
+        # One screenshot, attached to the row and reused as a screencast frame.
+        # Trace mode takes it only with the capture: a read's row shows the
+        # capture before it, as in the JS adapters.
         shot = timer = frame = None
-        if not _state["trace"] or _takes_capture(command):
+        beside = _shots_beside(entry)
+        if beside is not None:
+            pass  # requested below, once its row exists
+        elif not _state["trace"] or _takes_capture(command):
             timer = _capture_timer(self, command, poll)
             shot = timer.read("screenshot", _take_screenshot, self) if timer else _take_screenshot(self)
             frame = shot
@@ -1470,7 +1564,9 @@ def install(
             frame = _take_screenshot(self)
         selector = element_locators.selector_for_command(driver_command, params, value)
         _remember_read_value(driver_command, params, value, selector)
-        row = capturer.capture_command(
+        row = _capture_row(
+            capturer,
+            entry,
             command=driver_command,
             args=params,
             result=value,
@@ -1484,6 +1580,9 @@ def install(
             page_seq_end=page_seq_end,
         )
         wait_tracking.note_poll_row(poll, row)
+        if entry is not None and beside is not None:
+            took = row.get("timestamp", start) - start
+            _request_shot(self, entry, beside, row, row_shots.keeps_shot(driver_command, took))
         stamp = row.get("timestamp", start)
         _state["test"].rows.append((command, stamp))
         _maybe_capture_action_snapshot(self, command, stamp, shot, timer)
@@ -1497,7 +1596,7 @@ def install(
         # Keep the snapshot iframe current after every command (a click can
         # navigate too, not just get/back/…), re-injecting if the page changed.
         if entry is not None:
-            _after_command_capture(capturer, entry, frame)
+            _after_command_capture(capturer, entry, frame, beside is not None)
         return result
 
     webdriver_cls.execute = patched_execute  # type: ignore[assignment]
@@ -1545,6 +1644,8 @@ def uninstall() -> None:
     # entry could only ever attribute the wrong selector to a new run's row.
     element_locators.reset()
     read_value_locators.reset()
+    settle_row_shots()
+    encode_queue.finish()
     # Never leave a recorder running past teardown, for any session still live.
     # Keep the buffer first: `disable()` uninstalls BEFORE its fallback export,
     # and `sessions` is replaced below, so a session that never quit would

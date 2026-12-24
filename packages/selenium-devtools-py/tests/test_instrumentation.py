@@ -1,6 +1,7 @@
 import os
 import sys
 import tempfile
+import threading
 import unittest
 from unittest import mock
 
@@ -721,9 +722,27 @@ class TestScreencastAttributionAcrossSessions(unittest.TestCase):
         second.execute("get", {"url": "https://b/"})
         second.execute("quit")
         first.execute("quit")
+        instrumentation.encode_queue.finish()
         self.assertEqual([v["sessionId"] for v in self._videos()], ["sess-b", "sess-a"])
         self.assertEqual([v["videoFile"] for v in self._videos()],
                          ["sess-b.webm", "sess-a.webm"])
+
+    # Regression: each quit waited for ffmpeg, about a second per test in live mode.
+    def test_a_quit_does_not_wait_for_its_video_and_the_teardown_does(self):
+        quit_returned = threading.Event()
+
+        def slow(recorder, session_id, **_kwargs):
+            self.assertTrue(quit_returned.wait(5))
+            return {"video_path": "v", "video_file": "v", "frame_count": 1,
+                    "duration": 1, "start_time": 1}
+
+        driver = MultiSessionDriver("sess-a")
+        driver.execute("get", {"url": "https://a/"})
+        with mock.patch.object(StubRecorder, "finalize", slow):
+            driver.execute("quit")
+            quit_returned.set()
+            instrumentation.uninstall()
+        self.assertEqual([v["sessionId"] for v in self._videos()], ["sess-a"])
 
 
 class SessionlessQuitDriver(MultiSessionDriver):
@@ -774,6 +793,7 @@ class TestQuitTargetsItsOwnSession(unittest.TestCase):
         second.execute("get", {"url": "https://b/"})
         first.execute("quit")  # clears its own session_id before we see it
         self.assertEqual(live_session_ids(), {"sess-b"})
+        instrumentation.encode_queue.finish()
         videos = [d for s, d in self.tx.sent if s == "screencast"]
         self.assertEqual([v["sessionId"] for v in videos], ["sess-a"])
 
@@ -809,6 +829,7 @@ class TestOwnershipFollowsTheDriver(unittest.TestCase):
         driver.session_id = "sess-a2"  # the same driver, a replaced session
         driver.execute("get", {"url": "https://a2/"})
         self.assertEqual(live_session_ids(), {"sess-a2"})
+        instrumentation.encode_queue.finish()
         videos = [d for s, d in self.tx.sent if s == "screencast"]
         self.assertEqual([v["sessionId"] for v in videos], ["sess-a"])
 
@@ -1104,6 +1125,13 @@ class TestTheStreamIsOpenedByTheCommandHook(unittest.TestCase):
         self.driver.execute("get", {"url": "https://x/"})
 
         self.assertEqual(self.push.seed, "c2hvdA==")
+
+    def test_a_row_whose_picture_comes_later_opens_the_gate_too(self):
+        instrumentation._after_command_capture(
+            self.cap, {"screencast_push": self.push, "screencast": None}, None, beside=True
+        )
+
+        self.assertEqual((self.push.began, self.push.seed), (1, None))
 
     def test_the_gate_opens_after_the_command_not_before(self):
         # Before the command, the page is still whatever preceded it — on a

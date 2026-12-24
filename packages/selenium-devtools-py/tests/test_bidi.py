@@ -1551,6 +1551,24 @@ class TestWhyNetworkCaptureIsOff(unittest.TestCase):
         self.assertNotIn("pip install --upgrade", reason)
 
 
+
+class TestAnswersComePromptly(unittest.TestCase):
+    """Selenium sleeps its interval between looks for each BiDi answer, and a session's setup sends a dozen."""
+
+    def _interval_after(self, interval):
+        config = types.SimpleNamespace(websocket_interval=interval)
+        bidi.answer_promptly(types.SimpleNamespace(command_executor=types.SimpleNamespace(client_config=config)))
+        return config.websocket_interval
+
+    def test_seleniums_default_is_shortened(self):
+        self.assertEqual(self._interval_after(0.1), 0.005)
+
+    def test_an_interval_the_user_chose_is_kept(self):
+        self.assertEqual(self._interval_after(0.5), 0.5)
+
+    def test_a_driver_without_the_setting_is_left_alone(self):
+        bidi.answer_promptly(types.SimpleNamespace(command_executor=None))
+
 if __name__ == "__main__":
     unittest.main()
 

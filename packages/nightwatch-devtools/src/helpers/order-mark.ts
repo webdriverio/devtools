@@ -4,6 +4,7 @@
 import logger from '@wdio/logger'
 import {
   type CommandWaits,
+  type PageShots,
   afterOrderedCommand,
   beginPageScript,
   errorMessage,
@@ -96,7 +97,10 @@ export async function prepareReplaySession(
 export function markBeforeCommand(
   browser: NightwatchBrowser,
   cmd: PendingCommand,
-  session: { isNativeAppSession: boolean }
+  session: {
+    isNativeAppSession: boolean
+    rowShots?: Pick<PageShots, 'beforeChange'>
+  }
 ): void {
   const perform = (browser as { perform?: unknown }).perform
   if (
@@ -115,6 +119,8 @@ export function markBeforeCommand(
   }
   // Nightwatch awaits a promise an argument-less perform callback returns, before the next command runs.
   perform.call(browser, async () => {
+    // The command waits for these anyway; waited for after the mark, the page would move on in between.
+    await session.rowShots?.beforeChange()
     const { pageSeq: mark, placedAt } = await placeCommand(
       cmd.methodName,
       releasesWhileWaiting(cmd),

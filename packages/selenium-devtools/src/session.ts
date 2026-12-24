@@ -9,6 +9,7 @@ import {
   drainCollectorWithRecovery,
   errorMessage,
   isSessionGoneError,
+  keepsShot,
   loadInjectableScript,
   NativeNetworkCapture,
   mapChromeBrowserLogs,
@@ -16,6 +17,7 @@ import {
   PENDING_SETTLE_TIMEOUT_MS,
   serializeError,
   settlePending,
+  withTimeout,
   CAPTURE_CALL_TIMED_OUT,
   type SessionCapturerOptions
 } from '@wdio/devtools-core'
@@ -27,6 +29,7 @@ import {
 import { NAVIGATION_COMMANDS } from './constants.js'
 import { getDriverOriginals } from './driverPatcher.js'
 import { pageScript } from './capture-calls.js'
+import { rowShots, rowShotsOf, startRowShots } from './row-shots.js'
 import type { CommandLog, SeleniumDriverLike } from './types.js'
 
 const log = logger('@wdio/selenium-devtools:SessionCapturer')
@@ -163,19 +166,27 @@ export class SessionCapturer extends SessionCapturerBase {
     }
   }
 
+  /** At a test's end: the rows it made have their screenshots. */
+  async settleRowShots(): Promise<void> {
+    const shots = this.#driver && (await rowShotsOf(this.#driver))
+    await shots?.settled()
+  }
+
   /** Re-ref'd first so the close handshake keeps the process alive until it lands. */
   override async closeWebSocket(): Promise<void> {
     this.#socket?.ref()
     await super.closeWebSocket()
   }
 
-  awaitClientConnected(): Promise<void> {
+  /** Whether a dashboard connected within `timeoutMs`; no timer outlives the answer, or it would hold the process open. */
+  awaitClientConnected(timeoutMs: number): Promise<boolean> {
     if (this.#clientConnected) {
-      return Promise.resolve()
+      return Promise.resolve(true)
     }
-    return new Promise<void>((resolve) => {
-      this.#clientConnectedWaiters.push(resolve)
+    const connected = new Promise<boolean>((resolve) => {
+      this.#clientConnectedWaiters.push(() => resolve(true))
     })
+    return withTimeout(connected, timeoutMs, false)
   }
 
   setClientDisconnectedHandler(fn: () => void) {
@@ -259,12 +270,32 @@ export class SessionCapturer extends SessionCapturerBase {
     return { entry: previous, oldTimestamp }
   }
 
-  // Uses the unwrapped original to avoid recursing through the command capturer.
-  async takeScreenshot(): Promise<string | null> {
+  /** Lets a read-only command's row take its screenshot beside the test, where the session's BiDi can. */
+  startRowShots(driver: SeleniumDriverLike): Promise<void> {
+    return startRowShots(driver, this.metadata?.capabilities, {
+      context: async () => getDriverOriginals().getWindowHandle?.(driver),
+      classic: () => this.#classicShot(driver)
+    })
+  }
+
+  /** The page after `command`, beside the test where BiDi serves; undefined for one the next command left no time for. */
+  async takeScreenshot(command = '', tookMs = 0): Promise<string | null> {
     const driver = this.#driver
-    const originals = getDriverOriginals()
-    const fn = originals.takeScreenshot
-    if (!driver || !fn || this.#endingDrivers.has(driver)) {
+    if (!driver || this.#endingDrivers.has(driver)) {
+      return null
+    }
+    const shots = rowShots(driver)
+    if (!shots) {
+      return this.#classicShot(driver)
+    }
+    const keep = keepsShot(command, tookMs)
+    return (await shots.request(keep)) ?? null
+  }
+
+  // Uses the unwrapped original to avoid recursing through the command capturer.
+  async #classicShot(driver: SeleniumDriverLike): Promise<string | null> {
+    const fn = getDriverOriginals().takeScreenshot
+    if (!fn) {
       return null
     }
     try {

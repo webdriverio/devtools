@@ -55,14 +55,18 @@ def has_popup_bidi_hang(capabilities: Any) -> bool:
     return chrome_major_version(capabilities) in POPUP_BIDI_HANG_CHROME_MAJORS
 
 
-def capture_ceilings_apply(capabilities: Any) -> bool:
-    """Whether capture calls get ceilings: Chrome 156/157 on a desktop session, never an Appium one."""
-    if not has_popup_bidi_hang(capabilities):
+def is_appium(capabilities: Any) -> bool:
+    """An Appium session, native app or mobile browser alike."""
+    if not isinstance(capabilities, dict):
         return False
-    appium = str(capabilities.get("platformName") or "").lower() in _NATIVE_PLATFORMS or any(
+    return str(capabilities.get("platformName") or "").lower() in _NATIVE_PLATFORMS or any(
         str(key).startswith("appium:") for key in capabilities
     )
-    return not appium
+
+
+def capture_ceilings_apply(capabilities: Any) -> bool:
+    """Whether capture calls get ceilings: Chrome 156/157 on a desktop session, never an Appium one."""
+    return has_popup_bidi_hang(capabilities) and not is_appium(capabilities)
 
 
 def popup_bidi_hang_warning(what: str, major: int) -> str:

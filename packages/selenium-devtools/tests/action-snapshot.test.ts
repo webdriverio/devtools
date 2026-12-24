@@ -141,6 +141,21 @@ describe('selenium action-snapshot timestamp binding', () => {
   })
 })
 
+describe('selenium per-command screenshot', () => {
+  it.each([
+    ['live', 1],
+    ['trace', 0]
+  ] as const)('in %s mode takes %i per command', async (mode, shots) => {
+    const { ctx, capturer } = makeCtx(fakeDriver())
+    Object.assign(ctx.options, { captureScreenshots: true, mode })
+    const take = vi.spyOn(capturer, 'takeScreenshot').mockResolvedValue(null)
+
+    await handleOnCommand(ctx, cmd({ command: 'getText', timestamp: 1 }))
+
+    expect(take).toHaveBeenCalledTimes(shots)
+  })
+})
+
 describe('selenium action-snapshot capture gate', () => {
   // The capture reads through the patcher's originals; route them to the fake
   // driver so its screenshot probe is the one that can fail.

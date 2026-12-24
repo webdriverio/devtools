@@ -25,7 +25,7 @@ export const config: WebdriverIO.Config = {
   logLevel: 'warn',
   bail: 0,
   baseUrl: `http://127.0.0.1:${RACE_PORT}`,
-  waitforTimeout: 10000,
+  waitforTimeout: 5000,
   connectionRetryTimeout: 120000,
   connectionRetryCount: 3,
   // recordOrder: Replay network in Compare replays the answers in the order the preserved run saw them.

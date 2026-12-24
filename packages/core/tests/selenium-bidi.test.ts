@@ -4,7 +4,11 @@ import { pageBodyCommands, seleniumBidiSend } from '../src/selenium-bidi.js'
 
 describe('seleniumBidiSend', () => {
   const driverWith = (send: (command: unknown) => Promise<unknown>) => ({
-    getBidi: async () => ({ send })
+    getBidi: async () => ({
+      send,
+      subscribe: async () => {},
+      socket: { on: () => {} }
+    })
   })
 
   it('unwraps a result, and the whole reply older versions resolve', async () => {

@@ -253,6 +253,7 @@ async function initPerDriverCapture(
     startNativeNetwork(ctx, ctx.sessionCapturer!, driver)
   ])
   // Sequential after the attach: racing selenium-webdriver's getBidi() cache opens a second websocket.
+  await startLiveShots(ctx, ctx.sessionCapturer!, driver)
   ctx.sessionCapturer!.networkReplay = await startNetworkReplay(
     () => seleniumInterceptTransport(driver),
     (level, message) => log[level](message),
@@ -260,6 +261,17 @@ async function initPerDriverCapture(
     replaysPageLoads(ctx.sessionCapturer!.metadata?.capabilities),
     ctx.sessionCapturer!.replayedRequests
   )
+}
+
+/** Only a live run's rows carry a screenshot of their own; a trace's pictures are its per-action snapshots. */
+async function startLiveShots(
+  { options }: SessionLifecycleCtx,
+  capturer: SessionCapturer,
+  driver: SeleniumDriverLike
+): Promise<void> {
+  if (options.captureScreenshots && startsBackend(options.mode)) {
+    await capturer.startRowShots(driver)
+  }
 }
 
 /** Through the unpatched `executeScript`, so the plugin's commands never render as action rows. */

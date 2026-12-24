@@ -64,6 +64,7 @@ function makeCapturer() {
     replaceCommand: vi.fn(),
     sendCommand: vi.fn(),
     sendReplaceCommand: vi.fn(),
+    takeRowScreenshot: vi.fn(async () => null),
     takeScreenshotViaHttp: vi.fn(async () => null),
     captureTrace: vi.fn(async () => {}),
     injectScript: vi.fn(async () => {}),
@@ -197,6 +198,29 @@ describe('BrowserProxy per-testcase row tagging', () => {
     )
 
     expect(commandsLog[0].testUid).toBe('uid-a')
+  })
+})
+
+describe('BrowserProxy per-command screenshot', () => {
+  it.each([
+    ['live', 1],
+    ['trace', 0]
+  ] as const)('in %s mode takes %i per command', (traceMode, shots) => {
+    getCallSourceFromStack.mockReturnValue({
+      filePath: '/tests/spec.js',
+      callSource: '/tests/spec.js:5'
+    })
+    const { capturer } = makeCapturer()
+    Object.assign(capturer, { traceMode })
+    const browser = makeBrowser()
+    new BrowserProxy(capturer, makeTestManager(), () => ({
+      uid: 'test-1'
+    })).wrapBrowserCommands(browser)
+    ;(
+      browser as unknown as Record<string, (a: unknown) => unknown>
+    ).titleContains('Example')
+
+    expect(capturer.takeRowScreenshot).toHaveBeenCalledTimes(shots)
   })
 })
 

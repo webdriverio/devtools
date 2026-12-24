@@ -29,6 +29,7 @@ import {
   safeSerializeAssertArg,
   stripAnsi
 } from '@wdio/devtools-core'
+import { startsBackend } from '@wdio/devtools-shared'
 import { assertTargetSelector, changesPage } from './assertTarget.js'
 import { endOfRowsBefore } from './queue-order.js'
 import type { SessionCapturer } from '../session.js'
@@ -283,6 +284,9 @@ async function resolveAssertionScreenshot(
   capturer: SessionCapturer,
   browser: NightwatchBrowser
 ): Promise<string | null> {
+  if (!startsBackend(capturer.traceMode)) {
+    return null
+  }
   return (
     latestResolvedScreenshot(capturer) ??
     (await capturer.takeScreenshotViaHttp(browser))

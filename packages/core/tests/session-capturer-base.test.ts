@@ -1,6 +1,9 @@
 import {
   NETWORK_CAPTURE_SOURCE,
-  type NetworkRequest
+  replaceCommand,
+  type CommandLog,
+  type NetworkRequest,
+  type ReplaceCommandWsPayload
 } from '@wdio/devtools-shared'
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { replayBlockedRequests } from '../src/network-replay.js'
@@ -286,6 +289,30 @@ describe('captureSource', () => {
     expect(errors).toHaveLength(1)
     expect(c.sources.size).toBe(0)
     expect(c.upstream.find((u) => u.scope === 'sources')).toBeUndefined()
+  })
+})
+
+describe('a row replaced after another came in the same millisecond', () => {
+  it('replaces itself, never the other', () => {
+    const read = { command: 'getTitle', args: [], timestamp: 5 }
+    const check = { command: 'assert.equal', args: [], timestamp: 5 }
+    cap.sendCommand(read)
+    cap.sendCommand(check)
+    cap.sendReplaceCommand(5, { ...read, screenshot: 'late' })
+
+    const sent = cap.upstream.map(({ data }) => data)
+    const [first, second] = sent.slice(-3) as CommandLog[][]
+    const { oldTimestamp, command } = sent[
+      sent.length - 1
+    ] as ReplaceCommandWsPayload
+    expect(
+      replaceCommand([...first!, ...second!], oldTimestamp, command).map(
+        (row) => [row.command, row.screenshot]
+      )
+    ).toEqual([
+      ['getTitle', 'late'],
+      ['assert.equal', undefined]
+    ])
   })
 })
 

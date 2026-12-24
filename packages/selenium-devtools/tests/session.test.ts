@@ -348,13 +348,32 @@ describe('selenium SessionCapturer.awaitClientConnected', () => {
     ;(cap as unknown as { onWsMessage: (m: unknown) => void }).onWsMessage({
       scope: 'clientConnected'
     })
-    await expect(cap.awaitClientConnected()).resolves.toBeUndefined()
+    await expect(cap.awaitClientConnected(1000)).resolves.toBe(true)
+  })
+
+  it('leaves no timer to hold a finished rerun open once the dashboard is there', async () => {
+    vi.useFakeTimers()
+    try {
+      const cap = new SessionCapturer()
+      const connected = cap.awaitClientConnected(12_000)
+      ;(cap as unknown as { onWsMessage: (m: unknown) => void }).onWsMessage({
+        scope: 'clientConnected'
+      })
+      await expect(connected).resolves.toBe(true)
+      expect(vi.getTimerCount()).toBe(0)
+
+      const absent = new SessionCapturer().awaitClientConnected(12_000)
+      await vi.advanceTimersByTimeAsync(12_000)
+      await expect(absent).resolves.toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('blocks until a clientConnected message arrives', async () => {
     const cap = makeCapturer()
     let resolved = false
-    const p = cap.awaitClientConnected().then(() => {
+    const p = cap.awaitClientConnected(1000).then(() => {
       resolved = true
     })
     await new Promise((r) => setTimeout(r, 10))

@@ -378,7 +378,16 @@ export const READ_ONLY_COMMANDS: ReadonlySet<string> = new Set([
   'queryAppState',
   'isAppInstalled',
   'getSettings',
-  'getStatus'
+  'getStatus',
+  // The BiDi reads a WebdriverIO command is made of, each with hooks of its own.
+  'getElement',
+  'getElements',
+  'browsingContextCaptureScreenshot',
+  'browsingContextGetTree',
+  'browsingContextLocateNodes',
+  'networkGetData',
+  'scriptGetRealms',
+  'storageGetCookies'
 ])
 
 /** Whether a command is known not to change the page, so its capture can be

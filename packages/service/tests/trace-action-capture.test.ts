@@ -45,6 +45,8 @@ const capturer = {
   sendUpstream: vi.fn(),
   mergeMetadata: vi.fn(),
   captureTrace: vi.fn().mockResolvedValue(undefined),
+  settleBackground: vi.fn(),
+  pageLoaded: vi.fn(async () => {}),
   noteResolvedSelector: vi.fn(),
   resetLastSelector: vi.fn(),
   resetRetryTracker: vi.fn(),
