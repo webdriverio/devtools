@@ -35,6 +35,10 @@ export class DevtoolsFailureCause extends Element {
   @property({ attribute: false })
   clues: readonly FailureClue[] = []
 
+  /** Shows a suggested locator on the page the action failed on; absent when no page was recorded. */
+  @property({ attribute: false })
+  tryLocator?: (selector: string) => void
+
   static styles = [...Element.styles, failureCauseStyles, causeSkin]
 
   #proofLink(clue: FailureClue): TemplateResult | typeof nothing {
@@ -54,6 +58,17 @@ export class DevtoolsFailureCause extends Element {
       : nothing
   }
 
+  #showOnPage(selector: string, label = 'Show on page') {
+    return this.tryLocator
+      ? html`<button
+          class="proof"
+          @click="${() => this.tryLocator?.(selector)}"
+        >
+          ${label}
+        </button>`
+      : nothing
+  }
+
   #suggestions(clue: FailureClue): TemplateResult | typeof nothing {
     if (!clue.suggestions?.length) {
       return nothing
@@ -70,6 +85,7 @@ export class DevtoolsFailureCause extends Element {
                 .text="${selector}"
                 label="Copy locator ${selector}"
               ></wdio-devtools-copy-button>
+              ${this.#showOnPage(selector)}
             </li>`
         )}
       </ul>
@@ -87,6 +103,7 @@ export class DevtoolsFailureCause extends Element {
       <p class="headline">${clue.headline}</p>
       ${clue.detail ? html`<p class="muted">${clue.detail}</p>` : nothing}
       ${clue.advice ? html`<p>${clue.advice}</p>` : nothing}
+      ${clue.matched ? this.#showOnPage(clue.matched, 'Show them on the page') : nothing}
       ${this.#suggestions(clue)} ${this.#proofLink(clue)}
     </div>`
   }

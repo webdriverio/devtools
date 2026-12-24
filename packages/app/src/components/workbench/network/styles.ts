@@ -21,6 +21,24 @@ export const networkStyles = css`
     flex-shrink: 0;
   }
 
+  .har-download {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    margin-left: auto;
+    padding: 3px 7px;
+    border-radius: 5px;
+    font-size: 12px;
+    color: var(--vscode-descriptionForeground);
+  }
+  .har-download:hover {
+    color: var(--vscode-foreground);
+    background: var(--vscode-toolbar-hoverBackground);
+  }
+  .har-download:focus-visible {
+    outline: 2px solid var(--accent);
+  }
+
   /* ── List + detail split ── */
   .network-content {
     display: flex;
@@ -235,6 +253,18 @@ export const networkStyles = css`
     display: flex;
     flex-direction: column;
     gap: 16px;
+  }
+  .copy-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 6px;
+    margin: -6px 0 -8px -6px;
+  }
+  .copy-note {
+    padding: 0 6px;
+    font-size: 11.5px;
+    color: var(--vscode-descriptionForeground);
   }
   .detail-title {
     font-size: 10.5px;

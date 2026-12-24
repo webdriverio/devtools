@@ -17,6 +17,28 @@ export const headerSkin = css`
     font-weight: 600;
     letter-spacing: -0.012em;
   }
+  :host .search {
+    flex: none;
+    height: 32px;
+    padding: 0 6px 0 11px;
+    border-radius: 9px;
+    background: var(--raised);
+    box-shadow: inset 0 0 0 1px var(--hairline);
+    transition:
+      color 0.15s,
+      background-color 0.15s;
+  }
+  :host .search:hover {
+    background: var(--pressed);
+  }
+  :host .search kbd {
+    padding: 0 6px;
+    border-radius: 5px;
+    font-size: 11px;
+    line-height: 20px;
+    background: var(--float);
+    box-shadow: var(--rest);
+  }
   :host .layouts {
     margin-right: 4px;
     border-radius: 9px;

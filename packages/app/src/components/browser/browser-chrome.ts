@@ -1,15 +1,15 @@
-import type { nothing } from 'lit'
-import { html, type TemplateResult } from 'lit'
+import { html, nothing, type TemplateResult } from 'lit'
 
 import '~icons/mdi/world.js'
 import '~icons/mdi/lock.js'
 
 /** The browser-frame chrome: traffic-light dots, address bar (with a lock for
- *  https), and a slot for the Snapshot/Screencast view toggle. Extracted from
- *  the snapshot component so that file stays focused on capture/replay. */
+ *  https), a slot for the Snapshot/Screencast view toggle and one for a bar
+ *  below them. Extracted from the snapshot component so that file stays focused on capture/replay. */
 export function renderBrowserChrome(
   displayUrl: string | undefined,
-  viewToggle: TemplateResult | typeof nothing
+  viewToggle: TemplateResult | typeof nothing,
+  below: TemplateResult | typeof nothing = nothing
 ): TemplateResult {
   return html`
     <header class="flex flex-wrap items-center">
@@ -24,7 +24,7 @@ export function renderBrowserChrome(
         }
         <span class="truncate">${displayUrl}</span>
       </div>
-      ${viewToggle}
+      ${viewToggle}${below}
     </header>
   `
 }

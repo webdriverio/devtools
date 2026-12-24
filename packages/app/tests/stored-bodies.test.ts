@@ -58,4 +58,24 @@ describe('StoredResponseBodies', () => {
     expect(bodies.withBody(request(), undefined).responseBody).toBeUndefined()
     expect(read).not.toHaveBeenCalled()
   })
+
+  it('reads every stored body for a file, and keeps the ones it has', async () => {
+    const bodies = new StoredResponseBodies(() => {})
+    const { archive } = playerArchive()
+
+    const whole = await bodies.withBodies(
+      [
+        request(),
+        request({ id: '4', responseBody: 'live' }),
+        request({ id: '5' })
+      ],
+      archive
+    )
+
+    expect(whole.map((row) => row.responseBody)).toEqual([
+      '{"a":1}',
+      'live',
+      undefined
+    ])
+  })
 })

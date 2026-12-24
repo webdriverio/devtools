@@ -80,6 +80,18 @@ describe('wdio-devtools-failure-cause', () => {
     expect(text(shadow(panel, 'h3'))).toBe('Recorded nearby')
   })
 
+  it('offers a suggested locator on the page only when one was recorded', async () => {
+    expect(texts(await mountClues(missing), '.suggestions .proof')).toEqual([])
+
+    const tried: string[] = []
+    const panel = await mount<DevtoolsFailureCause>(PANEL, {
+      clues: [missing],
+      tryLocator: (selector: string) => tried.push(selector)
+    })
+    shadow(panel, '.suggestions .proof')!.click()
+    expect(tried).toEqual(['aria/Log in'])
+  })
+
   it('opens the Network tab on the request that failed', async () => {
     const panel = await mountClues(failedRequest)
 
