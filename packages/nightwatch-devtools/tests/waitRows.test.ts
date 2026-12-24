@@ -302,7 +302,8 @@ describe('Nightwatch wait rows', () => {
     const rows: CommandLog[] = Array.from({ length: 10_000 }, (_, i) => ({
       command: 'click',
       args: [],
-      timestamp: i
+      timestamp: i,
+      sequence: i
     }))
     let reads = 0
     capturer.commandsLog = new Proxy(rows, {
@@ -313,7 +314,10 @@ describe('Nightwatch wait rows', () => {
         return Reflect.get(target, prop, receiver)
       }
     })
-    const wait = capturer.openCommand('waitUntil', [], { startTime: 20_000 })
+    const wait = capturer.openCommand('waitUntil', [], {
+      startTime: 20_000,
+      sequence: 10_000
+    })
     reads = 0
     capturer.closeCommand(wait, true, undefined, 20_100)
     expect(reads).toBeLessThan(100)

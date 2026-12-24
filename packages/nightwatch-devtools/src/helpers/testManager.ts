@@ -6,20 +6,30 @@ import {
   type NightwatchCurrentTest,
   type NightwatchTestCase
 } from '../types.js'
-import { determineTestState } from './utils.js'
-import { findRunningTest } from './runningTest.js'
+import { readOutcome } from './utils.js'
+import { findRunningTest, isListed } from './runningTest.js'
 import type { TestReporter } from '../reporter.js'
+
+/** What Nightwatch told of a spec by its end. */
+interface SuiteRun {
+  ran: string[]
+  /** Not run after a failure. */
+  leftOut: string[]
+}
 
 export class TestManager {
   private processedTests = new Map<string, Set<string>>()
   private lastKnownTestName: string | null = null
+  private runs = new WeakMap<SuiteStats, SuiteRun>()
 
   constructor(
     private testReporter: TestReporter,
     /** Stamps a test's resolved terminal state onto the retry ledger. */
     private recordOutcome?: (uid: string, state: TestStats['state']) => void,
     /** Opens an attempt for a test starting on its first command; `specFile` enables spec-scoped retention. */
-    private recordAttempt?: (uid: string, specFile?: string) => number
+    private recordAttempt?: (uid: string, specFile?: string) => number,
+    /** Takes in the test of a first command: its title may not be spelled out in the source. */
+    private adoptTest?: (suite: SuiteStats, title: string) => void
   ) {}
 
   /**
@@ -113,7 +123,7 @@ export class TestManager {
             currentNightwatchTest.results?.testcases?.[this.lastKnownTestName]
 
           if (prevTestCase) {
-            const testState = determineTestState(prevTestCase)
+            const testState = readOutcome(prevTest, prevTestCase)
             this.updateTestState(
               prevTest,
               testState,
@@ -163,6 +173,7 @@ export class TestManager {
       return
     }
 
+    this.adoptTest?.(currentSuite, currentTestName)
     const test = this.findTestInSuite(currentSuite, currentTestName)
     if (test && test.state === TEST_STATE.PENDING) {
       test.retries = this.recordAttempt?.(test.uid, currentSuite.file) ?? 0
@@ -170,6 +181,23 @@ export class TestManager {
       test.end = null
       this.updateTestState(test, TEST_STATE.RUNNING as TestStats['state'])
     }
+  }
+
+  noteRun(suite: SuiteStats, run: SuiteRun): void {
+    this.runs.set(suite, run)
+  }
+
+  /** The tests a failure kept from running which the source does not spell out. */
+  unlistedTests(suite: SuiteStats): string[] {
+    return (this.runs.get(suite)?.leftOut ?? []).filter(
+      (title) => !isListed(suite, title)
+    )
+  }
+
+  /** It was started by a guess, and Nightwatch ran others. */
+  #neverRan(suite: SuiteStats, { title }: TestStats): boolean {
+    const ran = this.runs.get(suite)?.ran ?? []
+    return ran.length > 0 && !ran.includes(title)
   }
 
   /**
@@ -184,15 +212,19 @@ export class TestManager {
         return
       }
       const test = entry
-      if (test.state === TEST_STATE.RUNNING && test.start) {
+      if (test.state === TEST_STATE.RUNNING && this.#neverRan(suite, test)) {
+        this.updateTestState(test, TEST_STATE.SKIPPED, new Date(), 0)
+      } else if (test.state === TEST_STATE.RUNNING && test.start) {
         // Test was started but never finished - assume passed
         test.state = TEST_STATE.PASSED
         stampTestEnd(test)
         this.updateTestState(test, TEST_STATE.PASSED as TestStats['state'])
       } else if (test.state === TEST_STATE.PENDING) {
-        const testcase = testcases[test.title]
+        // `testcases` are the last spec file's, which can hold a test of the same name.
+        const leftOut = this.runs.get(suite)?.leftOut?.includes(test.title)
+        const testcase = leftOut ? undefined : testcases[test.title]
         if (testcase) {
-          const testState = determineTestState(testcase)
+          const testState = readOutcome(test, testcase)
           test.start = test.start || new Date()
           this.updateTestState(
             test,

@@ -3,9 +3,12 @@ import * as path from 'node:path'
 import { parse as parseStackTrace } from 'stacktrace-parser'
 import {
   findTestDefinitions,
+  isTemplateTitle,
   generateStableUid as generateStableUidByFileName,
   isUserCodeFrame,
-  normalizeFilePath
+  normalizeFilePath,
+  serializeError,
+  toError
 } from '@wdio/devtools-core'
 import { NIGHTWATCH_CONFIG_FILENAMES } from '@wdio/devtools-shared'
 import { TEST_FILE_PATTERN, NIGHTWATCH_CONFIG_FLAGS } from '../constants.js'
@@ -36,6 +39,18 @@ export function determineTestState(
     return 'skipped'
   }
   return 'passed'
+}
+
+/** What a finished testcase came to; what it failed with is kept on its test. */
+export function readOutcome(
+  test: TestStats,
+  testcase: NightwatchTestCase
+): 'passed' | 'failed' | 'skipped' {
+  const state = determineTestState(testcase)
+  if (state === 'failed' && testcase.lastError) {
+    test.error = serializeError(toError(testcase.lastError))
+  }
+  return state
 }
 
 export function getTestIcon(state: TestStats['state']): string {
@@ -196,8 +211,10 @@ export function extractTestMetadata(filePath: string): TestFileMetadata {
     includeNightwatchObjectStyle: true
   })
   const firstSuite = defs.find((d) => d.kind === 'suite')
-  const tests = defs.filter((d) => d.kind === 'test')
+  const found = defs.filter((d) => d.kind === 'test')
+  const tests = found.filter((d) => !isTemplateTitle(d.title))
   return {
+    firstTestUnnamed: found.length > 0 && found[0] !== tests[0],
     suiteTitle: firstSuite?.title ?? null,
     suiteLine: firstSuite?.line ?? null,
     testNames: tests.map((t) => t.title),

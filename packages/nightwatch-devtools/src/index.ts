@@ -74,6 +74,7 @@ import {
   type CucumberResult
 } from './cucumber-lifecycle.js'
 import {
+  adoptTest,
   resolveSuiteMetadata,
   pickCurrentTestName,
   startNextTest,
@@ -366,6 +367,8 @@ class NightwatchDevToolsPlugin {
         self.suiteManager.clearExecutionData()
         self.#attemptTracker.reset()
       },
+      adoptTest: (suite, title) =>
+        adoptTest(self.#getInternals(), suite, title),
       recordAttempt: (uid, specFile) =>
         self.#attemptTracker.recordStart(uid, specFile),
       recordOutcome: (uid, state) =>
@@ -424,10 +427,10 @@ class NightwatchDevToolsPlugin {
     if (this.options.captureAssertions && observesPage(this.options.mode)) {
       wireAssertCapture(
         () => this.sessionCapturer,
-        // Rows are tagged per-`it` (BrowserProxy.rowTestUid); `#currentTestUid`
+        // Rows are tagged per-`it` (BrowserProxy.assertionTestUid); `#currentTestUid`
         // — the lifecycle test, which the BDD interface pins to the module's
         // first `it` — is only the fallback, and stays the artifact/slice key.
-        () => this.browserProxy?.rowTestUid() ?? this.#currentTestUid(),
+        () => this.browserProxy?.assertionTestUid() ?? this.#currentTestUid(),
         () => this.browserProxy?.scopeReadValuesToRowTest()
       )
     }
@@ -491,21 +494,13 @@ class NightwatchDevToolsPlugin {
     return resolveSuiteMetadata(this.#getInternals(), currentTest)
   }
 
-  #pickCurrentTestName(
-    currentTest: NightwatchCurrentTest,
-    testNames: string[],
-    processedTests: Set<string>
-  ): string | undefined {
-    return pickCurrentTestName(currentTest, testNames, processedTests)
-  }
-
-  async #startNextTest(
+  #startNextTest(
     currentSuite: SuiteStats,
     currentTestName: string,
     processedTests: Set<string>,
     specFile: string | null
-  ): Promise<void> {
-    await startNextTest(
+  ): void {
+    startNextTest(
       this.#getInternals(),
       currentSuite,
       currentTestName,
@@ -514,12 +509,12 @@ class NightwatchDevToolsPlugin {
     )
   }
 
-  async #closePreviousRunningTest(
+  #closePreviousRunningTest(
     currentSuite: SuiteStats,
     testFile: string,
     currentTest: NightwatchCurrentTest
-  ): Promise<void> {
-    await closePreviousRunningTest(
+  ): void {
+    closePreviousRunningTest(
       this.#getInternals(),
       currentSuite,
       testFile,
@@ -544,8 +539,15 @@ class NightwatchDevToolsPlugin {
       return
     }
 
-    const { testFile, fullPath, suiteTitle, testNames, suiteLine, testLines } =
-      this.#resolveSuiteMetadata(currentTest)
+    const {
+      testFile,
+      fullPath,
+      suiteTitle,
+      testNames,
+      firstTestUnnamed,
+      suiteLine,
+      testLines
+    } = this.#resolveSuiteMetadata(currentTest)
     const currentSuite = this.suiteManager.getOrCreateSuite(
       testFile,
       suiteTitle,
@@ -562,16 +564,19 @@ class NightwatchDevToolsPlugin {
       recordSpecSliceBoundary(this.#getInternals(), fullPath)
     }
 
-    await this.#closePreviousRunningTest(currentSuite, testFile, currentTest)
+    this.#closePreviousRunningTest(currentSuite, testFile, currentTest)
 
     const processedTests = this.testManager.getProcessedTests(testFile)
-    const currentTestName = this.#pickCurrentTestName(
+    const currentTestName = pickCurrentTestName(
       currentTest,
       testNames,
-      processedTests
+      processedTests,
+      firstTestUnnamed
     )
+    // Left empty, the first command names it; this still held the last spec's test.
+    this.#currentTest = null
     if (currentTestName) {
-      await this.#startNextTest(
+      this.#startNextTest(
         currentSuite,
         currentTestName,
         processedTests,
@@ -595,7 +600,7 @@ class NightwatchDevToolsPlugin {
     if (browser && this.sessionCapturer) {
       try {
         this.browserProxy.closeUnrunWaits()
-        await this.#closeOutTestcases(browser)
+        this.#closeOutTestcases(browser)
         if (this.options.captureAssertions) {
           await captureNativeAssertions(
             this.sessionCapturer,
@@ -619,8 +624,8 @@ class NightwatchDevToolsPlugin {
     }
   }
 
-  async #closeOutTestcases(browser: NightwatchBrowser): Promise<void> {
-    await closeOutTestcases(this.#getInternals(), browser)
+  #closeOutTestcases(browser: NightwatchBrowser): void {
+    closeOutTestcases(this.#getInternals(), browser)
   }
 
   /** Directory for produced artifacts — next to the test file, else the config,
@@ -671,7 +676,7 @@ class NightwatchDevToolsPlugin {
     await this.#screencast.rotation
     await this.#finalizeCurrentScreencast()
     try {
-      await this.#finalizeAllSuites(browser)
+      this.#finalizeAllSuites(browser)
       this.#logRunSummary()
       if (!startsBackend(this.options.mode)) {
         await this.#writeTraceIfNeeded()
@@ -696,8 +701,8 @@ class NightwatchDevToolsPlugin {
     }
   }
 
-  async #finalizeAllSuites(browser?: NightwatchBrowser): Promise<void> {
-    await finalizeAllSuites(this.#getInternals(), browser)
+  #finalizeAllSuites(browser?: NightwatchBrowser): void {
+    finalizeAllSuites(this.#getInternals(), browser)
   }
 
   #logRunSummary(): void {

@@ -34,6 +34,58 @@ describe('SessionCapturer.captureCommand', () => {
     expect(cap.commandsLog[0].args).toEqual(['#password', 'SuperSecret'])
   })
 
+  // Regression: a `pause(800)` queued behind a slow `url` read as 3.3 s, counted from when the test queued it.
+  it('starts a queued command when the one before it ended', async () => {
+    const cap = new SessionCapturer({})
+    const queued = (command: string, sequence: number, timestamp: number) =>
+      cap.captureCommand(command, [], undefined, undefined, {
+        startTime: 1000,
+        timestamp,
+        sequence
+      })
+    await queued('url', 1, 3500)
+    await queued('pause', 2, 4300)
+    expect(
+      cap.commandsLog.map((row) => [row.startTime, row.timestamp])
+    ).toEqual([
+      [1000, 3500],
+      [3500, 4300]
+    ])
+  })
+
+  // Regression: a `waitUntil` that reads two elements lost its earlier rounds each time the first was read again.
+  it("keeps a folded row's first start, whatever ran between its attempts", async () => {
+    const cap = new SessionCapturer({})
+    const read = (sequence: number, startTime: number, timestamp: number) => ({
+      sequence,
+      startTime,
+      timestamp
+    })
+    await cap.captureCommand(
+      'getText',
+      ['#a'],
+      '',
+      undefined,
+      read(1, 1000, 1100)
+    )
+    await cap.captureCommand(
+      'getText',
+      ['#b'],
+      '',
+      undefined,
+      read(2, 1100, 1900)
+    )
+    const { entry } = cap.replaceCommand(
+      (cap.commandsLog[0] as CommandLogWithId)._id,
+      'getText',
+      ['#a'],
+      'done',
+      undefined,
+      read(3, 1950, 2000)
+    )
+    expect([entry.startTime, entry.timestamp]).toEqual([1000, 2000])
+  })
+
   it('pushes the entry into commandsLog with a stable _id', async () => {
     const cap = makeCapturer()
     await cap.captureCommand('click', ['#btn'], { ok: true }, undefined)

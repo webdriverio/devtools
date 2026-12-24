@@ -1,7 +1,7 @@
 import logger from '@wdio/logger'
-import { TIMING, TEST_STATE } from '../constants.js'
+import { TEST_STATE } from '../constants.js'
 import type { NightwatchTestCase, TestStats } from '../types.js'
-import { determineTestState } from './utils.js'
+import { readOutcome } from './utils.js'
 import type { TestManager } from './testManager.js'
 
 const log = logger('@wdio/nightwatch-devtools:closePreviousTest')
@@ -29,9 +29,7 @@ export interface ClosePreviousTestInput {
  * Extracted from `NightwatchDevToolsPlugin.beforeEach` — the ~37-line block
  * was the second-densest section of the 142-line method.
  */
-export async function closePreviousTest(
-  input: ClosePreviousTestInput
-): Promise<void> {
+export function closePreviousTest(input: ClosePreviousTestInput): void {
   const {
     runningTest,
     testFile,
@@ -43,7 +41,7 @@ export async function closePreviousTest(
 
   if (testcases[runningTest.title]) {
     const testcase = testcases[runningTest.title]
-    const testState = determineTestState(testcase)
+    const testState = readOutcome(runningTest, testcase)
     runningTest.state = testState
     runningTest.end = new Date()
     runningTest._duration = parseFloat(testcase.time || '0') * 1000
@@ -66,7 +64,4 @@ export async function closePreviousTest(
     incrementCount(TEST_STATE.PASSED as TestStats['state'])
     log.info(`  ✅ ${runningTest.title} (${(duration / 1000).toFixed(2)}s)`)
   }
-  // Brief settle so the dashboard renders the terminal state before the next
-  // test's "running" update arrives.
-  await new Promise((resolve) => setTimeout(resolve, TIMING.UI_RENDER_DELAY))
 }

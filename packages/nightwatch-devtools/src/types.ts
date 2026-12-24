@@ -156,6 +156,8 @@ export interface NightwatchTestCase {
   skipped: number
   time: string
   assertions: unknown[]
+  /** What it threw last. */
+  lastError?: unknown
 }
 
 /** Nightwatch's per-test results bag. Loose by design — fields vary across
@@ -192,6 +194,8 @@ export interface TestFileMetadata {
   suiteLine: number | null
   testNames: string[]
   testLines: number[]
+  /** The first test's title is a template, as in a loop, so `testNames` leaves it out. */
+  firstTestUnnamed: boolean
 }
 
 export interface StepLocation {

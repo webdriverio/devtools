@@ -4,6 +4,7 @@ import path from 'node:path'
 import { describe, it, expect } from 'vitest'
 import {
   buildActionEvents,
+  exportTraceZip,
   writeTraceZip,
   FrameSnapshotIndex,
   type ActionEvent,
@@ -11,7 +12,12 @@ import {
   type BeforeEvent,
   type TraceCapturer
 } from '@wdio/devtools-trace'
-import { TraceType, type CommandLog } from '@wdio/devtools-shared'
+import { parseTraceZip } from '@wdio/devtools-trace/trace-reader'
+import {
+  TraceType,
+  type CommandLog,
+  type TraceLog
+} from '@wdio/devtools-shared'
 
 const isBefore = (event: ActionEvent): event is BeforeEvent =>
   event.type === 'before'
@@ -29,6 +35,29 @@ function cmd(command: string, overrides: Partial<CommandLog> = {}): CommandLog {
     ...overrides
   }
 }
+
+describe('the clock of a trace whose capture recorded no start', () => {
+  it('starts when the first action began, not when it ended', async () => {
+    const zip = await exportTraceZip({
+      mutations: [],
+      logs: [],
+      consoleLogs: [],
+      networkRequests: [],
+      sources: {},
+      metadata: { type: TraceType.Testrunner },
+      commands: [
+        cmd('url', { args: ['/login'], startTime: 1000, timestamp: 3400 }),
+        cmd('click', { args: ['#go'], startTime: 3400, timestamp: 3500 })
+      ]
+    } as unknown as TraceLog)
+
+    const { trace, startTime } = parseTraceZip(zip)
+    expect(startTime).toBe(1000)
+    expect(
+      trace.commands.map((row) => row.timestamp - (row.startTime ?? 0))
+    ).toEqual([2400, 100])
+  })
+})
 
 describe('buildActionEvents', () => {
   const pageId = 'page@abc123'

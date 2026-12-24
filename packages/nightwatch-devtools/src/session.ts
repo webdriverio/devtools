@@ -40,6 +40,7 @@ import {
   type PerfLogEntry
 } from './helpers/perfLogs.js'
 import { PerfLogRequests } from './helpers/perf-log-requests.js'
+import { endOfPreviousRow } from './helpers/queue-order.js'
 import {
   webdriverExecute,
   webdriverGet,
@@ -334,7 +335,11 @@ export class SessionCapturer extends SessionCapturerBase {
       // Error objects don't JSON.stringify well.
       error: serializeError(error),
       timestamp: meta.timestamp || Date.now(),
-      startTime: meta.startTime,
+      // A folded row keeps the start its first attempt was given.
+      startTime:
+        publicId === undefined
+          ? this.#ranFrom(meta.startTime, meta.sequence)
+          : meta.startTime,
       sequence: meta.sequence,
       callSource: meta.callSource,
       testUid: meta.testUid,
@@ -343,6 +348,16 @@ export class SessionCapturer extends SessionCapturerBase {
       ...(meta.pageSeq ? { pageSeq: meta.pageSeq } : {}),
       ...(meta.pageSeqEnd ? { pageSeqEnd: meta.pageSeqEnd } : {})
     }
+  }
+
+  /** A test queues its commands at once, so a row starts when the one before it ended rather than when it was issued. */
+  #ranFrom(
+    issued: number | undefined,
+    sequence: number | undefined
+  ): number | undefined {
+    return (
+      issued && Math.max(issued, endOfPreviousRow(sequence, this.commandsLog))
+    )
   }
 
   /** Rows {@link openCommand} sent that have not ended yet. */
@@ -402,6 +417,7 @@ export class SessionCapturer extends SessionCapturerBase {
     }
     const oldTimestamp = entry.timestamp
     delete entry.running
+    entry.startTime = this.#ranFrom(entry.startTime, entry.sequence)
     entry.result = result
     entry.error = serializeError(error)
     entry.timestamp = timestamp

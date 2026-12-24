@@ -10,6 +10,61 @@ export interface TestDefinition {
   line: number
 }
 
+// Each reads a title in any quote, holding the other two and escaped ones; a method of that name (`/a/.test('a')`) is none.
+const suiteRe =
+  /(?<![.\w$])(?:describe|suite|context)\s*\(\s*(['"`])((?:\\.|(?!\1)[^\\])+)\1(\s*\+)?/g
+const testRe =
+  /(?<![.\w$])(?:it|test|specify)\s*\(\s*(['"`])((?:\\.|(?!\1)[^\\])+)\1(\s*\+)?/g
+// A title that is a variable, or starts with one: `it(name, run)`.
+const variableTestRe =
+  /(?<![.\w$]|\bfunction )(?:it|test|specify)\s*\(\s*[A-Za-z_$][\w$.]*\s*[,+]/
+// Nightwatch object-export: `'Title': () => { ... }` or `: function () {`
+const objRe =
+  /^\s*(['"`])((?:\\.|(?!\1)[^\\])+)\1\s*:\s*(?:async\s+)?(?:\([^)]*\)\s*=>|function\s*\()/
+
+const ESCAPED: Record<string, string> = { n: '\n', r: '\r', t: '\t' }
+
+/** The title a source spells with escapes: `caf\\u00e9`, `doesn\\'t`. */
+const unescaped = (source: string) =>
+  source.replace(
+    /\\(?:u\{([\da-f]{1,6})\}|u([\da-f]{4})|x([\da-f]{2})|(.))/gi,
+    (_, point, unit, byte, char) => {
+      const code = parseInt(point ?? unit ?? byte, 16)
+      return char === undefined
+        ? code > 0x10ffff
+          ? ''
+          : String.fromCodePoint(code)
+        : (ESCAPED[char] ?? char)
+    }
+  )
+
+/** What stands for the part of a title the source does not spell. */
+const UNSPELLED = '${}'
+
+/** True for a title the source only shapes, as in a loop: `signs in as ${name}`. */
+export function isTemplateTitle(title: string): boolean {
+  return title.includes('${')
+}
+
+const TEMPLATE_PART = /\$\{[^}]*\}?/
+
+const spelled = (template: string) =>
+  template.split(TEMPLATE_PART).join('').length
+
+/** Whether a template title could have become this one. */
+function couldBecome(template: string, title: string): boolean {
+  let from = 0
+  const parts = template.split(TEMPLATE_PART)
+  for (const [index, part] of parts.entries()) {
+    const at = index === 0 ? 0 : title.indexOf(part, from)
+    if (at < 0 || !title.startsWith(part, at)) {
+      return false
+    }
+    from = at + part.length
+  }
+  return title.endsWith(parts[parts.length - 1]!)
+}
+
 /**
  * Regex-scan a JS/TS test file for `describe('...')` / `it('...')` style
  * definitions (and Mocha/Jest aliases — `suite`, `context`, `test`,
@@ -42,38 +97,37 @@ export function findTestDefinitions(
   const out: TestDefinition[] = []
   const lines = source.split('\n')
 
-  const suiteRe = /\b(?:describe|suite|context)\s*\(\s*['"`]([^'"`]+)['"`]/
-  const testRe = /\b(?:it|test|specify)\s*\(\s*['"`]([^'"`]+)['"`]/
-  // Nightwatch object-export: `'Title': () => { ... }` or `: function () {`
-  const objRe =
-    /^\s*['"`]([^'"`]+)['"`]\s*:\s*(?:async\s+)?(?:\([^)]*\)\s*=>|function\s*\()/
-
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i]
-    const lineNum = i + 1
-
-    const suiteMatch = line.match(suiteRe)
-    if (suiteMatch) {
-      out.push({ kind: 'suite', title: suiteMatch[1], line: lineNum })
-      continue
+  lines.forEach((text, index) => {
+    const add = (kind: TestDefinition['kind'], match: RegExpMatchArray) =>
+      out.push({
+        kind,
+        title: unescaped(match[2]!) + (match[3] ? UNSPELLED : ''),
+        line: index + 1
+      })
+    const before = out.length
+    for (const match of text.matchAll(suiteRe)) {
+      add('suite', match)
     }
-    const testMatch = line.match(testRe)
-    if (testMatch) {
-      out.push({ kind: 'test', title: testMatch[1], line: lineNum })
-      continue
+    for (const match of text.matchAll(testRe)) {
+      add('test', match)
     }
-    if (opts.includeNightwatchObjectStyle) {
-      const objMatch = line.match(objRe)
-      if (objMatch) {
-        out.push({ kind: 'test', title: objMatch[1], line: lineNum })
-      }
+    if (variableTestRe.test(text)) {
+      out.push({ kind: 'test', title: UNSPELLED, line: index + 1 })
     }
-  }
+    const objMatch =
+      opts.includeNightwatchObjectStyle && out.length === before
+        ? text.match(objRe)
+        : null
+    if (objMatch) {
+      add('test', objMatch)
+    }
+  })
   return out
 }
 
 /**
  * Convenience: find the line number where a specific test/suite is defined.
+ * A title made in a loop is found by the template it came from.
  * Returns null if the file or title isn't found. Used by adapter call-source
  * resolution from hooks where the user's stack frame isn't reachable.
  */
@@ -82,6 +136,12 @@ export function findTestLineInFile(
   title: string,
   kind: 'test' | 'suite' = 'test'
 ): number | null {
-  const defs = findTestDefinitions(filePath)
-  return defs.find((d) => d.kind === kind && d.title === title)?.line ?? null
+  const defs = findTestDefinitions(filePath).filter((d) => d.kind === kind)
+  const found =
+    defs.find((d) => d.title === title) ??
+    // The one that spells most of it: a bare variable could become any title.
+    defs
+      .filter((d) => isTemplateTitle(d.title) && couldBecome(d.title, title))
+      .sort((a, b) => spelled(b.title) - spelled(a.title))[0]
+  return found?.line ?? null
 }

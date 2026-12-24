@@ -39,7 +39,7 @@ export function commandFailure(
   }
   // Nightwatch hands a timed-out waitForElement* callback only `false`; scoped to waits since a boolean read may legitimately be false.
   if (cmd.result === false && isWaitAction(action)) {
-    const target = cmd.args?.find((a) => typeof a === 'string')
+    const target = cmd.selector ?? cmd.args?.find((a) => typeof a === 'string')
     return {
       message: target
         ? `${cmd.command} timed out waiting for ${String(target)}`

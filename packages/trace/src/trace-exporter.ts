@@ -299,10 +299,10 @@ function buildTraceBundle(
   trace: TraceLog,
   opts: ExportOptions = {}
 ): TraceBundle {
-  // wallTime anchors monotonic offsets at the first captured command so
-  // subsequent actions render at positive deltas in the trace viewer.
-  const firstCommandTs = trace.commands[0]?.timestamp
-  const wallTime = opts.wallTimeOverride ?? firstCommandTs ?? Date.now()
+  // Offsets count from where the first action began, so its own time shows too.
+  const [first] = trace.commands
+  const wallTime =
+    opts.wallTimeOverride ?? first?.startTime ?? first?.timestamp ?? Date.now()
   const { contextId, pageId } = allocateTraceIds(opts.sessionId)
   const ctxOptions = buildContextOptions(trace, contextId, wallTime)
   const dense = buildDenseScreencast(

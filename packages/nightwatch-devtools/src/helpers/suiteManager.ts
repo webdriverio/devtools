@@ -11,6 +11,7 @@ import {
   computeSuiteRunningState,
   createSuiteStats,
   createTestStats,
+  findTestLineInFile,
   stampSuiteEnd
 } from '@wdio/devtools-core'
 import { DEFAULTS, TEST_STATE } from '../constants.js'
@@ -56,21 +57,10 @@ export class SuiteManager {
 
       // Create test entries with pending state
       for (let idx = 0; idx < testNames.length; idx++) {
-        const testName = testNames[idx]
-        const testLine = testLines?.[idx]
-        const fullTitle = `${suiteTitle} ${testName}`
-        const testEntry = createTestStats({
-          uid: generateStableUid(file, fullTitle),
-          cid: DEFAULTS.CID,
-          title: testName,
-          fullTitle,
-          file,
-          parent: suiteStats.uid,
-          state: TEST_STATE.PENDING as TestStats['state'],
-          callSource:
-            testLine && fullPath ? `${fullPath}:${testLine}` : undefined
-        })
-        suiteStats.tests.push(testEntry)
+        const testLine = fullPath ? testLines?.[idx] : undefined
+        suiteStats.tests.push(
+          this.#pendingTest(suiteStats, testNames[idx]!, testLine)
+        )
       }
 
       this.currentSuiteByFile.set(testFile, suiteStats)
@@ -78,6 +68,40 @@ export class SuiteManager {
     }
 
     return this.currentSuiteByFile.get(testFile)!
+  }
+
+  #pendingTest(
+    suite: SuiteStats,
+    title: string,
+    line: number | null | undefined
+  ): TestStats {
+    const fullTitle = `${suite.title} ${title}`
+    const test = createTestStats({
+      uid: generateStableUid(suite.file, fullTitle),
+      cid: DEFAULTS.CID,
+      title,
+      fullTitle,
+      file: suite.file,
+      parent: suite.uid,
+      state: TEST_STATE.PENDING as TestStats['state'],
+      callSource: line ? `${suite.file}:${line}` : undefined
+    })
+    // The dashboard adds a test it did not know at the end; its line says where it belongs.
+    return line ? { ...test, order: line } : test
+  }
+
+  /** Add a test only the run could name, such as one made in a loop, before those still to run. */
+  addTest(suite: SuiteStats, title: string): TestStats {
+    const test = this.#pendingTest(
+      suite,
+      title,
+      findTestLineInFile(suite.file, title)
+    )
+    const next = suite.tests.findIndex(
+      (t) => typeof t !== 'string' && t.state === TEST_STATE.PENDING
+    )
+    suite.tests.splice(next < 0 ? suite.tests.length : next, 0, test)
+    return test
   }
 
   /**

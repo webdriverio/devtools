@@ -28,7 +28,16 @@ export function matchTestName(
   if (!name) {
     return undefined
   }
-  return testNames.find((title) => name === title || name.endsWith(` ${title}`))
+  // The whole name first: `admin logs in` is no run of `logs in` where both are listed.
+  return (
+    testNames.find((title) => name === title) ??
+    testNames.find((title) => name.endsWith(` ${title}`))
+  )
+}
+
+/** Whether the suite has a row for this testcase, which Nightwatch names by its bare title. */
+export function isListed(suite: SuiteStats, name: string): boolean {
+  return suite.tests.some((t) => typeof t !== 'string' && t.title === name)
 }
 
 /**
