@@ -1,4 +1,14 @@
+@import url('./core/colors.css');
+@import url('./core/studio.css');
 @import url('./core/scrollbars.css');
+
+/* A cross-fade between two views (utils/crossfade.ts): quick, and the page under it still takes clicks. */
+::view-transition {
+  pointer-events: none;
+}
+::view-transition-group(root) {
+  animation-duration: 180ms;
+}
 
 a {
   font-weight: 500;
@@ -10,11 +20,16 @@ a:hover {
 }
 
 body {
+  /* The theme on screen, not the system's, for checkboxes and scrollbars. */
+  color-scheme: light;
   margin: 0;
   place-items: center;
   min-width: 320px;
   min-height: 100vh;
   font-size: 13px;
+}
+body.dark {
+  color-scheme: dark;
 }
 
 @media (prefers-color-scheme: light) {

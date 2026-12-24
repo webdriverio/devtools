@@ -22,7 +22,12 @@ const ready = (
   path: `traces/${name}.zip`,
   label: name,
   status: 'ready',
-  summary: { outcome, titlePath: [name], startTime: id }
+  summary: {
+    outcome,
+    titlePath: ['Login', name],
+    startTime: id,
+    duration: 2500
+  }
 })
 
 const ENTRIES: TraceRunEntry[] = [
@@ -38,11 +43,14 @@ const ENTRIES: TraceRunEntry[] = [
   ready(3, 'signs out', TRACE_OUTCOME.PASSED)
 ]
 
-async function mountList(selectedId?: number): Promise<DevtoolsTraceRunList> {
+async function mountList(
+  selectedId?: number,
+  entries = ENTRIES
+): Promise<DevtoolsTraceRunList> {
   const list = await mountWithContext<DevtoolsTraceRunList>(
     'wdio-devtools-trace-run-list',
     [{ context: commandContext, value: [commandLog({ command: 'url' })] }],
-    { entries: ENTRIES, selectedId }
+    { entries, selectedId }
   )
   await settle(list)
   return list
@@ -76,6 +84,16 @@ describe('wdio-devtools-trace-run-list', () => {
       Boolean(row.querySelector(':scope > wdio-devtools-actions'))
     )
     expect(holding).toEqual([false, false, true, false])
+  })
+
+  // Regression: a run whose traces recorded nothing was headed "Passed".
+  it('claims no result for a run whose every outcome is unknown', async () => {
+    const list = await mountList(undefined, [
+      ready(0, 'one', TRACE_OUTCOME.UNKNOWN),
+      ready(1, 'two', TRACE_OUTCOME.UNKNOWN)
+    ])
+    expect(text(shadow(list, '.pill'))).toBe('Outcome unknown')
+    expect(list.dataset.status).toBe('idle')
   })
 
   it('says which of the playable traces is playing', async () => {
@@ -126,7 +144,7 @@ describe('wdio-devtools-trace-run-list', () => {
   it('pins the playing trace row over its actions', async () => {
     const list = await mountList(0)
 
-    const row = shadow<HTMLElement>(list, '.row[aria-current="true"]')
+    const row = shadow<HTMLElement>(list, '.trace[aria-current="true"]')
     expect(row && getComputedStyle(row).position).toBe('sticky')
   })
 
@@ -137,5 +155,85 @@ describe('wdio-devtools-trace-run-list', () => {
       shadowAll(list, 'nav[aria-label="Step through the traces"]')
     ).toHaveLength(0)
     expect(shadowAll(list, 'wdio-devtools-actions')).toHaveLength(0)
+  })
+
+  it("shows each trace's suite and how long it ran, not its path", async () => {
+    const list = await mountList(2)
+
+    const [failed, unreadable] = shadowAll(list, '.trace')
+    expect(text(failed.querySelector('.detail'))).toBe('Login')
+    expect(text(failed.querySelector('.time'))).toBe('2.50s')
+    expect(failed.getAttribute('title')).toContain('traces/rejects a bad')
+    expect(text(unreadable.querySelector('.detail'))).toBe(
+      'Could not open: not a trace zip'
+    )
+  })
+
+  it('tells two traces of one test apart by their own part of the path', async () => {
+    const attempt = (id: number, folder: string): TraceRunEntry => ({
+      ...ready(id, 'signs in', TRACE_OUTCOME.FAILED),
+      path: `/repo/test-results/${folder}/trace.zip`
+    })
+    const list = await mountList(0)
+    list.entries = [attempt(0, 'signs-in'), attempt(1, 'signs-in-retry1')]
+    await settle(list)
+
+    expect(shadowAll(list, '.detail').map(text)).toEqual([
+      'signs-in',
+      'signs-in-retry1'
+    ])
+  })
+
+  it('counts what the run came to, and lists one state when its chip is picked', async () => {
+    const list = await mountList(2)
+
+    expect(text(shadow(list, '.pill'))).toBe('Failed')
+    expect(text(shadow(list, '.count'))).toBe('2/4 passed')
+    expect(shadowAll(list, '.legend button').map(text)).toEqual([
+      '2 passed',
+      '1 failed',
+      '1 unreadable'
+    ])
+
+    shadow<HTMLButtonElement>(list, '.legend .failed')?.click()
+    await settle(list)
+    // The trace playing stays listed, so its actions never vanish.
+    expect(shadowAll(list, '.name').map(text)).toEqual([
+      'rejects a bad password',
+      'signs in'
+    ])
+  })
+
+  it('names a trace of several tests by its first, and says how many more', async () => {
+    const list = await mountList(undefined, [
+      {
+        ...ready(0, 'run', TRACE_OUTCOME.PASSED),
+        summary: {
+          outcome: TRACE_OUTCOME.PASSED,
+          tops: ['Login', 'Checkout', 'Search'],
+          startTime: 0,
+          duration: 10
+        }
+      } as TraceRunEntry
+    ])
+
+    expect(text(shadow(list, '.name'))).toBe('Login')
+    expect(text(shadow(list, '.detail'))).toBe('and 2 more')
+  })
+
+  it('names a trace known only by its session by when it was recorded', async () => {
+    const startTime = Date.UTC(2026, 11, 23, 9, 30)
+    const list = await mountList(undefined, [
+      {
+        id: 0,
+        path: 'traces/trace-9759188d4409f64be16fea400a1bee78.zip',
+        label: 'trace-9759188d4409f64be16fea400a1bee78',
+        status: 'ready',
+        summary: { outcome: TRACE_OUTCOME.PASSED, startTime, duration: 10 }
+      }
+    ])
+
+    expect(text(shadow(list, '.name'))).toContain('2026')
+    expect(text(shadow(list, '.name'))).not.toContain('9759188d')
   })
 })

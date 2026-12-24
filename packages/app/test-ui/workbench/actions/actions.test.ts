@@ -10,6 +10,7 @@ import {
   entryDuration,
   stepDurations
 } from '@components/workbench/actionItems/duration.js'
+import { ACTION_ROW_HEIGHT } from '@components/workbench/actionItems/item.js'
 import '@components/workbench/actions.js'
 import type { DevtoolsActions } from '@components/workbench/actions.js'
 
@@ -100,7 +101,7 @@ const framedInputs = {
  * The row order the panel derives: `#sortedEntries` keeps the childList
  * mutations that carry a url, drops the rest, and merges them into the command
  * stream by timestamp. Asserted against the rendered rows first, then reused as
- * the basis for every elapsed/duration expectation below — so those follow the
+ * the basis for every duration expectation below — so those follow the
  * panel's own list rather than a second hand-maintained copy of it.
  */
 const mergedOrder: TimelineEntry[] = [
@@ -117,9 +118,6 @@ function durationsFor(entries: TimelineEntry[]): Array<number | undefined> {
   const gaps = stepDurations(entries.map((entry) => entry.timestamp))
   return entries.map((entry, index) => entryDuration(entry, gaps[index]))
 }
-
-const elapsedFor = (entries: TimelineEntry[]) =>
-  entries.map((entry) => entry.timestamp - entries[0].timestamp)
 
 interface PanelInputs {
   commands?: CommandLog[]
@@ -147,9 +145,6 @@ const entryOf = (row: Element) =>
 
 const durationOf = (row: Element) =>
   (row as CommandRowElement | MutationRowElement).duration
-
-const elapsedOf = (row: Element) =>
-  (row as CommandRowElement | MutationRowElement).elapsedTime
 
 const clickRow = (row: Element) =>
   (shadow(row, 'button:not(.toggle)') as HTMLButtonElement | null)?.click()
@@ -210,68 +205,6 @@ describe('wdio-devtools-actions', () => {
       const mutationRows = shadowAll(panel, MUTATION_ROW)
       expect(mutationRows).toHaveLength(1)
       expect(entryOf(mutationRows[0])).toEqual(loginTimeline.documentLoad)
-    })
-
-    it('measures elapsed time from the first entry of the merged list', async () => {
-      const panel = await mountPanel()
-
-      // Derived from the merged order, so a baseline taken from the run start or
-      // from the first COMMAND (rather than the first row) fails here.
-      expect(shadowAll(panel, ROWS).map(elapsedOf)).toEqual(
-        elapsedFor(mergedOrder)
-      )
-      expect(shadowAll(panel, ROWS).map(elapsedOf)).toEqual([
-        0, 30, 220, 360, 880
-      ])
-    })
-
-    it('times its rows from a document load that precedes the first command', async () => {
-      // Routine rather than a corner case: a command's timestamp is when it
-      // ENDED, and a navigation's DOM is captured before `url` returns.
-      const load = documentLoaded(LOGIN_URL, { timestamp: RUN_START })
-      const navigate = commandLog({
-        command: 'url',
-        args: [LOGIN_URL],
-        timestamp: RUN_START + 300
-      })
-      const click = commandLog({ command: 'click', timestamp: RUN_START + 800 })
-
-      const panel = await mountPanel({
-        commands: [navigate, click],
-        mutations: [load]
-      })
-
-      // The column stays monotonic from the top row. Timing these rows against
-      // the commands alone would badge the document load at -300ms.
-      expect(shadowAll(panel, ROWS).map(elapsedOf)).toEqual([0, 300, 800])
-    })
-
-    it('announces the offset it displays when a row is clicked', async () => {
-      const load = documentLoaded(LOGIN_URL, { timestamp: RUN_START })
-      const navigate = commandLog({
-        command: 'url',
-        args: [LOGIN_URL],
-        timestamp: RUN_START + 300
-      })
-      const panel = await mountPanel({
-        commands: [navigate],
-        mutations: [load]
-      })
-      const shown = new Promise<CommandEventProps>((resolve) => {
-        window.addEventListener(
-          'show-command',
-          (event) => resolve(event.detail),
-          { once: true }
-        )
-      })
-
-      clickRow(shadowAll(panel, ROWS)[1])
-
-      // The Log tab's chip shows the number the user clicked. It is measured from
-      // this list, so it can differ from what the keyboard and the player's strip
-      // announce for the same command — neither of those panes has document-load
-      // rows, so they measure the commands they navigate.
-      expect(await shown).toEqual({ command: navigate, elapsedTime: 300 })
     })
 
     it('renders the placeholder while no commands or mutations have arrived', async () => {
@@ -419,21 +352,19 @@ describe('wdio-devtools-actions', () => {
       ])
     })
 
-    it('times a tree row against the commands alone, not the merged list', async () => {
-      // Tree mode has no mutation rows, so its gaps and its baseline come from
-      // the command stream. Driven with `framedRun`, where that really differs:
-      // the load before the first command moves the baseline, and the load
-      // between two commands moves the gap. Literal numbers rather than the
+    it('measures a tree row against the commands alone, not the merged list', async () => {
+      // Tree mode has no mutation rows, so its gaps come from the command stream.
+      // Driven with `framedRun`, where that really differs: the load between two
+      // commands moves the gap. Literal numbers rather than the
       // duration helpers, so the pairing is pinned independently of them.
       const panel = await mountPanel({ ...framedInputs, groups: framedGroups })
 
       const rows = shadowAll(panel, COMMAND_ROW)
       expect(rows).toHaveLength(3)
-      expect(rows.map(elapsedOf)).toEqual([0, 400, 1300])
       expect(rows.map(durationOf)).toEqual([300, 900, 900])
     })
 
-    it('times the same commands by the merged list once the tree is gone', async () => {
+    it('measures the same commands by the merged list once the tree is gone', async () => {
       // The other half of the pair: same run, no groups. Every command's numbers
       // move, so a tree row handed these values — or a flat row handed the tree's
       // — fails one of the two specs.
@@ -447,7 +378,6 @@ describe('wdio-devtools-actions', () => {
         MUTATION_ROW,
         COMMAND_ROW
       ])
-      expect(rows.map(elapsedOf)).toEqual([0, 300, 700, 900, 1600])
       expect(rows.map(durationOf)).toEqual([300, 300, 200, 700, 700])
     })
 
@@ -668,6 +598,19 @@ describe('wdio-devtools-actions', () => {
 
       expect((await shown).command).toBe(reads[1])
       expect(shadowAll(panel, ACTIVE_ROW).map(entryOf)).toEqual([reads[1]])
+    })
+
+    // Regression: another trace says what failed in it before its own list is on screen, and no row was lit.
+    it('lights the row that was shown before the list was there', async () => {
+      const shown = commandLog({ command: 'click', timestamp: RUN_START + 9 })
+      const before = await mountPanel(liveInputs())
+      window.dispatchEvent(
+        new CustomEvent('show-command', { detail: { command: shown } })
+      )
+      before.remove()
+
+      const panel = await mountPanel({ commands: [shown], mutations: [] })
+      expect(shadowAll(panel, ACTIVE_ROW).map(entryOf)).toEqual([shown])
     })
 
     // Regression: fallback durations came from the visible tree order, where a wait is listed before what it issued.
@@ -922,7 +865,7 @@ describe('wdio-devtools-actions', () => {
         (r) => r.group?.title === 'signs in'
       )!
       expect(row.getBoundingClientRect().top).toBeCloseTo(
-        box.getBoundingClientRect().top + 34,
+        box.getBoundingClientRect().top + ACTION_ROW_HEIGHT,
         0
       )
     })

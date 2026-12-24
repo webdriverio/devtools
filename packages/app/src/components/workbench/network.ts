@@ -1,4 +1,5 @@
 import { Element } from '@core/element'
+import { PillGlide } from '../pill-glide.js'
 import {
   isTransportFailure,
   requestStatusKind,
@@ -40,6 +41,7 @@ import {
 import { StoredResponseBodies } from './network/stored-bodies.js'
 
 import '../placeholder.js'
+import { networkSkin, toolbarSkin } from '../studio/skins/tables.js'
 
 const COMPONENT = 'wdio-devtools-network'
 
@@ -65,6 +67,14 @@ export class DevtoolsNetwork extends Element {
   searchQuery: string = ''
 
   private _tabObserver?: MutationObserver
+
+  /** The request's own pane takes room from the list. */
+  async #revealSelected() {
+    await this.updateComplete
+    this.shadowRoot
+      ?.querySelector('.request-row.selected')
+      ?.scrollIntoView({ block: 'nearest' })
+  }
 
   connectedCallback() {
     super.connectedCallback()
@@ -97,11 +107,15 @@ export class DevtoolsNetwork extends Element {
     }
   }
 
+  readonly pillGlide = new PillGlide(this, '.filter-tabs', '.active')
+
   static styles = [
     ...Element.styles,
     filterToolbarStyles,
     keyValueCardStyles,
-    networkStyles
+    networkStyles,
+    toolbarSkin,
+    networkSkin
   ]
 
   #filterRequests(): NetworkRequest[] {
@@ -133,6 +147,7 @@ export class DevtoolsNetwork extends Element {
     // Clicking the already-selected row again closes the detail panel.
     this.selectedRequest =
       this.selectedRequest?.id === request.id ? undefined : request
+    void this.#revealSelected()
   }
 
   #renderNetworkHeader() {
@@ -146,11 +161,12 @@ export class DevtoolsNetwork extends Element {
           @input="${(e: InputEvent) =>
             (this.searchQuery = (e.target as HTMLInputElement).value)}"
         />
-        <div class="filter-tabs">
+        <div class="filter-tabs" role="group" aria-label="Request type">
           ${RESOURCE_TYPES.map(
             (type) => html`
               <button
                 class="filter-tab ${this.filterType === type ? 'active' : ''}"
+                aria-pressed="${this.filterType === type}"
                 @click="${() => (this.filterType = type)}"
               >
                 ${type}
@@ -163,6 +179,7 @@ export class DevtoolsNetwork extends Element {
   }
 
   #renderRequestRow(request: NetworkRequest, range: WaterfallScale) {
+    const selected = this.selectedRequest?.id === request.id
     const kind = requestStatusKind(request)
     const dotClass = TYPE_DOT_CLASS[getResourceType(request)]
     // A zero duration is a measurement (a cached or same-tick response), so the
@@ -178,10 +195,9 @@ export class DevtoolsNetwork extends Element {
       request.status ||
       (isTransportFailure(request) ? FAILED_STATUS_LABEL : NO_VALUE)
     return html`
-      <div
-        class="grid request-row ${
-          this.selectedRequest?.id === request.id ? 'selected' : ''
-        }"
+      <button
+        class="grid request-row ${selected ? 'selected' : ''}"
+        aria-pressed="${selected}"
         @click="${() => this.#selectRequest(request)}"
       >
         <span class="req-name">
@@ -214,7 +230,7 @@ export class DevtoolsNetwork extends Element {
           >${duration === undefined ? NO_VALUE : formatTime(duration)}</span
         >
         <span class="req-size">${formatTransferSize(request.size)}</span>
-      </div>
+      </button>
     `
   }
 
@@ -254,7 +270,8 @@ export class DevtoolsNetwork extends Element {
         ${
           this.selectedRequest
             ? renderNetworkRequestDetail(
-                this.#storedBodies.withBody(this.selectedRequest, this.archive)
+                this.#storedBodies.withBody(this.selectedRequest, this.archive),
+                this.#storedBodies.reading(this.selectedRequest)
               )
             : nothing
         }

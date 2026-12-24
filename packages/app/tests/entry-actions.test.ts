@@ -144,7 +144,6 @@ describe('actionsByEntry', () => {
     const page = load(50)
     const { byUid } = actionsByEntry([second, first], [page], uids)
     const scope = byUid.get('t2')!
-    expect(scope.start).toBe(50)
     expect(scope.gapOf.get(page)).toBe(50)
     expect(scope.gapOf.get(first)).toBe(150)
     // The last row has no next, so it falls back to the gap before it.

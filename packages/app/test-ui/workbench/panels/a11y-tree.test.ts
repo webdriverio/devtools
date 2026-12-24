@@ -57,7 +57,7 @@ const PLACEHOLDER = 'wdio-devtools-placeholder'
 const EMPTY_ICON = '.empty-state-icon'
 const EMPTY_HEADING = '.empty-state-text'
 const EMPTY_DETAIL = '.empty-state-detail'
-const SKELETON = '.ph-item'
+const SKELETON = '.rows'
 
 /** Glyph the panel hands its empty-state placeholder. */
 const TREE_GLYPH = '🌳'
@@ -359,7 +359,7 @@ describe('wdio-devtools-a11y', () => {
       const panel = await mountTree(loginSnapshot)
 
       expect(text(shadow(panel, HINT_IDLE))).toBe(
-        'Hover a node to preview its locator — click to copy'
+        'Hover a node to preview its locator, click to copy'
       )
     })
 

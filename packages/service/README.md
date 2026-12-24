@@ -101,9 +101,9 @@ boots the DevTools UI in a dedicated **player** mode:
 - **Transcript tab + Copy-for-LLM** — the run's `transcript.md` rendered
   in-panel, with a one-click **Copy prompt** that bundles the transcript and any
   failing-command errors into paste-ready LLM context.
-- **Timeline** — categorized action markers (navigation / input / assertion /
-  query / …), a dense filmstrip when `filmstrip` is enabled, Network and Console
-  tracks, a draggable playhead, and playback controls (play/pause, step, speed).
+- **Timeline**: what the page showed at each moment (dense when `filmstrip` is
+  enabled), a track of the actions, a draggable playhead, and playback controls
+  (play/pause, step, speed). Pointing at it shows the page at that moment, larger.
   Cucumber runs nest as Feature → Scenario → Step.
 - **Errors, Console, Network, and Source tabs** — the same workbench tabs as
   live mode.

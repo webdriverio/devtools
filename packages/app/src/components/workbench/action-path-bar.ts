@@ -30,12 +30,18 @@ export class DevtoolsActionPath extends Element {
   @state()
   private selected?: CommandLog
 
+  /** A page load is what the preview shows, so no action's path belongs over it. */
+  @state()
+  private pageLoad = false
+
   static styles = [
     ...Element.styles,
     css`
       :host {
         display: block;
+        flex: 1;
         min-width: 0;
+        container-type: inline-size;
       }
       nav {
         display: flex;
@@ -51,21 +57,31 @@ export class DevtoolsActionPath extends Element {
       span {
         overflow: hidden;
         text-overflow: ellipsis;
-        min-width: 1ch;
+        min-width: 6ch;
       }
       .code {
         font-family: var(--vscode-editor-font-family, monospace);
       }
       span:last-child {
         color: var(--vscode-foreground);
-        flex-shrink: 0;
+        flex-shrink: 0.3;
       }
       span.hint {
         color: var(--vscode-descriptionForeground);
       }
       .sep {
+        min-width: 0;
         flex-shrink: 0;
         opacity: 0.6;
+      }
+      /* Too narrow for the whole path: the action itself is what matters. */
+      @container (max-width: 260px) {
+        span:not(:last-child) {
+          display: none;
+        }
+        span:last-child {
+          flex-shrink: 1;
+        }
       }
     `
   ]
@@ -73,11 +89,12 @@ export class DevtoolsActionPath extends Element {
   #onShowCommand = (event: Event) => {
     this.selected = (event as CustomEvent<{ command?: CommandLog }>).detail
       ?.command
+    this.pageLoad = false
   }
 
-  // A page load picked in the list is no command, so the path of the last one would mislabel the preview.
   #onSelectMutation = () => {
     this.selected = undefined
+    this.pageLoad = true
   }
 
   connectedCallback(): void {
@@ -107,11 +124,15 @@ export class DevtoolsActionPath extends Element {
   }
 
   render() {
-    const selected = this.#current()
+    // Until an action is picked the preview follows the run, and this names what it follows.
+    const latest = this.commands?.[this.commands.length - 1]
+    const selected = this.#current() ?? (this.pageLoad ? undefined : latest)
     // Always rendered, so the preview below never changes size.
     if (!selected) {
       return html`<nav aria-label="Selected action">
-        <span class="hint">Select an action to see where it ran</span>
+        <span class="hint"
+          >${this.pageLoad ? 'Page loaded' : 'Actions show here as they run'}</span
+        >
       </nav>`
     }
     const parts = actionPath(selected, {

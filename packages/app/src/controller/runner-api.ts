@@ -5,7 +5,7 @@ import {
 } from '@wdio/devtools-shared'
 import { notifyApp, refusalReason } from './baseline-api.js'
 
-type RunnerPath = typeof TESTS_API.run | typeof TESTS_API.stop
+type RunnerPath = (typeof TESTS_API)[keyof typeof TESTS_API]
 
 export interface RunnerRefusal {
   /** The backend's status, or 0 when it could not be reached. */

@@ -13,7 +13,6 @@ import {
   cspDrift,
   readFormatFixtures,
   requestedWorker,
-  rowLabelToTitle,
   TRACE_FORMAT_FIXTURES
 } from '../hosted-player/expectations.js'
 
@@ -58,24 +57,12 @@ describe('readFormatFixtures', () => {
   })
 })
 
-describe('rowLabelToTitle', () => {
-  it.each([
-    ['Expect.toHaveText("x")', 'expect.toHaveText("x")'],
-    ['Assert.equal()', 'assert.equal()'],
-    ['Verify.ok()', 'verify.ok()'],
-    ['  Element.click()  ', 'Element.click()'],
-    ['Page.navigate("http://a/Expect.x")', 'Page.navigate("http://a/Expect.x")']
-  ])('reads %j as %j', (label, title) => {
-    expect(rowLabelToTitle(label)).toBe(title)
-  })
-})
-
 describe('diffTitles', () => {
-  it('matches labels the player capitalised', () => {
+  it('matches titles in any order', () => {
     expect(
       diffTitles(
         ['expect.toBe()', 'Element.click()'],
-        ['Element.click()', 'Expect.toBe()']
+        ['Element.click()', 'expect.toBe()']
       )
     ).toEqual({ missing: [], unexpected: [] })
   })

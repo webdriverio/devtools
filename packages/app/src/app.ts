@@ -1,34 +1,33 @@
 import './tailwind.css'
-import { css, html, nothing } from 'lit'
-import { customElement, query, state } from 'lit/decorators.js'
-import { TraceType, type CommandLog } from '@wdio/devtools-shared'
+import { css, html, nothing, type TemplateResult } from 'lit'
+import { customElement, state } from 'lit/decorators.js'
+import { TraceType } from '@wdio/devtools-shared'
 
 import { Element } from '@core/element'
 import { DataManagerController } from './controller/DataManager.js'
+import { readTraceArchive } from './controller/trace-archive.js'
 import { TraceOpenController } from './controller/trace-open.js'
 import { TraceLinkController } from './controller/trace-link.js'
 import { TraceRunController } from './controller/trace-run.js'
-import { KeyboardController, KBD } from './controller/keyboard.js'
-import { DragController, Direction } from './utils/DragController.js'
+import { KeyboardController } from './controller/keyboard.js'
 import {
   HOSTED_PLAYER,
-  TRACE_RUN_SELECT_EVENT,
-  SIDEBAR_MIN_WIDTH,
-  SIDEBAR_DEFAULT_WIDTH
+  TRACE_RUN_SELECT_EVENT
 } from './controller/constants.js'
 import {
   applyDarkMode,
   onThemeChange,
   prefersDarkMode
 } from './controller/theme.js'
-import { elapsedSince } from './utils/elapsed.js'
+import { crossfade } from './utils/crossfade.js'
+import { FULL_BAR_MS } from './components/progress-button.js'
 import { POPOUT_QUERY } from './components/workbench/compare/constants.js'
 
 import './components/header.js'
-import './components/sidebar.js'
-import './components/workbench.js'
+import './components/studio/studio.js'
 import './components/onboarding/start.js'
 import './components/onboarding/open-trace.js'
+import { openError } from './components/onboarding/open-error.js'
 import './components/trace-run-list.js'
 import './components/placeholder.js'
 import './components/workbench/compare.js'
@@ -46,9 +45,9 @@ onThemeChange(applyDarkMode)
 @customElement('wdio-devtools')
 export class WebdriverIODevtoolsApplication extends Element {
   dataManager = new DataManagerController(this)
-  #traceRun = new TraceRunController(this, ({ data, archive }) =>
-    this.dataManager.loadPlayerData(data, archive)
-  )
+  #traceRun = new TraceRunController(this, async ({ data, archive }) => {
+    await crossfade(() => this.dataManager.loadPlayerData(data, archive))
+  })
   #traceLink = new TraceLinkController(this, {
     isPlayer: () => this.dataManager.playerMode,
     isRun: () => this.#traceRun.active
@@ -57,10 +56,17 @@ export class WebdriverIODevtoolsApplication extends Element {
     ? new TraceOpenController(
         this,
         {
-          one: async (bytes, onPhase) => {
+          one: async (bytes, onPhase, onRead) => {
             this.#traceRun.cancelPending()
-            await this.dataManager.openTraceArchive(bytes, onPhase)
-            this.#traceRun.clear()
+            this.#overRun = this.dataManager.hasConnection
+            const { data, archive } = await readTraceArchive(bytes, onPhase)
+            onRead()
+            await this.#fullBar()
+            await crossfade(async () => {
+              await this.dataManager.loadPlayerData(data, archive)
+              this.#traceRun.clear()
+              await this.updateComplete
+            })
           },
           many: (sources) => void this.#traceRun.open(sources)
         },
@@ -69,6 +75,12 @@ export class WebdriverIODevtoolsApplication extends Element {
     : undefined
 
   @state() showShortcuts = false
+
+  /** The skeleton is handing over to the player that took its place. */
+  @state() handoff = false
+  #waiting = false
+  /** A run was on screen as the trace on its way was asked for, so the header's button tells of it. */
+  #overRun = false
 
   constructor() {
     super()
@@ -103,32 +115,10 @@ export class WebdriverIODevtoolsApplication extends Element {
         height: 100vh;
         flex-wrap: wrap;
         overflow: hidden;
+        background-color: var(--canvas);
       }
     `
   ]
-
-  #drag = new DragController(this, {
-    localStorageKey: 'sidebarWidth',
-    minPosition: SIDEBAR_MIN_WIDTH,
-    initialPosition: SIDEBAR_DEFAULT_WIDTH,
-    getContainerEl: () => this.#getWindow(),
-    direction: Direction.horizontal
-  })
-
-  @query('section')
-  window?: HTMLElement
-
-  @query('section[data-resizer-window]')
-  resizerWindow?: HTMLElement
-
-  async #getWindow() {
-    await this.updateComplete
-    return this.resizerWindow as Element
-  }
-
-  /** Timestamp of the command last surfaced via `show-command` — the anchor
-   *  for keyboard command navigation in the live dashboard. */
-  #activeCommandTs?: number
 
   connectedCallback(): void {
     super.connectedCallback()
@@ -142,9 +132,6 @@ export class WebdriverIODevtoolsApplication extends Element {
     // previously selected test's baseline after clicking a different test.
     this.addEventListener('app-test-select', this.#onTestSelect)
     this.addEventListener(TRACE_RUN_SELECT_EVENT, this.#onTraceRunSelect)
-    window.addEventListener('show-command', this.#onShowCommand)
-    window.addEventListener(KBD.step, this.#onKbdStep)
-    window.addEventListener(KBD.jump, this.#onKbdJump)
     if (HOSTED_PLAYER) {
       document.title = 'WebdriverIO Trace Viewer'
     }
@@ -156,13 +143,30 @@ export class WebdriverIODevtoolsApplication extends Element {
     }
   }
 
+  /** One trace is on its way that nothing on this page was pressed for: named by the address, or served by `show-trace`. */
+  get #openingOne(): boolean {
+    const { playerMode, hasConnection } = this.dataManager
+    return (
+      this.#traceOpen?.linked ??
+      (playerMode && !hasConnection && !this.#traceRun.active)
+    )
+  }
+
+  protected willUpdate(): void {
+    const waiting =
+      this.#openingOne ||
+      this.#traceRun.awaitingFirst ||
+      this.dataManager.connecting
+    if (this.#waiting && !waiting) {
+      this.handoff = this.dataManager.hasConnection
+    }
+    this.#waiting = waiting
+  }
+
   disconnectedCallback(): void {
     super.disconnectedCallback()
     this.removeEventListener('app-test-select', this.#onTestSelect)
     this.removeEventListener(TRACE_RUN_SELECT_EVENT, this.#onTraceRunSelect)
-    window.removeEventListener('show-command', this.#onShowCommand)
-    window.removeEventListener(KBD.step, this.#onKbdStep)
-    window.removeEventListener(KBD.jump, this.#onKbdJump)
   }
 
   #onTestSelect = (event: Event): void => {
@@ -173,68 +177,6 @@ export class WebdriverIODevtoolsApplication extends Element {
     void this.#traceRun.select(event.detail)
   }
 
-  #onShowCommand = (event: Event): void => {
-    const command = (event as CustomEvent<{ command?: CommandLog }>).detail
-      ?.command
-    if (command) {
-      this.#activeCommandTs = command.timestamp
-    }
-  }
-
-  /** Commands sorted by time — the dashboard's keyboard-navigable order. */
-  get #sortedCommands(): CommandLog[] {
-    return [...(this.dataManager.commandsContextProvider.value ?? [])].sort(
-      (a, b) => (a.timestamp ?? 0) - (b.timestamp ?? 0)
-    )
-  }
-
-  #selectCommand(command: CommandLog): void {
-    this.#activeCommandTs = command.timestamp
-    // Timed against the commands, so keyboard selection badges the same offset
-    // the actions list shows for a mouse click on the same row.
-    window.dispatchEvent(
-      new CustomEvent<CommandEventProps>('show-command', {
-        detail: {
-          command,
-          elapsedTime: elapsedSince(this.#sortedCommands, command)
-        }
-      })
-    )
-  }
-
-  // In the live dashboard, ←/→ walk the command list (the player's timeline
-  // handles these in player mode, so skip there).
-  #onKbdStep = (event: Event): void => {
-    if (this.dataManager.playerMode) {
-      return
-    }
-    const commands = this.#sortedCommands
-    if (!commands.length) {
-      return
-    }
-    const dir = (event as CustomEvent<{ dir: -1 | 1 }>).detail.dir
-    let index = commands.findIndex((c) => c.timestamp === this.#activeCommandTs)
-    if (index === -1) {
-      index = dir > 0 ? -1 : commands.length
-    }
-    const next = Math.min(commands.length - 1, Math.max(0, index + dir))
-    this.#selectCommand(commands[next])
-  }
-
-  #onKbdJump = (event: Event): void => {
-    if (this.dataManager.playerMode) {
-      return
-    }
-    const commands = this.#sortedCommands
-    if (!commands.length) {
-      return
-    }
-    const to = (event as CustomEvent<{ to: 'start' | 'end' }>).detail.to
-    this.#selectCommand(
-      to === 'end' ? commands[commands.length - 1] : commands[0]
-    )
-  }
-
   render() {
     if (this.#popoutMode) {
       return html`
@@ -242,7 +184,10 @@ export class WebdriverIODevtoolsApplication extends Element {
       `
     }
     return html`
-      <wdio-devtools-header></wdio-devtools-header>
+      <wdio-devtools-header
+        role="banner"
+        .opening="${this.#overRun ? this.#traceOpen?.progress : undefined}"
+      ></wdio-devtools-header>
       ${this.#mainContent()}
       <wdio-devtools-shortcuts
         .open="${this.showShortcuts}"
@@ -250,6 +195,13 @@ export class WebdriverIODevtoolsApplication extends Element {
         @close="${() => (this.showShortcuts = false)}"
       ></wdio-devtools-shortcuts>
     `
+  }
+
+  /** The landing's button shows its bar full before the player takes its place; over a run it does so beside the new one. */
+  async #fullBar(): Promise<void> {
+    if (!this.#overRun && !this.#traceOpen?.linked) {
+      await new Promise((resolve) => setTimeout(resolve, FULL_BAR_MS))
+    }
   }
 
   #clearExecutionData({
@@ -261,116 +213,112 @@ export class WebdriverIODevtoolsApplication extends Element {
   }
 
   #traceOpenBanner() {
-    const error = this.#traceOpen?.error ?? this.#traceRun.error
-    if (!error) {
-      return nothing
-    }
-    return html`<div
-      role="alert"
-      class="absolute top-2 left-1/2 -translate-x-1/2 z-30 flex items-center gap-3 px-3 py-2 rounded border shadow"
-      style="background: var(--vscode-editor-background); border-color: var(--vscode-charts-red); color: var(--vscode-charts-red);"
-    >
-      <span>${error}</span>
-      <button
-        aria-label="Dismiss"
-        @click="${() => {
-          this.#traceOpen?.dismissError()
-          this.#traceRun.dismissError()
-        }}"
-      >
-        ✕
-      </button>
-    </div>`
+    return openError(this.#traceOpen?.error ?? this.#traceRun.error, () => {
+      this.#traceOpen?.dismissError()
+      this.#traceRun.dismissError()
+    })
   }
 
-  #runPane() {
+  /** Stands where the run will be while none of its traces is on screen. */
+  #noTrace() {
     const run = this.#traceRun
-    if (run.selectedId !== undefined) {
-      // The run list shows the playing trace's actions under its row.
-      return html`<wdio-devtools-workbench
-        class="basis-auto"
-        .playerMode="${true}"
-        .actionsInTree="${true}"
-      ></wdio-devtools-workbench>`
-    }
-    if (run.loading) {
+    if (run.awaitingFirst) {
       return html`<wdio-devtools-placeholder
         class="flex-1"
+        inside
+        layout="studio"
       ></wdio-devtools-placeholder>`
     }
+    const readable = run.entries.some(({ status }) => status === 'ready')
     return html`<wdio-devtools-placeholder
       class="flex-1"
-      heading="None of these traces could be opened"
-      description="Each row says why."
+      heading="${
+        readable ? 'No trace is open' : 'None of these traces could be opened'
+      }"
+      description="${readable ? 'Pick one from the list.' : 'Each row says why.'}"
     ></wdio-devtools-placeholder>`
   }
 
-  // Several traces opened together: their list where a live run's tree would be.
+  /** The view's own shapes, so nothing jumps when it takes their place. */
+  #skeleton() {
+    const progress = this.#traceOpen?.progress
+    return html`<wdio-devtools-placeholder
+      style="height: calc(100% - var(--header-height))"
+      layout="studio"
+      list
+      ?live="${this.dataManager.connecting}"
+      .phase="${progress?.label}"
+      .share="${progress?.share}"
+    ></wdio-devtools-placeholder>`
+  }
+
+  #leavingSkeleton() {
+    return this.handoff
+      ? html`<wdio-devtools-placeholder
+          leaving
+          layout="studio"
+          list
+          aria-hidden="true"
+          ?live="${!this.dataManager.playerMode}"
+          @animationend="${() => (this.handoff = false)}"
+        ></wdio-devtools-placeholder>`
+      : nothing
+  }
+
+  /** Several traces opened together: their list where a live run's tests would be, before one is on screen too. */
   #runContent() {
-    return html`
-      <section
-        data-resizer-window
-        class="flex h-[calc(100%-40px)] w-full relative"
-      >
+    const { ordered, selectedId } = this.#traceRun
+    const empty = selectedId === undefined
+    return this.#main(html`
+      <wdio-devtools-studio playerMode listed ?empty="${empty}">
         <wdio-devtools-trace-run-list
-          style="${this.#drag?.getPosition()}"
-          .entries="${this.#traceRun.ordered}"
-          .selectedId="${this.#traceRun.selectedId}"
+          slot="tree"
+          .entries="${ordered}"
+          .selectedId="${selectedId}"
         ></wdio-devtools-trace-run-list>
-        ${this.#drag.getSlider('z-10 h-full')} ${this.#runPane()}
-        ${this.#traceOpenBanner()}
-      </section>
-    `
+        ${empty ? html`<div slot="instead">${this.#noTrace()}</div>` : nothing}
+      </wdio-devtools-studio>
+    `)
+  }
+
+  #main(content: TemplateResult) {
+    return html`<section
+      role="main"
+      class="flex h-[calc(100%-var(--header-height))] w-full relative"
+    >
+      ${content} ${this.#leavingSkeleton()} ${this.#traceOpenBanner()}
+      <wdio-devtools-app-notice></wdio-devtools-app-notice>
+    </section>`
   }
 
   #mainContent() {
     const traceOpen = this.#traceOpen
-    const landing = (busy: boolean) =>
-      html`<wdio-devtools-open-trace
-        .busy="${busy}"
-        .phase="${traceOpen?.phase}"
-        .error="${traceOpen?.error}"
-      ></wdio-devtools-open-trace>`
-    if (traceOpen?.opening) {
-      return landing(true)
+    if (this.#openingOne || this.dataManager.connecting) {
+      return this.#skeleton()
     }
     if (this.#traceRun.active) {
       return this.#runContent()
     }
     // Once a trace is loaded, a failed open keeps it and reports in a banner.
     if (traceOpen && !this.dataManager.hasConnection) {
-      return landing(false)
+      return html`<wdio-devtools-open-trace
+        .error="${traceOpen.error}"
+        .progress="${traceOpen.progress}"
+      ></wdio-devtools-open-trace>`
     }
     if (!this.dataManager.hasConnection) {
       return html`<wdio-devtools-start></wdio-devtools-start>`
     }
 
-    // Only a live testrunner session has the test tree, which then holds every action; the player's tree is the workbench's own.
-    const testTree =
-      !this.dataManager.playerMode &&
-      this.dataManager.traceType === TraceType.Testrunner
-    return html`
-      <section
-        data-resizer-window
-        class="flex h-[calc(100%-40px)] w-full relative"
-      >
-        ${
-          testTree
-            ? html`<wdio-devtools-sidebar
-                  style="${this.#drag?.getPosition()}"
-                ></wdio-devtools-sidebar>
-                ${this.#drag.getSlider('z-10 h-full')}`
-            : nothing
-        }
-        <wdio-devtools-workbench
-          class="basis-auto"
-          .playerMode="${this.dataManager.playerMode}"
-          .actionsInTree="${testTree}"
-        ></wdio-devtools-workbench>
-        ${this.#traceOpenBanner()}
-        <wdio-devtools-app-notice></wdio-devtools-app-notice>
-      </section>
-    `
+    // Only a live testrunner session has tests to list; the player's list is of its actions.
+    // Until the run says what it is, it is taken for one, so the tree does not push the page aside as it arrives.
+    const { playerMode, traceType } = this.dataManager
+    return this.#main(html`
+      <wdio-devtools-studio
+        .playerMode="${playerMode}"
+        .hasTests="${!playerMode && traceType !== TraceType.Standalone}"
+      ></wdio-devtools-studio>
+    `)
   }
 }
 

@@ -17,6 +17,8 @@ export interface TraceDownloadOptions {
   fetch?: typeof fetch
   maxBytes?: number
   idleTimeoutMs?: number
+  /** Hears the share downloaded so far, when the host says how large the zip is. */
+  onShare?: (share: number) => void
 }
 
 /** True for an https URL, or one on the page's own http origin; never `data:`, `blob:`, `file:` or `javascript:`. */
@@ -88,12 +90,13 @@ interface ReadLimits {
   idleTimeoutMs: number
   host: string
   abort: () => void
+  onBytes: (total: number) => void
 }
 
 /** The body's chunks, refusing it as soon as it starts as something other than a zip or grows past the cap. */
 async function readZipBody(
   body: ReadableStream<Uint8Array<ArrayBuffer>>,
-  { maxBytes, idleTimeoutMs, host, abort }: ReadLimits
+  { maxBytes, idleTimeoutMs, host, abort, onBytes }: ReadLimits
 ): Promise<Uint8Array<ArrayBuffer>[]> {
   const reader = body.getReader()
   const stop = () => {
@@ -119,6 +122,7 @@ async function readZipBody(
     const before = total
     total += chunk.value.byteLength
     chunks.push(chunk.value)
+    onBytes(total)
     if (total > maxBytes) {
       stop()
       throw tooLarge(maxBytes)
@@ -201,7 +205,8 @@ export async function downloadTrace(
     page,
     fetch: fetchZip = fetch,
     maxBytes = TRACE_DOWNLOAD_MAX_BYTES,
-    idleTimeoutMs = TRACE_DOWNLOAD_IDLE_TIMEOUT_MS
+    idleTimeoutMs = TRACE_DOWNLOAD_IDLE_TIMEOUT_MS,
+    onShare
   }: TraceDownloadOptions
 ): Promise<Blob> {
   const controller = new AbortController()
@@ -212,11 +217,14 @@ export async function downloadTrace(
     if (!body) {
       throw notAZip(url.host)
     }
+    // Compressed on the way, the length sent is not that of the bytes read; `min` keeps the share within its whole.
+    const size = Number(response.headers.get('content-length'))
     const chunks = await readZipBody(body, {
       maxBytes,
       idleTimeoutMs,
       host: url.host,
-      abort: () => controller.abort()
+      abort: () => controller.abort(),
+      onBytes: (total) => size && onShare?.(Math.min(1, total / size))
     })
     return new Blob(chunks, { type: 'application/zip' })
   } catch (error) {

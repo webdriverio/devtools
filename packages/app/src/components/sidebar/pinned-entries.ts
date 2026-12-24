@@ -8,7 +8,11 @@ import type {
   PinnedRows,
   PinnedRowsOptions
 } from '../pinned-rows-controller.js'
-import { TREE_ROW_HEIGHT, type ExplorerTestEntry } from './test-suite.js'
+import {
+  ROW_END_STYLES,
+  TREE_ROW_HEIGHT,
+  type ExplorerTestEntry
+} from './test-suite.js'
 import { PINNED_ROWS } from '../../controller/constants.js'
 
 import '~icons/mdi/menu-down.js'
@@ -44,12 +48,14 @@ export const entryPinOptions = (
     const tree = root()
     return tree ? entryPins(tree) : []
   },
-  key: (pin) => pin.el.uid ?? '',
+  // What its copy shows is in it, or the copy would keep the row's last state.
+  key: ({ el }) =>
+    `${el.uid} ${el.state} ${el.progress} ${el.meta} ${el.selected} ${el.runDisabled}`,
   rowHeight: TREE_ROW_HEIGHT,
   maxRows: () => PINNED_ROWS,
   focus: (pin) =>
     pin.el.shadowRoot
-      ?.querySelector<HTMLElement>('section.row button:not(.hidden)')
+      ?.querySelector<HTMLElement>('.row-label')
       ?.focus({ preventScroll: true })
 })
 
@@ -62,7 +68,7 @@ const iconOf = (el: ExplorerTestEntry) => {
   return el.root ? nothing : el.testStateIcon
 }
 
-/** The pinned rows, each a button that scrolls the tree back to the row it stands for. */
+/** The pinned rows, each a copy of its row: its name scrolls the tree back to it, and it has the same buttons. */
 export function renderPinnedEntries(pins: PinnedRows<EntryPin>) {
   const { folded, rest } = foldChain(pins.chain, PINNED_ROWS)
   const rows = [...(folded.length ? [folded] : []), ...rest.map((p) => [p])]
@@ -72,24 +78,38 @@ export function renderPinnedEntries(pins: PinnedRows<EntryPin>) {
   return html`<div class="pin-anchor">
     <nav class="pinned" aria-label="Rows holding the actions in view">
       ${rows.map((group, slot) => {
+        const pin = group[group.length - 1]
+        const { el } = pin
         const label = group.map((pin) => pin.el.labelText ?? '').join('  ›  ')
         const code = group.length === 1 && group[0].el.fileRow
-        return html`<button
-          class="pinned-row"
-          style="padding-left:${17 + slot * 17}px"
-          title="Go to ${label}"
-          @click=${() => pins.jump(group[group.length - 1])}
+        return html`<div
+          class="pinned-row group/sidebar"
+          style="--slot: ${slot}"
+          ?data-selected=${el.selected}
         >
-          <icon-mdi-menu-down class="chevron"></icon-mdi-menu-down>
-          ${iconOf(group[0].el)}
-          <span class="pinned-label ${code ? 'code' : ''}">${label}</span>
-        </button>`
+          <button
+            class="pinned-go"
+            tabindex="-1"
+            title="Go to ${label}"
+            @click=${() => pins.jump(pin)}
+          >
+            <icon-mdi-menu-down class="chevron"></icon-mdi-menu-down>
+            ${iconOf(group[0].el)}
+            <span class="pinned-label ${code ? 'code' : ''}">${label}</span>
+          </button>
+          ${el.meta ? html`<span class="meta">${el.meta}</span>` : nothing}
+          ${el.renderToolbar(() => {
+            pins.jump(pin)
+            el.toggle()
+          })}
+        </div>`
       })}
     </nav>
   </div>`
 }
 
 export const PINNED_ENTRY_STYLES = css`
+  ${ROW_END_STYLES}
   /* Zero height and sticky: it rides the top of the scrolled tree without taking room in it. */
   .pin-anchor {
     position: sticky;
@@ -107,19 +127,38 @@ export const PINNED_ENTRY_STYLES = css`
     box-shadow: 0 6px 8px -6px rgba(0, 0, 0, 0.35);
   }
   .pinned-row {
+    position: relative;
+    display: flex;
+    align-items: center;
+    height: ${TREE_ROW_HEIGHT}px;
+    padding: 0 4px 0 calc(17px + var(--slot) * 17px);
+    background-color: var(--vscode-sideBar-background);
+  }
+  .pinned-row:hover {
+    background-image: linear-gradient(
+      var(--vscode-toolbar-hoverBackground) 0 0
+    );
+  }
+  .pinned-row[data-selected] {
+    background-image: linear-gradient(var(--raised) 0 0);
+  }
+  .pinned-row:not(:hover, :focus-within) .row-actions {
+    visibility: hidden;
+  }
+  .pinned-row:focus-within .row-actions {
+    opacity: 1;
+  }
+  .pinned-go {
+    flex: 1;
     display: flex;
     align-items: center;
     gap: 8px;
-    width: 100%;
-    height: ${TREE_ROW_HEIGHT}px;
-    padding-right: 8px;
+    min-width: 0;
+    height: 100%;
     font-size: 12.5px;
     color: var(--vscode-foreground);
     text-align: left;
     cursor: pointer;
-  }
-  .pinned-row:hover {
-    background: var(--vscode-toolbar-hoverBackground);
   }
   .pinned-row .chevron {
     flex: none;

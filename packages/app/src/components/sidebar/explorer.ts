@@ -2,6 +2,7 @@ import { Element } from '@core/element'
 import { html, css, nothing, type TemplateResult } from 'lit'
 import { customElement, property } from 'lit/decorators.js'
 import { consume } from '@lit/context'
+import '../placeholder.js'
 import type {
   CommandLog,
   Metadata,
@@ -32,7 +33,6 @@ import {
   getCapabilityWarning,
   getRunAllDisabledReason,
   getRunDisabledReason,
-  isRunAll,
   isRunDisabled,
   isRunDisabledDetail
 } from './runnerCapabilities.js'
@@ -42,13 +42,9 @@ import {
   findEntry,
   findRunningUid,
   runDetailOf,
-  specFileOf
+  runRequestOf
 } from './run-detail.js'
-import {
-  runPayload,
-  TESTS_API,
-  type RunnerRequestBody
-} from '@wdio/devtools-shared'
+import { runPayload, TESTS_API } from '@wdio/devtools-shared'
 import {
   BASELINE_RERUN_EVENT,
   notifyApp,
@@ -68,6 +64,7 @@ import '~icons/mdi/expand-all.js'
 
 import './test-suite.js'
 import { TreeActions } from './entry-actions-view.js'
+import { runProgress } from './entry-meta.js'
 import { fileRows, type FileRow } from './file-rows.js'
 import {
   entryPinOptions,
@@ -75,11 +72,13 @@ import {
   PINNED_ENTRY_STYLES
 } from './pinned-entries.js'
 import { PinnedRows } from '../pinned-rows-controller.js'
+import { RowFocus } from '../row-focus.js'
 import { STATE_ICON_STYLES } from './state-icon.js'
 import { CollapseableEntry } from './collapseableEntry.js'
 import { TREE_ROW_HEIGHT } from './test-suite.js'
 import { PINNED_ROWS } from '../../controller/constants.js'
 import type { DevtoolsSidebarFilter } from './filter.js'
+import { explorerSkin } from '../studio/skins/tree.js'
 
 const EXPLORER = 'wdio-devtools-sidebar-explorer'
 
@@ -104,6 +103,8 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
     PINNED_ENTRY_STYLES,
     css`
       :host {
+        --skeleton-ground: var(--vscode-sideBar-background);
+        position: relative;
         width: 100%;
         display: flex;
         flex-direction: column;
@@ -114,6 +115,7 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
 
       header {
         flex: 0 0 auto;
+        container: tree-head / inline-size;
       }
 
       wdio-test-suite {
@@ -128,7 +130,8 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
         overflow-x: hidden;
         min-height: 0;
       }
-    `
+    `,
+    explorerSkin
   ]
 
   @consume({ context: suiteContext, subscribe: true })
@@ -154,16 +157,16 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
     entryPinOptions(() => this.renderRoot)
   )
 
+  readonly rowFocus = new RowFocus(this, () => 'wdio-test-suite')
+
   #treeActions = new TreeActions()
 
   connectedCallback(): void {
     super.connectedCallback()
     window.addEventListener('app-test-filter', this.#filterListener)
     window.addEventListener('app-status-filter', this.#statusFilterListener)
-    this.addEventListener(
-      'app-test-select',
-      this.#selectListener as EventListener
-    )
+    // On the window: the search selects a test from outside the tree.
+    window.addEventListener('app-test-select', this.#selectListener)
     this.addEventListener('app-test-run', this.#runListener as EventListener)
     this.addEventListener('app-test-stop', this.#stopListener as EventListener)
     this.addEventListener(
@@ -177,10 +180,7 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
     super.disconnectedCallback()
     window.removeEventListener('app-test-filter', this.#filterListener)
     window.removeEventListener('app-status-filter', this.#statusFilterListener)
-    this.removeEventListener(
-      'app-test-select',
-      this.#selectListener as EventListener
-    )
+    window.removeEventListener('app-test-select', this.#selectListener)
     this.removeEventListener('app-test-run', this.#runListener as EventListener)
     this.removeEventListener(
       'app-test-stop',
@@ -209,9 +209,11 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
   #handleSelect(event: CustomEvent<string>) {
     const uid = event.detail
     // Only one row shows its full name at a time: clicking a row folds whichever
-    // was open, and clicking the open one folds it. The event is click-only, so
-    // the tree auto-selecting the running test never expands anything.
-    this.#revealedUid = uid === this.#revealedUid ? undefined : uid
+    // was open, and clicking the open one folds it. A test selected elsewhere, by
+    // playback say, expands nothing.
+    if (event.composedPath().includes(this)) {
+      this.#revealedUid = uid === this.#revealedUid ? undefined : uid
+    }
     this.#selectedUid = uid
     this.requestUpdate()
   }
@@ -237,13 +239,10 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
       )
     }
 
-    // Forward preserveBaseline so the backend knows whether to drop baselines.
-    const payload: RunnerRequestBody = {
-      ...runPayload(this.metadata, detail, isRunAll(detail)),
-      specFile: specFileOf(detail),
-      preserveBaseline: detail.preserveBaseline === true
-    }
-    const refusal = await postToRunner(TESTS_API.run, payload)
+    const refusal = await postToRunner(
+      TESTS_API.run,
+      runRequestOf(this.metadata, detail)
+    )
     if (liveIfNothingToReplay && isNothingToReplay(refusal)) {
       notifyApp(`${refusal.reason} This rerun reaches the live server instead.`)
       this.#rerunAgainstBaseline(detail, false)
@@ -415,6 +414,7 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
         .runnable=${!top?.grouping}
         .depth=${depth}
         .meta=${own.meta}
+        .progress=${this.#query || this.#statusFilter ? undefined : runProgress(entry)}
         .runDisabled=${this.#isRunDisabled(entry)}
         .runDisabledReason=${this.#getRunDisabledReason(entry)}
       >
@@ -461,7 +461,10 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
       ? 'hover:bg-toolbarHoverBackground'
       : 'opacity-30 cursor-not-allowed'
     return html`
-      <nav class="flex ml-auto gap-0.5 text-[16px] text-descriptionForeground">
+      <nav
+        aria-label="All tests"
+        class="flex ml-auto gap-0.5 text-[16px] text-descriptionForeground"
+      >
         <button
           class="p-1 rounded group ${runBtnCls}"
           ?disabled=${!canRunAll}
@@ -483,7 +486,8 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
         </button>
         <button
           class="p-1 rounded hover:bg-toolbarHoverBackground group"
-          title="Collapse / expand all"
+          title="${this.allowCollapseAll ? 'Collapse all' : 'Expand all'}"
+          @click="${() => this.collapseOrExpand(!this.allowCollapseAll)}"
         >
           ${this.renderCollapseOrExpandIcon('group-hover:text-chartsBlue')}
         </button>
@@ -493,9 +497,15 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
 
   render() {
     // Until the suites arrive there is no tree; actions already run (a `before` hook's) are still listed.
-    if (!this.suites && !this.commands?.length) {
-      return
-    }
+    const there = Boolean(this.suites || this.commands?.length)
+    return html`${there ? this.#tree() : nothing}
+      <wdio-devtools-placeholder
+        over
+        ?done="${there}"
+      ></wdio-devtools-placeholder>`
+  }
+
+  #tree() {
     const registry = this.suites ?? []
     this.#treeActions.update(this.commands, this.mutations, registry, () =>
       this.#allEntries()
@@ -512,15 +522,15 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
       .filter(this.#filterEntry.bind(this))
     this.#autoSelectedUid = findRunningUid(suites)
     return html`
-      <header class="px-3 py-2 flex shadow-md">
+      <header class="px-3 pb-1 flex items-center">
         <h3
-          class="flex content-center flex-wrap uppercase font-bold text-[11px] tracking-[0.8px] text-disabledForeground"
+          class="flex content-center flex-wrap text-xs font-semibold text-descriptionForeground"
         >
-          Tests and actions
+          Tests
         </h3>
         ${this.#renderHeaderToolbar()}
       </header>
-      <wdio-test-suite>
+      <wdio-test-suite role="group" aria-label="Tests and actions">
         ${renderPinnedEntries(this.#pins)} ${outside.above}
         ${
           suites.length

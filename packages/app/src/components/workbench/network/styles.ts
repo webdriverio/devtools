@@ -63,7 +63,13 @@ export const networkStyles = css`
     text-align: right;
   }
 
+  .request-row:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+  }
   .request-row {
+    width: 100%;
+    text-align: left;
     padding: 7px 10px;
     font-size: 12px;
     border-radius: 8px;
@@ -238,11 +244,10 @@ export const networkStyles = css`
     margin-bottom: 8px;
   }
   .kv {
-    grid-template-columns: auto 1fr;
+    grid-template-columns: minmax(90px, 20%) 1fr;
   }
   .kv .v pre {
     margin: 0;
     white-space: pre-wrap;
-    text-align: left;
   }
 `

@@ -43,12 +43,8 @@ export class CollapseableEntry extends Element {
   renderCollapseOrExpandIcon(iconClass = '') {
     return this.allowCollapseAll
       ? html`<icon-mdi-collapse-all
-          @click="${() => this.collapseOrExpand(false)}"
           class="${iconClass}"
         ></icon-mdi-collapse-all>`
-      : html`<icon-mdi-expand-all
-          @click="${() => this.collapseOrExpand(true)}"
-          class="${iconClass}"
-        ></icon-mdi-expand-all>`
+      : html`<icon-mdi-expand-all class="${iconClass}"></icon-mdi-expand-all>`
   }
 }

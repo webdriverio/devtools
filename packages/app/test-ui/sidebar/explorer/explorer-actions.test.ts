@@ -132,18 +132,6 @@ describe('wdio-devtools-sidebar-explorer actions', () => {
     expect(list && shadowAll(list, MUTATION_ROW)).toHaveLength(1)
   })
 
-  it('times each action from the start of the run, not of its test', async () => {
-    const explorer = await mountTree(mixedStateRun.registry, [
-      login,
-      submit,
-      check
-    ])
-
-    const list = actionsOf(explorer, failing.uid)
-    const [click] = list ? shadowAll<CommandRowElement>(list, COMMAND_ROW) : []
-    expect(click?.elapsedTime).toBe(200)
-  })
-
   it('keeps actions of no test in the tree apart, before the tests they preceded', async () => {
     const setup = commandLog({ command: 'navigateTo', timestamp: 500 })
     const explorer = await mountTree(mixedStateRun.registry, [setup, login])
@@ -241,7 +229,7 @@ describe('wdio-devtools-sidebar-explorer actions', () => {
       const jumps = await sourceJumps(explorer, () =>
         window.dispatchEvent(
           new CustomEvent('show-command', {
-            detail: { command: traced[1], elapsedTime: 200 }
+            detail: { command: traced[1] }
           })
         )
       )
@@ -259,7 +247,7 @@ describe('wdio-devtools-sidebar-explorer actions', () => {
 
     window.dispatchEvent(
       new CustomEvent('show-command', {
-        detail: { command: submit, elapsedTime: 200 }
+        detail: { command: submit }
       })
     )
     await settle(actionsOf(explorer, failing.uid)!)
@@ -331,7 +319,7 @@ describe('wdio-devtools-sidebar-explorer actions', () => {
     await Promise.all(lists.map(settle))
     window.dispatchEvent(
       new CustomEvent('show-command', {
-        detail: { command: login, elapsedTime: 0 }
+        detail: { command: login }
       })
     )
     await Promise.all(lists.map(settle))
@@ -367,7 +355,7 @@ describe('wdio-devtools-sidebar-explorer actions', () => {
     await Promise.all(lists.map(settle))
     window.dispatchEvent(
       new CustomEvent('show-command', {
-        detail: { command: login, elapsedTime: 0 }
+        detail: { command: login }
       })
     )
     window.dispatchEvent(
@@ -405,12 +393,16 @@ describe('wdio-devtools-sidebar-explorer actions', () => {
       expect(shadowAll(file, 'icon-mdi-file-code-outline')).toHaveLength(1)
     })
 
-    it("sums up a test's actions at the right of its row, and leaves a suite's row blank", async () => {
-      const explorer = await mountTree(mixedStateRun.registry, [login, check])
+    it("tells a test's time at the right of its row, and nothing on a suite's", async () => {
+      const timed = {
+        ...mixedStateRun.suite,
+        tests: [{ ...passing, start: new Date(1000), end: new Date(3400) }]
+      }
+      const explorer = await mountTree([{ [timed.uid]: timed }], [])
 
-      const meta = (uid: string) => text(shadow(row(explorer, uid), '.meta'))
-      expect(meta(passing.uid)).toMatch(/^2( · .+)?$/)
-      expect(shadow(row(explorer, mixedStateRun.suite.uid), '.meta')).toBeNull()
+      const meta = (uid: string) => shadow(row(explorer, uid), '.meta')
+      expect(text(meta(passing.uid))).toBe('2.40s')
+      expect(meta(mixedStateRun.suite.uid)).toBeNull()
     })
   })
 
@@ -476,7 +468,7 @@ describe('wdio-devtools-sidebar-explorer actions', () => {
 
     it('scrolls back to a row when its pinned row is clicked', async () => {
       const { explorer, scroller } = await scrolled((s) => s.scrollHeight)
-      const [, scenario] = shadowAll<HTMLButtonElement>(explorer, '.pinned-row')
+      const [, scenario] = shadowAll<HTMLButtonElement>(explorer, '.pinned-go')
 
       scenario.click()
       await nextFrame()
@@ -491,6 +483,50 @@ describe('wdio-devtools-sidebar-explorer actions', () => {
         row(explorer, nestedRun.scenario.uid).shadowRoot?.activeElement
           ?.localName
       ).toBe('button')
+    })
+
+    // Regression: the copy of a row was one plain button, with none of the row's own.
+    it("has its row's buttons under the pointer, and they act on that row", async () => {
+      const { explorer } = await scrolled((s) => s.scrollHeight)
+      const [, scenario] = shadowAll<HTMLElement>(explorer, '.pinned-row')
+      const [run] = scenario.querySelectorAll<HTMLElement>(
+        '.row-actions button'
+      )
+      expect(getComputedStyle(run).visibility).toBe('hidden')
+      await $(scenario).moveTo()
+      expect(getComputedStyle(run).visibility).toBe('visible')
+
+      const asked: string[] = []
+      explorer.addEventListener(
+        'app-test-run',
+        (event) => {
+          event.stopImmediatePropagation()
+          asked.push((event as CustomEvent<{ uid: string }>).detail.uid)
+        },
+        { capture: true }
+      )
+      run.click()
+      expect(asked).toEqual([nestedRun.scenario.uid])
+    })
+
+    it('folds its row from the pinned copy, and stays at it', async () => {
+      const { explorer } = await scrolled((s) => s.scrollHeight)
+      const [, scenario] = shadowAll<HTMLElement>(explorer, '.pinned-row')
+      scenario.querySelector<HTMLElement>('[title="Collapse"]')!.click()
+      await settle(explorer)
+      expect(row(explorer, nestedRun.scenario.uid).isCollapsed).toBe(true)
+      expect(
+        row(explorer, nestedRun.scenario.uid).shadowRoot?.activeElement
+      ).not.toBeNull()
+    })
+
+    it('shows what its row says now: a pinned test that starts to run can be stopped', async () => {
+      const { explorer } = await scrolled((s) => s.scrollHeight)
+      const last = () => shadowAll<HTMLElement>(explorer, '.pinned-row')[2]
+      expect(last().querySelector('[title="Stop run"]')).toBeNull()
+      row(explorer, nestedRun.rejectsBadPassword.uid).state = 'running'
+      explorer.requestUpdate()
+      await browser.waitUntil(() => last().querySelector('[title="Stop run"]'))
     })
 
     it('scrolls a focused or selected row clear of the pinned rows', async () => {

@@ -12,7 +12,9 @@ import {
 import {
   mutationContext,
   commandContext,
-  actionGroupsContext
+  actionGroupsContext,
+  playerArchiveContext,
+  type PlayerArchive
 } from '../../controller/context.js'
 
 import '../placeholder.js'
@@ -20,6 +22,7 @@ import './actionItems/command.js'
 import './actionItems/group.js'
 import './actionItems/mutation.js'
 import { ACTION_ROW_HEIGHT, type RowRevealKey } from './actionItems/item.js'
+import { RowFocus } from '../row-focus.js'
 import { PinnedRows, scrollParent } from '../pinned-rows-controller.js'
 import {
   focusGroup,
@@ -28,7 +31,7 @@ import {
   PINNED_GROUP_STYLES,
   type GroupPin
 } from './pinned-groups.js'
-import { elapsedSince } from '../../utils/elapsed.js'
+import { soleGroupChain } from '../../utils/trace-summary.js'
 import { entryDuration, stepDurations } from './actionItems/duration.js'
 import { activeSpanAt } from './active-entry.js'
 import {
@@ -49,6 +52,7 @@ import {
   type LiveRow,
   type TimelineEntry
 } from './live-action-rows.js'
+import { actionListSkin } from '../studio/skins/tree.js'
 import type { ActionScope } from '../sidebar/entry-actions.js'
 import {
   ACTION_SHOWN_EVENT,
@@ -119,23 +123,6 @@ export class DevtoolsActions extends Element {
         padding: 8px 8px 12px;
       }
 
-      /* Vertical rail threading the action icon chips. */
-      .timeline::before {
-        content: '';
-        position: absolute;
-        left: 28px;
-        top: 18px;
-        bottom: 18px;
-        width: 1px;
-        background: var(--vscode-panel-border);
-        pointer-events: none;
-      }
-
-      /* Tree mode indents rows, so the straight rail no longer lines up. */
-      .timeline.tree::before {
-        display: none;
-      }
-
       /* Scrolled or focused into view below whatever is pinned over it. */
       .timeline
         :is(
@@ -146,26 +133,27 @@ export class DevtoolsActions extends Element {
         scroll-margin-top: var(--rows-above, 0px);
       }
 
-      /* Listed under a tree row, which already supplies the indent. */
+      /* Listed under a test, whose own icon its actions start after. */
       :host([scoped]) .timeline {
-        padding: 0 0 2px;
+        padding: 0 0 2px 18px;
       }
-      :host([scoped]) .timeline::before {
-        left: 20px;
-        top: 10px;
-        bottom: 10px;
-      }
-    `
+    `,
+    actionListSkin
   ]
 
   @consume({ context: mutationContext, subscribe: true })
   mutations: TraceMutation[] = []
 
   @consume({ context: commandContext, subscribe: true })
+  @state()
   commands: CommandLog[] = []
 
   @consume({ context: actionGroupsContext, subscribe: true })
   groups?: TraceActionChild[]
+
+  /** Of a trace, which is read whole; a live run may still send its first action. */
+  @consume({ context: playerArchiveContext, subscribe: true })
+  archive?: PlayerArchive
 
   /** One tree row's actions, listed under that row instead of the whole run's. */
   @property({ attribute: false })
@@ -182,6 +170,15 @@ export class DevtoolsActions extends Element {
   @property({ type: Number })
   pinnedRows = PINNED_ROWS
 
+  /** Listed under a row that already names the trace's one test, so the groups naming it again are left out. */
+  @property({ type: Boolean })
+  underTest = false
+
+  // A list under a test or a trace row belongs to the list that row is in.
+  readonly rowFocus = new RowFocus(this, () =>
+    this.scope || this.underTest ? undefined : '.timeline'
+  )
+
   // Only a tree has rows to pin, so a list of one test's actions never listens to the scroll.
   #pins = new PinnedRows<GroupPin>(this, {
     scroller: () =>
@@ -195,7 +192,7 @@ export class DevtoolsActions extends Element {
   })
 
   protected willUpdate(changed: Map<string, unknown>): void {
-    if (changed.has('scope')) {
+    if (changed.has('scope') || changed.has('commands')) {
       this.scoped = this.scope !== undefined
       // An action can move to another list as the tree learns its step's times, and its highlight moves with it.
       const claim = this.activeEntry ?? lastSelected
@@ -366,7 +363,7 @@ export class DevtoolsActions extends Element {
 
   // Player tree mode: group rows expand/collapse; leaf rows are the same
   // command items as the flat list, indented under their group.
-  #renderTree(rootChildren: TraceActionChild[]) {
+  #renderTree(rootChildren: readonly TraceActionChild[]) {
     const commands = this.commands || []
     const activeIndex =
       this.activeEntry && 'command' in this.activeEntry
@@ -389,6 +386,8 @@ export class DevtoolsActions extends Element {
     }
     return html`<div
       class="timeline tree"
+      role="group"
+      aria-label="Actions"
       @group-toggle=${this.#onGroupToggle}
       @row-reveal=${this.#onRowReveal}
     >
@@ -399,7 +398,7 @@ export class DevtoolsActions extends Element {
 
   // Nested, so each group's block spans its rows: what the pinned rows measure.
   #renderTreeLevel(
-    children: TraceActionChild[],
+    children: readonly TraceActionChild[],
     depth: number,
     view: TreeView
   ): unknown {
@@ -461,7 +460,6 @@ export class DevtoolsActions extends Element {
     return html`
       <wdio-devtools-command-item
         style=${indent}
-        elapsedTime=${elapsedSince(commands, entry)}
         .duration=${duration}
         .entry=${entry}
         ?retried=${retried.has(entry)}
@@ -476,14 +474,18 @@ export class DevtoolsActions extends Element {
 
   render() {
     if (this.groups?.length && !this.scope) {
-      return this.#renderTree(this.groups)
+      return this.#renderTree(
+        this.underTest ? soleGroupChain(this.groups).children : this.groups
+      )
     }
     const entries = this.#sortedEntries()
 
     if (!entries.length) {
       return this.scope
         ? nothing
-        : html`<wdio-devtools-placeholder></wdio-devtools-placeholder>`
+        : html`<wdio-devtools-placeholder
+            heading="${this.archive ? 'No actions were recorded' : ''}"
+          ></wdio-devtools-placeholder>`
     }
     const commands = this.#commands
     const ancestors = activeAncestorIds(commands, this.activeEntry)
@@ -506,14 +508,15 @@ export class DevtoolsActions extends Element {
     // entry sorts into that position next.
     return html`<div
       class="timeline ${nested ? 'tree' : ''}"
+      role="group"
+      aria-label="Actions"
       @group-toggle=${this.#onGroupToggle}
       @row-reveal=${this.#onRowReveal}
     >
       ${repeat(
         rows,
         (row) => row.entry,
-        (row) =>
-          this.#renderLiveRow(row, entries, gapOf.get(row.entry), retried)
+        (row) => this.#renderLiveRow(row, gapOf.get(row.entry), retried)
       )}
     </div>`
   }
@@ -525,18 +528,9 @@ export class DevtoolsActions extends Element {
 
   #renderLiveRow(
     { entry, depth, expanded, key }: LiveRow,
-    entries: TimelineEntry[],
     gap: number | undefined,
     retried: ReadonlySet<CommandLog>
   ) {
-    // Timed against the merged list, so the top row always reads zero: a
-    // document load can precede the first command. A scope is timed from the
-    // whole run's merged list, as the flat list was.
-    const start = this.scope ? this.scope.start : undefined
-    const elapsedTime =
-      start === undefined
-        ? elapsedSince(entries, entry)
-        : entry.timestamp - start
     const duration = entryDuration(entry, gap)
     const active = entry === this.activeEntry
     const revealed = entry === this.revealedRow
@@ -546,7 +540,6 @@ export class DevtoolsActions extends Element {
       return html`
         <wdio-devtools-command-item
           style=${indent}
-          elapsedTime=${elapsedTime}
           .duration=${duration}
           .entry=${entry}
           ?retried=${retried.has(entry)}
@@ -561,7 +554,6 @@ export class DevtoolsActions extends Element {
 
     return html`
       <wdio-devtools-mutation-item
-        elapsedTime=${elapsedTime}
         .duration=${duration}
         .entry=${entry}
         ?active=${active}

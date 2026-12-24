@@ -120,7 +120,7 @@ class StubHost implements ReactiveControllerHost {
 function show(entry: CommandLog) {
   window.dispatchEvent(
     new CustomEvent<CommandEventProps>('show-command', {
-      detail: { command: entry, elapsedTime: 0 }
+      detail: { command: entry }
     })
   )
 }

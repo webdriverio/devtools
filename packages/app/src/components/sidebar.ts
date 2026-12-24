@@ -5,6 +5,7 @@ import { customElement } from 'lit/decorators.js'
 import './sidebar/filter.js'
 import './sidebar/summary.js'
 import './sidebar/explorer.js'
+import { sidebarSkin } from './studio/skins/tree.js'
 
 @customElement('wdio-devtools-sidebar')
 export class DevtoolsSidebar extends Element {
@@ -15,8 +16,6 @@ export class DevtoolsSidebar extends Element {
         flex-shrink: 0;
         box-sizing: border-box;
         color: var(--vscode-foreground);
-        background-color: var(--vscode-sideBar-background);
-        border-right: 1px solid var(--vscode-panel-border) !important;
         display: flex;
         flex-direction: column;
         height: 100%;
@@ -39,7 +38,8 @@ export class DevtoolsSidebar extends Element {
         flex: 1 1 auto;
         min-height: 0;
       }
-    `
+    `,
+    sidebarSkin
   ]
 
   render() {

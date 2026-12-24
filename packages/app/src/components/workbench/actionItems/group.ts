@@ -49,6 +49,9 @@ export class GroupItem extends ActionItem {
     }
     return html`
       <button
+        data-row
+        tabindex="-1"
+        aria-expanded="${this.expanded}"
         class="flex px-1 py-0.5 w-full items-center hover:bg-toolbarHoverBackground"
         @click="${() => this.#toggle()}"
       >

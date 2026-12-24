@@ -1,0 +1,520 @@
+// Which panels the studio offers beside the page. It owns no data: every panel
+// reads context, so what it can get wrong is which panels exist, and Compare is
+// the one that comes and goes. That is the join between a baseline published for
+// the selected test and the compare panel, which neither end's spec covers.
+
+import { collectErrors } from '@components/workbench/errors/collect.js'
+import { pairSteps } from '@components/workbench/compare/compareUtils.js'
+import type { DevtoolsTabs } from '@components/tabs.js'
+
+import { shadow, shadowAll, text, texts } from '../support/queries.js'
+import {
+  DOCK_CACHE_ID,
+  OTHER_TEST_UID,
+  SELECTED_TEST_UID,
+  UNPRESERVED_TEST_UID,
+  baselineMap,
+  consoleLogs,
+  dockTabs,
+  erroringCommand,
+  failingSuites,
+  liveCommands,
+  mountPanels,
+  openPanelTags,
+  openTabLabels,
+  networkRequests,
+  preservedAttempt,
+  preservedCommands,
+  tabLabels
+} from './panels-fixtures.js'
+import type { PanelsHarness } from './panels-fixtures.js'
+
+const COMPARE_PANEL = 'wdio-devtools-compare'
+const TAB_BUTTON = 'nav button'
+const TAB_LABEL = 'nav button > span:not(.tab-badge)'
+const BADGE = '.tab-badge'
+const DANGER_BADGE = '.tab-badge--danger'
+const ACTIVE_BUTTON = 'nav button.tab-btn--active'
+const STEP_ROW = '.step-row'
+const EMPTY_STATE = '.empty-state'
+
+/** The dock in live mode. Player mode appends A11y + Transcript, and a baseline
+ *  preserved for the selected test appends Compare — both asserted below. */
+const LIVE_DOCK = ['Source', 'Log', 'Console', 'Network', 'Errors', 'Metadata']
+
+/** Rows the compare panel owes for the fixture pair, computed with the same
+ *  pairing function the panel calls — a studio that wired the panel to the
+ *  wrong command stream renders a different number. */
+const PAIRED_ROWS = pairSteps(preservedCommands(), liveCommands).length
+
+function button(bar: DevtoolsTabs, label: string): HTMLButtonElement {
+  const found = shadowAll<HTMLButtonElement>(bar, TAB_BUTTON).find(
+    (candidate) => text(candidate).startsWith(label)
+  )
+  if (!found) {
+    throw new Error(`no tab button rendered for "${label}"`)
+  }
+  return found
+}
+
+async function clickTab(
+  harness: PanelsHarness,
+  bar: DevtoolsTabs,
+  label: string
+): Promise<void> {
+  button(bar, label).click()
+  await harness.settleTabs()
+}
+
+/** The count on a tab, or `null` for a tab that carries none. Resolved through
+ *  `button()`, which THROWS for a label the dock never rendered — otherwise a
+ *  dock that rendered no button at all would read as "present but unbadged" and
+ *  the unbadged assertions below would hold for a missing tab. */
+const badgeFor = (bar: DevtoolsTabs, label: string): string | null =>
+  shadow(button(bar, label), BADGE)?.textContent ?? null
+
+const openTab = (label?: string) =>
+  window.dispatchEvent(new CustomEvent('open-dock-tab', { detail: { label } }))
+
+/** The baseline the fixtures preserve, keyed to whichever test asked for it. */
+const preservedFor = (uid: string) =>
+  baselineMap([uid, preservedAttempt({ testUid: uid })])
+
+describe('wdio-devtools-studio, its panels', () => {
+  it('docks the live panels in order', async () => {
+    const { dock } = await mountPanels()
+
+    expect(tabLabels(dock)).toEqual(LIVE_DOCK)
+    expect(texts(dock, TAB_LABEL)).toEqual(LIVE_DOCK)
+  })
+
+  it('puts the matching panel behind every dock label', async () => {
+    const { dock } = await mountPanels()
+
+    // A label wired to the wrong panel — or to none — is what this catches.
+    expect(
+      dockTabs(dock).map((tab) =>
+        (tab.firstElementChild?.tagName ?? '').toLowerCase()
+      )
+    ).toEqual([
+      'wdio-devtools-source',
+      'wdio-devtools-logs',
+      'wdio-devtools-console-logs',
+      'wdio-devtools-network',
+      'wdio-devtools-errors',
+      'wdio-devtools-metadata'
+    ])
+  })
+
+  it('leaves the counted tabs unbadged until something is captured', async () => {
+    const { dock } = await mountPanels()
+
+    // The button count first: "no badges" is only news about badges once the
+    // buttons that would carry them are on screen.
+    expect(shadowAll(dock, TAB_BUTTON)).toHaveLength(LIVE_DOCK.length)
+    expect(shadowAll(dock, BADGE)).toHaveLength(0)
+  })
+
+  it('docks the trace-only panels after the live ones', async () => {
+    const { dock } = await mountPanels({}, { playerMode: true })
+
+    expect(tabLabels(dock)).toEqual([...LIVE_DOCK, 'A11y', 'Transcript'])
+  })
+
+  describe('switching dock tabs', () => {
+    it('shows the panel of the tab that is clicked', async () => {
+      const harness = await mountPanels()
+
+      await clickTab(harness, harness.dock, 'Network')
+
+      expect(openTabLabels(harness.dock)).toEqual(['Network'])
+      expect(text(shadow(harness.dock, ACTIVE_BUTTON))).toContain('Network')
+    })
+
+    it('opens the dock tab a component asks for', async () => {
+      // The A11y overlay jumps the dock to its own tab this way.
+      const harness = await mountPanels({}, { playerMode: true })
+
+      openTab('A11y')
+      await harness.settleTabs()
+
+      expect(openTabLabels(harness.dock)).toEqual(['A11y'])
+    })
+
+    it('ignores a request for a tab the dock does not have', async () => {
+      const harness = await mountPanels()
+
+      openTab('A11y')
+      await harness.settleTabs()
+
+      expect(openTabLabels(harness.dock)).toEqual(['Source'])
+    })
+    it('remembers the dock tab under its own cache id', async () => {
+      const harness = await mountPanels()
+
+      await clickTab(harness, harness.dock, 'Console')
+
+      expect(localStorage.getItem(DOCK_CACHE_ID)).toBe('Console')
+    })
+
+    it('reopens the dock tab it remembered', async () => {
+      localStorage.setItem(DOCK_CACHE_ID, 'Console')
+
+      const { dock } = await mountPanels()
+
+      expect(openTabLabels(dock)).toEqual(['Console'])
+    })
+  })
+  describe('dock counts', () => {
+    it('counts the console entries on the Console tab', async () => {
+      const logs = consoleLogs()
+      const { dock } = await mountPanels({ consoleLogs: logs })
+
+      expect(badgeFor(dock, 'Console')).toBe(String(logs.length))
+    })
+
+    it('counts the network requests on the Network tab', async () => {
+      const requests = networkRequests()
+      const { dock } = await mountPanels({ networkRequests: requests })
+
+      expect(badgeFor(dock, 'Network')).toBe(String(requests.length))
+    })
+
+    it('counts the collected errors on the Errors tab', async () => {
+      const commands = [...liveCommands, erroringCommand]
+      const suites = failingSuites()
+      // Derived through the same collector the studio calls: a count taken
+      // from the raw command list instead would miss the de-duplication.
+      const expected = collectErrors(commands, suites)
+      const { dock } = await mountPanels({ commands, suites })
+
+      expect(expected.length).toBeGreaterThan(0)
+      expect(badgeFor(dock, 'Errors')).toBe(String(expected.length))
+    })
+
+    it('tints the error count and nothing else', async () => {
+      const { dock } = await mountPanels({
+        commands: [erroringCommand],
+        suites: failingSuites()
+      })
+
+      expect(shadowAll(dock, DANGER_BADGE)).toHaveLength(1)
+      expect(
+        shadow(dock, DANGER_BADGE)?.previousElementSibling?.textContent
+      ).toBe('Errors')
+    })
+
+    it('leaves the Errors tab unbadged for a clean run', async () => {
+      const { dock } = await mountPanels({ commands: liveCommands })
+
+      // Still offered, just uncounted — `badgeFor` throws if the button is gone.
+      expect(tabLabels(dock)).toContain('Errors')
+      expect(badgeFor(dock, 'Errors')).toBe(null)
+    })
+  })
+  describe('the Compare tab', () => {
+    it('offers no Compare tab before a baseline is preserved', async () => {
+      const { dock, studio } = await mountPanels({
+        commands: liveCommands,
+        selectedTestUid: SELECTED_TEST_UID
+      })
+
+      expect(tabLabels(dock)).toEqual(LIVE_DOCK)
+      expect(shadowAll(studio, COMPARE_PANEL)).toHaveLength(0)
+    })
+
+    it('offers no Compare tab while the baseline map is empty', async () => {
+      const { dock } = await mountPanels({
+        baselines: baselineMap(),
+        selectedTestUid: SELECTED_TEST_UID
+      })
+
+      expect(tabLabels(dock)).toEqual(LIVE_DOCK)
+    })
+
+    it('adds the Compare tab once a baseline is preserved', async () => {
+      const { dock, studio } = await mountPanels({
+        baselines: preservedFor(SELECTED_TEST_UID),
+        selectedTestUid: SELECTED_TEST_UID,
+        commands: liveCommands
+      })
+
+      expect(tabLabels(dock)).toEqual([...LIVE_DOCK, 'Compare'])
+      expect(shadowAll(studio, COMPARE_PANEL)).toHaveLength(1)
+    })
+
+    it('offers no Compare tab until a test is selected', async () => {
+      const { dock, studio } = await mountPanels({
+        baselines: preservedFor(SELECTED_TEST_UID),
+        commands: liveCommands
+      })
+
+      expect(tabLabels(dock)).toEqual(LIVE_DOCK)
+      expect(shadowAll(studio, COMPARE_PANEL)).toHaveLength(0)
+    })
+
+    it('leaves the Compare tab uncounted', async () => {
+      const { dock } = await mountPanels({
+        baselines: baselineMap(
+          [SELECTED_TEST_UID, preservedAttempt()],
+          [OTHER_TEST_UID, preservedAttempt({ testUid: OTHER_TEST_UID })]
+        ),
+        selectedTestUid: SELECTED_TEST_UID,
+        commands: liveCommands
+      })
+
+      // The tab holds the selected test's comparison and no other, so counting
+      // every preserved baseline would contradict what it opens onto.
+      expect(tabLabels(dock)).toContain('Compare')
+      expect(badgeFor(dock, 'Compare')).toBe(null)
+    })
+
+    it('shows the comparison when the tab is clicked', async () => {
+      const harness = await mountPanels({
+        baselines: preservedFor(SELECTED_TEST_UID),
+        selectedTestUid: SELECTED_TEST_UID,
+        commands: liveCommands
+      })
+
+      await clickTab(harness, harness.dock, 'Compare')
+      const panel = shadow(harness.studio, COMPARE_PANEL)
+
+      expect(openTabLabels(harness.dock)).toEqual(['Compare'])
+      // The panel got both sides through the studio's own contexts, so it
+      // pairs the preserved run against the live one instead of prompting.
+      expect(shadowAll(panel!, EMPTY_STATE)).toHaveLength(0)
+      expect(shadowAll(panel!, STEP_ROW)).toHaveLength(PAIRED_ROWS)
+    })
+
+    it('adds the Compare tab when the baseline arrives after the mount', async () => {
+      const harness = await mountPanels({
+        selectedTestUid: SELECTED_TEST_UID,
+        commands: liveCommands
+      })
+      expect(tabLabels(harness.dock)).toEqual(LIVE_DOCK)
+
+      await harness.publishBaselines(preservedFor(SELECTED_TEST_UID))
+
+      expect(tabLabels(harness.dock)).toEqual([...LIVE_DOCK, 'Compare'])
+      expect(texts(harness.dock, TAB_LABEL)).toContain('Compare')
+    })
+
+    it('drops the Compare tab when the baseline is cleared', async () => {
+      const harness = await mountPanels({
+        baselines: preservedFor(SELECTED_TEST_UID),
+        selectedTestUid: SELECTED_TEST_UID,
+        commands: liveCommands
+      })
+      expect(tabLabels(harness.dock)).toContain('Compare')
+
+      await harness.publishBaselines(baselineMap())
+
+      expect(tabLabels(harness.dock)).toEqual(LIVE_DOCK)
+      expect(texts(harness.dock, TAB_LABEL)).toEqual(LIVE_DOCK)
+      expect(shadowAll(harness.studio, COMPARE_PANEL)).toHaveLength(0)
+    })
+
+    it("keeps the tab when another test's baseline is cleared", async () => {
+      const harness = await mountPanels({
+        baselines: baselineMap(
+          [SELECTED_TEST_UID, preservedAttempt()],
+          [OTHER_TEST_UID, preservedAttempt({ testUid: OTHER_TEST_UID })]
+        ),
+        selectedTestUid: SELECTED_TEST_UID,
+        commands: liveCommands
+      })
+
+      await harness.publishBaselines(preservedFor(SELECTED_TEST_UID))
+
+      expect(tabLabels(harness.dock)).toContain('Compare')
+      expect(shadowAll(harness.studio, COMPARE_PANEL)).toHaveLength(1)
+    })
+
+    // What the panel renders is the SELECTED test's baseline, so a baseline held
+    // for any other test is nothing the tab can show — it would open onto the
+    // panel's own "no baseline preserved" prompt.
+    it('drops the Compare tab when the baseline belongs to another test', async () => {
+      const harness = await mountPanels({
+        baselines: preservedFor(OTHER_TEST_UID),
+        selectedTestUid: SELECTED_TEST_UID,
+        commands: liveCommands
+      })
+
+      expect(tabLabels(harness.dock)).toEqual(LIVE_DOCK)
+      expect(shadowAll(harness.studio, COMPARE_PANEL)).toHaveLength(0)
+    })
+
+    it("drops the tab when the selected test's own baseline is cleared", async () => {
+      // The panel's Clear button drops exactly this one; another test keeping
+      // its baseline must not leave a tab with nothing to compare.
+      const harness = await mountPanels({
+        baselines: baselineMap(
+          [SELECTED_TEST_UID, preservedAttempt()],
+          [OTHER_TEST_UID, preservedAttempt({ testUid: OTHER_TEST_UID })]
+        ),
+        selectedTestUid: SELECTED_TEST_UID,
+        commands: liveCommands
+      })
+
+      await harness.publishBaselines(preservedFor(OTHER_TEST_UID))
+
+      expect(tabLabels(harness.dock)).toEqual(LIVE_DOCK)
+      expect(shadowAll(harness.studio, COMPARE_PANEL)).toHaveLength(0)
+    })
+
+    it('adds Compare after the trace-only tabs in player mode', async () => {
+      const { dock } = await mountPanels(
+        {
+          baselines: preservedFor(SELECTED_TEST_UID),
+          selectedTestUid: SELECTED_TEST_UID,
+          commands: liveCommands
+        },
+        { playerMode: true }
+      )
+
+      expect(tabLabels(dock)).toEqual([
+        ...LIVE_DOCK,
+        'A11y',
+        'Transcript',
+        'Compare'
+      ])
+    })
+
+    // Dropping the tab that is OPEN has to hand the dock back to a tab it still
+    // renders, or the dock shows no panel at all until the user clicks one.
+    it('falls back to the first dock tab when the open Compare tab is dropped', async () => {
+      const harness = await mountPanels({
+        baselines: preservedFor(SELECTED_TEST_UID),
+        selectedTestUid: SELECTED_TEST_UID,
+        commands: liveCommands
+      })
+      await clickTab(harness, harness.dock, 'Compare')
+
+      await harness.publishBaselines(baselineMap())
+
+      expect(openTabLabels(harness.dock)).toEqual(['Source'])
+      expect(text(shadow(harness.dock, ACTIVE_BUTTON))).toBe('Source')
+    })
+
+    it('falls back to the first dock tab when the remembered one is gone', async () => {
+      localStorage.setItem(DOCK_CACHE_ID, 'Compare')
+
+      const { dock } = await mountPanels({
+        selectedTestUid: SELECTED_TEST_UID,
+        commands: liveCommands
+      })
+
+      expect(tabLabels(dock)).toEqual(LIVE_DOCK)
+      expect(openTabLabels(dock)).toEqual(['Source'])
+      expect(text(shadow(dock, ACTIVE_BUTTON))).toBe('Source')
+    })
+  })
+
+  // The other half of the same join: the baseline map holds still and the
+  // SELECTION moves. Preserving auto-selects the preserved test, so this is the
+  // step right after it — and the panel only ever renders the selected test's
+  // baseline, so the tab has to follow the selection, not just the map.
+  // (Today only the preserve auto-select and the popout hand-off publish this
+  // context; a sidebar row click updates the explorer's own highlight only.)
+  describe('the Compare tab following the selection', () => {
+    it('drops the tab when the selection moves to a test with no baseline', async () => {
+      const harness = await mountPanels({
+        baselines: preservedFor(SELECTED_TEST_UID),
+        selectedTestUid: SELECTED_TEST_UID,
+        commands: liveCommands
+      })
+      expect(tabLabels(harness.dock)).toEqual([...LIVE_DOCK, 'Compare'])
+
+      await harness.publishSelectedTestUid(OTHER_TEST_UID)
+
+      expect(tabLabels(harness.dock)).toEqual(LIVE_DOCK)
+      expect(texts(harness.dock, TAB_LABEL)).toEqual(LIVE_DOCK)
+      expect(shadowAll(harness.studio, COMPARE_PANEL)).toHaveLength(0)
+    })
+
+    it('brings the tab back when the preserved test is selected again', async () => {
+      const harness = await mountPanels({
+        baselines: preservedFor(SELECTED_TEST_UID),
+        selectedTestUid: SELECTED_TEST_UID,
+        commands: liveCommands
+      })
+      await harness.publishSelectedTestUid(OTHER_TEST_UID)
+
+      await harness.publishSelectedTestUid(SELECTED_TEST_UID)
+      await clickTab(harness, harness.dock, 'Compare')
+      const panel = shadow(harness.studio, COMPARE_PANEL)
+
+      expect(tabLabels(harness.dock)).toEqual([...LIVE_DOCK, 'Compare'])
+      // The returning tab opens onto the real pairing, not the panel's own
+      // "No baseline preserved." prompt.
+      expect(shadowAll(panel!, EMPTY_STATE)).toHaveLength(0)
+      expect(shadowAll(panel!, STEP_ROW)).toHaveLength(PAIRED_ROWS)
+    })
+
+    it('offers no tab for a test no baseline was ever preserved for', async () => {
+      const harness = await mountPanels({
+        baselines: preservedFor(SELECTED_TEST_UID),
+        commands: liveCommands
+      })
+
+      await harness.publishSelectedTestUid(UNPRESERVED_TEST_UID)
+
+      expect(tabLabels(harness.dock)).toEqual(LIVE_DOCK)
+      expect(shadowAll(harness.studio, COMPARE_PANEL)).toHaveLength(0)
+      expect(openPanelTags(harness.dock)).toEqual(['wdio-devtools-source'])
+    })
+
+    it('waits for the other test to be selected before offering its baseline', async () => {
+      const harness = await mountPanels({
+        selectedTestUid: SELECTED_TEST_UID,
+        commands: liveCommands
+      })
+
+      await harness.publishBaselines(preservedFor(OTHER_TEST_UID))
+      expect(tabLabels(harness.dock)).toEqual(LIVE_DOCK)
+
+      await harness.publishSelectedTestUid(OTHER_TEST_UID)
+      await clickTab(harness, harness.dock, 'Compare')
+
+      expect(tabLabels(harness.dock)).toEqual([...LIVE_DOCK, 'Compare'])
+      expect(
+        shadowAll(shadow(harness.studio, COMPARE_PANEL)!, STEP_ROW)
+      ).toHaveLength(PAIRED_ROWS)
+    })
+
+    // Same hand-back as clearing the baseline under the open tab: a selection
+    // that unmounts the OPEN Compare tab must leave a panel on screen.
+    it('falls back to the first dock tab when the selection drops the open Compare tab', async () => {
+      const harness = await mountPanels({
+        baselines: preservedFor(SELECTED_TEST_UID),
+        selectedTestUid: SELECTED_TEST_UID,
+        commands: liveCommands
+      })
+      await clickTab(harness, harness.dock, 'Compare')
+      expect(openTabLabels(harness.dock)).toEqual(['Compare'])
+
+      await harness.publishSelectedTestUid(OTHER_TEST_UID)
+
+      expect(openTabLabels(harness.dock)).toEqual(['Source'])
+      expect(openPanelTags(harness.dock)).toEqual(['wdio-devtools-source'])
+      expect(text(shadow(harness.dock, ACTIVE_BUTTON))).toBe('Source')
+    })
+
+    it('leaves the fallback tab open when the Compare tab returns', async () => {
+      const harness = await mountPanels({
+        baselines: preservedFor(SELECTED_TEST_UID),
+        selectedTestUid: SELECTED_TEST_UID,
+        commands: liveCommands
+      })
+      await clickTab(harness, harness.dock, 'Compare')
+      await harness.publishSelectedTestUid(OTHER_TEST_UID)
+
+      await harness.publishSelectedTestUid(SELECTED_TEST_UID)
+
+      // The tab is offered again, but re-selecting a test is not a request to
+      // jump panels — the dock stays where the fallback left it.
+      expect(tabLabels(harness.dock)).toEqual([...LIVE_DOCK, 'Compare'])
+      expect(openTabLabels(harness.dock)).toEqual(['Source'])
+    })
+  })
+})

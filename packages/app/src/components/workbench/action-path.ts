@@ -7,6 +7,7 @@ import type {
   SuiteStatsFragment,
   TestStatsFragment
 } from '../../controller/types.js'
+import { actionText } from './actionItems/target.js'
 import { childrenOf } from './action-tree.js'
 import { baseName, isFilePath } from '../sidebar/file-rows.js'
 import { rowOfCommand } from '../sidebar/entry-actions.js'
@@ -104,7 +105,7 @@ export function actionPath(
     commands?: readonly CommandLog[]
   }
 ): PathPart[] {
-  const own: PathPart = { label: command.title ?? command.command, code: true }
+  const own: PathPart = { label: actionText(command), code: true }
   const index = run.commands?.indexOf(command) ?? -1
   const above =
     run.groups?.length && index >= 0

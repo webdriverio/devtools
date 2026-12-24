@@ -31,8 +31,11 @@ async function mountHeader(): Promise<DevtoolsHeader> {
   return header
 }
 
+/** The switch is a cross-fade, so the new theme lands a frame after the click. */
 async function toggleTheme(header: DevtoolsHeader): Promise<void> {
+  const before = isDark()
   shadow(header, THEME_BUTTON)?.click()
+  await browser.waitUntil(() => isDark() !== before)
   await settle(header)
 }
 

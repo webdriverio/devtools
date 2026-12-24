@@ -26,7 +26,9 @@ export function createTraceReader(
         // One read of the file: each slice of a picked File is its own browser-process read, measured at ~0.9 s apiece on a monitored machine.
         const bytes = new Uint8Array(await request.blob.arrayBuffer())
         archive = await openTraceArchive(bytesZipSource(bytes))
-        const entries = await readTraceEntries(archive)
+        const entries = await readTraceEntries(archive, undefined, (share) =>
+          post({ type: 'phase', phase: 'unpacking', share })
+        )
         post({ type: 'phase', phase: 'building' })
         post({ type: 'done', data: await buildTracePayload(entries, archive) })
       } catch (error) {

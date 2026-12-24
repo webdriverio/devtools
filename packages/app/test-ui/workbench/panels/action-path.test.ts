@@ -28,9 +28,7 @@ async function mountPath(commands: CommandLog[] = [click]) {
 }
 
 async function select(bar: DevtoolsActionPath, command: CommandLog) {
-  window.dispatchEvent(
-    new CustomEvent('show-command', { detail: { command, elapsedTime: 0 } })
-  )
+  window.dispatchEvent(new CustomEvent('show-command', { detail: { command } }))
   await settle(bar)
 }
 
@@ -38,12 +36,26 @@ const parts = (bar: DevtoolsActionPath) =>
   texts(bar, 'nav span:not(.sep):not(.hint)')
 
 describe('wdio-devtools-action-path', () => {
-  it('holds its line with a hint until an action is selected', async () => {
+  it('follows the run until an action is picked, and says so before the first', async () => {
+    const empty = await mountPath([])
+    expect(texts(empty, 'nav span.hint')).toEqual([
+      'Actions show here as they run'
+    ])
+
+    const latest = commandLog({ command: 'getText', testUid: 'signs-in' })
+    const bar = await mountPath([click, latest])
+    expect(parts(bar)).toEqual(['login.e2e.ts', 'Login', 'signs in', 'getText'])
+    await select(bar, click)
+    expect(parts(bar)[3]).toBe('click')
+  })
+
+  it('says a page load is shown, not the action after it', async () => {
     const bar = await mountPath()
 
-    expect(texts(bar, 'nav span.hint')).toEqual([
-      'Select an action to see where it ran'
-    ])
+    window.dispatchEvent(new CustomEvent('app-mutation-select'))
+    await settle(bar)
+
+    expect(texts(bar, 'nav span.hint')).toEqual(['Page loaded'])
   })
 
   it('names the file, suite and test the selected action ran in', async () => {

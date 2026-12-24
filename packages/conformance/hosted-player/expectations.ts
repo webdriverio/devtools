@@ -43,16 +43,6 @@ export function readFormatFixtures(dir = TRACE_FORMAT_FIXTURES): TraceToOpen[] {
     })
 }
 
-/** The player capitalises an assertion's namespace (`Expect.toHaveText`); the trace stores it lowercase. */
-export function rowLabelToTitle(label: string): string {
-  return label
-    .trim()
-    .replace(
-      /^(Assert|Expect|Verify)\./,
-      (_match, prefix: string) => `${prefix.toLowerCase()}.`
-    )
-}
-
 export interface TitleDiff {
   missing: string[]
   unexpected: string[]
@@ -68,7 +58,7 @@ export function diffTitles(
     remaining.set(title, (remaining.get(title) ?? 0) + 1)
   }
   const unexpected: string[] = []
-  for (const title of rendered.map(rowLabelToTitle)) {
+  for (const title of rendered) {
     const left = remaining.get(title) ?? 0
     if (left > 0) {
       remaining.set(title, left - 1)

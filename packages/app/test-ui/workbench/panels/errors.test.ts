@@ -6,6 +6,7 @@ import '@components/workbench/errors.js'
 import type { DevtoolsErrors } from '@components/workbench/errors.js'
 import { collectErrors } from '@components/workbench/errors/collect.js'
 
+import { actionText } from '@components/workbench/actionItems/target.js'
 import { mount, mountWithContext, settle } from '../../support/mount.js'
 import { commandLog } from '../../support/builders.js'
 import { shadow, shadowAll, text, texts } from '../../support/queries.js'
@@ -99,9 +100,8 @@ function failingCommand(
 }
 
 /** Every window event the panel can announce. `show-command` is listed because
- *  it is what a clickable row would emit — the panel owns no timeline, so it has
- *  no baseline to derive that event's required `elapsedTime` from, and rows are
- *  read-only apart from their source anchor. */
+ *  it is what a clickable row would emit, and rows are read-only apart from their
+ *  source anchor. */
 const OUTPUT_EVENTS = ['app-source-highlight', 'show-command'] as const
 
 /** What the panel announced on `window` while `act` ran, keyed by event type. */
@@ -244,15 +244,13 @@ describe('wdio-devtools-errors', () => {
         })
       ])
 
-      // The label, not the raw command name — a trace-player row is titled
-      // `Element.click("#login")` while its command is still `click`.
-      expect(text(shadow(panel, TITLE))).toBe('Element.click("#login")')
+      expect(text(shadow(panel, TITLE))).toBe('click #login')
     })
 
     it('heads a command failure with the command name when it has no label', async () => {
       const panel = await mountErrors([loginErrors.matcher])
 
-      expect(text(shadow(panel, TITLE))).toBe(loginErrors.matcher.command)
+      expect(text(shadow(panel, TITLE))).toBe('Expect.toHaveText')
     })
 
     it("heads a suite-level failure with the failed test's full title", async () => {
@@ -265,9 +263,11 @@ describe('wdio-devtools-errors', () => {
       const panel = await mountErrors(loginErrors.commands, loginErrors.suites)
 
       expect(texts(panel, TITLE)).toEqual([
-        loginErrors.click.command,
-        loginErrors.matcher.command,
-        loginErrors.nativeAssert.command,
+        ...[
+          loginErrors.click,
+          loginErrors.matcher,
+          loginErrors.nativeAssert
+        ].map(actionText),
         HOOK_TEST_TITLE
       ])
     })

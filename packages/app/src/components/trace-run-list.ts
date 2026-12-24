@@ -1,6 +1,6 @@
 import { Element } from '@core/element'
 import { html, css, nothing } from 'lit'
-import { customElement, property } from 'lit/decorators.js'
+import { customElement, property, state } from 'lit/decorators.js'
 import { TRACE_OUTCOME } from '@wdio/devtools-shared'
 
 import { TRACE_RUN_SELECT_EVENT } from '../controller/constants.js'
@@ -12,8 +12,15 @@ import {
 } from './sidebar/state-icon.js'
 import './workbench/actions.js'
 
+import { ownPaths } from '../utils/own-path.js'
+import { traceName } from '../utils/trace-summary.js'
+import { RowFocus } from './row-focus.js'
+import { RUN_CARD_STYLES, renderRunCard } from './run-card.js'
+import { formatDuration } from './workbench/actionItems/duration.js'
+
 import '~icons/mdi/chevron-left.js'
 import '~icons/mdi/chevron-right.js'
+import { traceListSkin } from './studio/skins/tree.js'
 
 /** Height of a trace's row: its name and its path, one line each. */
 const TRACE_ROW_HEIGHT = 44
@@ -30,6 +37,27 @@ const OUTCOME_NOTE: Record<string, string> = {
   [TRACE_OUTCOME.UNKNOWN]: 'Outcome unknown: this trace records no actions'
 }
 
+const CARD_STATES = [
+  { status: 'passed', label: 'passed' },
+  { status: 'failed', label: 'failed' },
+  { status: 'unreadable', label: 'unreadable' },
+  { status: 'idle', label: 'unknown' }
+] as const
+
+const STATUS_LABEL = {
+  running: '',
+  failed: 'Failed',
+  passed: 'Passed',
+  idle: 'Outcome unknown'
+}
+
+const STATUS_COLOR = {
+  running: 'var(--vscode-charts-blue)',
+  failed: 'var(--vscode-charts-red)',
+  passed: 'var(--vscode-charts-green)',
+  idle: 'var(--vscode-descriptionForeground)'
+}
+
 function iconOf(entry: TraceRunEntry): StateIconKind {
   if (entry.status === 'pending') {
     return 'running'
@@ -40,14 +68,55 @@ function iconOf(entry: TraceRunEntry): StateIconKind {
 }
 
 function nameOf(entry: TraceRunEntry): string {
-  const path = entry.status === 'ready' ? entry.summary.titlePath : undefined
-  return path?.[path.length - 1] ?? entry.label
+  return traceName(
+    recordedAt(entry) ?? entry.label,
+    entry.status === 'ready' ? entry.summary : undefined
+  )
 }
 
-function detailOf(entry: TraceRunEntry): string {
-  return entry.status === 'error'
-    ? `Could not open: ${entry.error}`
-    : entry.path
+/** A zip named by its session alone, which tells nobody which run it was. */
+const SESSION_FILE = /(^|\/)trace-[\da-f-]{16,}\.zip$/i
+
+function recordedAt(entry: TraceRunEntry): string | undefined {
+  return entry.status === 'ready' && SESSION_FILE.test(entry.path)
+    ? new Date(entry.summary.startTime).toLocaleString([], {
+        dateStyle: 'medium',
+        timeStyle: 'medium'
+      })
+    : undefined
+}
+
+/** What sets each trace apart under its name: its suite, or when another trace has the same name and suite, when it was recorded or its own part of the path. Nothing when its name is enough. */
+function detailsOf(
+  entries: readonly TraceRunEntry[]
+): Map<TraceRunEntry, string | undefined> {
+  const titleOf = (entry: TraceRunEntry) =>
+    JSON.stringify([nameOf(entry), suiteOf(entry)])
+  const uses = new Map<string, number>()
+  for (const title of entries.map(titleOf)) {
+    uses.set(title, (uses.get(title) ?? 0) + 1)
+  }
+  const ownPath = ownPaths(entries.map(({ path }) => path))
+  return new Map(
+    entries.map((entry) => [
+      entry,
+      entry.status === 'error'
+        ? `Could not open: ${entry.error}`
+        : uses.get(titleOf(entry))! > 1
+          ? (recordedAt(entry) ?? ownPath(entry.path))
+          : suiteOf(entry) || undefined
+    ])
+  )
+}
+
+function suiteOf(entry: TraceRunEntry): string {
+  if (entry.status !== 'ready') {
+    return ''
+  }
+  const { titlePath, tops } = entry.summary
+  return tops && tops.length > 1
+    ? `and ${tops.length - 1} more`
+    : (titlePath?.slice(0, -1).join(' › ') ?? '')
 }
 
 function tooltipOf(entry: TraceRunEntry): string {
@@ -70,6 +139,7 @@ export class DevtoolsTraceRunList extends Element {
   static styles = [
     ...Element.styles,
     STATE_ICON_STYLES,
+    RUN_CARD_STYLES,
     css`
       :host {
         flex-shrink: 0;
@@ -81,21 +151,15 @@ export class DevtoolsTraceRunList extends Element {
         min-width: 0;
         overflow: hidden;
         color: var(--vscode-foreground);
-        background-color: var(--vscode-sideBar-background);
-        border-right: 1px solid var(--vscode-panel-border) !important;
       }
 
       .summary {
         color: var(--vscode-descriptionForeground);
       }
 
-      .row[aria-current='true'] {
-        background: color-mix(
-          in srgb,
-          var(--accent) 14%,
-          var(--vscode-sideBar-background)
-        );
-        box-shadow: inset 2px 0 0 var(--accent);
+      .trace[aria-current='true'] {
+        background: linear-gradient(var(--raised) 0 0)
+          var(--vscode-sideBar-background);
         /* Pinned while its actions scroll under it, so they always name their trace. */
         position: sticky;
         top: 0;
@@ -111,11 +175,11 @@ export class DevtoolsTraceRunList extends Element {
         cursor: default;
       }
 
-      .row[aria-disabled='true'] {
+      .trace[aria-disabled='true'] {
         cursor: default;
       }
 
-      .row:focus-visible {
+      .trace:focus-visible {
         outline: 1px solid var(--accent);
         outline-offset: -1px;
       }
@@ -129,50 +193,87 @@ export class DevtoolsTraceRunList extends Element {
         line-height: 18px;
       }
 
-      .name.failed,
-      .name.unreadable {
-        color: var(--vscode-charts-red);
+      .trace[aria-current='true'] .name {
+        font-weight: 600;
       }
 
-      .row[aria-current='true'] .name {
-        color: var(--vscode-foreground);
+      .time {
+        flex: none;
+        line-height: 18px;
+        font-size: 11px;
+        font-variant-numeric: tabular-nums;
+        color: var(--vscode-descriptionForeground);
       }
 
       .detail {
         font-size: 11px;
         color: var(--vscode-descriptionForeground);
       }
-    `
+    `,
+    traceListSkin
   ]
 
-  #summary(): string {
+  @state() private shown: StateIconKind | null = null
+
+  readonly rowFocus = new RowFocus(this, () => 'ul')
+
+  #card() {
     const total = this.entries.length
-    const pending = this.entries.filter((e) => e.status === 'pending').length
-    if (pending) {
-      return `Opening ${total - pending + 1} of ${total}`
-    }
-    const failed = this.entries.filter(
-      (e) => e.status === 'ready' && e.summary.outcome === TRACE_OUTCOME.FAILED
-    ).length
-    const unreadable = this.entries.filter((e) => e.status === 'error').length
-    return [
-      `${total} traces`,
-      failed ? `${failed} failed` : '',
-      unreadable ? `${unreadable} could not open` : ''
-    ]
-      .filter(Boolean)
-      .join(' · ')
+    const count = (kind: StateIconKind) =>
+      this.entries.filter((entry) => iconOf(entry) === kind).length
+    const tally = CARD_STATES.map((state) => ({
+      ...state,
+      count: count(state.status)
+    }))
+    const pending = count('running')
+    const failed = count('failed') + count('unreadable')
+    const settled = count('passed') ? 'passed' : 'idle'
+    const status = pending ? 'running' : failed ? 'failed' : settled
+    this.dataset.status = status
+    this.style.setProperty('--status', STATUS_COLOR[status])
+    return renderRunCard({
+      label: pending
+        ? `Opening ${total - pending + 1} of ${total}`
+        : STATUS_LABEL[status],
+      count: html`<b>${count('passed')}</b>/${total} passed`,
+      segments: tally,
+      total,
+      chips: tally
+        .filter((state) => state.count)
+        .map(({ status: kind, label, count: n }) => ({
+          status: kind,
+          label: `${n} ${label}`,
+          pressed: this.shown === kind,
+          toggle: () => (this.shown = this.shown === kind ? null : kind)
+        }))
+    })
+  }
+
+  /** The rows listed: those of the state picked on the card, and always the trace playing. */
+  get #listed(): readonly TraceRunEntry[] {
+    const picked =
+      this.shown && this.entries.some((e) => iconOf(e) === this.shown)
+    return picked
+      ? this.entries.filter(
+          (e) => iconOf(e) === this.shown || e.id === this.selectedId
+        )
+      : this.entries
   }
 
   /** The traces that can be played, in list order: the ones previous and next step through. */
   get #playable(): TraceRunEntry[] {
-    return this.entries.filter((entry) => entry.status === 'ready')
+    return this.#listed.filter((entry) => entry.status === 'ready')
   }
 
   /** The trace last picked, which plays only once it has loaded: steps count from it, so two quick clicks move two. */
   #picked?: number
 
+  #details = new Map<TraceRunEntry, string | undefined>()
+
   protected willUpdate(changed: Map<string, unknown>): void {
+    if (changed.has('entries')) {
+      this.#details = detailsOf(this.entries)
+    }
     if (changed.has('selectedId')) {
       this.#picked = undefined
     }
@@ -241,24 +342,18 @@ export class DevtoolsTraceRunList extends Element {
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault()
       this.#select(entry)
-      return
     }
-    const step = { ArrowDown: 1, ArrowUp: -1 }[event.key]
-    if (!step) {
-      return
-    }
-    event.preventDefault()
-    const rows = [...this.renderRoot.querySelectorAll<HTMLElement>('.row')]
-    const at = rows.indexOf(event.currentTarget as HTMLElement)
-    rows[Math.min(rows.length - 1, Math.max(0, at + step))]?.focus()
   }
 
   #row(entry: TraceRunEntry) {
     const icon = iconOf(entry)
     const playing = entry.id === this.selectedId
+    const detail = this.#details.get(entry)
     return html`<li>
       <button
-        class="row flex w-full items-start gap-2 text-left text-sm rounded-md my-0.5 px-2 py-1 cursor-pointer hover:bg-toolbarHoverBackground"
+        data-row
+        tabindex="-1"
+        class="trace flex w-full items-center gap-2 text-left text-sm rounded-lg my-0.5 px-2 py-1 cursor-pointer hover:bg-toolbarHoverBackground"
         aria-current="${playing ? 'true' : 'false'}"
         aria-disabled="${entry.status === 'ready' ? 'false' : 'true'}"
         title="${tooltipOf(entry)}"
@@ -268,8 +363,15 @@ export class DevtoolsTraceRunList extends Element {
         ${stateIcon(icon)}
         <span class="min-w-0 flex-1">
           <span class="name ${icon}">${nameOf(entry)}</span>
-          <span class="detail">${detailOf(entry)}</span>
+          ${detail ? html`<span class="detail">${detail}</span>` : nothing}
         </span>
+        ${
+          entry.status === 'ready'
+            ? html`<span class="time"
+                >${formatDuration(entry.summary.duration)}</span
+              >`
+            : nothing
+        }
       </button>
       ${
         playing
@@ -277,6 +379,7 @@ export class DevtoolsTraceRunList extends Element {
             html`<wdio-devtools-actions
               .pinOffset=${TRACE_ROW_HEIGHT}
               .pinnedRows=${2}
+              .underTest=${true}
             ></wdio-devtools-actions>`
           : nothing
       }
@@ -289,12 +392,12 @@ export class DevtoolsTraceRunList extends Element {
     }
     return html`
       <header class="px-3 pt-3 pb-2">
-        <h2 class="text-sm font-semibold">Traces</h2>
-        <p class="summary text-xs" role="status">${this.#summary()}</p>
+        <h2 class="sr-only">Traces</h2>
+        <div role="status">${this.#card()}</div>
         ${this.#renderStepper()}
       </header>
       <ul class="flex-1 min-h-0 overflow-y-auto px-1 pb-2" aria-label="Traces">
-        ${this.entries.map((entry) => this.#row(entry))}
+        ${this.#listed.map((entry) => this.#row(entry))}
       </ul>
     `
   }

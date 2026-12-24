@@ -66,13 +66,14 @@ const RUN_ALL_BUTTON = 'header button:has(icon-mdi-play)'
 const STOP_ALL_BUTTON = 'header button[title="Stop"]'
 const EXPAND_ALL_ICON = 'header icon-mdi-expand-all'
 const COLLAPSE_ALL_ICON = 'header icon-mdi-collapse-all'
-const LABEL_SPAN = 'section.row > span'
+const ROW_LABEL_BUTTON = 'section.row > .row-label'
 const CHEVRON_BUTTON = 'section.row > button'
 const CHILDREN_SLOT = 'slot[name="children"]'
 const RUN_BUTTON = 'nav.row-actions button:has(icon-mdi-play)'
-const STOP_BUTTON = 'nav.row-actions button:has(icon-mdi-stop)'
-const RERUN_BUTTON = 'nav.row-actions button:has(icon-mdi-bug-play)'
-const NOT_RUN_ICON = 'icon-mdi-circle-outline'
+const STOP_BUTTON = 'nav.row-actions button:has(icon-mdi-square)'
+const RERUN_BUTTON =
+  'nav.row-actions button:has(icon-lucide-git-compare-arrows)'
+const NOT_RUN_ICON = 'icon-lucide-circle-dashed'
 
 const CUCUMBER_REASON =
   'Single-test execution is not supported by this framework.'
@@ -409,7 +410,7 @@ describe('wdio-devtools-sidebar-explorer', () => {
     it('shows the empty state when the registry holds no suites', async () => {
       const explorer = await mountExplorer([])
 
-      expect(text(shadow(explorer, 'header h3'))).toBe('Tests and actions')
+      expect(text(shadow(explorer, 'header h3'))).toBe('Tests')
       expect(text(shadow(explorer, EMPTY_STATE))).toBe('No tests to display')
       expect(shadowAll(explorer, ENTRY)).toHaveLength(0)
     })
@@ -645,7 +646,10 @@ describe('wdio-devtools-sidebar-explorer', () => {
     it('moves the highlight to a row that is clicked', async () => {
       const explorer = await mountExplorer(mixedStateRun.registry)
 
-      shadow(rowByUid(explorer, mixedStateRun.passing.uid), LABEL_SPAN)?.click()
+      shadow(
+        rowByUid(explorer, mixedStateRun.passing.uid),
+        ROW_LABEL_BUTTON
+      )?.click()
       await settle(explorer)
 
       expect(rowUids(explorer, SELECTED_ROW)).toEqual([
@@ -666,7 +670,10 @@ describe('wdio-devtools-sidebar-explorer', () => {
     it('reflows the name of the row that is clicked', async () => {
       const explorer = await mountExplorer(mixedStateRun.registry)
 
-      shadow(rowByUid(explorer, mixedStateRun.passing.uid), LABEL_SPAN)?.click()
+      shadow(
+        rowByUid(explorer, mixedStateRun.passing.uid),
+        ROW_LABEL_BUTTON
+      )?.click()
       await settle(explorer)
 
       expect(rowUids(explorer, REVEALED_ROW)).toEqual([
@@ -679,9 +686,15 @@ describe('wdio-devtools-sidebar-explorer', () => {
     it('folds the previous name when another row is clicked', async () => {
       const explorer = await mountExplorer(mixedStateRun.registry)
 
-      shadow(rowByUid(explorer, mixedStateRun.passing.uid), LABEL_SPAN)?.click()
+      shadow(
+        rowByUid(explorer, mixedStateRun.passing.uid),
+        ROW_LABEL_BUTTON
+      )?.click()
       await settle(explorer)
-      shadow(rowByUid(explorer, mixedStateRun.failing.uid), LABEL_SPAN)?.click()
+      shadow(
+        rowByUid(explorer, mixedStateRun.failing.uid),
+        ROW_LABEL_BUTTON
+      )?.click()
       await settle(explorer)
 
       expect(rowUids(explorer, REVEALED_ROW)).toEqual([
@@ -692,9 +705,15 @@ describe('wdio-devtools-sidebar-explorer', () => {
     it('folds a reflowed name when its own row is clicked again', async () => {
       const explorer = await mountExplorer(mixedStateRun.registry)
 
-      shadow(rowByUid(explorer, mixedStateRun.passing.uid), LABEL_SPAN)?.click()
+      shadow(
+        rowByUid(explorer, mixedStateRun.passing.uid),
+        ROW_LABEL_BUTTON
+      )?.click()
       await settle(explorer)
-      shadow(rowByUid(explorer, mixedStateRun.passing.uid), LABEL_SPAN)?.click()
+      shadow(
+        rowByUid(explorer, mixedStateRun.passing.uid),
+        ROW_LABEL_BUTTON
+      )?.click()
       await settle(explorer)
 
       expect(rowUids(explorer, REVEALED_ROW)).toEqual([])

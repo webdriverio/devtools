@@ -1,0 +1,5 @@
+---
+'@wdio/devtools-app': patch
+---
+
+What is still on its way holds its place until it is there: the page, a recording, the test tree, the timeline's pictures and a stored response body each show their own shape under one light that crosses them all, and hand over from the top, one after another. The page shows its screenshot as soon as it arrives, and the replayed page takes over once the tested site has sent its styles, so a live run no longer shows it unstyled first. A live dashboard no longer shows its install page for a moment while it connects, and the tree has its room from the start. In the hosted player the "Open traces" button flattens into a progress bar with its percentage and the step it is on, then becomes the button again, and a trace on screen stays there until the next one is ready. The button that preserves a failure and reruns it now has the icon of the Compare tab it opens. A divider can be dragged as soon as it appears: a drag begun in its first 50 ms used to stop.

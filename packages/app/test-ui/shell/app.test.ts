@@ -1,17 +1,13 @@
 import '@/app.js'
 import type { WebdriverIODevtoolsApplication } from '@/app.js'
-import {
-  CACHE_ID,
-  DARK_MODE_KEY,
-  SIDEBAR_DEFAULT_WIDTH
-} from '@/controller/constants.js'
+import { CACHE_ID, DARK_MODE_KEY } from '@/controller/constants.js'
 import { POPOUT_QUERY } from '@components/workbench/compare/constants.js'
 import type { DevtoolsHeader } from '@components/header.js'
 import type { DevtoolsSidebar } from '@components/sidebar.js'
 import type { DevtoolsSidebarExplorer } from '@components/sidebar/explorer.js'
 import type { ExplorerTestEntry } from '@components/sidebar/test-suite.js'
 import type { DevtoolsShortcuts } from '@components/shortcuts-overlay.js'
-import type { DevtoolsWorkbench } from '@components/workbench.js'
+import type { DevtoolsStudio } from '@components/studio/studio.js'
 import type { DevtoolsCompare } from '@components/workbench/compare.js'
 
 import { mount, settle } from '../support/mount.js'
@@ -34,12 +30,11 @@ const HEADER = 'wdio-devtools-header'
 const START = 'wdio-devtools-start'
 const SIDEBAR = 'wdio-devtools-sidebar'
 const EXPLORER = 'wdio-devtools-sidebar-explorer'
-const WORKBENCH = 'wdio-devtools-workbench'
+const STUDIO = 'wdio-devtools-studio'
 const SHORTCUTS = 'wdio-devtools-shortcuts'
 const COMPARE = 'wdio-devtools-compare'
-const MAIN = 'section[data-resizer-window]'
-const SIDEBAR_SLIDER =
-  'section[data-resizer-window] > button[data-draggable-id]'
+const MAIN = 'section[role="main"]'
+const TREE_GRIP = '.tree-grip'
 const ROW = 'wdio-test-entry'
 const ROW_LABEL = 'wdio-test-entry > label'
 const BACKDROP = '.backdrop'
@@ -62,7 +57,7 @@ afterEach(() => {
   // A live socket caches the trace it delivered, and the sidebar remembers its
   // width — both would otherwise decide what the next mount renders.
   localStorage.removeItem(CACHE_ID)
-  localStorage.removeItem('sidebarWidth')
+  localStorage.removeItem('studioTree')
 })
 
 async function mountApp(options: { served?: ServedZips } = {}) {
@@ -92,16 +87,19 @@ async function playerApp(zip = traceZip()) {
   return app
 }
 
-function workbench(app: Element): DevtoolsWorkbench {
-  const el = shadow<DevtoolsWorkbench>(app, WORKBENCH)
+function studio(app: Element): DevtoolsStudio {
+  const el = shadow<DevtoolsStudio>(app, STUDIO)
   if (!el) {
-    throw new Error('the app rendered no workbench')
+    throw new Error('the app rendered no studio')
   }
   return el
 }
 
+const sidebarOf = (app: Element) =>
+  shadow<DevtoolsSidebar>(studio(app), SIDEBAR)
+
 function explorerOf(app: Element): DevtoolsSidebarExplorer {
-  const sidebar = shadow<DevtoolsSidebar>(app, SIDEBAR)
+  const sidebar = sidebarOf(app)
   if (!sidebar) {
     throw new Error('the app rendered no sidebar')
   }
@@ -114,7 +112,12 @@ function explorerOf(app: Element): DevtoolsSidebarExplorer {
 
 /** Each element down the tree renders in its own update cycle. */
 async function settleTree(app: WebdriverIODevtoolsApplication): Promise<void> {
-  const sidebar = shadow<DevtoolsSidebar>(app, SIDEBAR)
+  const shown = shadow<DevtoolsStudio>(app, STUDIO)
+  if (!shown) {
+    return
+  }
+  await settle(shown)
+  const sidebar = sidebarOf(app)
   if (!sidebar) {
     return
   }
@@ -163,19 +166,55 @@ async function showCommand(
 }
 
 describe('wdio-devtools', () => {
+  it('holds the shape of the player while a served trace opens, then hands over to it', async () => {
+    const app = await mountApp({ served: { zips: [traceZip()] } })
+    await waitFor(
+      () => Boolean(shadow(app, 'wdio-devtools-placeholder[layout="studio"]')),
+      'the skeleton'
+    )
+    expect(shadowAll(app, 'wdio-devtools-start')).toHaveLength(0)
+
+    await waitFor(
+      () => Boolean(shadow(app, '[leaving]')),
+      'the skeleton to fade over the player'
+    )
+    expect(shadowAll(app, STUDIO)).toHaveLength(1)
+
+    await waitFor(() => !shadow(app, '[leaving]'), 'the skeleton to go')
+  })
+
   describe('boot', () => {
-    it('renders the header and the onboarding screen until a session connects', async () => {
+    it('holds the shape of the run while it connects, then hands over to it', async () => {
       const app = await mountApp()
+      const skeleton = () =>
+        shadow(app, 'wdio-devtools-placeholder[layout="studio"][live]')
       await waitFor(
         () => backend!.sockets.length > 0,
         'the client subscription'
       )
       await settle(app)
+      expect(skeleton()).toBeTruthy()
+      expect(shadowAll(app, START)).toHaveLength(0)
+
+      await openClientSocket(backend!)
+      await settle(app)
+      expect(shadowAll(app, STUDIO)).toHaveLength(1)
+      await waitFor(() => !skeleton(), 'the skeleton to go')
+    })
+
+    it('renders the header and the onboarding screen when there is nothing to connect to', async () => {
+      const app = await mountApp()
+      await waitFor(
+        () => backend!.sockets.length > 0,
+        'the client subscription'
+      )
+      backend!.sockets[0].fail()
+      await settle(app)
 
       expect(shadowAll(app, HEADER)).toHaveLength(1)
       expect(shadowAll(app, START)).toHaveLength(1)
       expect(shadowAll(app, MAIN)).toHaveLength(0)
-      expect(shadowAll(app, WORKBENCH)).toHaveLength(0)
+      expect(shadowAll(app, STUDIO)).toHaveLength(0)
     })
 
     it('subscribes to the dashboard client socket', async () => {
@@ -200,53 +239,45 @@ describe('wdio-devtools', () => {
       expect(socket.closed).toBe(true)
     })
 
-    it('swaps the onboarding screen for the workbench once connected', async () => {
+    it('swaps the onboarding screen for the studio once connected', async () => {
       const { app } = await liveApp()
 
       expect(shadowAll(app, START)).toHaveLength(0)
       expect(shadowAll(app, MAIN)).toHaveLength(1)
-      expect(shadowAll(app, WORKBENCH)).toHaveLength(1)
+      expect(shadowAll(app, STUDIO)).toHaveLength(1)
       expect(shadowAll(app, HEADER)).toHaveLength(1)
     })
   })
 
   describe('live testrunner session', () => {
-    it('renders the test tree beside the workbench', async () => {
+    it('renders the test tree beside the page', async () => {
       const { app } = await liveApp(METADATA)
 
-      expect(shadowAll(app, SIDEBAR)).toHaveLength(1)
-      expect(shadowAll(app, WORKBENCH)).toHaveLength(1)
+      expect(shadowAll(studio(app), SIDEBAR)).toHaveLength(1)
+      expect(shadowAll(app, STUDIO)).toHaveLength(1)
     })
 
-    it('sizes the tree with its resizable default width', async () => {
-      const { app } = await liveApp(METADATA)
-
-      expect(shadow<HTMLElement>(app, SIDEBAR)?.style.flexBasis).toBe(
-        `${SIDEBAR_DEFAULT_WIDTH}px`
-      )
-      expect(shadowAll(app, SIDEBAR_SLIDER)).toHaveLength(1)
-    })
-
-    it('renders no test tree before the session reports what captured it', async () => {
+    it('keeps the tree its room before the session reports what captured it', async () => {
       const { app } = await liveApp()
 
-      expect(shadowAll(app, SIDEBAR)).toHaveLength(0)
-      expect(shadowAll(app, SIDEBAR_SLIDER)).toHaveLength(0)
-      expect(shadowAll(app, WORKBENCH)).toHaveLength(1)
+      expect(
+        shadowAll(explorerOf(app), 'wdio-devtools-placeholder')
+      ).toHaveLength(1)
+      expect(shadowAll(studio(app), TREE_GRIP)).toHaveLength(1)
     })
 
     it('renders no test tree for a standalone capture, which has no runner', async () => {
       const { app } = await liveApp(STANDALONE)
 
-      expect(shadowAll(app, SIDEBAR)).toHaveLength(0)
-      expect(shadowAll(app, WORKBENCH)).toHaveLength(1)
+      expect(shadowAll(studio(app), SIDEBAR)).toHaveLength(0)
+      expect(shadowAll(app, STUDIO)).toHaveLength(1)
     })
 
-    it('keeps the workbench out of player layout', async () => {
+    it('shows no player controls in a live session', async () => {
       const { app } = await liveApp(METADATA)
 
-      expect(workbench(app).playerMode).toBe(false)
-      expect(shadowAll(workbench(app), PLAYER_CONTROLS)).toHaveLength(0)
+      expect(studio(app).playerMode).toBe(false)
+      expect(shadowAll(studio(app), PLAYER_CONTROLS)).toHaveLength(0)
     })
 
     it('hands the reported suites down to the test tree', async () => {
@@ -263,6 +294,53 @@ describe('wdio-devtools', () => {
       await settleTree(app)
 
       expect(treeLabels(app)).toEqual(loginRun.rowLabels)
+    })
+  })
+
+  describe('the playback keys', () => {
+    it('still play and jump while the timeline has the keyboard focus', async () => {
+      const { app } = await liveApp(METADATA)
+      const strip = document.createElement('div')
+      strip.role = 'slider'
+      strip.tabIndex = 0
+      app.append(strip)
+      const jumps: Event[] = []
+      const onJump = (event: Event) => jumps.push(event)
+      window.addEventListener('kbd:jump', onJump)
+
+      for (const key of ['Tab', 'Home', 'End']) {
+        strip.dispatchEvent(
+          new KeyboardEvent('keydown', { key, bubbles: true, composed: true })
+        )
+      }
+
+      window.removeEventListener('kbd:jump', onJump)
+      expect(jumps).toHaveLength(2)
+    })
+  })
+
+  describe('the pane divider', () => {
+    before(() => browser.setWindowSize(1400, 900))
+
+    it('moves with the arrow keys once reached with the keyboard', async () => {
+      const { app } = await liveApp(METADATA)
+      const divider = shadow<HTMLElement>(studio(app), TREE_GRIP)!
+      const at = () => Number(divider.getAttribute('aria-valuenow'))
+      const before = at()
+      divider.focus()
+      const press = (key: string) =>
+        divider.dispatchEvent(
+          new KeyboardEvent('keydown', { key, bubbles: true, composed: true })
+        )
+
+      press('Tab')
+      press('ArrowRight')
+      await settle(app)
+      expect(at()).toBe(before + 24)
+
+      press('ArrowLeft')
+      await settle(app)
+      expect(at()).toBe(before)
     })
   })
 
@@ -310,12 +388,12 @@ describe('wdio-devtools', () => {
 
       expect(backend!.sockets).toHaveLength(0)
       expect(shadowAll(app, START)).toHaveLength(0)
-      expect(shadowAll(app, WORKBENCH)).toHaveLength(1)
+      expect(shadowAll(app, STUDIO)).toHaveLength(1)
     })
 
-    it('puts the workbench in player layout', async () => {
+    it('shows the player controls', async () => {
       const app = await playerApp()
-      const panel = workbench(app)
+      const panel = studio(app)
       await settle(panel)
 
       expect(panel.playerMode).toBe(true)
@@ -330,7 +408,7 @@ describe('wdio-devtools', () => {
       expect(app.dataManager.metadataContextProvider.value?.runner).toBe(
         'mocha'
       )
-      expect(shadowAll(app, SIDEBAR)).toHaveLength(0)
+      expect(shadowAll(studio(app), SIDEBAR)).toHaveLength(0)
     })
 
     it('tells the shortcuts overlay the playback keys are live', async () => {
@@ -390,6 +468,35 @@ describe('wdio-devtools', () => {
       expect(shadowAll(overlay(app), BACKDROP)).toHaveLength(0)
     })
 
+    it('gives the focus back to where it was, and keeps the keys to itself while open', async () => {
+      const app = await playerApp()
+      const opener = document.body.appendChild(document.createElement('button'))
+      opener.focus()
+      press('?')
+      await settle(app)
+      await settle(overlay(app))
+
+      const played: Event[] = []
+      const onPlay = (event: Event) => played.push(event)
+      window.addEventListener('kbd:toggle-play', onPlay)
+      shadow(overlay(app), 'header .x')!.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: ' ',
+          bubbles: true,
+          composed: true,
+          cancelable: true
+        })
+      )
+      window.removeEventListener('kbd:toggle-play', onPlay)
+      expect(played).toEqual([])
+
+      press('?')
+      await settle(app)
+      await settle(overlay(app))
+      expect(document.activeElement).toBe(opener)
+      opener.remove()
+    })
+
     it('closes it when the overlay asks to close', async () => {
       const { app } = await liveApp(METADATA)
       press('?')
@@ -417,10 +524,9 @@ describe('wdio-devtools', () => {
 
       expect(received).toHaveLength(1)
       expect(received[0].command.command).toBe(loginCommands[0].command)
-      expect(received[0].elapsedTime).toBe(0)
     })
 
-    it('steps to the next command, timed from the first', async () => {
+    it('steps to the next command', async () => {
       const { app } = await liveApp(METADATA, COMMANDS)
 
       press('ArrowRight')
@@ -428,9 +534,6 @@ describe('wdio-devtools', () => {
       const received = await showCommand(app, () => press('ArrowRight'))
 
       expect(received[0].command.command).toBe(loginCommands[1].command)
-      expect(received[0].elapsedTime).toBe(
-        loginCommands[1].timestamp - loginCommands[0].timestamp
-      )
     })
 
     it('stops at the last command', async () => {
@@ -441,7 +544,7 @@ describe('wdio-devtools', () => {
       await settle(app)
       const received = await showCommand(app, () => press('ArrowRight'))
 
-      expect(received[0].command.command).toBe(loginCommands[1].command)
+      expect(received).toEqual([])
     })
 
     it('jumps to the last command on End and back on Home', async () => {
@@ -452,7 +555,6 @@ describe('wdio-devtools', () => {
 
       expect(last[0].command.command).toBe(loginCommands[1].command)
       expect(first[0].command.command).toBe(loginCommands[0].command)
-      expect(first[0].elapsedTime).toBe(0)
     })
 
     it('walks the commands in captured order even when they arrive reversed', async () => {
@@ -479,17 +581,11 @@ describe('wdio-devtools', () => {
 
       const received = await showCommand(app, () => press('ArrowRight'))
 
-      // The app steps only in the live dashboard. In the player the timeline
-      // answers the same key, stepping on from the action it announced at mount —
-      // the app's own first step would surface the FIRST command instead, so a
-      // second emitter would show up here.
+      // The studio steps only in the live dashboard. In the player the timeline
+      // answers the same key, stepping on from the action selected at mount, so
+      // a second emitter would show up here.
       expect(received).toHaveLength(1)
       expect(received[0].command.command).toBe(loginCommands[1].command)
-      // Both emitters time an action from the first command, so the Logs panel
-      // badges the same offset whichever one answered the key.
-      expect(received[0].elapsedTime).toBe(
-        loginCommands[1].timestamp - loginCommands[0].timestamp
-      )
     })
   })
 
@@ -504,13 +600,10 @@ describe('wdio-devtools', () => {
       // The sidebar only appears once the metadata frame has been ingested,
       // which can land a tick after `liveApp` settles — without waiting on it
       // the row query races the mount and fails intermittently.
-      await waitFor(
-        () => Boolean(shadow(app, SIDEBAR)),
-        'the sidebar to render'
-      )
+      await waitFor(() => Boolean(sidebarOf(app)), 'the sidebar to render')
       await settleTree(app)
 
-      // The row sits two shadow roots down (app → sidebar → explorer), so it
+      // The row sits three shadow roots down (app → studio → sidebar → explorer), so it
       // is reached through the explorer; the event's own `composed` flag is
       // what carries it back out to the shell.
       const row = shadow<HTMLElement>(
@@ -532,6 +625,27 @@ describe('wdio-devtools', () => {
       expect(app.dataManager.selectedTestUidContextProvider.value).toBe(
         loginRun.passing.uid
       )
+    })
+
+    it('marks the row of a test selected from outside the tree, as the search does', async () => {
+      const { app } = await liveApp(METADATA, SUITES)
+      await waitFor(() => Boolean(sidebarOf(app)), 'the sidebar to render')
+      await settleTree(app)
+
+      app.dispatchEvent(
+        new CustomEvent('app-test-select', {
+          detail: loginRun.passing.uid,
+          bubbles: true,
+          composed: true
+        })
+      )
+      await settleTree(app)
+
+      const row = shadow(
+        explorerOf(app),
+        `wdio-test-entry[uid="${loginRun.passing.uid}"]`
+      )
+      expect(row?.hasAttribute('selected')).toBe(true)
     })
 
     it('stops listening once it leaves the page', async () => {
@@ -662,7 +776,7 @@ describe('wdio-devtools', () => {
       expect(shadowAll(app, COMPARE)).toHaveLength(1)
       expect(shadowAll(app, HEADER)).toHaveLength(0)
       expect(shadowAll(app, SIDEBAR)).toHaveLength(0)
-      expect(shadowAll(app, WORKBENCH)).toHaveLength(0)
+      expect(shadowAll(app, STUDIO)).toHaveLength(0)
     })
 
     it('selects the test the parent window was viewing', async () => {

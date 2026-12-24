@@ -5,7 +5,7 @@ import { consume } from '@lit/context'
 
 import { EditorView, basicSetup } from 'codemirror'
 import { Decoration, type DecorationSet } from '@codemirror/view'
-import { StateField, StateEffect, type EditorState } from '@codemirror/state'
+import { EditorState, StateField, StateEffect } from '@codemirror/state'
 import { javascript } from '@codemirror/lang-javascript'
 import { oneDark } from '@codemirror/theme-one-dark'
 
@@ -24,6 +24,7 @@ import {
 import { sourceStyles } from './source/styles.js'
 
 import '../placeholder.js'
+import { sourceSkin } from '../studio/skins/panels.js'
 
 /** Category → theme token for the call-site accent (`--cs`). */
 const CATEGORY_VAR: Record<ActionCategory, string> = {
@@ -70,7 +71,7 @@ const callSiteField = StateField.define<DecorationSet>({
 const SOURCE_COMPONENT = 'wdio-devtools-source'
 @customElement(SOURCE_COMPONENT)
 export class DevtoolsSource extends Element {
-  static styles = [...Element.styles, sourceStyles]
+  static styles = [...Element.styles, sourceStyles, sourceSkin]
 
   @consume({ context: sourceContext, subscribe: true })
   @state()
@@ -85,6 +86,7 @@ export class DevtoolsSource extends Element {
   @state() private callSiteLine?: number
   @state() private callSiteCommand?: string
   @state() private callSiteCategory: ActionCategory = 'other'
+  @state() private callSiteFailed = false
 
   #editorView?: EditorView
   #mountedFile?: string
@@ -198,6 +200,7 @@ export class DevtoolsSource extends Element {
     const cmd = this.#commandAt(file, parsed.line)
     this.callSiteCommand = cmd?.command
     this.callSiteCategory = cmd ? commandCategory(cmd.command) : 'other'
+    this.callSiteFailed = Boolean(cmd?.error)
     if (activateTab) {
       this.closest('wdio-devtools-tabs')?.activateTab('Source')
     }
@@ -254,6 +257,10 @@ export class DevtoolsSource extends Element {
         basicSetup,
         javascript(),
         callSiteField,
+        EditorState.readOnly.of(true),
+        EditorView.contentAttributes.of({
+          'aria-label': `Source of ${filePath}`
+        }),
         ...(dark ? [oneDark] : [])
       ],
       doc: source,
@@ -275,7 +282,9 @@ export class DevtoolsSource extends Element {
     const line = onThisFile ? this.callSiteLine : undefined
     this.style.setProperty(
       '--cs',
-      onThisFile ? CATEGORY_VAR[this.callSiteCategory] : CATEGORY_VAR.other
+      onThisFile && this.callSiteFailed
+        ? 'var(--vscode-charts-red)'
+        : CATEGORY_VAR[onThisFile ? this.callSiteCategory : 'other']
     )
 
     const effects: StateEffect<unknown>[] = [setCallSite.of(line ?? null)]
@@ -291,6 +300,10 @@ export class DevtoolsSource extends Element {
   }
 
   #renderFileTabs(active: string) {
+    // The path beside it already names the only file.
+    if (this.#fileList.length < 2) {
+      return nothing
+    }
     return this.#fileList.map(
       (file) =>
         html`<button

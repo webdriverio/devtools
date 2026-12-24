@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest'
 import {
-  sampleFrames,
   formatTickLabel,
-  tickStep
+  tickStep,
+  timeAxis
 } from '../src/components/browser/trace-timeline-utils.js'
 
 describe('tickStep', () => {
@@ -33,18 +33,27 @@ describe('formatTickLabel', () => {
   })
 })
 
-describe('sampleFrames', () => {
-  const frames = Array.from({ length: 101 }, (_, i) => i)
+describe('timeAxis', () => {
+  const at = (timestamp: number, startTime?: number) =>
+    ({ command: 'click', args: [], timestamp, startTime }) as never
 
-  it('keeps every frame when they fit', () => {
-    expect(sampleFrames([1, 2, 3], 5)).toEqual([1, 2, 3])
+  it('spans from the first action or frame to the last, actions in time order', () => {
+    const axis = timeAxis([at(900), at(500, 450)], [
+      { timestamp: 400 },
+      { timestamp: 700 }
+    ] as never)
+    expect(axis.sorted.map(({ timestamp }) => timestamp)).toEqual([500, 900])
+    expect(axis).toMatchObject({ start: 400, duration: 500 })
   })
 
-  it('spreads at most the cap evenly, keeping the first and last', () => {
-    expect(sampleFrames(frames, 5)).toEqual([0, 25, 50, 75, 100])
+  it('starts where the first action started when there are no frames', () => {
+    expect(timeAxis([at(500, 450)], [])).toMatchObject({
+      start: 450,
+      duration: 50
+    })
   })
 
-  it('keeps the two ends however narrow the strip', () => {
-    expect(sampleFrames(frames, 0)).toEqual([0, 100])
+  it('has a length even with nothing on it', () => {
+    expect(timeAxis([], [])).toMatchObject({ start: 0, duration: 1 })
   })
 })

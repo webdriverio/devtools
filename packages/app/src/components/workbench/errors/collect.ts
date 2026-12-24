@@ -10,6 +10,7 @@ import type {
   SuiteStatsFragment,
   TestStatsFragment
 } from '../../../controller/types.js'
+import { actionText } from '../actionItems/target.js'
 import { stripAnsi } from '../console-filter.js'
 
 /** One row in the Errors tab. */
@@ -236,7 +237,7 @@ function commandErrors(commands: CommandLog[] | undefined): CollectedError[] {
       const values = assertionValues(command)
       return [
         {
-          title: command.title ?? command.command,
+          title: actionText(command),
           message: read.message,
           stack: read.stack,
           callSource: command.callSource,

@@ -1,6 +1,8 @@
 // Specs import the component module they exercise — that side effect is what
 // registers the custom element; these helpers only create and connect the tag.
 
+// The theme's colours, which the document declares for every component.
+import '@/core/colors.css'
 import { ContextProvider, type Context } from '@lit/context'
 import type { LitElement } from 'lit'
 

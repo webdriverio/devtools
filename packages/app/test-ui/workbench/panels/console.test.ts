@@ -374,7 +374,7 @@ describe('wdio-devtools-console-logs', () => {
       const panel = await mountConsole([])
 
       expect(text(shadow(panel, EMPTY_STATE))).toBe(
-        '📋 No console logs captured yet'
+        '📋 No console logs captured'
       )
     })
 

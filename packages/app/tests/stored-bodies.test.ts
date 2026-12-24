@@ -37,7 +37,9 @@ describe('StoredResponseBodies', () => {
     const { archive, read } = playerArchive()
 
     expect(bodies.withBody(request(), archive).responseBody).toBeUndefined()
+    expect(bodies.reading(request())).toBe(true)
     await vi.waitFor(() => expect(onLoad).toHaveBeenCalledTimes(1))
+    expect(bodies.reading(request())).toBe(false)
 
     expect(bodies.withBody(request(), archive).responseBody).toBe('{"a":1}')
     expect(read).toHaveBeenCalledTimes(1)

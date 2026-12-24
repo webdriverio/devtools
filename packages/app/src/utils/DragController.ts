@@ -6,6 +6,11 @@ import type { Pointer, InputEvent } from 'pointer-tracker'
 // @ts-expect-error see https://github.com/GoogleChromeLabs/pointer-tracker/pull/17
 import PointerTracker from 'pointer-tracker'
 
+import { onKeyboardFocus } from '../controller/keyboard.js'
+
+/** How far one arrow key press moves a divider. */
+const KEY_STEP_PX = 24
+
 export enum Direction {
   horizontal = 'horizontal',
   vertical = 'vertical'
@@ -30,7 +35,8 @@ interface DragControllerOptions {
    */
   anchor?: 'start' | 'end'
   direction: Direction
-  localStorageKey?: string
+  /** Where the user's size is kept; a getter gives each arrangement of the page a size of its own. */
+  localStorageKey?: string | (() => string)
   minPosition?: Bound
   maxPosition?: Bound
   getContainerEl: AsyncGetElFn
@@ -50,8 +56,6 @@ export class DragController implements ReactiveController {
   #id = Math.random().toString(36).slice(2, 9)
   #host: DragControllerHost
   #options: DragControllerOptions
-  #localStorageKey?: string
-
   #x = 0
   #y = 0
 
@@ -66,12 +70,15 @@ export class DragController implements ReactiveController {
   /** Whether the current position is the user's own — restored from storage or
    *  dragged — rather than derived from the window. */
   #userChosen = false
+  /** The key the user's size was last read under. */
+  #readKey?: string
+  /** What the user chose, which a window that has room for it again gives back. */
+  #chosen = 0
 
   constructor(host: DragControllerHost, options: DragControllerOptions) {
     this.#host = host
     this.#host.addController(this)
     this.#options = Object.assign({}, defaultOptions, options)
-    this.#localStorageKey = options.localStorageKey
 
     Promise.all([this.#getDraggableEl(), options.getContainerEl()]).then(
       ([draggableEl, containerEl]) => {
@@ -85,9 +92,12 @@ export class DragController implements ReactiveController {
               options.getContainerEl()
             ])
             if (retryDraggableEl && retryContainerEl) {
-              this.#draggableEl = retryDraggableEl as HTMLElement
               this.#containerEl = retryContainerEl as HTMLElement
-              this.#init()
+              // Set up by #maybeReinit meanwhile: again would drop a drag under way.
+              if (retryDraggableEl !== this.#draggableEl) {
+                this.#draggableEl = retryDraggableEl as HTMLElement
+                this.#init()
+              }
             }
           }, 50)
           return
@@ -100,19 +110,27 @@ export class DragController implements ReactiveController {
       }
     )
 
-    const storageValue = this.#localStorageKey
-      ? localStorage.getItem(this.#localStorageKey)
-        ? parseInt(localStorage.getItem(this.#localStorageKey)!, 10)
-        : undefined
-      : undefined
-    // A stored height is the user's own choice and keeps winning; only a
-    // derived default follows the window.
-    this.#userChosen =
-      storageValue !== undefined && Number.isFinite(storageValue)
-    const initialPosition = this.#userChosen
-      ? storageValue!
+    this.#readStored()
+  }
+
+  get #storageKey(): string | undefined {
+    const key = this.#options.localStorageKey
+    return typeof key === 'function' ? key() : key
+  }
+
+  // A stored size is the user's own choice and keeps winning; only a derived
+  // default follows the window.
+  #readStored() {
+    this.#readKey = this.#storageKey
+    const stored = parseInt(
+      (this.#readKey && localStorage.getItem(this.#readKey)) || '',
+      10
+    )
+    this.#userChosen = Number.isFinite(stored)
+    this.#chosen = this.#userChosen
+      ? stored
       : (resolveBound(this.#options.initialPosition) ?? 0)
-    this.#setPosition(initialPosition, initialPosition)
+    this.#setPosition(this.#chosen, this.#chosen)
   }
 
   /**
@@ -164,6 +182,11 @@ export class DragController implements ReactiveController {
 
   #getPosition() {
     return this.#options.direction === Direction.horizontal ? this.#x : this.#y
+  }
+
+  /** The pane's size in pixels. */
+  get size(): number {
+    return this.#getPosition()
   }
 
   getPosition() {
@@ -226,8 +249,10 @@ export class DragController implements ReactiveController {
    */
   refreshBounds(): boolean {
     const before = this.#getPosition()
-    if (this.#userChosen) {
-      this.#setPosition(this.#x, this.#y)
+    if (this.#storageKey !== this.#readKey) {
+      this.#readStored()
+    } else if (this.#userChosen) {
+      this.#setPosition(this.#chosen, this.#chosen)
     } else {
       const derived = resolveBound(this.#options.initialPosition) ?? 0
       this.#setPosition(derived, derived)
@@ -251,9 +276,6 @@ export class DragController implements ReactiveController {
       return
     }
 
-    const oldX = this.#x
-    const oldY = this.#y
-
     // JavaScript’s floats can be weird, so we’re flooring these to integers.
     const cursorPositionX = Math.floor(pointer.pageX)
     const cursorPositionY = Math.floor(pointer.pageY)
@@ -267,23 +289,46 @@ export class DragController implements ReactiveController {
       const xDelta = cursorPositionX - this.#cursorPositionX
       const yDelta = cursorPositionY - this.#cursorPositionY
 
-      const sign = this.#options.anchor === 'end' ? -1 : 1
-      this.#setPosition(oldX + sign * xDelta, oldY + sign * yDelta)
-      // From here on this pane's height is the user's, not the window's.
-      this.#userChosen = true
-
-      if (this.#localStorageKey) {
-        localStorage.setItem(
-          this.#localStorageKey,
-          JSON.stringify(this.#getPosition())
-        )
-      }
-
       this.#cursorPositionX = cursorPositionX
       this.#cursorPositionY = cursorPositionY
-      this.#host.requestUpdate()
+      this.#moveBy(xDelta, yDelta)
     }
   }
+
+  #moveBy(xDelta: number, yDelta: number) {
+    const sign = this.#options.anchor === 'end' ? -1 : 1
+    this.#setPosition(this.#x + sign * xDelta, this.#y + sign * yDelta)
+    // From here on this pane's height is the user's, not the window's.
+    this.#userChosen = true
+    this.#chosen = this.#getPosition()
+
+    const key = this.#storageKey
+    if (key) {
+      localStorage.setItem(key, JSON.stringify(this.#getPosition()))
+    }
+    this.#host.requestUpdate()
+  }
+
+  #onKey = (event: KeyboardEvent) => {
+    const [back, forward] =
+      this.#options.direction === Direction.horizontal
+        ? ['ArrowLeft', 'ArrowRight']
+        : ['ArrowUp', 'ArrowDown']
+    if (
+      (event.key !== back && event.key !== forward) ||
+      !onKeyboardFocus(event)
+    ) {
+      return
+    }
+    event.preventDefault()
+    event.stopPropagation()
+    const step = event.key === back ? -KEY_STEP_PX : KEY_STEP_PX
+    this.#moveBy(step, step)
+    void this.#adjustPosition()
+  }
+
+  /** Or the browser may drag a picture under the handle instead, which ends the resize halfway. */
+  #keepDrag = (event: MouseEvent) => event.preventDefault()
 
   #onDragStart = (pointer: Pointer) => {
     this.#cursorPositionX = Math.floor(pointer.pageX)
@@ -335,7 +380,7 @@ export class DragController implements ReactiveController {
     }
   }
 
-  getSlider(className = '') {
+  getSlider(className = '', name = 'Resize panes') {
     const fromEnd = this.#options.anchor === 'end'
     const anchor =
       this.#options.direction === Direction.horizontal
@@ -366,13 +411,30 @@ export class DragController implements ReactiveController {
         data-dragging=${this.#state}
         style=${styleMap({ [anchor]: `${this.#getPosition() - 5}px` })}
         class="absolute ${className}"
+        role="separator"
+        aria-label=${name}
+        aria-orientation=${
+          this.#options.direction === Direction.horizontal
+            ? 'vertical'
+            : 'horizontal'
+        }
+        aria-valuemin="0"
+        aria-valuemax=${
+          this.#options.direction === Direction.horizontal
+            ? window.innerWidth
+            : window.innerHeight
+        }
+        aria-valuenow=${Math.round(this.#getPosition())}
+        @keydown=${this.#onKey}
+        @mousedown=${this.#keepDrag}
       ></button>
     `
   }
 
   async #adjustPosition() {
     const draggableEl = await this.#getDraggableEl()
-    if (!draggableEl) {
+    // A handle that is not shown says its pane is sized by the styles for now.
+    if (!draggableEl || (draggableEl as HTMLElement).offsetParent === null) {
       return
     }
 

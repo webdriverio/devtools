@@ -1,18 +1,25 @@
 import { Element } from '@core/element'
-import { html, type TemplateResult } from 'lit'
+import { html, nothing, type PropertyValues, type TemplateResult } from 'lit'
 import { customElement, state, query } from 'lit/decorators.js'
+import { guard } from 'lit/directives/guard.js'
 import { consume } from '@lit/context'
-import type { CommandLog, TracePlayerFrame } from '@wdio/devtools-shared'
-import { isKeyboardCommand } from '@wdio/devtools-shared'
+import type {
+  CommandLog,
+  TraceActionChild,
+  TraceActionGroupNode,
+  TracePlayerFrame
+} from '@wdio/devtools-shared'
+import { failedCommands } from '@wdio/devtools-shared'
 
 import {
+  actionGroupsContext,
   commandContext,
   framesContext,
   playerArchiveContext,
   type PlayerArchive
 } from '../../controller/context.js'
-import { elapsedSince } from '../../utils/elapsed.js'
 import { activeSpanAt } from '../workbench/active-entry.js'
+import { actionText } from '../workbench/actionItems/target.js'
 import { KBD } from '../../controller/keyboard.js'
 import {
   PLAYER_RESTART_EVENT,
@@ -23,24 +30,34 @@ import {
   type PlayerState
 } from './trace-timeline-constants.js'
 import {
-  formatTickLabel,
   formatTimecode,
-  sampleFrames,
-  tickStep
+  filmClips,
+  frameAt,
+  timeAxis,
+  topGroups,
+  type FilmClip,
+  type TimeAxis
 } from './trace-timeline-utils.js'
-import { timelineStyles } from './trace-timeline-styles.js'
+import { waitingLight } from '../placeholder-styles.js'
+import { FILM_HEIGHT_PX, timelineStyles } from './trace-timeline-styles.js'
+import { timelineSkin } from '../studio/skins/playback.js'
+import {
+  actionBar,
+  failMarks,
+  film,
+  previewCaption,
+  ruler,
+  testMarks
+} from './trace-timeline-marks.js'
 import { FrameImages } from './frame-images.js'
 
-/** Ruler and scrub bar heights, which the thumbnails do not get. */
-const STRIP_CHROME_PX = 44
-/** A collapsed strip still spaces thumbnails as if this tall, rather than drawing every frame. */
-const MIN_THUMB_HEIGHT_PX = 16
-/** Thumbnails drawn per thumbnail width of strip; overlap past that hides frames rather than showing them. */
-const THUMBS_PER_SLOT = 2
 /** Drawn before the strip has been measured. */
 const UNMEASURED_THUMBS = 100
 /** Share of the entry cache the strip's images may hold; the rest is for the selected frame and stored bodies. */
 const STRIP_CACHE_SHARE = 0.75
+
+/** Longest side of the frame shown over the strip while pointing at it. */
+const PREVIEW_PX = 260
 
 const COMPONENT = 'wdio-devtools-trace-timeline'
 
@@ -59,8 +76,10 @@ export class TraceTimeline extends Element {
   @state()
   archive?: PlayerArchive
 
-  /** Playback position in ms relative to the recording start. */
-  @state() currentMs = 0
+  @consume({ context: actionGroupsContext, subscribe: true })
+  @state()
+  groups?: TraceActionChild[]
+
   @state() playing = false
   @state() speed = 1
 
@@ -70,15 +89,77 @@ export class TraceTimeline extends Element {
   #started = false
   // Another action's span can cover the linked one's instant, so the link holds until the clock moves.
   #linkedAtMs?: number
+  /** Set while this strip announces an action itself, so it does not answer its own event. */
+  #announcing = false
 
   @query('[data-scrub]') scrubEl?: HTMLElement
 
+  @query('.playhead') private playhead?: HTMLElement
+
+  @query('.ahead') private ahead?: HTMLElement
+
+  @query('.preview') private preview?: HTMLElement
+
+  /** Where the pointer is over the strip, in ms from the start. */
+  @state() private hoverMs?: number
+
+  /** What the preview shows, kept while it fades out. */
+  #previewedMs = 0
+  #previewed?: string
   #dragging = false
-  #images = new FrameImages(() => this.requestUpdate())
-  #stripSize?: { width: number; height: number }
+  #images = new FrameImages(() => {
+    this.#imagesRead++
+    this.requestUpdate()
+  })
+  #imagesRead = 0
+  #stripWidth = 0
+  #clockMs = 0
   #resizeObserver?: ResizeObserver
 
-  static styles = [...Element.styles, timelineStyles]
+  static styles = [
+    ...Element.styles,
+    waitingLight,
+    timelineStyles,
+    timelineSkin
+  ]
+
+  /** Playback position in ms relative to the recording start. */
+  get currentMs(): number {
+    return this.#clockMs
+  }
+
+  // Playback sets this for every frame, so it moves the playhead itself rather than rendering the strip again.
+  set currentMs(ms: number) {
+    this.#clockMs = ms
+    this.#showClock()
+  }
+
+  #showClock(): void {
+    const { currentMs, playing, speed } = this
+    const duration = this.#duration
+    const strip = this.scrubEl
+    const played = Math.min(1, currentMs / duration)
+    // On the two elements that move: a variable on the strip would restyle every bar for every frame.
+    if (this.playhead && this.ahead) {
+      this.playhead.style.transform = `translateX(${played * 100}%)`
+      this.ahead.style.transform = `scaleX(${1 - played})`
+    }
+    if (!playing) {
+      strip?.setAttribute('aria-valuenow', `${Math.round(currentMs)}`)
+      strip?.setAttribute('aria-valuetext', this.#spokenPosition())
+    }
+    // Mirror playback state to the controls bar.
+    window.dispatchEvent(
+      new CustomEvent<PlayerState>(PLAYER_STATE_EVENT, {
+        detail: { currentMs, duration, playing, speed }
+      })
+    )
+  }
+
+  #spokenPosition(): string {
+    const action = this.#activeCommand && actionText(this.#activeCommand)
+    return [formatTimecode(this.currentMs), action].filter(Boolean).join(', ')
+  }
 
   connectedCallback(): void {
     super.connectedCallback()
@@ -89,6 +170,7 @@ export class TraceTimeline extends Element {
     window.addEventListener(PLAYER_RESTART_EVENT, this.#onRestartEvent)
     window.addEventListener(PLAYER_SPEED_EVENT, this.#onSpeedEvent)
     window.addEventListener(PLAYER_SEEK_ACTION_EVENT, this.#onSeekAction)
+    window.addEventListener('show-command', this.#onShowCommand)
   }
 
   disconnectedCallback(): void {
@@ -106,13 +188,21 @@ export class TraceTimeline extends Element {
     window.removeEventListener(PLAYER_RESTART_EVENT, this.#onRestartEvent)
     window.removeEventListener(PLAYER_SPEED_EVENT, this.#onSpeedEvent)
     window.removeEventListener(PLAYER_SEEK_ACTION_EVENT, this.#onSeekAction)
+    window.removeEventListener('show-command', this.#onShowCommand)
   }
 
   #onSeekAction = (event: CustomEvent<string>): void => {
     const sorted = this.#sortedCommands
     const command = sorted.find(({ callId }) => callId === event.detail)
     if (command) {
-      this.#jumpTo(command, sorted)
+      this.#jumpTo(command)
+    }
+  }
+
+  // An action picked in the tree, the search or a panel: the clock goes there too.
+  #onShowCommand = ({ detail }: CustomEvent<CommandEventProps>): void => {
+    if (!this.#announcing && this.commands.includes(detail.command)) {
+      this.#place(detail.command)
     }
   }
 
@@ -142,29 +232,29 @@ export class TraceTimeline extends Element {
 
   // ─── window / geometry ────────────────────────────────────────────────────
 
-  get #start(): number {
-    const first = this.#sortedCommands[0]
-    const frameStart = this.frames[0]?.timestamp ?? Infinity
-    const cmdStart = first ? (first.startTime ?? first.timestamp) : Infinity
-    const min = Math.min(frameStart, cmdStart)
-    return Number.isFinite(min) ? min : 0
+  // Read for every mark of every playback frame, so kept until the actions or frames change.
+  #axisCache?: TimeAxis
+
+  get #axis(): TimeAxis {
+    if (
+      this.#axisCache?.commands !== this.commands ||
+      this.#axisCache.frames !== this.frames
+    ) {
+      this.#axisCache = timeAxis(this.commands, this.frames)
+    }
+    return this.#axisCache
   }
 
-  get #end(): number {
-    const lastFrame = this.frames[this.frames.length - 1]?.timestamp ?? 0
-    const lastCmd = this.#sortedCommands[this.#sortedCommands.length - 1]
-    const cmdEnd = lastCmd?.timestamp ?? 0
-    return Math.max(lastFrame, cmdEnd)
+  get #start(): number {
+    return this.#axis.start
   }
 
   get #duration(): number {
-    return Math.max(1, this.#end - this.#start)
+    return this.#axis.duration
   }
 
   get #sortedCommands(): CommandLog[] {
-    return [...this.commands].sort(
-      (a, b) => (a.timestamp ?? 0) - (b.timestamp ?? 0)
-    )
+    return this.#axis.sorted
   }
 
   #fraction(timestamp: number): number {
@@ -175,8 +265,7 @@ export class TraceTimeline extends Element {
 
   protected firstUpdated(): void {
     this.#resizeObserver = new ResizeObserver(([entry]) => {
-      const { width, height } = entry.contentRect
-      this.#stripSize = { width, height }
+      this.#stripWidth = entry.contentRect.width
       this.requestUpdate()
     })
     if (this.scrubEl) {
@@ -187,22 +276,24 @@ export class TraceTimeline extends Element {
     requestAnimationFrame(() => this.#syncActiveCommand())
   }
 
-  protected updated(): void {
-    // Commands may arrive after mount; emit the first frame once they do.
-    if (!this.#started && this.commands.length) {
-      this.#syncActiveCommand()
+  protected willUpdate(changed: PropertyValues<this>): void {
+    // Another trace of the run: it opens as the first one did, not at the last one's clock.
+    if (changed.has('archive') && changed.get('archive')) {
+      this.playing = false
+      this.#stopRaf()
+      this.currentMs = 0
+      this.#started = false
+      this.#activeCommand = undefined
+      this.#linkedAtMs = undefined
     }
-    // Mirror playback state to the controls bar on the tab-header line.
-    window.dispatchEvent(
-      new CustomEvent<PlayerState>(PLAYER_STATE_EVENT, {
-        detail: {
-          currentMs: this.currentMs,
-          duration: this.#duration,
-          playing: this.playing,
-          speed: this.speed
-        }
-      })
-    )
+  }
+
+  protected updated(): void {
+    // Commands may arrive after mount; emit the first frame once they do. Marking its bar is a render of its own.
+    if (!this.#started && this.commands.length) {
+      void this.updateComplete.then(() => this.#syncActiveCommand())
+    }
+    this.#showClock()
   }
 
   #stopRaf(): void {
@@ -283,16 +374,27 @@ export class TraceTimeline extends Element {
     if (this.#linkedAtMs === this.currentMs) {
       return
     }
+    // A failed trace opens on what failed; a link in the address still wins, since it seeks after this.
+    const [failed] = this.#started ? [] : failedCommands(this.commands)
+    if (failed) {
+      this.#jumpTo(failed)
+      return
+    }
     const clock = this.#start + this.currentMs
     const command = activeSpanAt(sorted, clock) ?? sorted[0]
     if (this.#started && command === this.#activeCommand) {
       return
     }
-    this.#announce(command, sorted, !this.#started)
+    this.#announce(command)
   }
 
-  /** Puts the clock on `command`, as a link asks. */
-  #jumpTo(command: CommandLog, sorted: CommandLog[]): void {
+  /** Puts the clock on `command` and says so, as a link asks. */
+  #jumpTo(command: CommandLog): void {
+    this.#place(command)
+    this.#announce(command)
+  }
+
+  #place(command: CommandLog): void {
     this.playing = false
     this.#stopRaf()
     this.currentMs = Math.min(
@@ -300,24 +402,24 @@ export class TraceTimeline extends Element {
       Math.max(0, command.timestamp - this.#start)
     )
     this.#linkedAtMs = this.currentMs
-    this.#announce(command, sorted, true)
+    this.#select(command)
   }
 
-  #announce(command: CommandLog, sorted: CommandLog[], keepTab: boolean) {
+  #select(command: CommandLog): void {
     this.#started = true
     this.#activeCommand = command
-    // Timed against the commands, NOT against `#start`: the strip's window origin
-    // also counts captured frames, which begin before the first command, so
-    // measuring from it would badge the same action differently in the two panes.
+    this.requestUpdate()
+  }
+
+  #announce(command: CommandLog): void {
+    this.#select(command)
+    this.#announcing = true
     window.dispatchEvent(
       new CustomEvent<CommandEventProps>('show-command', {
-        detail: {
-          command,
-          elapsedTime: elapsedSince(sorted, command),
-          ...(keepTab ? { keepTab } : {})
-        }
+        detail: { command }
       })
     )
+    this.#announcing = false
   }
 
   // ─── scrubbing (drag anywhere on the strip) ───────────────────────────────
@@ -334,10 +436,10 @@ export class TraceTimeline extends Element {
     if (event.button !== 0) {
       return
     }
-    event.preventDefault()
     this.playing = false
     this.#stopRaf()
     this.#dragging = true
+    this.requestUpdate()
     window.addEventListener('pointermove', this.#onPointerMove)
     window.addEventListener('pointerup', this.#onPointerUp)
     this.#seekToMs(this.#fractionFromClientX(event.clientX) * this.#duration)
@@ -352,89 +454,35 @@ export class TraceTimeline extends Element {
 
   #onPointerUp = (): void => {
     this.#dragging = false
+    this.requestUpdate()
     window.removeEventListener('pointermove', this.#onPointerMove)
     window.removeEventListener('pointerup', this.#onPointerUp)
   }
 
+  #onHover = (event: PointerEvent): void => {
+    this.hoverMs = this.#fractionFromClientX(event.clientX) * this.#duration
+    this.preview?.togglePopover(true)
+  }
+
+  #onLeave = (): void => {
+    this.hoverMs = undefined
+    this.preview?.togglePopover(false)
+  }
+
   // ─── render ───────────────────────────────────────────────────────────────
 
-  /** Timestamp of the drawn frame nearest the playhead, which the filmstrip highlights. */
-  #activeFrameTimestamp(drawn: TracePlayerFrame[]): number | undefined {
-    const clock = this.#start + this.currentMs
-    let best: number | undefined
-    let bestDelta = Infinity
-    for (const frame of drawn) {
-      const delta = Math.abs(frame.timestamp - clock)
-      if (delta < bestDelta) {
-        bestDelta = delta
-        best = frame.timestamp
-      }
-    }
-    return best
-  }
-
-  get #ticks(): number[] {
-    const step = tickStep(this.#duration)
-    const out: number[] = []
-    for (let t = step; t < this.#duration; t += step) {
-      out.push(t)
-    }
-    return out
-  }
-
-  // Faint vertical gridlines at each ruler tick, spanning the whole strip.
-  #renderGridlines(): TemplateResult {
-    return html`${this.#ticks.map(
-      (tick) =>
-        html`<div
-          class="absolute top-0 bottom-0 w-px bg-panelBorder/60 pointer-events-none"
-          style="left:${(tick / this.#duration) * 100}%;"
-        ></div>`
-    )}`
-  }
-
-  // Ruler labels stay inside the strip via the bounded translateX trick.
-  #renderRulerLabels(): TemplateResult {
-    return html`
-      <div class="relative h-5 flex-none text-[10px] opacity-70">
-        ${this.#ticks.map((tick) => {
-          const fraction = tick / this.#duration
-          return html`<span
-            class="absolute top-0.5 whitespace-nowrap"
-            style="left:${fraction * 100}%; transform:translateX(-${
-              fraction * 100
-            }%);"
-            >${formatTickLabel(tick)}</span
-          >`
-        })}
-      </div>
-    `
-  }
-
-  /** Shape of a filmstrip thumbnail, as a CSS `aspect-ratio`, or null when the
-   *  capture's bytes name no size. Read from the first capture's own pixels
-   *  (the reader measures it) rather than the metadata viewport, which
-   *  disagrees with the screenshot on both mobile platforms. A fixed 16:9 box
-   *  cropped (object-cover) a portrait capture to a horizontal band through its
-   *  middle, usually empty page, so the whole strip rendered as blank
-   *  rectangles. One ratio for the strip: every frame of a run shares one
-   *  capture surface, and a mid-run rotation letterboxes inside the box instead
-   *  of being cropped away. */
-  get #thumbAspect(): string | null {
+  /** Width over height of a captured frame, from the first capture's own pixels: the metadata viewport disagrees with the screenshot on both mobile platforms. */
+  get #frameAspect(): number {
     const size = this.archive?.frameSize
-    return size ? `${size.width} / ${size.height}` : null
+    return size ? size.width / size.height : 16 / 9
   }
 
-  /** The frames drawn: as many as fit the strip's width, so a long trace reads a few images rather than every one. */
-  get #drawnFrames(): TracePlayerFrame[] {
-    const size = this.#stripSize
-    const fit = size?.width ? this.#thumbsFitting(size) : UNMEASURED_THUMBS
-    return sampleFrames(this.frames, Math.min(fit, this.#thumbsCached))
-  }
-
-  /** The drawn frames whose image is read: none past what the cache holds, so a frame larger than the budget stays a placeholder. */
-  #imaged(drawn: TracePlayerFrame[]): Set<string> {
-    return new Set(drawn.slice(0, this.#thumbsCached).map(({ entry }) => entry))
+  /** As many pictures as fit the strip's width, so a long trace reads a few images rather than every one. */
+  get #clips(): FilmClip[] {
+    const fit = this.#stripWidth
+      ? this.#stripWidth / (FILM_HEIGHT_PX * this.#frameAspect)
+      : UNMEASURED_THUMBS
+    return filmClips(this.#axis, Math.min(fit, this.#thumbsCached))
   }
 
   /** As many frames as the cache can hold at once, so the strip never evicts its own thumbnails. */
@@ -448,107 +496,133 @@ export class TraceTimeline extends Element {
     )
   }
 
-  #thumbsFitting(size: { width: number; height: number }): number {
-    const frameSize = this.archive?.frameSize
-    const aspect = frameSize ? frameSize.width / frameSize.height : 16 / 9
-    const thumbHeight = Math.max(
-      MIN_THUMB_HEIGHT_PX,
-      size.height - STRIP_CHROME_PX
-    )
-    const thumbWidth = thumbHeight * aspect
-    return Math.ceil(size.width / thumbWidth) * THUMBS_PER_SLOT
-  }
-
-  #renderThumbImage(frame: TracePlayerFrame, read: boolean): TemplateResult {
-    const src = read ? this.#images.src(this.archive, frame.entry) : undefined
-    return src
-      ? html`<img class="h-full w-full object-contain" src="${src}" />`
-      : html`<div class="h-full w-full bg-panelBorder/30"></div>`
-  }
-
-  // Thumbnails sit at their wall-clock position along the axis.
-  #renderThumbTrack(): TemplateResult {
+  #renderFilm(): TemplateResult {
     if (!this.frames.length) {
-      return html`<div
-        class="flex-1 min-h-0 flex items-center justify-center text-[11px] opacity-50"
-      >
-        No frames captured
-      </div>`
+      return html`<div class="film empty">No frames captured</div>`
     }
-    const drawn = this.#drawnFrames
-    const imaged = this.#imaged(drawn)
-    this.#images.pin(this.archive, imaged)
-    const activeFrame = this.#activeFrameTimestamp(drawn)
-    const aspect = this.#thumbAspect
-    return html`
-      <div class="relative flex-1 min-h-0">
-        ${drawn.map((frame) => {
-          const fraction = this.#fraction(frame.timestamp)
-          const active = frame.timestamp === activeFrame
-          return html`<button
-            class="absolute top-0.5 bottom-0.5 border rounded overflow-hidden hover:border-chartsBlue hover:z-10 ${
-              aspect ? '' : 'aspect-video'
-            } ${
-              active
-                ? `border-chartsBlue ring-1 ring-chartsBlue${
-                    this.playing ? '' : ' z-10'
-                  }`
-                : 'border-panelBorder'
-            }"
-            style="left:${fraction * 100}%; transform:translateX(-${
-              fraction * 100
-            }%);${aspect ? ` aspect-ratio:${aspect};` : ''}"
-            title="${formatTimecode(frame.timestamp - this.#start)}"
-            @click="${() => this.#seekToTimestamp(frame.timestamp)}"
-          >
-            ${this.#renderThumbImage(frame, imaged.has(frame.entry))}
-          </button>`
-        })}
-      </div>
-    `
+    const clips = this.#clips
+    // None past what the cache holds, so a frame larger than the budget stays a placeholder.
+    const imaged = new Set(
+      clips
+        .flatMap(({ frame }) => (frame ? [frame.entry] : []))
+        .slice(0, this.#thumbsCached)
+    )
+    const hovered = this.#hoveredFrame?.entry
+    this.#images.pin(this.archive, hovered ? [...imaged, hovered] : imaged)
+    return film(clips, (entry) =>
+      imaged.has(entry) ? this.#images.src(this.archive, entry) : undefined
+    )
   }
 
-  // Bottom scrub bar: full-width line, action tick marks, draggable knob.
-  #renderScrubBar(): TemplateResult {
-    const fraction = Math.min(1, Math.max(0, this.currentMs / this.#duration))
-    return html`
-      <div class="relative h-6 flex-none">
-        <div
-          class="absolute left-0 right-0 top-1/2 -translate-y-1/2 h-0.5 bg-chartsBlue/50 rounded"
-        ></div>
-        ${this.#sortedCommands.map((command) => {
-          const pct = this.#fraction(command.timestamp ?? 0) * 100
-          // Keyboard = green mark; pointer (has a hit point) = blue dot; else a
-          // plain white tick. Glyphs are illegible at this scale, so shape+colour.
-          const mark = isKeyboardCommand(command.command)
-            ? 'width:6px;height:10px;border-radius:2px;background:#46c96a;'
-            : command.point
-              ? 'width:8px;height:8px;border-radius:50%;background:#38bdf8;box-shadow:0 0 0 1px rgba(255,255,255,0.5);'
-              : 'width:1px;height:10px;background:rgba(255,255,255,0.8);'
-          return html`<div
-            class="absolute top-1/2 -translate-y-1/2"
-            style="left:${pct}%;${mark}"
-            title="${command.title ?? command.command}"
-          ></div>`
-        })}
-        <div
-          class="absolute top-1/2 -translate-y-1/2 w-3 h-3 rounded-full bg-chartsBlue ring-1 ring-white/70 pointer-events-none"
-          style="left:calc(${fraction * 100}% - 6px);"
-        ></div>
-      </div>
-    `
+  get #tests(): TraceActionGroupNode[] {
+    return topGroups(this.groups)
+  }
+
+  /** The test running `at`, in a trace that holds several. */
+  #testAt(at: number): string | undefined {
+    const running = this.#tests.filter(({ startTime }) => startTime <= at)
+    return running[running.length - 1]?.title
+  }
+
+  #renderActionTrack(): TemplateResult {
+    return html`<div class="actions">
+      ${guard([this.#axis, this.#activeCommand], () =>
+        this.#axis.outermost.map((command) =>
+          actionBar(
+            command,
+            this.#fraction(command.startTime ?? command.timestamp),
+            this.#fraction(command.timestamp),
+            command === this.#activeCommand
+          )
+        )
+      )}
+    </div>`
+  }
+
+  get #hoveredFrame(): TracePlayerFrame | undefined {
+    return this.hoverMs === undefined
+      ? undefined
+      : frameAt(this.frames, this.#start + this.hoverMs)
+  }
+
+  /** The page under the pointer, larger than the strip can show it, and what ran then. */
+  #renderPreview(): TemplateResult {
+    const at = this.hoverMs ?? this.#previewedMs
+    this.#previewedMs = at
+    const frame = frameAt(this.frames, this.#start + at)
+    const strip = this.scrubEl?.getBoundingClientRect() ?? new DOMRect()
+    const src =
+      this.hoverMs === undefined
+        ? this.#previewed
+        : frame && this.#images.src(this.archive, frame.entry)
+    this.#previewed = src
+    const action = activeSpanAt(this.#sortedCommands, this.#start + at)
+    const width = Math.min(PREVIEW_PX, PREVIEW_PX * this.#frameAspect)
+    const middle = strip.left + (at / this.#duration) * strip.width
+    const left = Math.max(
+      8,
+      Math.min(window.innerWidth - width - 20, middle - width / 2)
+    )
+    return html`<div
+      class="preview"
+      popover="manual"
+      style="left:${left}px;bottom:${
+        window.innerHeight - strip.top + 10
+      }px;width:${width}px"
+    >
+      ${
+        src
+          ? html`<img
+              src="${src}"
+              alt=""
+              style="aspect-ratio:${this.#frameAspect}"
+            />`
+          : nothing
+      }
+      ${previewCaption(at, action, this.#testAt(this.#start + at))}
+    </div>`
   }
 
   render() {
     return html`
       <div
         data-scrub
-        class="relative flex-1 min-h-0 flex flex-col cursor-ew-resize select-none"
+        class="strip ${this.playing || this.#dragging ? 'moving' : ''}"
+        role="slider"
+        tabindex="0"
+        aria-label="Position in the trace"
+        aria-valuemin="0"
+        aria-valuemax="${Math.round(this.#duration)}"
         @pointerdown="${this.#onPointerDown}"
+        @pointermove="${this.#onHover}"
+        @pointerleave="${this.#onLeave}"
       >
-        ${this.#renderGridlines()} ${this.#renderRulerLabels()}
-        ${this.#renderThumbTrack()} ${this.#renderScrubBar()}
+        ${guard(
+          [
+            this.#axis,
+            this.archive,
+            this.#stripWidth,
+            this.#imagesRead,
+            this.#hoveredFrame
+          ],
+          () => this.#renderFilm()
+        )}
+        ${testMarks(this.#tests, (time) => this.#fraction(time))}
+        ${failMarks(this.commands, (time) => this.#fraction(time))}
+        ${this.#renderActionTrack()}
+        <div class="ahead"></div>
+        ${ruler(this.#duration)}
+        ${
+          this.hoverMs === undefined
+            ? nothing
+            : html`<div
+                class="aim"
+                style="left:${(this.hoverMs / this.#duration) * 100}%"
+              ></div>`
+        }
+        <div class="playhead"></div>
       </div>
+      ${this.#renderPreview()}
     `
   }
 }

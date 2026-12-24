@@ -10,7 +10,7 @@ function req(partial: Partial<NetworkRequest>): NetworkRequest {
     id: 'x',
     url: 'https://example.com',
     method: 'GET',
-    timestamp: 0,
+    timestamp: 1000,
     startTime: 0,
     type: 'xhr',
     ...partial
@@ -18,57 +18,50 @@ function req(partial: Partial<NetworkRequest>): NetworkRequest {
 }
 
 describe('networkWindow', () => {
-  it('returns the longest request duration', () => {
-    const scale = networkWindow([
-      req({ time: 100 }),
-      req({ time: 400 }),
-      req({ startTime: 0, endTime: 250 }) // derived duration 250
-    ])
-    expect(scale).toEqual({ maxDuration: 400 })
+  it('runs from the first request to the end of the last one', () => {
+    expect(
+      networkWindow([
+        req({ timestamp: 1500, time: 100 }),
+        req({ timestamp: 1000, time: 400 }),
+        req({ timestamp: 1700, startTime: 5, endTime: 255 })
+      ])
+    ).toEqual({ start: 1000, duration: 950 })
   })
 
-  it('derives duration from start/end when time is absent', () => {
-    expect(networkWindow([req({ startTime: 10, endTime: 60 })])).toEqual({
-      maxDuration: 50
-    })
+  it('places a request by its wall time when the driver stamped one', () => {
+    expect(
+      networkWindow([
+        req({ timestamp: 1200, wallTime: 1100, time: 50 }),
+        req({ timestamp: 1000, time: 10 })
+      ])
+    ).toEqual({ start: 1000, duration: 150 })
   })
 
-  it('returns 0 for no timed requests', () => {
-    expect(networkWindow([])).toEqual({ maxDuration: 0 })
-    expect(networkWindow([req({})])).toEqual({ maxDuration: 0 })
+  it('has no length without a timed request', () => {
+    expect(networkWindow([]).duration).toBe(0)
+    expect(networkWindow([req({})]).duration).toBe(0)
   })
 })
 
 describe('waterfallBar', () => {
-  const scale = { maxDuration: 1000 }
+  const scale = { start: 1000, duration: 1000 }
 
-  it('scales width proportionally to the slowest request, always from the left', () => {
-    expect(waterfallBar(req({ time: 1000 }), scale)).toEqual({
-      offset: 0,
-      width: 100
-    })
-    expect(waterfallBar(req({ time: 500 }), scale)).toEqual({
-      offset: 0,
+  it('starts a bar when its request started, as wide as it took', () => {
+    expect(waterfallBar(req({ timestamp: 1250, time: 500 }), scale)).toEqual({
+      offset: 25,
       width: 50
     })
   })
 
-  it('gives a tiny-but-timed request a visible minimum width', () => {
-    expect(waterfallBar(req({ time: 1 }), scale).width).toBe(2)
-  })
-
-  it('returns width 0 for untimed requests (row shows a dash instead)', () => {
-    expect(waterfallBar(req({}), scale)).toEqual({ offset: 0, width: 0 })
-    expect(waterfallBar(req({ time: 0 }), scale)).toEqual({
-      offset: 0,
-      width: 0
+  it('keeps a quick last request visible inside the column', () => {
+    expect(waterfallBar(req({ timestamp: 1999, time: 1 }), scale)).toEqual({
+      offset: 98,
+      width: 2
     })
   })
 
-  it('returns width 0 when nothing has a duration', () => {
-    expect(waterfallBar(req({ time: 100 }), { maxDuration: 0 })).toEqual({
-      offset: 0,
-      width: 0
-    })
+  it('draws none for a request in flight or never timed', () => {
+    expect(waterfallBar(req({}), scale).width).toBe(0)
+    expect(waterfallBar(req({ time: 0 }), scale).width).toBe(0)
   })
 })

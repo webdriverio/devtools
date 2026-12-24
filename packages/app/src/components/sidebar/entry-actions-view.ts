@@ -64,7 +64,7 @@ export class TreeActions {
       before: hasActions(before) ? renderEntryActions(before) : nothing,
       after: hasActions(after) ? renderEntryActions(after) : nothing,
       listsActions: hasActions(before) || hasActions(after),
-      meta: entryMeta(entry, before, after)
+      meta: entryMeta(entry)
     }
   }
 

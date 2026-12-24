@@ -4,17 +4,17 @@
  *--------------------------------------------------------------------------------------------*/
 
 @layer base {
-  :host {
+  :root {
     --vscode-font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, system-ui, "Ubuntu", "Droid Sans", sans-serif;
     --vscode-font-weight: normal;
     --vscode-font-size: 13px;
     --vscode-editor-font-family: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, "Droid Sans Mono", monospace;
     --vscode-editor-font-weight: normal;
     --vscode-editor-font-size: 14px;
-    --vscode-foreground: #616161;
+    --vscode-foreground: #30343b;
     --vscode-disabledForeground: rgba(97, 97, 97, 0.5);
     --vscode-errorForeground: #a1260d;
-    --vscode-descriptionForeground: #717171;
+    --vscode-descriptionForeground: #5c5c5c;
     --vscode-icon-foreground: #424242;
     --vscode-focusBorder: #0090f1;
     --vscode-textSeparator-foreground: rgba(0, 0, 0, 0.18);
@@ -167,11 +167,11 @@
     --vscode-problemsInfoIcon-foreground: #1a85ff;
     --vscode-charts-foreground: #616161;
     --vscode-charts-lines: rgba(97, 97, 97, 0.5);
-    --vscode-charts-red: #e51400;
-    --vscode-charts-blue: #1a85ff;
-    --vscode-charts-yellow: #bf8803;
+    --vscode-charts-red: #a80f00;
+    --vscode-charts-blue: #0f5fb0;
+    --vscode-charts-yellow: #735200;
     --vscode-charts-orange: #d18616;
-    --vscode-charts-green: #388a34;
+    --vscode-charts-green: #23611f;
     --vscode-charts-purple: #652d90;
     --vscode-editor-lineHighlightBorder: #eeeeee;
     --vscode-editor-rangeHighlightBackground: rgba(253, 255, 0, 0.2);
@@ -350,7 +350,7 @@
     --vscode-statusBarItem-remoteForeground: #ffffff;
     --vscode-extensionBadge-remoteBackground: #007acc;
     --vscode-extensionBadge-remoteForeground: #ffffff;
-    --vscode-sideBar-background: #f3f3f3;
+    --vscode-sideBar-background: #ffffff;
     --vscode-sideBarTitle-foreground: #6f6f6f;
     --vscode-sideBar-dropBackground: rgba(38, 119, 203, 0.18);
     --vscode-sideBarSectionHeader-background: rgba(0, 0, 0, 0);
@@ -545,7 +545,7 @@
     --vscode-gitDecoration-submoduleResourceForeground: #1258a7;
   }
 
-  :host-context(.dark) {
+  .dark {
     --vscode-font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, system-ui, "Ubuntu", "Droid Sans", sans-serif;
     --vscode-font-weight: normal;
     --vscode-font-size: 13px;
@@ -604,7 +604,7 @@
     --vscode-editorInfo-foreground: #3794ff;
     --vscode-editorHint-foreground: rgba(238, 238, 238, 0.7);
     --vscode-sash-hoverBorder: #007fd4;
-    --vscode-editor-background: #0d0f12;
+    --vscode-editor-background: #14171c;
     --vscode-editor-foreground: #d4d4d4;
     --vscode-editorStickyScroll-background: #1e1e1e;
     --vscode-editorStickyScrollHover-background: #2a2d2e;
@@ -709,7 +709,7 @@
     --vscode-problemsInfoIcon-foreground: #3794ff;
     --vscode-charts-foreground: #cccccc;
     --vscode-charts-lines: rgba(204, 204, 204, 0.5);
-    --vscode-charts-red: #f14c4c;
+    --vscode-charts-red: #ff6464;
     --vscode-charts-blue: #3794ff;
     --vscode-charts-yellow: #cca700;
     --vscode-charts-orange: #d18616;
@@ -1088,14 +1088,27 @@
 
 /* WebdriverIO brand accent, layered over the VSCode palette for active/interactive states; switches with the .dark theme class. */
 @layer base {
-  :host {
-    --accent: #e8590c;
-    --accent-hover: #c2410c;
+  :root {
+    --accent: #b03a0a;
+    --accent-hover: #9a3412;
     --accent-foreground: #ffffff;
+    /* What the panes lie on, and what stands out on a pane. */
+    --canvas: #e9ebef;
+    --raised: color-mix(in srgb, var(--vscode-foreground) 6%, transparent);
+    /* The light that crosses what is still loading. */
+    --sheen: rgb(255 255 255 / 0.7);
+    --hairline: color-mix(in srgb, var(--vscode-foreground) 12%, transparent);
+    /* A strip of white pages would be the brightest thing on a dark screen. */
+    --film-brightness: 1;
   }
-  :host-context(.dark) {
+  .dark {
     --accent: #ff7a3c;
     --accent-hover: #ff5e1f;
     --accent-foreground: #1a0d05;
+    --canvas: #090a0d;
+    --raised: color-mix(in srgb, var(--vscode-foreground) 6%, transparent);
+    --sheen: rgb(255 255 255 / 0.1);
+    --hairline: color-mix(in srgb, var(--vscode-foreground) 12%, transparent);
+    --film-brightness: 0.82;
   }
 }

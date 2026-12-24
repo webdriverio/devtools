@@ -8,7 +8,8 @@ import type {
   NetworkRequest,
   PreservedAttempt,
   TraceActionChild,
-  TracePlayerFrame
+  TracePlayerFrame,
+  TraceSnapshotSource
 } from '@wdio/devtools-shared'
 import type { TraceEntries } from './trace-entries.js'
 import type { SuiteStatsFragment } from './types.js'
@@ -66,6 +67,8 @@ export interface PlayerArchive {
   frameBytes?: number
   /** Request id to the entry holding its response body. */
   responseBodies: Record<string, string>
+  /** An action's `callId` to the picture it shows; absent when the zip holds no per-action capture. */
+  snapshotSources?: Record<string, TraceSnapshotSource>
 }
 
 export const playerArchiveContext = createContext<PlayerArchive | undefined>(

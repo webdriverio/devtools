@@ -6,7 +6,7 @@ import type {
   TraceActionGroupNode,
   TracePlayerData
 } from './trace-player.js'
-import type { CommandLog } from './types.js'
+import type { CommandLog, TraceLog } from './types.js'
 
 /** A failed action or step, actions and none failed, or none at all. */
 export const TRACE_OUTCOME = {
@@ -43,7 +43,10 @@ export function commandIndicesIn(
   )
 }
 
-export function traceOutcome(data: TracePlayerData): TraceOutcome {
+export function traceOutcome(data: {
+  trace: Pick<TraceLog, 'commands'>
+  groups?: TracePlayerData['groups']
+}): TraceOutcome {
   const { commands } = data.trace
   const retried = retriedRows(commands)
   return outcomeOf(

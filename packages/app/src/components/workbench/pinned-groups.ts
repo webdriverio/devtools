@@ -57,6 +57,7 @@ export function renderPinnedGroups(
       ${rows.map((group, slot) => {
         const title = group.map((pin) => pin.title).join('  ›  ')
         return html`<button
+          tabindex="-1"
           class="pinned-row ${group.some((pin) => pin.failed) ? 'failed' : ''}"
           style="padding-left:${4 + slot * 14}px"
           title="Go to ${title}"

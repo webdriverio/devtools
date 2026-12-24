@@ -49,8 +49,10 @@ export class PinnedRows<T extends PinCandidate> implements ReactiveController {
   hostUpdated(): void {
     const scroller = this.#options.scroller()
     if (scroller !== this.#scroller) {
-      this.#scroller?.removeEventListener('scroll', this.#schedule)
+      this.#release()
       scroller?.addEventListener('scroll', this.#schedule, { passive: true })
+      // A row folding shut moves the ones below it until it ends.
+      scroller?.addEventListener('transitionend', this.#schedule)
       this.#scroller = scroller
     }
     // A list with nothing to pin, such as one test's actions, never asks for a frame.
@@ -60,10 +62,15 @@ export class PinnedRows<T extends PinCandidate> implements ReactiveController {
   }
 
   hostDisconnected(): void {
-    this.#scroller?.removeEventListener('scroll', this.#schedule)
+    this.#release()
     this.#scroller = undefined
     cancelAnimationFrame(this.#frame)
     this.#frame = 0
+  }
+
+  #release(): void {
+    this.#scroller?.removeEventListener('scroll', this.#schedule)
+    this.#scroller?.removeEventListener('transitionend', this.#schedule)
   }
 
   #schedule = () => {
