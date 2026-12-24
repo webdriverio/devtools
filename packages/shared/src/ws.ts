@@ -24,6 +24,7 @@ export type ControlScope =
   | 'baseline:saved'
   | 'baseline:cleared'
   | typeof WS_SCOPE.replayReport
+  | typeof WS_SCOPE.fileSaved
 
 export type WsMessageScope = TraceScope | ControlScope
 
@@ -51,6 +52,17 @@ export interface TestStoppedWsPayload {
   reason?: string
 }
 
+/** `file` is spelled as the run recorded it, or absolute for a file beside one it recorded. */
+export interface FileSavedWsPayload {
+  /** Numbers the save: every open dashboard is told of it, and the first to rerun for it is the one that does. */
+  save: number
+  file: string
+  /** Whether the run recorded this file, rather than one beside it. */
+  recorded: boolean
+  /** The tests and suites whose name the save took out of the file, by uid: a filter for the old name would run nothing. */
+  renamed?: string[]
+}
+
 /** Discriminated-union envelope for every message that crosses the WS. */
 export interface SocketMessage<T extends WsMessageScope = WsMessageScope> {
   scope: T
@@ -68,7 +80,9 @@ export interface SocketMessage<T extends WsMessageScope = WsMessageScope> {
               ? TestStoppedWsPayload
               : T extends typeof WS_SCOPE.replayReport
                 ? ReplayReport
-                : unknown
+                : T extends typeof WS_SCOPE.fileSaved
+                  ? FileSavedWsPayload
+                  : unknown
 }
 
 /** Payload type for a given WS scope. Inverse of `SocketMessage<T>['data']` —

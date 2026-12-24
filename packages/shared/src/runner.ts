@@ -6,7 +6,9 @@
 
 export const TESTS_API = {
   run: '/api/tests/run',
-  stop: '/api/tests/stop'
+  stop: '/api/tests/stop',
+  /** Start announcing saves of the run's source files, as `fileSaved`. */
+  watch: '/api/tests/watch'
 } as const
 
 /** WebdriverIO config file names, in the order a search prefers them. */
@@ -154,6 +156,8 @@ export interface RunnerRequestBody {
   afterRun?: boolean
   /** Rerun serving this preserved test's recorded responses; implies `preserveBaseline`. */
   replayFrom?: string
+  /** The save this rerun is for (`FileSavedWsPayload.save`); another dashboard's rerun for the same one is left out. */
+  save?: number
 }
 
 /** 200 response from /api/tests/run and /api/tests/stop. */

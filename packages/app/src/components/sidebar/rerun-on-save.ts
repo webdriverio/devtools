@@ -1,0 +1,323 @@
+import {
+  css,
+  html,
+  type ReactiveController,
+  type ReactiveControllerHost,
+  type TemplateResult
+} from 'lit'
+import { TESTS_API, type FileSavedWsPayload } from '@wdio/devtools-shared'
+
+import { notifyApp } from '../../controller/baseline-api.js'
+import {
+  FILE_SAVED_EVENT,
+  RERUN_ON_SAVE_KEY
+} from '../../controller/constants.js'
+import { notifyRefusal, postToRunner } from '../../controller/runner-api.js'
+import { rootSpecFile } from './file-rows.js'
+import { findEntry, findRunningUid, runDetailOf } from './run-detail.js'
+import type { TestEntry, TestRunDetail, TestRunRequest } from './types.js'
+
+const NOTHING_TO_RERUN =
+  'Rerun on save cannot tell which test to run. Rerun one, and each save runs it again.'
+
+const startedNoOther = (file: string, when: string) =>
+  `${file.split(/[\\/]/).pop()} was saved ${when}, so it started no other. Save it again to rerun.`
+
+/** Whether two spellings name one file: a runner can report a spec's path relative and its source's absolute. */
+function sameFile(a: string | undefined, b: string): boolean {
+  if (!a) {
+    return false
+  }
+  const [short, long] = [a, b]
+    .map((path) => path.replace(/\\/g, '/').replace(/^file:\/\//, ''))
+    .sort((x, y) => x.length - y.length)
+  return long === short || long.endsWith(`/${short}`)
+}
+
+const holds = (entry: TestEntry | undefined, uid: string): boolean =>
+  entry !== undefined && findEntry([entry], uid) !== undefined
+
+/** What a save reruns: the entry launched last, unless the save is in another spec file. With neither, the only suite of the saved spec, the only one that failed, or the only one there is. */
+export function runForSave(
+  file: string,
+  roots: readonly TestEntry[],
+  last: TestRunDetail | undefined,
+  renamed: readonly string[] = []
+): TestRunRequest | undefined {
+  // Without its names the runner takes the whole file, as nothing answers to the old ones.
+  const wholeSuite = (root: TestEntry): TestRunDetail => ({
+    ...runDetailOf(root),
+    ...(renamed.includes(root.uid) && {
+      fullTitle: undefined,
+      label: undefined
+    })
+  })
+  const saved = roots.filter((root) => sameFile(rootSpecFile(root), file))
+  const lastRoot = last && roots.find((root) => findEntry([root], last.uid))
+  const entry = lastRoot && findEntry([lastRoot], last.uid)
+  // Without it the backend drops every preserved run, and Compare goes with them.
+  const preserveBaseline = last?.preserveBaseline
+  if (!entry || (saved.length && !saved.includes(lastRoot))) {
+    const failed = roots.filter((root) => root.state === 'failed')
+    const [only, ...others] =
+      [saved, failed].find(({ length }) => length) ?? roots
+    return only && !others.length
+      ? { ...wholeSuite(only), preserveBaseline }
+      : undefined
+  }
+  // A scenario reruns by its line, which the save may have moved to another one, and a test by its name and its suites'.
+  if (
+    (entry.featureLine !== undefined && sameFile(entry.featureFile, file)) ||
+    renamed.some((uid) => holds(findEntry([lastRoot], uid), entry.uid))
+  ) {
+    return { ...wholeSuite(lastRoot), preserveBaseline }
+  }
+  return {
+    ...runDetailOf(entry),
+    preserveBaseline,
+    replayFrom: last.replayFrom,
+    liveIfNothingToReplay: Boolean(last.replayFrom)
+  }
+}
+
+export const rerunOnSaveStyles = css`
+  .save-switch {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px;
+    border-radius: 4px;
+  }
+  .save-switch span {
+    font-size: 11.5px;
+    white-space: nowrap;
+  }
+  /* The icon stands for the words where the tree is too narrow for them. */
+  @container tree-head (width < 330px) {
+    .save-switch span {
+      position: absolute;
+      clip-path: inset(50%);
+    }
+  }
+  .save-switch:hover {
+    background: var(--vscode-toolbar-hoverBackground);
+  }
+  .save-switch i {
+    position: relative;
+    width: 22px;
+    height: 12px;
+    border-radius: 6px;
+    background: color-mix(
+      in srgb,
+      var(--vscode-descriptionForeground) 45%,
+      transparent
+    );
+    transition: background 160ms ease-out;
+  }
+  .save-switch i::after {
+    content: '';
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 8px;
+    height: 8px;
+    border-radius: 4px;
+    background: var(--vscode-editor-background);
+    transition:
+      left var(--glide),
+      width var(--glide);
+  }
+  .save-switch:active i::after {
+    width: 12px;
+  }
+  .save-switch[aria-checked='true'] {
+    color: var(--accent);
+  }
+  .save-switch[aria-checked='true'] i {
+    background: var(--accent);
+  }
+  .save-switch[aria-checked='true'] i::after {
+    left: 12px;
+  }
+  .save-switch[aria-checked='true']:active i::after {
+    left: 8px;
+  }
+`
+
+/** A run counts as over once the tree has been quiet this long: the next spec file, or a pytest test, can start a moment after the last ended. */
+const QUIET_MS = 1000
+/** A file saved this soon after the run it started had ended was most likely written by that run. */
+const WRITTEN_BY_RUN_MS = 5000
+/** Runs that each write a new file would follow each other for ever without an end to it. */
+const MAX_WAITED_FILES = 5
+
+/** WebdriverIO suites carry no state while they run, so between two tests only the missing end says the run goes on. */
+function isRunning(roots: readonly TestEntry[]): boolean {
+  return (
+    findRunningUid(roots) !== undefined ||
+    roots.some(({ start, end }) => start !== undefined && end === undefined)
+  )
+}
+
+interface RerunOnSaveOptions {
+  entries: () => TestEntry[]
+  launch: (request: TestRunRequest) => void
+}
+
+/** The explorer's Rerun on save: its setting, and the run each save of a source file starts. */
+export class RerunOnSave implements ReactiveController {
+  enabled = localStorage.getItem(RERUN_ON_SAVE_KEY) === 'true'
+  #host: ReactiveControllerHost
+  #options: RerunOnSaveOptions
+  #last?: TestRunDetail
+  /** A save waiting for the run in progress to end. */
+  #held?: FileSavedWsPayload
+  /** The files saved during a run, up to a save that found none going on: seen again, a file is most likely written by each run. */
+  #waited = new Set<string>()
+  /** Old names stay in the tree after the rerun that found the new ones, so a uid put here stays. */
+  #renamed = new Set<string>()
+  #quiet?: ReturnType<typeof setTimeout>
+  /** The file the run did not record whose save started it. */
+  #startedBy?: string
+  #wasRunning = false
+  #endedAt = 0
+
+  constructor(host: ReactiveControllerHost, options: RerunOnSaveOptions) {
+    this.#host = host
+    this.#options = options
+    host.addController(this)
+  }
+
+  hostConnected(): void {
+    window.addEventListener(FILE_SAVED_EVENT, this.#onSaved)
+    if (this.enabled) {
+      void this.#askForSaves()
+    }
+  }
+
+  hostDisconnected(): void {
+    window.removeEventListener(FILE_SAVED_EVENT, this.#onSaved)
+    this.#dropHeld()
+  }
+
+  toggle(): void {
+    this.enabled = !this.enabled
+    localStorage.setItem(RERUN_ON_SAVE_KEY, String(this.enabled))
+    if (this.enabled) {
+      void this.#askForSaves()
+    } else {
+      this.#dropHeld()
+    }
+    this.#host.requestUpdate()
+  }
+
+  renderToggle(): TemplateResult {
+    const { enabled } = this
+    return html`<button
+      class="save-switch"
+      role="switch"
+      aria-checked="${enabled}"
+      title="${
+        enabled
+          ? 'Rerun on save is on: saving a source file runs the last rerun again'
+          : 'Rerun on save is off: turn it on to run the last rerun again with every save'
+      }"
+      @click="${() => this.toggle()}"
+    >
+      <icon-mdi-file-refresh-outline
+        aria-hidden="true"
+      ></icon-mdi-file-refresh-outline>
+      <span>Rerun on save</span>
+      <i></i>
+    </button>`
+  }
+
+  /** What a save runs again; nothing after Run all, whose repeat on every save nobody asked for. */
+  launched(detail?: TestRunDetail): void {
+    this.#last = detail
+  }
+
+  #dropHeld(): void {
+    clearTimeout(this.#quiet)
+    this.#quiet = undefined
+    this.#held = undefined
+  }
+
+  async #askForSaves(): Promise<void> {
+    const refusal = await postToRunner(TESTS_API.watch, {})
+    if (refusal) {
+      notifyRefusal(refusal)
+    }
+  }
+
+  hostUpdated(): void {
+    const running = isRunning(this.#options.entries())
+    if (this.#wasRunning && !running) {
+      this.#endedAt = Date.now()
+    }
+    this.#wasRunning = running
+    if (running) {
+      clearTimeout(this.#quiet)
+      this.#quiet = undefined
+    } else if (this.#held) {
+      this.#quiet ??= setTimeout(() => this.#runHeld(), QUIET_MS)
+    }
+  }
+
+  #runHeld(): void {
+    const held = this.#held
+    this.#dropHeld()
+    if (held) {
+      this.#rerun(held)
+    }
+  }
+
+  #onSaved = (event: CustomEvent<FileSavedWsPayload>): void => {
+    event.detail.renamed?.forEach((uid) => this.#renamed.add(uid))
+    if (!this.enabled) {
+      return
+    }
+    const saved = event.detail
+    const { file, recorded } = saved
+    // The first run is left to finish. A file the run did not record may be one the run itself writes beside its
+    // sources, so it waits too, and starts no other run when the next one saves it again.
+    if ((!this.#last || !recorded) && isRunning(this.#options.entries())) {
+      this.#hold(saved)
+      return
+    }
+    if (
+      this.#startedBy === file &&
+      Date.now() - this.#endedAt < WRITTEN_BY_RUN_MS
+    ) {
+      this.#startedBy = undefined
+      notifyApp(startedNoOther(file, 'as the run it started ended'))
+      return
+    }
+    this.#waited.clear()
+    this.#rerun(saved)
+    this.#startedBy = recorded ? undefined : file
+  }
+
+  #hold(saved: FileSavedWsPayload): void {
+    const { file } = saved
+    const isNew =
+      !this.#waited.has(file) && this.#waited.size < MAX_WAITED_FILES
+    if (isNew || this.#held?.file === file) {
+      this.#held = saved
+    } else if (!this.#held) {
+      notifyApp(startedNoOther(file, 'during the run another save had started'))
+    }
+    this.#waited.add(file)
+  }
+
+  #rerun({ file, save }: FileSavedWsPayload): void {
+    const request = runForSave(file, this.#options.entries(), this.#last, [
+      ...this.#renamed
+    ])
+    if (request) {
+      this.#options.launch({ ...request, save })
+    } else {
+      notifyApp(NOTHING_TO_RERUN)
+    }
+  }
+}

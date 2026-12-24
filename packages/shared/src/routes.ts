@@ -56,7 +56,9 @@ export const WS_SCOPE = {
   config: 'config',
   /** Worker → backend: how far a replayed rerun followed its recording, at
    *  each test's end (`ReplayReport`). */
-  replayReport: 'replayReport'
+  replayReport: 'replayReport',
+  /** Backend → clients: a source file of the run was saved. */
+  fileSaved: 'fileSaved'
 } as const
 
 export type WsScope = (typeof WS_SCOPE)[keyof typeof WS_SCOPE]

@@ -8,6 +8,7 @@ import type { baselineStore as BaselineStore } from './baselineStore.js'
 import type { testRunner as TestRunner } from './runner.js'
 import { tryHandleTraceExportMessage } from './trace-export-message.js'
 import { baselineSavedMessage } from './baseline/saved-message.js'
+import { testFilesOf } from './baseline/saved-names.js'
 
 /** Scopes the backend keeps for the trace writer and never forwards to dashboard clients. */
 const ARCHIVE_ONLY_SCOPES: ReadonlySet<string> = new Set<TraceScope>([
@@ -23,6 +24,8 @@ export interface WorkerMessageContext {
   videoRegistry: Map<string, string>
   broadcastToClients: (message: string) => void
   clientCount: () => number
+  /** Told the paths of source files and of the files its tests are in, as the run records them. */
+  onSources?: (files: string[]) => void
   /** Told what the run records of its pages, each entry with the page's `url` when it names one. */
   onPages?: (entries: { url?: unknown }[]) => void
   /** Back down the worker's own socket. Absent when the socket has already
@@ -122,6 +125,10 @@ export function createWorkerMessageHandler(
       rerunEnded = ctx.baselineStore.recordEvent(parsed.scope, parsed.data)
       if (parsed.scope === 'suites') {
         ctx.testRunner.noteReport()
+        ctx.onSources?.(testFilesOf(ctx.baselineStore.activeRun().nodes))
+      }
+      if (parsed.scope === 'sources') {
+        ctx.onSources?.(Object.keys(parsed.data ?? {}))
       }
       if (parsed.scope === 'metadata' || parsed.scope === 'mutations') {
         ctx.onPages?.([parsed.data].flat().filter(Boolean))
