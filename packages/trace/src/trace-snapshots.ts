@@ -128,26 +128,33 @@ export function buildSnapshotResources(
   const out: TraceZipResource[] = []
   for (const snap of snapshots) {
     const base = `${pageId}-${snap.timestamp}`
-    if (hasScreenshot(snap.screenshot)) {
+    const { screenshot, elements, snapshotText } = snap
+    if (hasScreenshot(screenshot)) {
       out.push({
         resourceName: screenshotResourceName(
           pageId,
           snap.timestamp,
-          snap.screenshot
+          screenshot
         ),
-        data: Buffer.from(snap.screenshot, 'base64')
+        get data() {
+          return Buffer.from(screenshot, 'base64')
+        }
       })
     }
-    if (snap.elements && snap.elements.length) {
+    if (elements?.length) {
       out.push({
         resourceName: `${base}-elements.json`,
-        data: Buffer.from(JSON.stringify(snap.elements), 'utf8')
+        get data() {
+          return Buffer.from(JSON.stringify(elements), 'utf8')
+        }
       })
     }
-    if (snap.snapshotText) {
+    if (snapshotText) {
       out.push({
         resourceName: `${base}-snapshot.txt`,
-        data: Buffer.from(snap.snapshotText, 'utf8')
+        get data() {
+          return Buffer.from(snapshotText, 'utf8')
+        }
       })
     }
   }

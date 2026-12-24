@@ -43,7 +43,8 @@ export function buildNetworkBodyResources(
     if (request.responseBody === undefined) {
       continue
     }
-    const data = Buffer.from(request.responseBody, 'utf8')
+    const body = request.responseBody
+    const data = Buffer.from(body, 'utf8')
     if (data.byteLength > caps.maxBodyBytes) {
       continue
     }
@@ -57,7 +58,12 @@ export function buildNetworkBodyResources(
     }
     stored.add(sha1)
     totalBytes += data.byteLength
-    resources.push({ resourceName: sha1, data })
+    resources.push({
+      resourceName: sha1,
+      get data() {
+        return Buffer.from(body, 'utf8')
+      }
+    })
     sha1ByRequestId.set(request.id, sha1)
   }
   return { resources, sha1ByRequestId }

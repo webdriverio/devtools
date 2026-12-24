@@ -3,10 +3,17 @@
 // writer's output to `TRACE_ZIP_ENTRIES` in shared, so renaming an entry on one
 // side fails here rather than when someone opens a real trace.
 
+import { randomBytes } from 'node:crypto'
+import { readdirSync, statSync } from 'node:fs'
+import fs from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
 import { buildTraceZip, type TraceZipInputs } from '@wdio/devtools-trace'
+import { writeTraceZipFile } from '@wdio/devtools-trace/trace-zip-writer'
+import { ENTRIES_AHEAD } from '@wdio/devtools-trace/zip-chunks'
 import { TRACE_ZIP_ENTRIES } from '@wdio/devtools-shared'
 import { unzipSync } from 'fflate'
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 function inputs(overrides: Partial<TraceZipInputs> = {}): TraceZipInputs {
   return {
@@ -126,5 +133,96 @@ describe('buildTraceZip resource names', () => {
       count++
     }
     expect(count).toBe(2)
+  })
+})
+
+describe('writeTraceZipFile', () => {
+  let dir: string
+  beforeEach(async () => {
+    dir = await fs.mkdtemp(path.join(os.tmpdir(), 'trace-zip-'))
+  })
+  afterEach(() => fs.rm(dir, { recursive: true, force: true }))
+
+  it('writes the archive buildTraceZip returns, and nothing beside it', async () => {
+    const input = inputs({
+      transcriptMd: '# Run é\n',
+      resources: [
+        { resourceName: 'a.jpeg', data: Buffer.from([0xff, 0xd8, 0, 1]) },
+        { resourceName: 'empty.txt', data: Buffer.alloc(0) }
+      ]
+    })
+    await writeTraceZipFile(input, path.join(dir, 'trace.zip'))
+    expect(await fs.readdir(dir)).toEqual(['trace.zip'])
+    const written = await fs.readFile(path.join(dir, 'trace.zip'))
+    expect(unzipSync(new Uint8Array(written))).toEqual(
+      unzipSync(new Uint8Array(await buildTraceZip(input)))
+    )
+  })
+
+  it('reads each resource once, only a few entries before it is written', async () => {
+    const count = 30
+    const size = 200_000
+    const read: number[] = []
+    const written: number[] = []
+    // The first entries are read before the file is there.
+    const writtenSize = () =>
+      readdirSync(dir).reduce(
+        (sum, name) => sum + statSync(path.join(dir, name)).size,
+        0
+      )
+    const resources = Array.from({ length: count }, (_, i) => ({
+      resourceName: `${i}.bin`,
+      get data() {
+        read.push(i)
+        written.push(writtenSize())
+        return randomBytes(size)
+      }
+    }))
+    await writeTraceZipFile(inputs({ resources }), path.join(dir, 'trace.zip'))
+    expect(read).toEqual(resources.map((_, i) => i))
+    // One more than is compressed at once may sit in the file's write buffer.
+    expect(written[count - 1]).toBeGreaterThan(
+      (count - ENTRIES_AHEAD - 2) * size
+    )
+  })
+
+  it('leaves one whole archive when two runs write the same path at once', async () => {
+    const zipPath = path.join(dir, 'trace.zip')
+    const run = (name: string) =>
+      inputs({
+        resources: Array.from({ length: 20 }, (_, i) => ({
+          resourceName: `${name}-${i}.bin`,
+          data: randomBytes(100_000)
+        }))
+      })
+
+    await Promise.all([
+      writeTraceZipFile(run('a'), zipPath),
+      writeTraceZipFile(run('b'), zipPath)
+    ])
+
+    const entries = Object.keys(unzipSync(await fs.readFile(zipPath)))
+    const kept = entries.filter((entry) => entry.startsWith('resources/'))
+    expect(kept).toHaveLength(20)
+    expect(new Set(kept.map((entry) => entry[10])).size).toBe(1)
+    expect(await fs.readdir(dir)).toEqual(['trace.zip'])
+  })
+
+  it('leaves the earlier archive and no partial one when resources cannot be read', async () => {
+    const zipPath = path.join(dir, 'trace.zip')
+    await fs.writeFile(zipPath, 'earlier')
+    // Both fail while the large one before them is still being compressed.
+    const large = { resourceName: 'large.bin', data: randomBytes(2_000_000) }
+    const broken = ['gone.jpeg', 'gone-too.jpeg'].map((resourceName) => ({
+      resourceName,
+      get data(): Buffer {
+        throw new Error('unreadable')
+      }
+    }))
+    await expect(
+      writeTraceZipFile(inputs({ resources: [large, ...broken] }), zipPath)
+    ).rejects.toThrow('unreadable')
+    expect(await fs.readdir(dir)).toEqual(['trace.zip'])
+    expect(await fs.readFile(zipPath, 'utf8')).toBe('earlier')
   })
 })

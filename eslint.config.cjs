@@ -457,7 +457,7 @@ module.exports = [
             {
               name: '@wdio/devtools-trace',
               message:
-                'trace-query imports trace by subpath only (CLAUDE.md § Layering). The index re-exports the zip writer, whose CJS yazl would be inlined behind a require shim that throws on import.'
+                'trace-query imports trace by subpath only (CLAUDE.md § Layering). The index re-exports the zip writer, which a reader has no use for.'
             }
           ],
           patterns: [
