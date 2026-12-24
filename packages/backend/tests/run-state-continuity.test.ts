@@ -6,12 +6,15 @@
  * no unit test sees, because each side works correctly in isolation.
  */
 
+import fs from 'node:fs'
 import os from 'node:os'
+import path from 'node:path'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { WebSocket } from 'ws'
 import type { FastifyInstance } from 'fastify'
 import {
   BASELINE_API,
+  TESTS_API,
   WORKER_WS_QUERY,
   WS_PATHS,
   type BaselinePreserveResponse
@@ -270,6 +273,57 @@ describe('run state across worker connects', () => {
     expect(res.statusCode).toBe(409)
 
     await closeWorker(unidentified)
+  })
+
+  it('announces no save of a file only an earlier run used', async () => {
+    const { server: target, port } = await boot()
+    const root = fs.realpathSync(
+      fs.mkdtempSync(path.join(os.tmpdir(), 'runs-'))
+    )
+    const [old, own] = ['old', 'own'].map((name) => {
+      fs.mkdirSync(path.join(root, name))
+      return path.join(root, name, 'login.e2e.ts')
+    })
+    const saved: string[] = []
+    const dashboard = new WebSocket(`ws://localhost:${port}${WS_PATHS.client}`)
+    dashboard.on('message', (message) => {
+      const { scope, data } = JSON.parse(String(message))
+      if (scope === 'fileSaved') {
+        saved.push(data.file)
+      }
+    })
+    const use = (worker: WebSocket, file: string) => {
+      fs.writeFileSync(file, 'first')
+      worker.send(
+        JSON.stringify({ scope: 'sources', data: { [file]: 'first' } })
+      )
+    }
+    // Written until it is seen: on macOS a watch begins some time after it was asked for.
+    const save = (...files: string[]) =>
+      vi.waitFor(
+        () => {
+          files.forEach((file) => fs.writeFileSync(file, String(Date.now())))
+          expect(saved).toContain(files.at(-1))
+        },
+        { timeout: 4000, interval: 300 }
+      )
+    try {
+      await target.inject({ method: 'POST', url: TESTS_API.watch, payload: {} })
+      const first = await connectWorker(port, { runId: 'first' })
+      use(first, old)
+      await save(old)
+      await closeWorker(first)
+
+      const second = await connectWorker(port, { runId: 'second' })
+      saved.length = 0
+      use(second, own)
+      await save(old, own)
+      expect(saved).not.toContain(old)
+      await closeWorker(second)
+    } finally {
+      dashboard.close()
+      fs.rmSync(root, { recursive: true, force: true })
+    }
   })
 
   it('refuses a uid the run never reported', async () => {

@@ -53,10 +53,15 @@ export function asCurl(request: NetworkRequest): string {
 }
 
 export function asFetch(request: NetworkRequest): string {
-  const headers = Object.fromEntries(sentHeaders(request))
+  const sent = sentHeaders(request)
+  const headers = Object.fromEntries(sent)
   const init = {
     method: request.method || 'GET',
-    ...(Object.keys(headers).length ? { headers } : {}),
+    ...(sent.length ? { headers } : {}),
+    // A page's script cannot set the Cookie header, and by itself sends no cookies to another site.
+    ...(sent.some(([name]) => name.toLowerCase() === 'cookie')
+      ? { credentials: 'include' }
+      : {}),
     ...(request.requestBody === undefined ? {} : { body: request.requestBody })
   }
   return `await fetch(${JSON.stringify(request.url)}, ${JSON.stringify(init, null, 2)})`

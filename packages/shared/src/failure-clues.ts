@@ -77,15 +77,14 @@ function groupsAbove(
   commandIndex: number
 ): TraceActionGroupNode[] | undefined {
   for (const child of children) {
-    if (!('group' in child)) {
-      if (child.commandIndex === commandIndex) {
-        return []
-      }
-      continue
+    if ('commandIndex' in child && child.commandIndex === commandIndex) {
+      return []
     }
-    const below = groupsAbove(child.group.children, commandIndex)
+    const group = 'group' in child ? child.group : undefined
+    const inside = 'group' in child ? child.group.children : child.children
+    const below = groupsAbove(inside ?? [], commandIndex)
     if (below) {
-      return [child.group, ...below]
+      return group ? [group, ...below] : below
     }
   }
   return undefined
