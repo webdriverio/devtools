@@ -365,6 +365,11 @@ the same way.
 
 Precedence is the command line, then the ini file, then the environment.
 
+A later `enable()` call, such as a fixture's after the pytest plugin has
+enabled capture (a dashboard rerun always has), adds its `mask_selectors`,
+`secrets` and `mask_inputs=True` to the running capture. It never turns
+masking off.
+
 Not redacted automatically: text typed into a field that is not a password
 field, keys sent through `ActionChains` (they name no field), a password typed
 on a native app, and anything sent before the password was typed, other than

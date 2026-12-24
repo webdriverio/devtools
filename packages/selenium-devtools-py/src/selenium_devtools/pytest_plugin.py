@@ -366,7 +366,13 @@ def _resolve_enabled(config) -> bool:  # noqa: ANN001
             # environment does not get to overturn it.
             if name == "devtools":
                 return False
-    return bool(os.environ.get(ENV_OPT_IN) or os.environ.get(ENV_PORT))
+    if os.environ.get(ENV_OPT_IN) or os.environ.get(ENV_PORT):
+        return True
+    # A rerun the dashboard spawned asks for capture: the backend starts it with
+    # its own environment, which holds none of the variables the run opted in with.
+    from . import backend  # local: keeps module import order free of a cycle
+
+    return backend.reuse_target() is not None
 
 
 def _opted_in() -> bool:

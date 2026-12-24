@@ -9,7 +9,7 @@ import unittest
 from unittest import mock
 
 from selenium_devtools import pytest_plugin as plugin
-from selenium_devtools import instrumentation, secret_redaction
+from selenium_devtools import input_masking, instrumentation, secret_redaction
 from selenium_devtools.capturer import SessionCapturer
 from selenium_devtools.constants import ENV_SECRET_ENVS
 from selenium_devtools.transport import WSClient
@@ -80,6 +80,43 @@ class TestConfigure(_Configured):
         started = time.monotonic()
         self.assertEqual(secret_redaction.redact({"cookies": text})["cookies"], "a=••••;" + " " * 200_000 + "b")
         self.assertLess(time.monotonic() - started, 1.0)
+
+
+class TestEnableAfterCaptureStarted(_Configured):
+    """The pytest plugin enables in `pytest_configure`, which a dashboard rerun always does, before a fixture's own `enable()`."""
+
+    def setUp(self):
+        import selenium_devtools as pkg
+
+        self.addCleanup(pkg._active.update, dict(pkg._active))
+        pkg._active["capturer"] = object()
+        self.enable = pkg.enable
+        self.addCleanup(input_masking.configure, True, [])
+
+    def test_its_secrets_and_mask_selectors_still_apply(self):
+        input_masking.configure(True, [])
+        secret_redaction.configure([])
+        self.enable(secrets=[SECRET], mask_selectors=[".account"])
+        self.assertEqual(secret_redaction.redact(f"pw={SECRET}"), "pw=••••")
+        self.assertEqual(input_masking._state["selectors"], [".account"])
+
+    def test_it_never_loosens_what_capture_started_with(self):
+        input_masking.configure(True, ["#ssn"])
+        secret_redaction.configure(["AnotherSecretValue"])
+        self.enable(mask_inputs=False, mask_selectors=[".account"], secrets=[SECRET])
+        self.assertEqual(input_masking._state, {"inputs": True, "selectors": ["#ssn", ".account"]})
+        self.assertEqual(
+            secret_redaction.redact(f"{SECRET} AnotherSecretValue Bearer t0ken"),
+            "•••• •••• Bearer t0ken",
+        )
+        self.assertEqual(secret_redaction.redact({"requestHeaders": {"Authorization": "Bearer t0ken"}}), {"requestHeaders": {"Authorization": "••••"}})
+
+    def test_mask_inputs_true_turns_masking_on(self):
+        input_masking.configure(False, [])
+        secret_redaction.configure([], automatic=False)
+        self.enable(mask_inputs=True)
+        self.assertTrue(input_masking._state["inputs"])
+        self.assertEqual(secret_redaction.redact({"requestHeaders": {"Authorization": "Bearer t0ken"}}), {"requestHeaders": {"Authorization": "••••"}})
 
 
 class _RecordingClient(WSClient):
