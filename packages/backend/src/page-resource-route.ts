@@ -8,12 +8,14 @@ import {
 } from '@wdio/devtools-shared'
 
 import { localCallerRefusal } from './local-caller.js'
+import type { TestedSites } from './private-sites.js'
 
 // Its own budget: a replay asks for every stylesheet and font of a page each time it draws one anew.
 const PAGE_RESOURCE_RATE_LIMIT = {
   config: { rateLimit: { max: 3000, timeWindow: '1 minute' } }
 }
 const FETCH_TIMEOUT_MS = 5000
+const MAX_REDIRECTS = 5
 /** How long a site this machine could not reach is left to the browser, which may have a proxy; a redraw would otherwise wait out the timeout again. */
 const UNREACHABLE_MS = 60_000
 const unreachable = new Map<string, number>()
@@ -82,11 +84,15 @@ async function limitedBody(response: Response): Promise<Buffer | undefined> {
   return Buffer.concat(chunks)
 }
 
-/** The site's answer, or undefined when this machine cannot reach the site. */
+/** The site's answer, or undefined when this machine cannot reach the site or the run may not have it do so. */
 async function askSite(
   url: string,
-  asked: Record<string, string>
+  asked: Record<string, string>,
+  sites: TestedSites
 ): Promise<Response | undefined> {
+  if (!(await sites.mayReach(url))) {
+    return undefined
+  }
   const { origin } = new URL(url)
   if ((unreachable.get(origin) ?? 0) > Date.now()) {
     return undefined
@@ -94,6 +100,8 @@ async function askSite(
   try {
     const response = await fetch(url, {
       headers: asked,
+      // Followed by `askFollowing`, which looks at where each one leads first.
+      redirect: 'manual',
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)
     })
     unreachable.delete(origin)
@@ -104,12 +112,35 @@ async function askSite(
   }
 }
 
+async function askFollowing(
+  url: string,
+  asked: Record<string, string>,
+  sites: TestedSites
+): Promise<Response | undefined> {
+  let next = url
+  for (let hops = 0; hops <= MAX_REDIRECTS; hops++) {
+    const response = await askSite(next, asked, sites)
+    const location = response?.headers.get('location')
+    if (!response || !location || Math.floor(response.status / 100) !== 3) {
+      return response
+    }
+    await response.body?.cancel()
+    const target = siteUrl(location, next)
+    if (!target) {
+      return undefined
+    }
+    next = target
+  }
+  return undefined
+}
+
 /** The site's stylesheet or font, or its word that the browser's copy is current; undefined for any other answer. */
 async function readPageResource(
   url: string,
-  asked: Record<string, string>
+  asked: Record<string, string>,
+  sites: TestedSites
 ): Promise<PageResourceAnswer | undefined> {
-  const response = await askSite(url, asked)
+  const response = await askFollowing(url, asked, sites)
   if (!response) {
     return undefined
   }
@@ -157,7 +188,8 @@ function mayFetch(request: FastifyRequest, hostname: string): boolean {
  */
 export function registerPageResourceRoute(
   server: FastifyInstance,
-  hostname: string
+  hostname: string,
+  sites: TestedSites
 ): void {
   server.get(
     PAGE_RESOURCE_API.get,
@@ -175,7 +207,8 @@ export function registerPageResourceRoute(
       const answer = mayFetch(request, hostname)
         ? await readPageResource(
             url,
-            pickHeaders(ASKED_HEADERS, (name) => request.headers[name])
+            pickHeaders(ASKED_HEADERS, (name) => request.headers[name]),
+            sites
           ).catch(() => undefined)
         : undefined
       if (!answer) {

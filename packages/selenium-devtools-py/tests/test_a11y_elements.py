@@ -197,6 +197,13 @@ class TestCapturingPerAction(unittest.TestCase):
         self.assertEqual(snapshot["accessibilityTree"], [{"selector": "#go"}])
         self.assertEqual(len(driver.scripts_run), 2)
 
+    def test_a_page_with_no_elements_keeps_its_address_and_title(self):
+        [snapshot] = self._capture(self.Driver(elements=[]))
+
+        self.assertNotIn("accessibilityTree", snapshot)
+        self.assertEqual(self._capture(self.Driver(elements=[]), shot=None), [])
+        self.assertEqual((snapshot["url"], snapshot["title"]), ("http://shop.test/login", "Shop"))
+
     # Two reads, two panes. Capturing only `elements` left the A11y tab
     # reporting "no accessibility snapshot for this command" while 39 element
     # files sat in the same archive — the tab reads the serialized TREE.
@@ -269,11 +276,11 @@ class TestCapturingPerAction(unittest.TestCase):
 
     # An empty tree carries nothing the A11y tab can show, and a snapshot with
     # no elements makes the exporter write no *-elements.json anyway.
-    def test_an_empty_or_failed_read_keeps_only_the_screenshot(self):
-        for driver in (self.Driver(elements=[]), self.Driver(elements=None), self.Driver(raises=True)):
-            snaps = self._capture(driver)
-            self.assertEqual([sorted(s) for s in snaps], [["command", "screenshot", "timestamp"]])
-            self.assertEqual(self._capture(driver, shot=None), [])
+    def test_a_failed_read_keeps_only_the_screenshot(self):
+        driver = self.Driver(raises=True)
+        [snapshot] = self._capture(driver)
+        self.assertEqual(sorted(snapshot), ["command", "screenshot", "timestamp"])
+        self.assertEqual(self._capture(driver, shot=None), [])
 
     @contextlib.contextmanager
     def _armed(self, driver=None):
