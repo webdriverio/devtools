@@ -34,6 +34,25 @@ describe('SessionCapturer.captureCommand', () => {
     expect(cap.commandsLog[0].args).toEqual(['#password', 'SuperSecret'])
   })
 
+  // Regression: a `pause(800)` queued behind a slow `url` read as 3.3 s, counted from when the test queued it.
+  it('starts a queued command when the one before it ended', async () => {
+    const cap = new SessionCapturer({})
+    const queued = (command: string, sequence: number, timestamp: number) =>
+      cap.captureCommand(command, [], undefined, undefined, {
+        startTime: 1000,
+        timestamp,
+        sequence
+      })
+    await queued('url', 1, 3500)
+    await queued('pause', 2, 4300)
+    expect(
+      cap.commandsLog.map((row) => [row.startTime, row.timestamp])
+    ).toEqual([
+      [1000, 3500],
+      [3500, 4300]
+    ])
+  })
+
   it('pushes the entry into commandsLog with a stable _id', async () => {
     const cap = makeCapturer()
     await cap.captureCommand('click', ['#btn'], { ok: true }, undefined)

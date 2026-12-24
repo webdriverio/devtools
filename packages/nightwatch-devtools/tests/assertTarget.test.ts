@@ -116,6 +116,19 @@ describe('commandTargetSelector', () => {
   })
 })
 
+describe('a locator given as (using, selector)', () => {
+  it.each([
+    ['css selector', '#flash'],
+    ['accessibility id', 'Login'],
+    ['-android uiautomator', 'new UiSelector().text("Login")'],
+    ['-ios predicate string', 'label == "Login"'],
+    ['-ios class chain', '**/XCUIElementTypeButton']
+  ])('is the selector, not the strategy: %s', (using, selector) => {
+    expect(commandTargetSelector('getText', [using, selector])).toBe(selector)
+    expect(commandRowSelector('click', [using, selector])).toBe(selector)
+  })
+})
+
 describe('commandRowSelector', () => {
   it('names the element a command acted on as well as one it read', () => {
     // Wider than commandTargetSelector: a click acts on an element but produces
@@ -131,6 +144,15 @@ describe('commandRowSelector', () => {
       '#flash'
     )
     expect(commandTargetSelector('click', ['button'])).toBeUndefined()
+  })
+
+  it('names the field that is typed into, however the call names it', () => {
+    expect(commandRowSelector('sendKeys', ['#username', 'tomsmith'])).toBe(
+      '#username'
+    )
+    expect(
+      commandRowSelector('setValue', ['css selector', '#username', 'tomsmith'])
+    ).toBe('#username')
   })
 
   it('names no element for a page-level command', () => {

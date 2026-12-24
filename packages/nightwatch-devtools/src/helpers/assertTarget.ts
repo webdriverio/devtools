@@ -18,6 +18,8 @@
 // a command RENDERS (its `Element` entries include WDIO commands called on a
 // handle, with no selector argument at all), not whether arg 0 is a definition.
 
+import { NAVIGATION_COMMANDS } from '../constants.js'
+
 /**
  * Assertions whose first argument is an element definition, transcribed from
  * Nightwatch's own assertion signatures. An allowlist, not a heuristic: the same
@@ -99,9 +101,20 @@ const ELEMENT_ACTION_COMMANDS: ReadonlySet<string> = new Set([
   'doubleClick',
   'moveToElement',
   'rightClick',
+  'sendKeys',
+  'setPassword',
   'setValue',
   'submitForm',
   'updateValue'
+])
+
+/** Commands that move the page itself, or type into whatever has the focus. */
+const PAGE_COMMANDS: ReadonlySet<string> = new Set([
+  ...NAVIGATION_COMMANDS,
+  'back',
+  'forward',
+  'keys',
+  'refresh'
 ])
 
 /** `assert.not.visible('#x')` is recorded under the dotted path `not.visible`;
@@ -144,10 +157,33 @@ export function assertTargetSelector(
   return definitionSelector(args[0])
 }
 
+/** Whether a command acts on an element or the page, so the page can be another one after it. */
+export const changesPage = (method: string): boolean =>
+  ELEMENT_ACTION_COMMANDS.has(method) || PAGE_COMMANDS.has(method)
+
 /** Whether a command reads an element by its selector: Nightwatch retries the lookup inside its own transport until
  *  the element is there, so the command can wait on the page. */
 export const readsElement = (method: string): boolean =>
   ELEMENT_READ_COMMANDS.has(method)
+
+/** What `(using, selector, …)` can start with. */
+const STRATEGIES: ReadonlySet<unknown> = new Set([
+  '-android uiautomator',
+  '-ios class chain',
+  '-ios predicate string',
+  'accessibility id',
+  'class name',
+  'css selector',
+  'id',
+  'link text',
+  'name',
+  'partial link text',
+  'tag name',
+  'xpath'
+])
+
+const namedElement = (args: unknown[]): string | undefined =>
+  definitionSelector(args[STRATEGIES.has(args[0]) ? 1 : 0])
 
 /** Locator a driver-command row is about — the element it read or acted on.
  *  Lands on `CommandLog.selector` so the row says what it targeted instead of
@@ -164,7 +200,7 @@ export function commandRowSelector(
   ) {
     return undefined
   }
-  return definitionSelector(args[0])
+  return namedElement(args)
 }
 
 /** Locator of the element a driver command read from, or undefined when the
@@ -178,5 +214,5 @@ export function commandTargetSelector(
   if (!ELEMENT_READ_COMMANDS.has(method)) {
     return undefined
   }
-  return definitionSelector(args[0])
+  return namedElement(args)
 }

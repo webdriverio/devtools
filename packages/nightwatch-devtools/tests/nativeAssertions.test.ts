@@ -238,6 +238,92 @@ describe('captureNativeAssertions (buffer → finalize at test-end)', () => {
     expect(sent[1].timestamp).toBe(6132)
   })
 
+  it('shows the page of the row before it, whose screenshot landed after the call', async () => {
+    const read: CommandLog = {
+      command: 'getText',
+      args: [],
+      timestamp: 2,
+      sequence: 2
+    }
+    const { capturer } = makeFakeCapturer([
+      {
+        command: 'click',
+        args: [],
+        timestamp: 1,
+        sequence: 1,
+        screenshot: 'CLICK_SHOT'
+      },
+      read,
+      {
+        command: 'click',
+        args: [],
+        timestamp: 4,
+        sequence: 4,
+        screenshot: 'LATER_SHOT'
+      }
+    ])
+    const calls = [call('assert', 'titleContains', ['Secure'])]
+    emitPending(capturer, calls, 'uid-1')
+    calls[0].entry!.sequence = 3
+    read.screenshot = 'READ_SHOT'
+    await captureNativeAssertions(
+      capturer,
+      browser,
+      currentTestWith([passing("Testing if the page title contains 'Secure'")]),
+      'uid-1',
+      calls
+    )
+    expect(calls[0].entry!.screenshot).toBe('READ_SHOT')
+  })
+
+  // Regression: an earlier test's assertion is logged late, so the last row with a picture showed that test's page.
+  it('takes the page of the row issued last before it, not of the one logged last', () => {
+    const capturer = {
+      commandsLog: [
+        { command: 'click', sequence: 5, screenshot: 'CLICK_SHOT' },
+        { command: 'assert.title', sequence: 1, screenshot: 'OLD_SHOT' }
+      ]
+    } as unknown as SessionCapturer
+    expect(latestResolvedScreenshot(capturer, 6)).toBe('CLICK_SHOT')
+    expect(latestResolvedScreenshot(capturer)).toBe('CLICK_SHOT')
+    expect(latestResolvedScreenshot(capturer, 2)).toBe('OLD_SHOT')
+  })
+
+  it('shows no page rather than the one an action has left since, when the picture after it was dropped', async () => {
+    const { capturer, commandsLog } = makeFakeCapturer([
+      { command: 'url', args: [], sequence: 1, timestamp: 1, screenshot: 'A' },
+      { command: 'click', args: ['#go'], sequence: 2, timestamp: 2 }
+    ] as unknown as CommandLog[])
+    expect(latestResolvedScreenshot(capturer, 3)).toBeNull()
+
+    const settle = async () => {
+      const calls = [call('assert', 'titleContains', ['Secure'])]
+      emitPending(capturer, calls, 'uid')
+      calls[0].entry!.sequence = 3
+      await captureNativeAssertions(
+        capturer,
+        browser,
+        currentTestWith([
+          passing("Testing if the page title contains 'Secure'")
+        ]),
+        'uid',
+        calls
+      )
+      return calls[0].entry!.screenshot
+    }
+    // Nothing moved the page after it, so the test's end still shows what it read.
+    expect(await settle()).toBe('FRESH_SHOT')
+    commandsLog.length = 2
+    commandsLog.push({
+      command: 'click',
+      args: ['#out'],
+      sequence: 4,
+      timestamp: 4,
+      screenshot: 'LATER'
+    } as unknown as CommandLog)
+    expect(await settle()).toBeUndefined()
+  })
+
   it('finalizes with a fresh screenshot when no preceding one has resolved yet', async () => {
     // Race: preceding capture is fire-and-forget and unresolved → pending rows
     // stream without a screenshot; finalize takes a fresh end-of-test one.
@@ -385,6 +471,20 @@ describe('captureNativeAssertions (buffer → finalize at test-end)', () => {
     expect(result.actual).toBe('Example Domain')
   })
 
+  it('expects what the element should have, not its locator', async () => {
+    const { capturer, sent } = makeFakeCapturer()
+    const calls = [call('assert', 'textContains', ['#flash', 'secure area'])]
+    emitPending(capturer, calls, 'uid')
+    await captureNativeAssertions(
+      capturer,
+      browser,
+      currentTestWith([passing('Testing if element <#flash> contains text')]),
+      'uid',
+      calls
+    )
+    expect(sent[0].result).toMatchObject({ expected: 'secure area' })
+  })
+
   it('is a no-op when there are no recorded calls (implicit assertions ignored)', async () => {
     const { capturer, sendReplaceCommand, takeScreenshotViaHttp } =
       makeFakeCapturer()
@@ -463,6 +563,54 @@ describe('observedAssertOutcome (settlement of the assertion promise)', () => {
         settledAt: 5
       })
     ).toBeUndefined()
+  })
+})
+
+describe('where an assertion nobody awaited sits', () => {
+  // Nightwatch queues `url().assert.titleContains()` in one tick and runs them one after the other.
+  it('ends after the command queued before it, not when it was queued', async () => {
+    const queuedAt = 5000
+    const { capturer, sent } = makeFakeCapturer([
+      {
+        command: 'url',
+        args: ['/login'],
+        startTime: queuedAt,
+        timestamp: queuedAt + 2400,
+        sequence: 1
+      },
+      {
+        command: 'click',
+        args: ['#next'],
+        startTime: queuedAt,
+        timestamp: queuedAt + 9000,
+        sequence: 4
+      }
+    ])
+    const calls = [
+      call('assert', 'titleContains', ['Internet']),
+      call('assert', 'urlContains', ['/secure'])
+    ]
+    calls.forEach((queued) => (queued.timestamp = queuedAt))
+    emitPending(capturer, calls, 'uid')
+    calls.forEach((queued, i) => (queued.entry!.sequence = 2 + i))
+
+    await captureNativeAssertions(
+      capturer,
+      browser,
+      currentTestWith([
+        passing("Testing if the page title contains 'Internet'"),
+        failing(
+          'Testing if the URL contains \'/secure\' in 5000ms - expected "contains \'/secure\'" but got: "/login" (5100ms)'
+        )
+      ]),
+      'uid',
+      calls
+    )
+
+    expect(sent.map((row) => [row.startTime, row.timestamp])).toEqual([
+      [queuedAt + 2400, queuedAt + 2400],
+      [queuedAt + 2400, queuedAt + 2400 + 5100]
+    ])
   })
 })
 
@@ -563,7 +711,28 @@ describe('captureNativeAssertions with no results bag (cucumber runner)', () => 
     expect(sent[0].timestamp).toBe(enqueued + 500)
   })
 
-  it('ends consecutive queued failures one after another, keeping each start at enqueue', async () => {
+  // Regression: assertions are written at the end of the file, so the newest row can be one an earlier test issued.
+  it('places an assertion after the row issued before it, whatever was written last', async () => {
+    const { capturer, sent } = makeFakeCapturer()
+    const row = (sequence: number, timestamp: number) =>
+      ({ command: 'pause', args: [], timestamp, sequence }) as never
+    capturer.commandsLog.push(row(7, 9000), row(2, 3000))
+    const visible = call('assert', 'visible', ['#username'])
+    visible.timestamp = 1000
+    emitPending(capturer, [visible], 'uid')
+    visible.entry!.sequence = 8
+
+    await captureNativeAssertions(
+      capturer,
+      browser,
+      currentTestWith([passing('Testing if element <#username> is visible')]),
+      'uid',
+      [visible]
+    )
+    expect(sent.map((each) => each.timestamp)).toEqual([9000])
+  })
+
+  it('runs consecutive queued failures one after another', async () => {
     const { capturer, sent } = makeFakeCapturer()
     const calls = [
       call('assert', 'textContains', ['#flash', 'secure area']),
@@ -593,9 +762,8 @@ describe('captureNativeAssertions with no results bag (cucumber runner)', () => 
       enqueued,
       enqueued + 5000
     ])
-    // Its start stays the ordering key; it ends its own 4 s after the first, which the exporter shows as a 4 s row.
     expect([sent[1].startTime, sent[1].timestamp]).toEqual([
-      enqueued,
+      enqueued + 5000,
       enqueued + 9000
     ])
   })

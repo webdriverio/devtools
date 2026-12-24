@@ -21,11 +21,11 @@ import type {
   SuiteStats,
   TestStats
 } from './types.js'
-import { DEFAULTS, TIMING, TEST_STATE } from './constants.js'
+import { DEFAULTS, TEST_STATE } from './constants.js'
 import { resolveSpecFilePath } from './helpers/specFileResolver.js'
 import { closePreviousTest } from './helpers/closePreviousTest.js'
-import { matchTestName } from './helpers/runningTest.js'
-import { extractTestMetadata, determineTestState } from './helpers/utils.js'
+import { isListed, matchTestName } from './helpers/runningTest.js'
+import { extractTestMetadata, readOutcome } from './helpers/utils.js'
 import { recordTestSliceBoundary, type TestSliceCtx } from './trace-slices.js'
 
 const log = logger('@wdio/nightwatch-devtools:test-lifecycle')
@@ -40,6 +40,7 @@ export interface TestLifecycleCtx extends TestSliceCtx {
   getRerunLabel(): string | undefined
   incrementCount(state: TestStats['state']): void
   testIcon(state: TestStats['state']): string
+  getCurrentTest(): unknown
   setCurrentTest(t: unknown): void
   /** Records a start under its retry-stable uid and returns the 0-based attempt; `specFile` enables spec-scoped retention. */
   recordAttempt(uid: string, specFile?: string): number
@@ -50,6 +51,8 @@ interface SuiteMetadata {
   fullPath: string | null
   suiteTitle: string
   testNames: string[]
+  /** The spec's first test is made in a loop, so its name is known once it runs. */
+  firstTestUnnamed: boolean
   suiteLine: number | null
   testLines: number[]
 }
@@ -72,48 +75,67 @@ export function resolveSuiteMetadata(
       `[beforeEach] Could not resolve file path for "${testFile}" — source view will be unavailable`
     )
   }
-  let suiteTitle = testFile
-  let testNames: string[] = []
-  let suiteLine: number | null = null
-  let testLines: number[] = []
-  if (fullPath) {
-    const parsed = extractTestMetadata(fullPath)
-    if (parsed.suiteTitle) {
-      suiteTitle = parsed.suiteTitle
-    }
-    testNames = parsed.testNames
-    suiteLine = parsed.suiteLine
-    testLines = parsed.testLines
-  }
+  const parsed = fullPath ? extractTestMetadata(fullPath) : undefined
+  let testNames = parsed?.testNames ?? []
+  let testLines = parsed?.testLines ?? []
   const rerunLabel = ctx.getRerunLabel()
+  let firstTestUnnamed = parsed?.firstTestUnnamed ?? false
   if (rerunLabel) {
-    const targetIndex = testNames.findIndex((name) => name === rerunLabel)
-    if (targetIndex !== -1) {
-      testNames = [testNames[targetIndex]]
-      testLines = testLines[targetIndex] ? [testLines[targetIndex]] : []
-    }
+    // Not among them, it is one the spec does not spell out, and none of these runs.
+    const targetIndex = testNames.indexOf(rerunLabel)
+    firstTestUnnamed = targetIndex === -1
+    testNames = firstTestUnnamed ? [] : [rerunLabel]
+    testLines = testLines[targetIndex] ? [testLines[targetIndex]] : []
   }
-  return { testFile, fullPath, suiteTitle, testNames, suiteLine, testLines }
+  return {
+    testFile,
+    fullPath,
+    suiteTitle: parsed?.suiteTitle || testFile,
+    testNames,
+    firstTestUnnamed,
+    suiteLine: parsed?.suiteLine ?? null,
+    testLines
+  }
 }
 
 export function pickCurrentTestName(
   currentTest: NightwatchCurrentTest,
   testNames: string[],
-  processedTests: Set<string>
+  processedTests: Set<string>,
+  firstTestUnnamed = false
 ): string | undefined {
   return (
     matchTestName(currentTest?.name, testNames) ||
-    testNames.find((name) => !processedTests.has(name))
+    (firstTestUnnamed
+      ? undefined
+      : testNames.find((name) => !processedTests.has(name)))
   )
 }
 
-export async function startNextTest(
+/** Take in a test on its first command, also under a name its spec does not spell out; the first one becomes the lifecycle's test. */
+export function adoptTest(
+  ctx: TestLifecycleCtx,
+  suite: SuiteStats,
+  title: string
+): void {
+  if (!isListed(suite, title)) {
+    ctx.suiteManager.addTest(suite, title)
+  }
+  if (
+    !ctx.getCurrentTest() &&
+    ctx.testManager.findTestInSuite(suite, title)?.state === TEST_STATE.PENDING
+  ) {
+    startNextTest(ctx, suite, title, new Set(), suite.file)
+  }
+}
+
+export function startNextTest(
   ctx: TestLifecycleCtx,
   currentSuite: SuiteStats,
   currentTestName: string,
   processedTests: Set<string>,
   specFile: string | null
-): Promise<void> {
+): void {
   if (processedTests.size === 0) {
     ctx.suiteManager.markSuiteAsRunning(currentSuite)
   }
@@ -130,7 +152,6 @@ export async function startNextTest(
     ctx.testReporter.onTestStart(test)
     ctx.setCurrentTest(test)
     log.info(`  ▶ ${currentTestName}`)
-    await new Promise((resolve) => setTimeout(resolve, TIMING.TEST_START_DELAY))
   } else {
     log.warn(
       `Test "${currentTestName}" not found in suite "${currentSuite.title}"`
@@ -139,12 +160,12 @@ export async function startNextTest(
   }
 }
 
-export async function closePreviousRunningTest(
+export function closePreviousRunningTest(
   ctx: TestLifecycleCtx,
   currentSuite: SuiteStats,
   testFile: string,
   currentTest: NightwatchCurrentTest
-): Promise<void> {
+): void {
   const runningTest = currentSuite.tests.find(
     (t): t is TestStats =>
       typeof t !== 'string' && t.state === TEST_STATE.RUNNING
@@ -152,7 +173,7 @@ export async function closePreviousRunningTest(
   if (!runningTest) {
     return
   }
-  await closePreviousTest({
+  closePreviousTest({
     runningTest,
     testFile,
     testcases: currentTest?.results?.testcases || {},
@@ -202,22 +223,26 @@ function closeUnreportedRunningTest(
   log.info(`  ${icon} ${runningTest.title} (${(duration / 1000).toFixed(2)}s)`)
 }
 
-async function closeReportedTestcases(
+function closeReportedTestcases(
   ctx: TestLifecycleCtx,
   currentSuite: SuiteStats,
   testFile: string,
   testcases: Record<string, NightwatchTestCase>,
   processedTests: Set<string>
-): Promise<void> {
+): void {
   const testcaseNames = Object.keys(testcases)
   const unprocessedTests = testcaseNames.filter(
     (name) => !processedTests.has(name)
   )
   for (const currentTestName of unprocessedTests) {
     const testcase = testcases[currentTestName]
-    const testState = determineTestState(testcase)
-    const test = ctx.testManager.findTestInSuite(currentSuite, currentTestName)
+    const test =
+      ctx.testManager.findTestInSuite(currentSuite, currentTestName) ??
+      (isListed(currentSuite, currentTestName)
+        ? undefined
+        : ctx.suiteManager.addTest(currentSuite, currentTestName))
     if (test) {
+      const testState = readOutcome(test, testcase)
       const dur = parseFloat(testcase.time || '0') * 1000
       ctx.testManager.updateTestState(test, testState, new Date(), dur)
       ctx.incrementCount(testState)
@@ -228,16 +253,13 @@ async function closeReportedTestcases(
   }
   if (processedTests.size === testcaseNames.length) {
     ctx.suiteManager.finalizeSuite(currentSuite)
-    await new Promise((resolve) =>
-      setTimeout(resolve, TIMING.SUITE_COMPLETE_DELAY)
-    )
   }
 }
 
-export async function closeOutTestcases(
+export function closeOutTestcases(
   ctx: TestLifecycleCtx,
   browser: NightwatchBrowser
-): Promise<void> {
+): void {
   const currentTest = (browser.currentTest ?? {}) as NightwatchCurrentTest
   const results: NightwatchTestResults = currentTest.results ?? {}
   const moduleName = currentTest.module ?? ''
@@ -247,6 +269,12 @@ export async function closeOutTestcases(
   if (!currentSuite) {
     return
   }
+  ctx.testManager.noteRun(currentSuite, {
+    ran: Object.keys(testcases),
+    // A rerun of one test leaves out all others, which keep their results.
+    leftOut:
+      ctx.getRerunLabel() || !Array.isArray(results.steps) ? [] : results.steps
+  })
   const processedTests = ctx.testManager.getProcessedTests(testFile)
   if (Object.keys(testcases).length === 0) {
     closeUnreportedRunningTest(
@@ -257,7 +285,7 @@ export async function closeOutTestcases(
       processedTests
     )
   } else {
-    await closeReportedTestcases(
+    closeReportedTestcases(
       ctx,
       currentSuite,
       testFile,

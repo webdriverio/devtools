@@ -29,7 +29,8 @@ import {
   safeSerializeAssertArg,
   stripAnsi
 } from '@wdio/devtools-core'
-import { assertTargetSelector } from './assertTarget.js'
+import { assertTargetSelector, changesPage } from './assertTarget.js'
+import { endOfRowsBefore } from './queue-order.js'
 import type { SessionCapturer } from '../session.js'
 import type {
   AssertSettlement,
@@ -145,21 +146,15 @@ function observedTiming(
 /** Nightwatch ends a failed assertion's message with how long it waited, "(5276ms)". */
 const ELAPSED_SUFFIX = /\((\d+)ms\)\s*$/
 
-/** The window a failure message names, when the assertion's settlement was not observed. Nightwatch runs queued assertions one after another, so the wait ends that long after the one before it has ended (`after`). The start stays at enqueue, the ordering key beside `sequence`; the exporter raises it to the previous row's end, so the row shows its own wait. */
-function elapsedTiming(
+/** The window of an assertion whose settlement was not observed. Nightwatch runs what a test queued one after another, so it began once the row queued before it had ended (`after`), and a failure waited as long as its message says. */
+function queuedTiming(
   call: NativeAssertCall,
   outcome: Outcome,
   after: number
-): { startTime: number; endTime: number } | null {
+): { startTime: number; endTime: number } {
   const elapsed = outcome.passed ? null : ELAPSED_SUFFIX.exec(outcome.message)
-  if (!elapsed) {
-    return null
-  }
-  const waitedFrom = Math.max(call.timestamp, after)
-  return {
-    startTime: call.timestamp,
-    endTime: waitedFrom + Number(elapsed[1])
-  }
+  const startTime = Math.max(call.timestamp, after)
+  return { startTime, endTime: startTime + Number(elapsed?.[1] ?? 0) }
 }
 
 /**
@@ -231,19 +226,55 @@ function correlate(
   })
 }
 
-/** Last already-resolved screenshot in the command log — the DOM the assertion
- *  evaluated against (title/most asserts don't mutate it). Synchronous, so it's
- *  usable from the call-time wrapper. */
+/** The screenshot of the row issued last that has one, the DOM the assertion
+ *  evaluated against (title/most asserts don't mutate it), or null when an
+ *  action since then left none of the page it led to. By issue order, for
+ *  assertions are logged when their test ends. Synchronous, so it's usable from
+ *  the call-time wrapper. `before` leaves out the rows queued after that
+ *  sequence. */
 export function latestResolvedScreenshot(
-  capturer: SessionCapturer
+  capturer: SessionCapturer,
+  before = Number.POSITIVE_INFINITY
 ): string | null {
-  for (let i = capturer.commandsLog.length - 1; i >= 0; i--) {
-    const shot = capturer.commandsLog[i]?.screenshot
-    if (shot) {
-      return shot
+  const latest = latestRow(
+    capturer.commandsLog,
+    before,
+    (row) => Boolean(row.screenshot) || changesPage(row.command)
+  )
+  return latest?.screenshot ?? null
+}
+
+/** The row issued last, before `before`, that `fits`. */
+function latestRow(
+  rows: readonly CommandLog[],
+  before: number,
+  fits: (row: CommandLog) => boolean
+): CommandLog | undefined {
+  let latest: CommandLog | undefined
+  for (const row of rows) {
+    const at = row.sequence ?? 0
+    if (at < before && at >= (latest?.sequence ?? 0) && fits(row)) {
+      latest = row
     }
   }
-  return null
+  return latest
+}
+
+/** What the page looked like to an assertion: the picture before it, else, when nothing changed the page since, the one at the test's end. */
+function assertionScreenshot(
+  capturer: SessionCapturer,
+  entry: CommandLog,
+  atEnd: string | null
+): string | undefined {
+  const issued = entry.sequence ?? Number.POSITIVE_INFINITY
+  const before = latestResolvedScreenshot(capturer, issued)
+  if (before) {
+    return before
+  }
+  const movedOn = capturer.commandsLog.some(
+    ({ command, sequence }) => (sequence ?? 0) > issued && changesPage(command)
+  )
+  return movedOn ? undefined : (atEnd ?? undefined)
 }
 
 /** Reuse the nearest preceding command's screenshot; if the fire-and-forget
@@ -335,9 +366,12 @@ function collapsedAssertResult(
   call: NativeAssertCall,
   outcome: Outcome
 ): CollapsedAssertResult {
+  const isAboutElement = assertTargetSelector(call.method, call.args)
+  const given =
+    isAboutElement && call.args.length > 1 ? call.args.slice(1) : call.args
   const result: CollapsedAssertResult = {
     passed: outcome.passed,
-    expected: call.args.length <= 1 ? call.args[0] : call.args
+    expected: given.length <= 1 ? given[0] : given
   }
   // Omitted rather than empty for a pass observed off the settlement: the
   // promise carries no prose, and an empty message would render as a blank row.
@@ -360,7 +394,7 @@ function finalizeAssertionRow(
   capturer: SessionCapturer,
   call: NativeAssertCall,
   outcome: Outcome,
-  timing: { startTime: number; endTime: number } | null,
+  timing: { startTime: number; endTime: number },
   screenshot: string | null,
   testUid: string | undefined
 ): void {
@@ -382,17 +416,13 @@ function finalizeAssertionRow(
   // Nightwatch's single expected-arg as the actual.
   entry.result = collapsedAssertResult(call, outcome)
   entry.error = finalized.error
-  if (!entry.screenshot && screenshot) {
-    entry.screenshot = screenshot
-  }
+  // Rows still waited for their screenshots when the assertion was called.
+  entry.screenshot = assertionScreenshot(capturer, entry, screenshot)
   // Position the row on its REAL execution window (Nightwatch enqueues all
   // asserts at once, so the call-time timestamp clustered them). The row was
   // never streamed, so send it now — a single emit with the final outcome.
-  if (timing) {
-    entry.startTime = timing.startTime
-    entry.timestamp =
-      timing.endTime > timing.startTime ? timing.endTime : timing.startTime
-  }
+  entry.startTime = timing.startTime
+  entry.timestamp = Math.max(timing.startTime, timing.endTime)
   capturer.captureAssertCommand(entry)
   log.info(`[assert] ${entry.title} → ${outcome.passed ? 'pass' : 'fail'}`)
 }
@@ -433,7 +463,7 @@ export async function captureNativeAssertions(
   )
   // One shared screenshot for all rows — same DOM, ran consecutively.
   const screenshot = await resolveAssertionScreenshot(capturer, browser)
-  // Where the assertion queue has got to, for a row placed from its message.
+  // Where the assertion queue has got to, for a row whose settlement was not observed.
   let queueEnd = Number.NEGATIVE_INFINITY
 
   calls.forEach((call, index) => {
@@ -444,17 +474,23 @@ export async function captureNativeAssertions(
     // message, which a settlement can't supply for a pass); the observed
     // settlement is the fallback that makes cucumber rows coloured at all. The
     // bag's execution window places the row when it has one; the BDD interface
-    // reports none, so the row ends when the assertion settled, or after the
-    // wait its failure message names. Its start stays at enqueue, which with
-    // `sequence` keeps the row in issue order.
+    // reports none, so the row ends when the assertion settled, or once the row
+    // queued before it had ended plus the wait its failure message names.
     const correlated = outcomes[index]
     const outcome = correlated ?? call.observed
     if (outcome) {
       const timing =
         (correlated ? timings[index] : null) ??
         observedTiming(call) ??
-        elapsedTiming(call, outcome, queueEnd)
-      queueEnd = Math.max(queueEnd, timing?.endTime ?? call.timestamp)
+        queuedTiming(
+          call,
+          outcome,
+          Math.max(
+            queueEnd,
+            endOfRowsBefore(call.entry.sequence, capturer.commandsLog)
+          )
+        )
+      queueEnd = Math.max(queueEnd, timing.endTime)
       finalizeAssertionRow(capturer, call, outcome, timing, screenshot, testUid)
       return
     }

@@ -186,24 +186,22 @@ export async function openDevtoolsBrowser(
   }
 }
 
-export async function finalizeAllSuites(
+export function finalizeAllSuites(
   ctx: RunLifecycleCtx,
   browser?: NightwatchBrowser
-): Promise<void> {
+): void {
   const currentTest = browser?.currentTest as NightwatchCurrentTest | undefined
   const testcases = currentTest?.results?.testcases ?? {}
   for (const [, suite] of (
     ctx.suiteManager?.getAllSuites() ?? new Map()
   ).entries()) {
+    // Each goes above what has not run, so the last one is added first.
+    for (const title of ctx.testManager.unlistedTests(suite).reverse()) {
+      ctx.suiteManager?.addTest(suite, title)
+    }
     ctx.testManager.finalizeSuiteTests(suite, testcases)
-    await new Promise((resolve) =>
-      setTimeout(resolve, TIMING.SUITE_COMPLETE_DELAY)
-    )
     ctx.suiteManager?.finalizeSuite(suite)
   }
-  await new Promise((resolve) =>
-    setTimeout(resolve, TIMING.SUITE_COMPLETE_DELAY)
-  )
 }
 
 export function logRunSummary(ctx: RunLifecycleCtx): void {

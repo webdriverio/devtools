@@ -7,6 +7,7 @@ import {
   buildPluginMetadataOptions,
   nightwatchRunnerId,
   determineTestState,
+  readOutcome,
   extractTestMetadata,
   findStepDefinitionLine,
   findTestFileByName,
@@ -18,6 +19,7 @@ import {
   parseCucumberScenario,
   resolveNightwatchConfig
 } from '../src/helpers/utils.js'
+import type { TestStats } from '../src/types.js'
 
 describe('determineTestState', () => {
   it.each([
@@ -100,6 +102,32 @@ describe('determineTestState', () => {
     ]
   ])('maps testcase to %j → %s', (tc, expected) => {
     expect(determineTestState(tc as never)).toBe(expected)
+  })
+})
+
+describe('readOutcome', () => {
+  const testcase = {
+    passed: 0,
+    failed: 0,
+    errors: 1,
+    skipped: 0,
+    time: '1',
+    assertions: [],
+    lastError: new TypeError('boom')
+  }
+
+  it('keeps what the test threw', () => {
+    const test = {} as TestStats
+    expect(readOutcome(test, testcase)).toBe('failed')
+    expect(test.error).toMatchObject({ name: 'TypeError', message: 'boom' })
+  })
+
+  it('keeps no error of a test that passed after all', () => {
+    const test = {} as TestStats
+    expect(readOutcome(test, { ...testcase, errors: 0, passed: 1 })).toBe(
+      'passed'
+    )
+    expect(test.error).toBeUndefined()
   })
 })
 
@@ -420,6 +448,20 @@ describe('extractTestMetadata', () => {
     expect(md.suiteLine).toBe(1)
     expect(md.testNames).toEqual(['succeeds', 'fails'])
     expect(md.testLines).toEqual([2, 3])
+    expect(md.firstTestUnnamed).toBe(false)
+  })
+
+  it('leaves out a title only the run can name', () => {
+    fs.writeFileSync(
+      tmpFile,
+      ['  it(`signs in as ${name}`, run)', "  it('opens the page', run)"].join(
+        '\n'
+      )
+    )
+    const md = extractTestMetadata(tmpFile)
+    expect(md.testNames).toEqual(['opens the page'])
+    expect(md.testLines).toEqual([2])
+    expect(md.firstTestUnnamed).toBe(true)
   })
 })
 

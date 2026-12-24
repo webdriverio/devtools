@@ -2,12 +2,34 @@ import fs from 'fs'
 import path from 'node:path'
 import { findTestFileFromStack } from './utils.js'
 
+const isFile = (file: string) =>
+  fs.statSync(file, { throwIfNoEntry: false })?.isFile() ?? false
+
+/** The specs a run named one by one, on its command line or as `src_folders` entries, which need not be under a source folder. The one whose path ends as the module does comes first. */
+function namedSpecs(
+  testFile: string,
+  module: string,
+  srcFolders: string[]
+): string[] {
+  const named = [...process.argv.slice(2), ...srcFolders]
+    .filter((arg) => path.parse(arg).name === testFile)
+    .map((arg) => path.resolve(arg))
+    .filter(isFile)
+  const endsAsModule = (file: string) =>
+    file
+      .slice(0, -path.extname(file).length || undefined)
+      .replace(/\\/g, '/')
+      .endsWith(`/${module}`)
+  return [...named.filter(endsAsModule), ...named]
+}
+
 /**
  * Resolve a Nightwatch test's `currentTest.module` to an absolute spec-file
  * path on disk. Priority:
  *   1. Walk the runtime stack for a user frame.
  *   2. A cached path from a previous command on the same browser (browserProxy).
- *   3. Cartesian search across the user's `src_folders` + cwd fallbacks.
+ *   3. The specs the run named one by one.
+ *   4. Cartesian search across the user's `src_folders` + cwd fallbacks.
  *
  * Used by `beforeEach` to find the file that `extractTestMetadata` should
  * parse for test names + suite/test line numbers. Returns `null` when the
@@ -37,36 +59,24 @@ export function resolveSpecFilePath(
   // `path.resolve(__dirname, 'tests')` from a nightwatch.conf.cjs living
   // outside the package — bypass `workspaceRoot` correctly.
   const normalized = (modulePath || '').replace(/\\/g, '/')
-  const srcFolderPaths = srcFolders.flatMap((sf) =>
+  const inFolder = (folder: string) =>
     normalized
-      ? [
-          path.resolve(workspaceRoot, sf, normalized + '.js'),
-          path.resolve(workspaceRoot, sf, normalized + '.ts'),
-          path.resolve(workspaceRoot, sf, normalized + '.cjs'),
-          path.resolve(workspaceRoot, sf, normalized)
-        ]
+      ? ['.js', '.ts', '.cjs', '.mjs', ''].map((extension) =>
+          path.resolve(workspaceRoot, folder, normalized + extension)
+        )
       : []
-  )
   const possiblePaths = [
-    ...srcFolderPaths,
-    // Treat module path as relative to cwd (works when src_folders isn't nested)
-    ...(normalized
-      ? [
-          path.resolve(workspaceRoot, normalized + '.js'),
-          path.resolve(workspaceRoot, normalized + '.ts'),
-          path.resolve(workspaceRoot, normalized + '.cjs'),
-          path.resolve(workspaceRoot, normalized)
-        ]
-      : []),
+    ...namedSpecs(testFile, normalized, srcFolders),
+    ...srcFolders.flatMap(inFolder),
+    // With several src_folders the module starts with its own folder's name.
+    ...srcFolders
+      .filter((sf) => normalized.startsWith(`${path.basename(sf)}/`))
+      .flatMap((sf) => inFolder(path.dirname(sf))),
+    ...inFolder(''),
     path.resolve(workspaceRoot, 'tests', testFile + '.js'),
     path.resolve(workspaceRoot, 'test', testFile + '.js'),
     path.resolve(workspaceRoot, testFile + '.js')
   ]
 
-  for (const candidate of possiblePaths) {
-    if (fs.existsSync(candidate)) {
-      return candidate
-    }
-  }
-  return null
+  return possiblePaths.find(isFile) ?? null
 }

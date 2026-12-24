@@ -52,6 +52,17 @@ describe('commandFailure', () => {
     ).toEqual({
       message: 'waitForElementPresent timed out waiting for #missing'
     })
+    expect(
+      failureOf(
+        row('waitForElementPresent', {
+          args: ['css selector', '#missing', 300],
+          selector: '#missing',
+          result: false
+        })
+      )
+    ).toEqual({
+      message: 'waitForElementPresent timed out waiting for #missing'
+    })
     expect(failureOf(row('isDisplayed', { result: false }))).toBeUndefined()
   })
 
