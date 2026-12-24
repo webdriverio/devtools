@@ -17,7 +17,7 @@ import {
 } from './constants.js'
 import { traceStateOf, type TraceState } from './open-trace.js'
 import { traceRedactor } from './redaction.js'
-import { returnedText } from './returned-text.js'
+import { matchedText, returnedText } from './returned-text.js'
 import { stepsFailedOnTheirOwn } from './steps.js'
 import type {
   ActionNode,
@@ -109,12 +109,16 @@ function consoleError(
   near: LastStarted
 ): TraceError {
   const timeMs = sinceStart(state.data, log.timestamp)
-  return {
-    kind: TRACE_ERROR_KIND.CONSOLE,
-    timeMs,
-    ...near(timeMs),
-    message: messageOf(state, consoleText(log), 'console')
-  }
+  const text = consoleText(log)
+  return withSymptom(
+    {
+      kind: TRACE_ERROR_KIND.CONSOLE,
+      timeMs,
+      ...near(timeMs),
+      message: messageOf(state, text, 'console')
+    },
+    matchedText(state, text)
+  )
 }
 
 function requestError(
@@ -124,18 +128,28 @@ function requestError(
 ): TraceError {
   const timeMs = sinceStart(state.data, request.startTime)
   const listed = { state, maxChars: MAX_LIST_TEXT_CHARS }
-  return {
-    kind: TRACE_ERROR_KIND.REQUEST,
-    timeMs,
-    ...near(timeMs),
-    message: messageOf(state, requestMessage(request)),
-    ...(request.method
-      ? { method: returnedText(request.method, { ...listed, kind: 'method' }) }
-      : {}),
-    url: returnedText(request.url, { ...listed, kind: 'url' }),
-    ...(request.status !== undefined ? { status: request.status } : {}),
-    requestId: request.id
-  }
+  const { method, url, status } = request
+  // The same request but for its query, failing the same way.
+  return withSymptom(
+    {
+      kind: TRACE_ERROR_KIND.REQUEST,
+      timeMs,
+      ...near(timeMs),
+      message: messageOf(state, requestMessage(request)),
+      ...(request.method
+        ? {
+            method: returnedText(request.method, { ...listed, kind: 'method' })
+          }
+        : {}),
+      url: returnedText(request.url, { ...listed, kind: 'url' }),
+      ...(request.status !== undefined ? { status: request.status } : {}),
+      requestId: request.id
+    },
+    method,
+    matchedText(state, url.split('?')[0] ?? ''),
+    status,
+    matchedText(state, requestMessage(request))
+  )
 }
 
 /** Failed top-level actions, steps that failed on their own, console errors and failed requests, by time. */
@@ -164,23 +178,23 @@ export function collectErrors(state: TraceState): TraceError[] {
 const failsATest = ({ kind }: TraceError) =>
   kind === TRACE_ERROR_KIND.ACTION || kind === TRACE_ERROR_KIND.STEP
 
-/** The same console line, or the same request but for its query, failing the same way. */
-function sameSymptom({ kind, message, method, url, status }: TraceError) {
-  return JSON.stringify([kind, message, method, url?.split('?')[0], status])
+/** By error, what its cut texts say in full: two long ones can differ only past the cut. */
+const symptoms = new WeakMap<TraceError, string>()
+
+const withSymptom = (error: TraceError, ...parts: unknown[]): TraceError => {
+  symptoms.set(error, JSON.stringify([error.kind, ...parts]))
+  return error
 }
 
 /** Failed actions and steps first, so what failed the test is not looked for among the page's own noise; then its symptoms, each listed once with how often it came. */
 function mostTellingFirst(errors: readonly TraceError[]): TraceError[] {
-  const symptoms = new Map<string, TraceError>()
+  const listed = new Map<string, TraceError>()
   for (const error of errors.filter((each) => !failsATest(each))) {
-    const key = sameSymptom(error)
-    const first = symptoms.get(key)
-    symptoms.set(
-      key,
-      first ? { ...first, times: (first.times ?? 1) + 1 } : error
-    )
+    const key = symptoms.get(error) ?? ''
+    const first = listed.get(key)
+    listed.set(key, first ? { ...first, times: (first.times ?? 1) + 1 } : error)
   }
-  return [...errors.filter(failsATest), ...symptoms.values()]
+  return [...errors.filter(failsATest), ...listed.values()]
 }
 
 /** Every error the trace records: failed actions and steps by time, then console errors and failed requests by time, a page at a time. A failed wait is listed once; its failed polls are in its detail and its action row. */

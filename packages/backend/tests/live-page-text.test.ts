@@ -3,7 +3,8 @@ import {
   type CommandLog,
   type TraceMutation
 } from '@wdio/devtools-shared'
-import { describe, expect, it } from 'vitest'
+import { ReplayedPage } from '@wdio/devtools-trace/replayed-page'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { ActiveRun } from '../src/baseline/types.js'
 import { freshRun } from '../src/baseline/utils.js'
@@ -52,6 +53,20 @@ const headings = ({ actionSnapshots }: Readonly<ActiveRun>) =>
   )
 
 describe('withPageTexts', () => {
+  afterEach(() => vi.restoreAllMocks())
+
+  it('measures the pages of a long run only until that is too much work itself', async () => {
+    const counted = vi
+      .spyOn(ReplayedPage.prototype, 'countElements')
+      .mockReturnValue(1_000_000)
+    const commands = Array.from({ length: 9 }, (_, i) => row('click', i * 100))
+    const mutations = commands.map((_, i) => page(`P${i}`, i * 100 + 50))
+    const long = run({ commands, mutations })
+    const { actionSnapshots } = await withPageTexts(long, long, 'every row')
+    expect(counted).toHaveBeenCalledTimes(2)
+    expect(actionSnapshots.at(-1)?.snapshotText).toContain('P8')
+  })
+
   const login = row('url', 100)
   const click = row('click', 200, { screenshot: 'SHOT' })
   const check = row('getText', 300, { error: { name: 'E', message: 'no' } })

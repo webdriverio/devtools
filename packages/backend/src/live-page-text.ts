@@ -26,6 +26,11 @@ const startOf = (row: CommandLog) => row.startTime ?? row.timestamp
 /** Elements the texts of one answer may walk, about two seconds' work: each text walks its whole page. */
 const MAX_WALKED_ELEMENTS = 200_000
 
+/** Elements counted to share those out; past them, a page counts as large as the last one counted. */
+const MAX_COUNTED_ELEMENTS = 2_000_000
+/** Elements counted before the backend serves the live run again. */
+const COUNTED_AT_ONCE = 50_000
+
 /** The rows that share one state of the page, reached by applying the mutations before `until`. */
 interface PageState {
   rows: CommandLog[]
@@ -50,14 +55,17 @@ function pageReads({ commands }: Stream): { row: CommandLog; until: number }[] {
     .sort((a, b) => a.until - b.until)
 }
 
-function pageStates(
+async function pageStates(
   stream: Stream,
   wanted: ReadonlySet<CommandLog>
-): PageState[] {
+): Promise<PageState[]> {
   const page = new ReplayedPage()
   const states: PageState[] = []
   let applied = 0
   let changed = true
+  let elements = 0
+  let counted = 0
+  let sincePause = 0
   for (const { row, until } of pageReads(stream)) {
     const from = applied
     applied = applyUntil(page, stream.mutations, applied, until)
@@ -66,8 +74,17 @@ function pageStates(
       continue
     }
     if (changed) {
-      states.push({ rows: [], until, elements: page.countElements() })
+      if (counted < MAX_COUNTED_ELEMENTS) {
+        elements = page.countElements()
+        counted += elements
+        sincePause += elements
+      }
+      states.push({ rows: [], until, elements })
       changed = false
+      if (sincePause > COUNTED_AT_ONCE) {
+        sincePause = 0
+        await setImmediate()
+      }
     }
     states[states.length - 1]!.rows.push(row)
   }
@@ -116,7 +133,7 @@ async function workerPageTexts(
   budget: number
 ): Promise<void> {
   const page = new ReplayedPage()
-  const states = pageStates(stream, wanted)
+  const states = await pageStates(stream, wanted)
   const bought = affordable(states, budget)
   let applied = 0
   for (const state of states) {

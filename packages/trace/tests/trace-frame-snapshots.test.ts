@@ -96,6 +96,21 @@ describe('FrameSnapshotIndex', () => {
     expect(index.claimAfter(2000, 'call@2')).toBeUndefined()
   })
 
+  it('claims one that holds only the text of the page, with the picture before it', () => {
+    const shot = snap({ timestamp: 1000 })
+    const text = snap({ screenshot: undefined, snapshotText: 'the error' })
+    const index = new FrameSnapshotIndex([shot, text])
+    expect(index.claimAfter(2000, 'call@2')).toBe('after@call@2')
+    expect(index.refs()).toEqual([
+      {
+        callId: 'call@2',
+        snapshotName: 'after@call@2',
+        snapshot: text,
+        image: shot
+      }
+    ])
+  })
+
   it('skips a snapshot whose screenshot is a non-string object and falls back to the previous frame', () => {
     const index = new FrameSnapshotIndex([
       snap({ timestamp: 2000, command: 'url', screenshot: 'AAAA' }),
@@ -626,6 +641,49 @@ describe('a written trace stores each screenshot once', () => {
       [click.callId!]: { timestamp: 1201, ownerCallId: click.callId },
       'call@6': { timestamp: 1201, ownerCallId: click.callId }
     })
+  })
+
+  it('gives a failed command without a picture the text of its own page', async () => {
+    const zip = await exportTraceZip(
+      {
+        mutations: [],
+        logs: [],
+        consoleLogs: [],
+        networkRequests: [],
+        metadata: { type: TraceType.Standalone },
+        commands: [
+          { command: 'click', args: ['#a'], startTime: 900, timestamp: 1000 },
+          {
+            command: 'click',
+            args: ['#b'],
+            startTime: 1100,
+            timestamp: 1200,
+            error: { name: 'Error', message: 'gone' }
+          }
+        ],
+        sources: {},
+        actionSnapshots: [
+          {
+            timestamp: 1000,
+            command: 'click',
+            screenshot: PNG,
+            snapshotText: 'the form'
+          },
+          { timestamp: 1200, command: 'click', snapshotText: 'the error' }
+        ]
+      },
+      { sessionId: 'abc12345' }
+    )
+    const { trace, snapshotSources } = parseTraceZip(zip)
+    expect(trace.commands.map((c) => c.snapshotText)).toEqual([
+      'the form',
+      'the error'
+    ])
+    const [first, second] = trace.commands.map(
+      (c) => snapshotSources?.[c.callId!]?.entry
+    )
+    expect(first).toBeDefined()
+    expect(second).toBe(first)
   })
 
   it('still reads a zip written when every screenshot was named .jpeg', async () => {
