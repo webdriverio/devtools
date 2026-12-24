@@ -103,6 +103,20 @@ describe('withPageTexts', () => {
     ])
   })
 
+  it('reads the page of a lookup the run failed on, as the trace shows it', async () => {
+    const lookup = row('findElement', 300, {
+      error: { name: 'Error', message: 'no such element' }
+    })
+    const failed = run({
+      commands: [row('url', 100), row('findElement', 200), lookup],
+      mutations: [page('Login', 101)]
+    })
+    expect(headings(await withPageTexts(failed, failed, 'failures'))).toEqual([
+      'url: undefined',
+      'findElement: Login'
+    ])
+  })
+
   it('leaves a run alone that sent its own snapshots or no page', async () => {
     const own = run({
       ...whole,

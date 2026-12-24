@@ -9,13 +9,14 @@ import { setImmediate } from 'node:timers/promises'
 import logger from '@wdio/logger'
 import {
   besideWorkersOf,
-  mapCommandToAction,
   workerOf,
   type CommandLog
 } from '@wdio/devtools-shared'
+import { actionResolver } from '@wdio/devtools-trace/ending-lookups'
 import { ReplayedPage } from '@wdio/devtools-trace/replayed-page'
 
 import type { ActiveRun } from './baseline/types.js'
+import { testMetadataFromNodes } from './trace-export.js'
 
 const log = logger('@wdio/devtools-backend')
 
@@ -38,11 +39,14 @@ interface PageState {
   elements: number
 }
 
-/** When each row's page is read: as the next row after it starts, so a click shows where it led and a wait what it ended on. */
-function pageReads({ commands }: Stream): { row: CommandLog; until: number }[] {
-  const rows = [...commands].sort(
+const inOrder = (rows: readonly CommandLog[]): CommandLog[] =>
+  [...rows].sort(
     (a, b) => startOf(a) - startOf(b) || (a.sequence ?? 0) - (b.sequence ?? 0)
   )
+
+/** When each row's page is read: as the next row after it starts, so a click shows where it led and a wait what it ended on. */
+function pageReads({ commands }: Stream): { row: CommandLog; until: number }[] {
+  const rows = inOrder(commands)
   return rows
     .map((row, at) => {
       // The rows a wait issued start within it, and are not next.
@@ -160,7 +164,12 @@ export async function withPageTexts(
   if (run.actionSnapshots.length || !whole.mutations.length) {
     return run
   }
-  const rows = run.commands.filter((row) => mapCommandToAction(row.command))
+  // The rows the trace will show: a lookup is one when its test failed on it.
+  const actionOf = actionResolver(
+    inOrder(run.commands),
+    testMetadataFromNodes(run.nodes)
+  )
+  const rows = run.commands.filter(actionOf)
   const wanted = new Set(
     of === 'failures' ? rows.filter((row) => row.error) : rows
   )
