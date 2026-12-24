@@ -43,6 +43,12 @@ import { TestReporter } from '../src/reporter.js'
 import { LOG_SOURCES, PATCHED_SYMBOL, DEFAULTS } from '../src/constants.js'
 import type { CapturedCommand, SuiteStats, TestStats } from '../src/types.js'
 
+// Vitest runs this file in a worker of its own, while the cases below stand for a runner's process.
+vi.mock('../src/helpers/sharedDashboard.js', async (original) => ({
+  ...(await original<object>()),
+  runnerPid: () => undefined
+}))
+
 // ───── helpers/utils ────────────────────────────────────────────────────────
 
 describe('helpers/utils', () => {

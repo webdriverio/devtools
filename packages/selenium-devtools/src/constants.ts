@@ -83,6 +83,9 @@ export const DEFAULTS = {
   FILE_NAME: 'selenium'
 } as const
 
+/** How long the detached backend has to come up. */
+export const BACKEND_READY_TIMEOUT_MS = 10_000
+
 export const TIMING = {
   /** Selenium boots fast — 2s is enough for the dashboard to attach. */
   UI_CONNECTION_WAIT: 2000,

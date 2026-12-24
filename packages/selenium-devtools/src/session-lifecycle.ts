@@ -39,6 +39,7 @@ import { buildDriverMetadata } from './helpers/driverMetadata.js'
 import { attachBidiHandlers, buildBidiSinks } from './bidi.js'
 import { getDriverOriginals } from './driverPatcher.js'
 import { noteSessionImplicitWait, prepareReplaySession } from './order-mark.js'
+import { runDashboard, runnerPid } from './helpers/sharedDashboard.js'
 import { closeDashboard } from './helpers/dashboardLauncher.js'
 import { gracefulShutdown } from './helpers/processHooks.js'
 import { isRunnerless } from './helpers/runtime.js'
@@ -420,12 +421,23 @@ export async function onSessionEnd(ctx: SessionLifecycleCtx): Promise<void> {
 
     await writeTraceIfNeeded(ctx, capturerAtStart, testFilePathAtStart)
 
-    logSessionSummary(ctx)
+    if (capturerAtStart) {
+      logSessionSummary(ctx)
+    } else if (runDashboard(process.pid)) {
+      log.info('The dashboard stays open until you close its window')
+    }
     ctx.sessionCapturer?.cleanup()
     announceTraces(ctx.artifacts)
 
     const mode = ctx.options.mode
-    if (ctx.options.openUi && startsBackend(mode) && !ctx.isReuse) {
+    // In a parallel run nothing waits: the runner ends its workers itself, and the dashboard stays open without them.
+    if (
+      capturerAtStart &&
+      runnerPid() === undefined &&
+      ctx.options.openUi &&
+      startsBackend(mode) &&
+      !ctx.isReuse
+    ) {
       handleInteractivePath(ctx, shutdownStart)
       return
     }

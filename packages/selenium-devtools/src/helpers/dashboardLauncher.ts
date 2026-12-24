@@ -9,6 +9,7 @@ import {
   errorMessage,
   findChromeBinary
 } from '@wdio/devtools-core'
+import { runDashboard } from './sharedDashboard.js'
 
 const log = logger('@wdio/selenium-devtools:dashboardLauncher')
 
@@ -30,9 +31,11 @@ export interface OpenDashboardOptions {
 /** Profile folder of the window this process opened; its name also marks that Chrome in the process list. */
 let openedProfile: string | undefined
 
-/** Closes the window this process opened, and no other run's. On macOS its Chrome outlives the window. */
+export const dashboardProfile = (): string | undefined => openedProfile
+
+/** Closes the window this process or, for a runner, one of its workers opened, and no other run's. On macOS its Chrome outlives the window. */
 export function closeDashboard(): void {
-  const profile = openedProfile
+  const profile = openedProfile ?? runDashboard(process.pid)?.profile
   if (profile) {
     closeDashboardWindow(profile)
     openedProfile = undefined

@@ -70,6 +70,8 @@ function runAllSelection(): RunAllSelection {
 }
 
 class TestRunner {
+  /** The run on the dashboard: a rerun in several workers joins it, or each would read as a run of its own. */
+  runId?: string
   #child?: ChildProcess
   #lastPayload?: RunnerRequestBody
   #registeredConfigFile?: string
@@ -162,6 +164,9 @@ class TestRunner {
       childEnv[REUSE_ENV.LAUNCH_COMMAND] = payload.launchCommand
     } else {
       delete childEnv[REUSE_ENV.LAUNCH_COMMAND]
+    }
+    if (this.runId) {
+      childEnv[RUNNER_ENV.RUN_ID] = this.runId
     }
     if (payload.replayFrom) {
       childEnv[REUSE_ENV.REPLAY_FROM] = payload.replayFrom

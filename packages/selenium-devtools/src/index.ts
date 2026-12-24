@@ -4,7 +4,13 @@
 import './setupConsole.js'
 import logger from '@wdio/logger'
 import { startDetachedBackend } from './helpers/detachedBackend.js'
-import { openDashboard } from './helpers/dashboardLauncher.js'
+import { dashboardProfile, openDashboard } from './helpers/dashboardLauncher.js'
+import {
+  joinSharedDashboard,
+  publishSharedDashboard,
+  runnerPid,
+  forgetSharedDashboard
+} from './helpers/sharedDashboard.js'
 import { getDriverOriginals } from './driverPatcher.js'
 import {
   handleActionsPerformed,
@@ -16,6 +22,7 @@ import {
   assertDevToolsMode,
   ignoredOptionsWarning,
   liveMcpLines,
+  RUNNER_ENV,
   startsBackend,
   observesPage
 } from '@wdio/devtools-shared'
@@ -27,6 +34,7 @@ import type { SessionCapturer } from './session.js'
 import type { TestReporter } from './reporter.js'
 import type { SuiteManager } from './helpers/suiteManager.js'
 import type { TestManager } from './helpers/testManager.js'
+import { shareRunnerArgv } from './helpers/runner-argv.js'
 import { RerunManager } from './rerunManager.js'
 import type { ScreencastRecorder } from './screencast.js'
 import {
@@ -72,13 +80,19 @@ import {
   configureSecretRedaction,
   RetryTracker,
   errorMessage,
-  requestsInterceptedNetwork
+  requestsInterceptedNetwork,
+  resolveRunId
 } from '@wdio/devtools-core'
 import { SeleniumTestArtifacts } from './test-artifacts.js'
 import { claimMochaRootHooks, tryRegisterRunnerHooks } from './runnerHooks.js'
 import { patchNodeAssert, toCapturedCommand } from './assertPatcher.js'
 import { captureAssertionLibraries } from './assertion-libraries.js'
-import { REUSE_ENV, TEST_STATE, NAVIGATION_COMMANDS } from './constants.js'
+import {
+  BACKEND_READY_TIMEOUT_MS,
+  REUSE_ENV,
+  TEST_STATE,
+  NAVIGATION_COMMANDS
+} from './constants.js'
 import {
   type ActionSnapshot,
   type CapturedCommand,
@@ -94,6 +108,7 @@ const log = logger('@wdio/selenium-devtools')
 
 const PLUGIN_VERSION = detectOwnVersion()
 const DETECTED_RUNNER = detectRunner()
+shareRunnerArgv()
 const SELENIUM_VERSION = detectSeleniumVersion() ?? 'unknown'
 
 log.info(`@wdio/selenium-devtools v${PLUGIN_VERSION} loaded`)
@@ -248,6 +263,7 @@ class SeleniumDevToolsPlugin {
       return this.#backendStartPromise
     }
     this.#backendStartPromise = (async () => {
+      let shared: string | undefined
       try {
         this.#logConfigSummary()
         if (!startsBackend(this.#options.mode)) {
@@ -257,6 +273,7 @@ class SeleniumDevToolsPlugin {
           this.#backendStarted = true
           return
         }
+        shared = this.#isReuse ? undefined : await this.#joinWorkers()
         if (!this.#isReuse) {
           this.#options.port = await findFreePort(
             this.#options.port,
@@ -266,7 +283,8 @@ class SeleniumDevToolsPlugin {
           const { port } = await startDetachedBackend({
             port: this.#options.port,
             hostname: this.#options.hostname,
-            mcp: this.#options.mcp
+            mcp: this.#options.mcp,
+            sharedFile: shared
           })
           this.#options.port = port
           const url = `http://${this.#options.hostname}:${this.#options.port}`
@@ -283,11 +301,47 @@ class SeleniumDevToolsPlugin {
         if (this.#options.openUi && !this.#isReuse) {
           this.#openUiWindow()
         }
+        if (shared) {
+          publishSharedDashboard(shared, {
+            port: this.#options.port,
+            runId: resolveRunId(),
+            profile: dashboardProfile()
+          })
+        }
       } catch (err) {
         log.error(`Failed to start backend: ${errorMessage(err)}`)
+        if (shared) {
+          forgetSharedDashboard(shared)
+        }
       }
     })()
     return this.#backendStartPromise
+  }
+
+  /** In a parallel run's worker: joins the dashboard another one started, or returns the file to publish this one's in. */
+  async #joinWorkers(): Promise<string | undefined> {
+    const runner = runnerPid()
+    if (runner === undefined) {
+      return undefined
+    }
+    // Twice what the starting one may take, or a slow start would be given up on.
+    const joined = await joinSharedDashboard(
+      runner,
+      this.#options.hostname,
+      2 * BACKEND_READY_TIMEOUT_MS
+    ).catch((err) => {
+      log.warn(`This worker opens a dashboard of its own: ${errorMessage(err)}`)
+      return undefined
+    })
+    if (!joined || 'file' in joined) {
+      return joined?.file
+    }
+    const { dashboard } = joined
+    process.env[RUNNER_ENV.RUN_ID] = dashboard.runId
+    this.#options.port = dashboard.port
+    this.#isReuse = true
+    log.info(`✓ Joined this run's dashboard on port ${dashboard.port}`)
+    return undefined
   }
 
   waitForUiReady(): Promise<void> {
@@ -497,6 +551,7 @@ class SeleniumDevToolsPlugin {
 
   /** Public API: start a marked test. */
   startTest(name: string, meta: StartTestMeta = {}) {
+    this.#startNextFile()
     this.#currentTestStartWallTime = Date.now()
     this.#sessionCapturer?.networkReplay?.startTest()
     tmStartTest(this.#getInternals(), name, meta)
@@ -523,6 +578,7 @@ class SeleniumDevToolsPlugin {
   }
 
   startScenario(name: string, meta: StartScenarioMeta = {}) {
+    this.#startNextFile()
     this.#currentTestStartWallTime = Date.now()
     this.#sessionCapturer?.networkReplay?.startTest()
     tmStartScenario(this.#getInternals(), name, meta)
@@ -578,6 +634,7 @@ class SeleniumDevToolsPlugin {
   }
 
   async onDriverCreated(driver: SeleniumDriverLike) {
+    this.#startNextFile()
     // Before any await: build() notes its builder and creates its driver in one synchronous turn.
     this.#interceptByDriver.set(driver, this.#pendingIntercept)
     await sessionOnDriverCreated(this.#getInternals(), driver)
@@ -667,6 +724,32 @@ class SeleniumDevToolsPlugin {
     this.#pendingIntercept = requestsInterceptedNetwork(caps)
   }
 
+  // `finalizeTestRun` has run; in a worker that rejoined a dashboard the session itself is not finalized.
+  #runEnded = false
+  /** A runner's worker that is handed another file after ending one records it as a run of its own. */
+  #startNextFile(): void {
+    if (!this.#runEnded || runnerPid() === undefined) {
+      return
+    }
+    this.#runEnded = false
+    this.#finalized = false
+    void this.#sessionCapturer?.closeWebSocket()
+    this.#sessionCapturer?.cleanup()
+    this.#sessionCapturer = undefined
+    this.#testReporter = undefined
+    this.#suiteManager = undefined
+    this.#testManager = undefined
+    this.#driver = undefined
+    this.#testFilePath = undefined
+    this.#actionSnapshots = []
+    this.#snapshotCaptures = []
+    this.#specRanges = []
+    this.#flushedSpecs = new Set()
+    this.#traceFlushes = []
+    this.#artifacts = []
+    this.#filmstripFrames = []
+  }
+
   #finalized = false
   get finalized() {
     return this.#finalized
@@ -696,6 +779,7 @@ class SeleniumDevToolsPlugin {
    * updates queued in the cucumber lifecycle have already flushed by here.
    */
   async finalizeTestRun() {
+    this.#runEnded = true
     this.#testManager?.finalizeSession()
     this.#suiteManager?.finalize()
     this.#testReporter?.updateSuites()
