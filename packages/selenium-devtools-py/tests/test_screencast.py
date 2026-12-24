@@ -1,7 +1,9 @@
 import os
 import shutil
+import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
 from selenium_devtools.capturer import SessionCapturer
 from selenium_devtools.screencast import ScreencastRecorder
@@ -161,6 +163,49 @@ class TestFinalize(unittest.TestCase):
         rec._ffmpeg = None  # force "ffmpeg unavailable"
         rec._frames = [{"data": "a", "timestamp": 1}, {"data": "b", "timestamp": 2}]
         self.assertIsNone(rec.finalize("sess-1"))
+
+    def _finalize_with(self, run):
+        out_dir = tempfile.mkdtemp(prefix="screencast-test-")
+        self.addCleanup(lambda: shutil.rmtree(out_dir, ignore_errors=True))
+        rec = ScreencastRecorder(ffmpeg_path="ffmpeg")
+        rec._frames = [
+            {"data": _PNG_FRAME, "timestamp": 1000},
+            {"data": _PNG_FRAME, "timestamp": 1200},
+        ]
+        with mock.patch("selenium_devtools.screencast.subprocess.run", run), \
+                mock.patch("selenium_devtools.screencast._warn") as warn:
+            return rec.finalize("sess-1", output_dir=out_dir), warn
+
+    def test_encode_does_not_pass_the_option_ffmpeg_9_removed(self):
+        run = mock.Mock()
+        self._finalize_with(run)
+        run.assert_called_once()
+        args = run.call_args[0][0]
+        self.assertIn("-fps_mode cfr -r 10", " ".join(args))
+        self.assertNotIn("-vsync", args)
+
+    def test_encode_retries_with_vsync_on_an_ffmpeg_older_than_fps_mode(self):
+        stderr = (b"Unrecognized option 'fps_mode'.\n"
+                  b"Error splitting the argument list: Option not found\n")
+        run = mock.Mock(side_effect=[
+            subprocess.CalledProcessError(1, ["ffmpeg"], stderr=stderr), None])
+        info, warn = self._finalize_with(run)
+        self.assertIsNotNone(info)
+        warn.assert_not_called()
+        self.assertEqual(run.call_count, 2)
+        args = run.call_args[0][0]
+        self.assertIn("-vsync cfr -r 10", " ".join(args))
+        self.assertNotIn("-fps_mode", args)
+
+    def test_a_failed_encode_warns_with_ffmpegs_own_reason(self):
+        stderr = (b"ffmpeg version 9.1\n"
+                  b"Unrecognized option 'vsync'.\n"
+                  b"Error splitting the argument list: Option not found\n")
+        run = mock.Mock(
+            side_effect=subprocess.CalledProcessError(8, ["ffmpeg"], stderr=stderr))
+        info, warn = self._finalize_with(run)
+        self.assertIsNone(info)
+        self.assertIn("Unrecognized option 'vsync'", warn.call_args[0][0])
 
 
 class TestCapturerSend(unittest.TestCase):
