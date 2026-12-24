@@ -286,6 +286,12 @@ describe('run state across worker connects', () => {
 })
 
 describe('closing the dashboard window', () => {
+  afterEach(async () => {
+    await server?.close()
+    server = undefined
+    baselineStore.resetActiveRun()
+  })
+
   // Regression: pytest-xdist's workers took the place of the process that waits for the window, so it waited forever.
   it('tells the first process of a parallel run, whose workers have come and gone', async () => {
     const { port } = await boot()
