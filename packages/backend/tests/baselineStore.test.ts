@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest'
-import { noteWorker } from '@wdio/devtools-shared'
+import { noteWorker, workerOf } from '@wdio/devtools-shared'
 
 import { baselineStore } from '../src/baselineStore.js'
 
@@ -843,7 +843,7 @@ describe('baselineStore — scopes the trace export reads', () => {
   })
 
   it('keeps a native page source only when it is a non-empty string from a known platform', () => {
-    baselineStore.recordEvent('actionSnapshots', [
+    const sent = [
       {
         timestamp: 1,
         command: 'click',
@@ -854,7 +854,9 @@ describe('baselineStore — scopes the trace export reads', () => {
       { timestamp: 3, command: 'click', pageSource: 42 },
       'junk',
       null
-    ])
+    ]
+    noteWorker(sent, 7)
+    baselineStore.recordEvent('actionSnapshots', sent)
 
     const stored = baselineStore.activeRun().actionSnapshots
     expect(stored.map((s) => s.timestamp)).toEqual([1, 2, 3])
@@ -865,6 +867,8 @@ describe('baselineStore — scopes the trace export reads', () => {
     expect(stored[1]).not.toHaveProperty('pageSource')
     expect(stored[1]).not.toHaveProperty('platform')
     expect(stored[2]).not.toHaveProperty('pageSource')
+    // Otherwise a test's own trace takes the pictures of the one beside it.
+    expect(stored.map(workerOf)).toEqual([7, 7, 7])
   })
 
   it('starts a new run with neither carried over', () => {

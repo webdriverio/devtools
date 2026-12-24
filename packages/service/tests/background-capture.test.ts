@@ -51,6 +51,18 @@ describe('backgroundShots', () => {
     expect(backgroundShots(browser)).toBe(backgroundShots(browser))
   })
 
+  it('asks the new session after reloadSession, which keeps the browser object', async () => {
+    const { browser } = bidiBrowser({ _bidiHandler: undefined })
+    const bidi = (answer: string) => ({
+      send: vi.fn(async () => ({ result: { data: answer } }))
+    })
+    Object.assign(browser, { _bidiHandler: bidi('OLD') })
+    expect(await backgroundShots(browser)!.request()).toBe('OLD')
+
+    Object.assign(browser, { sessionId: 's2', _bidiHandler: bidi('NEW') })
+    expect(await backgroundShots(browser)!.request()).toBe('NEW')
+  })
+
   it('asks for none while a dialog is open, since the page would never answer', async () => {
     const { browser, send } = bidiBrowser()
     const open = new OpenDialogs()

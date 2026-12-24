@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import http from 'node:http'
 import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
@@ -36,7 +37,7 @@ describe('runnerPid', () => {
 
 describe('a dashboard shared by the workers of one run', () => {
   let dir: string
-  let server: net.Server
+  let server: http.Server
   let port: number
   const RUNNER = 4242
   const fileOf = (nth: number) => path.join(dir, `run-${RUNNER}-${nth}.json`)
@@ -45,7 +46,7 @@ describe('a dashboard shared by the workers of one run', () => {
 
   beforeEach(async () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shared-dashboard-'))
-    server = net.createServer()
+    server = http.createServer((_request, response) => response.end())
     await new Promise<void>((resolve) =>
       server.listen(0, 'localhost', () => resolve())
     )
@@ -72,7 +73,7 @@ describe('a dashboard shared by the workers of one run', () => {
   it('is started again by one worker alone when the file names one that is gone', async () => {
     publishSharedDashboard(fileOf(0), { port, runId: 'old' })
     await new Promise((resolve) => server.close(resolve))
-    server = net.createServer()
+    server = http.createServer((_request, response) => response.end())
     const [first, ...rest] = [join(), join(), join()].map((joined) =>
       joined.then((result) => {
         if ('file' in result) {
@@ -87,6 +88,21 @@ describe('a dashboard shared by the workers of one run', () => {
     expect(results.filter((result) => 'file' in result)).toEqual([
       { file: fileOf(1) }
     ])
+  })
+
+  // Regression: a worker that looked whether the port was free held it while it did, which another took for the dashboard.
+  it('is not taken for running because something holds its port', async () => {
+    await new Promise((resolve) => server.close(resolve))
+    const holder = net.createServer((socket) => socket.destroy())
+    await new Promise<void>((resolve) =>
+      holder.listen(port, 'localhost', () => resolve())
+    )
+    publishSharedDashboard(fileOf(0), { port, runId: 'old' })
+    try {
+      expect(await join()).toEqual({ file: fileOf(1) })
+    } finally {
+      holder.close()
+    }
   })
 
   it('is started by another worker when the first one never got it up', async () => {

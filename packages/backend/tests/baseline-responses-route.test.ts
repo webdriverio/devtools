@@ -233,6 +233,21 @@ describe('POST /api/tests/run with replayFrom', () => {
     expect(baselineStore.get(UID)).toBeDefined()
   })
 
+  it('replays a run whose every call failed', async () => {
+    recordRun([
+      {
+        ...FORM_SUBMIT,
+        type: 'fetch',
+        destination: '',
+        status: undefined,
+        error: 'net::ERR_FAILED'
+      } as unknown as typeof FORM_SUBMIT
+    ])
+    vi.spyOn(testRunner, 'run').mockResolvedValue(undefined)
+    const res = await run({ replayFrom: UID, preserveBaseline: true })
+    expect(res.status).toBe(200)
+  })
+
   it.each(['chrome', 'firefox'])(
     'replays a run that recorded nothing but page loads in %s',
     async (browserName) => {

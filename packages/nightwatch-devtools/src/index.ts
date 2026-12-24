@@ -786,14 +786,26 @@ class NightwatchDevToolsPlugin {
     return getTestIcon(state)
   }
 
-  registerEventHandlers(eventHub: NightwatchEventHub): void {
+  /** The hub keeps its listeners for as long as the process runs, so they serve the plugin that is `current`. */
+  registerEventHandlers(
+    eventHub: NightwatchEventHub,
+    current: () => NightwatchDevToolsPlugin = () => this
+  ): void {
     registerEventHandlersImpl(eventHub, {
-      getSessionCapturer: () => this.sessionCapturer,
-      buildMetadataOptions: () => this.#buildMetadataOptions(),
+      getSessionCapturer: () => current().sessionCapturer,
+      buildMetadataOptions: () => current().#buildMetadataOptions(),
       setCucumberRunner: (v: boolean) => {
-        this.#isCucumberRunner = v
+        current().#isCucumberRunner = v
       }
     })
+  }
+
+  /** The capture of a worker thread's next file; this one no longer listens to the console and the output. */
+  forNextFile(options?: DevToolsOptions): NightwatchDevToolsPlugin {
+    this.sessionCapturer?.cleanup()
+    const next = new NightwatchDevToolsPlugin(options)
+    next.#isCucumberRunner = this.#isCucumberRunner
+    return next
   }
 }
 
@@ -803,7 +815,6 @@ export const cucumberHooksPath = fileURLToPath(
 
 export default function createNightwatchDevTools(options?: DevToolsOptions) {
   let plugin = new NightwatchDevToolsPlugin(options)
-  let eventHub: NightwatchEventHub | undefined
   let workerFiles = 0
 
   const globals = {
@@ -827,10 +838,7 @@ export default function createNightwatchDevTools(options?: DevToolsOptions) {
     beforeChildProcess: async function (this: unknown) {
       // A worker thread runs file after file, and the last one's capture has ended with it.
       if (workerFiles++) {
-        plugin = new NightwatchDevToolsPlugin(options)
-        if (eventHub) {
-          plugin.registerEventHandlers(eventHub)
-        }
+        plugin = plugin.forNextFile(options)
       }
       await plugin.before()
     },
@@ -839,8 +847,7 @@ export default function createNightwatchDevTools(options?: DevToolsOptions) {
     },
 
     registerEventHandlers: function (hub: NightwatchEventHub) {
-      eventHub = hub
-      plugin.registerEventHandlers(hub)
+      plugin.registerEventHandlers(hub, () => plugin)
     }
   }
   ;(globalThis as Record<string, unknown>)[PLUGIN_GLOBALS_KEY] = globals
