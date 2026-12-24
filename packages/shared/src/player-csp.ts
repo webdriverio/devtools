@@ -24,6 +24,23 @@ export function playerCsp(connectSrc: readonly string[] = []): string {
   ).join('; ')
 }
 
+/** The policy a single-file report carries: it runs only the player script whose hash it names and connects nowhere. A recorded page still loads the images and styles it links to. */
+export function reportCsp(scriptHash: string): string {
+  return PLAYER_CSP_DIRECTIVES.filter(
+    // A <meta> policy cannot set this one.
+    ([name]) => name !== 'frame-ancestors'
+  )
+    .map(([name, value]) => {
+      if (name === 'script-src') {
+        return `${name} '${scriptHash}'`
+      }
+      return name === 'default-src' || name === 'connect-src'
+        ? `${name} 'none'`
+        : `${name} ${value}`
+    })
+    .join('; ')
+}
+
 // A trace opened by `?trace=<url>` can live on any https host; every other directive is the local player's.
 const HOSTED_CONNECT_SRC: readonly string[] = ['https:']
 

@@ -56,3 +56,16 @@ export function traceRunFiles(
     }
   })
 }
+
+/** The deepest folder holding every file, so a report that is sent to someone names no path of this machine. */
+export function commonFolder(files: readonly string[]): string {
+  return files
+    .map((file) => path.dirname(file))
+    .reduce((common, folder) => {
+      let shared = common
+      while (path.relative(shared, folder).split(path.sep)[0] === '..') {
+        shared = path.dirname(shared)
+      }
+      return shared
+    })
+}

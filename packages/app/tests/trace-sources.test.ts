@@ -1,12 +1,17 @@
 // @vitest-environment happy-dom
 import { describe, expect, it, vi } from 'vitest'
-import { traceZipUrl } from '@wdio/devtools-shared'
+import {
+  TRACE_REPORT_PATH,
+  TRACE_REPORT_TYPE,
+  traceZipUrl
+} from '@wdio/devtools-shared'
 
 import {
   isTraceZipName,
   sourcesFromDrop,
   sourcesFromFiles,
   sourcesFromListing,
+  sourcesFromReport,
   type TraceSource
 } from '../src/utils/trace-sources.js'
 
@@ -158,5 +163,26 @@ describe('sourcesFromListing', () => {
     )
 
     await expect(source.read()).rejects.toThrow('(404)')
+  })
+})
+
+describe('sourcesFromReport', () => {
+  it('reads back the bytes of each trace the page holds', async () => {
+    const bytes = Uint8Array.from({ length: 256 }, (_, at) => at)
+    const page = new DOMParser().parseFromString(
+      `<script type="${TRACE_REPORT_TYPE}" ${TRACE_REPORT_PATH}="run/a &amp; b.zip">${Buffer.from(bytes).toString('base64')}</script>`,
+      'text/html'
+    )
+
+    const [source, ...others] = sourcesFromReport(page)
+
+    expect(others).toEqual([])
+    expect(source.path).toBe('run/a & b.zip')
+    const read = await (await source.read()).arrayBuffer()
+    expect(new Uint8Array(read)).toEqual(bytes)
+  })
+
+  it('finds none in a page a server sent', () => {
+    expect(sourcesFromReport()).toEqual([])
   })
 })

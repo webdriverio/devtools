@@ -7,17 +7,28 @@
 import { spawn } from 'node:child_process'
 import { realpathSync } from 'node:fs'
 import process from 'node:process'
+import { parseArgs } from 'node:util'
 import { fileURLToPath } from 'node:url'
 
 import { exitCleanlyOnSignal } from './exit-on-signal.js'
 import { start } from './index.js'
-import { collectTraceZips, traceRunFiles } from './trace-files.js'
+import { collectTraceZips, commonFolder, traceRunFiles } from './trace-files.js'
+import { writeTraceReport } from './trace-report.js'
 
-const USAGE = `Usage: show-trace <trace.zip | folder>...
+const USAGE = `Usage: show-trace <trace.zip | folder>... [--html <file>]
 
 Opens a recorded trace.zip in the WebdriverIO Devtools player. Given several
 zips, or a folder (such as a run with traceGranularity: 'test'), it lists every
-zip found with its outcome and opens the one picked.`
+zip found with its outcome and opens the one picked.
+
+  --html <file>  Write the player and the traces into one HTML file instead,
+                 to attach to a CI run or send: it opens in any browser with no
+                 server and no install.
+  -h, --help     Print this help.`
+
+const BYTES_PER_MB = 1_000_000
+/** Past this a browser is slow to open the file. */
+const LARGE_REPORT_MB = 200
 
 function openBrowser(url: string): void {
   const platform = process.platform
@@ -31,26 +42,51 @@ function openBrowser(url: string): void {
   }
 }
 
-/** Serves the zips for the player to read: one opens directly, several are listed. */
-async function serveTraces(args: readonly string[]): Promise<number> {
-  const cwd = process.cwd()
-  const zips = await collectTraceZips(args, cwd)
+async function zipsIn(args: readonly string[]): Promise<string[]> {
+  const zips = await collectTraceZips(args, process.cwd())
   if (zips.length === 0) {
     throw new Error(`No trace .zip found in ${args.join(', ')}`)
   }
-  return (await start({ traceRun: traceRunFiles(zips, cwd) })).port
+  return zips
 }
 
 export async function showTrace(
   paths: string | readonly string[]
 ): Promise<void> {
-  const port = await serveTraces(typeof paths === 'string' ? [paths] : paths)
+  // Served for the player to read: one opens directly, several are listed.
+  const zips = await zipsIn(typeof paths === 'string' ? [paths] : paths)
+  const traceRun = traceRunFiles(zips, process.cwd())
+  const { port } = await start({ traceRun })
   const url = `http://localhost:${port}`
   exitCleanlyOnSignal('\n  Trace player stopped.')
   console.log(
     `\n  Trace player running at ${url}\n  Press Ctrl+C to stop it.\n`
   )
   openBrowser(url)
+}
+
+async function writeReport(
+  paths: readonly string[],
+  file: string
+): Promise<void> {
+  // `--html a.zip b.zip` reads as a flag, and would replace the first trace.
+  if (/\.zip$/i.test(file)) {
+    throw new Error(
+      `${file} is a trace, not a place for the report. Use --html <file>, such as --html report.html`
+    )
+  }
+  const zips = await zipsIn(paths)
+  const traces = traceRunFiles(zips, commonFolder(zips))
+  const bytes = await writeTraceReport(traces, file)
+  const megabytes = bytes / BYTES_PER_MB
+  console.log(
+    `Wrote ${file} (${traces.length} trace${traces.length === 1 ? '' : 's'}, ${megabytes.toFixed(1)} MB)`
+  )
+  if (megabytes > LARGE_REPORT_MB) {
+    console.log(
+      'A file this large opens slowly. Give only the failed traces to make it smaller.'
+    )
+  }
 }
 
 /**
@@ -60,13 +96,22 @@ export async function showTrace(
  * adapter, where backend is only a transitive dependency).
  */
 export async function runShowTraceCli(args: string[]): Promise<void> {
-  const arg = args[0]
-  if (!arg || arg === '-h' || arg === '--help') {
-    console.log(USAGE)
-    process.exit(arg ? 0 : 1)
-  }
   try {
-    await showTrace(args)
+    const { values, positionals } = parseArgs({
+      args,
+      allowPositionals: true,
+      options: {
+        help: { type: 'boolean', short: 'h' },
+        html: { type: 'string' }
+      }
+    })
+    if (values.help || positionals.length === 0) {
+      console.log(USAGE)
+      process.exit(values.help ? 0 : 1)
+    }
+    await (values.html === undefined
+      ? showTrace(positionals)
+      : writeReport(positionals, values.html))
   } catch (error) {
     console.error(`Failed to open trace: ${(error as Error).message}`)
     process.exit(1)

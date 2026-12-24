@@ -4,9 +4,13 @@ import {
   type TraceRunListing
 } from '@wdio/devtools-shared'
 
-import { sourcesFromListing, type TraceSource } from '../utils/trace-sources.js'
+import {
+  sourcesFromListing,
+  sourcesFromReport,
+  type TraceSource
+} from '../utils/trace-sources.js'
 
-/** What the backend serves on boot: zips for the app to read, or one payload it reconstructed itself. */
+/** What the page opens on boot, from the report it is or the backend that served it: zips for the app to read, or one payload it reconstructed itself. */
 export type ServedTraces =
   { run: TraceSource[] } | { payload: LegacyTracePlayerData }
 
@@ -20,6 +24,10 @@ async function served<T>(url: string): Promise<T | undefined> {
 
 /** Undefined when nothing is served (the live dashboard) or nothing answers at all. */
 export async function probeServedTraces(): Promise<ServedTraces | undefined> {
+  const embedded = sourcesFromReport()
+  if (embedded.length) {
+    return { run: embedded }
+  }
   try {
     const listing = await served<TraceRunListing>(TRACE_API.run)
     if (listing?.traces.length) {
