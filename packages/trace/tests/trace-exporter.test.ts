@@ -16,6 +16,7 @@ import { parseTraceZip } from '@wdio/devtools-trace/trace-reader'
 import {
   TraceType,
   type CommandLog,
+  type TestMetadataEntry,
   type TraceLog
 } from '@wdio/devtools-shared'
 
@@ -378,6 +379,44 @@ describe('buildActionEvents — tracingGroup (testUid boundaries)', () => {
         ).toEqual(['1 test A'])
       }
     )
+
+    // Regression: WebdriverIO's rows name no attempt, so a retry that threw read as passed.
+    it('says it of a retry whose rows name no attempt', () => {
+      const first = cmd('click', {
+        testUid: 'uid-1',
+        timestamp: 1100,
+        error: { name: 'Error', message: 'not there' }
+      })
+      const retry = { ...entry, attempt: 1, startTime: 1400 }
+      const metadata = new Map([['uid-1', retry]])
+      const again = cmd('url', { testUid: 'uid-1', timestamp: 1500 })
+      expect(failedGroups([first, again], metadata)).toEqual(['0 test A'])
+      expect(failedGroups([first], metadata)).toEqual([])
+    })
+
+    // Regression: a test that threw before its first command was missing from the trace of a run in which others ran.
+    it('lists a test that ran no action, where it ended', () => {
+      const rowless = {
+        ...entry,
+        title: 'throws',
+        startTime: 1200,
+        endTime: 1250
+      }
+      const scenario = [{ uid: 'uid-0', title: 'x', kind: 'scenario' as const }]
+      const metadata = new Map<string, TestMetadataEntry>([
+        ['uid-0', rowless],
+        ['uid-0:step:0', { ...rowless, title: 'its step' }],
+        ['uid-9', { ...rowless, title: 'its step', ancestry: scenario }],
+        ['uid-1', { title: 'first', specFile: 'a.js' }],
+        ['uid-2', { title: 'last', specFile: 'a.js' }]
+      ])
+      const rows = [
+        cmd('url', { testUid: 'uid-1', timestamp: 1100 }),
+        cmd('url', { testUid: 'uid-2', timestamp: 1500 })
+      ]
+      expect(failedGroups(rows, metadata)).toEqual(['1 throws'])
+      expect(failedGroups(rows.slice(0, 1), metadata)).toEqual(['1 throws'])
+    })
 
     it('says it of a step by its last attempt, and not of its test again', () => {
       const own = { testUid: 'uid-1', stepUid: 'step-1' }

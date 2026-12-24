@@ -53,7 +53,9 @@ export function backgroundShots(
     send: async (method, params) =>
       (await bidi.send({ method, params })).result ?? {},
     dialogs: openDialogs(browser) ?? new OpenDialogs(),
-    context: () => webdriverGet<string>(address, browser.sessionId, 'window')
+    context: () => webdriverGet<string>(address, browser.sessionId, 'window'),
+    classic: () =>
+      webdriverGet<string>(address, browser.sessionId, 'screenshot')
   })
   shotsOf.set(browser, shots)
   return shots

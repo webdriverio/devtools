@@ -165,12 +165,18 @@ export class ArchivedResources {
     if (isLinkHash) {
       return ''
     }
-    return isLinkHref
-      ? (rewrite.href(
-          value,
-          isStylesheetLink(el.getAttribute('rel'), el.getAttribute('as'))
-        ) ?? value)
-      : rewrite.css(value)
+    if (!isLinkHref) {
+      return rewrite.css(value)
+    }
+    const href = rewrite.href(
+      value,
+      isStylesheetLink(el.getAttribute('rel'), el.getAttribute('as'))
+    )
+    if (href !== undefined) {
+      // The page may have set it first, on the link that had no address yet.
+      el.removeAttribute('integrity')
+    }
+    return href ?? value
   }
 
   /** Text a mutation sets inside `parent`, rewritten when the parent is a `<style>`. */

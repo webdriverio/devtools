@@ -16,7 +16,7 @@ import { StoryView } from './story-view.js'
 import type { TransportAction } from './transport.js'
 import { phoneScreen } from '../browser/phone-screen.js'
 import type { Lane } from './story.js'
-import { crumbs } from './crumbs.js'
+import { crumbs, treeButton } from './crumbs.js'
 import { deck, failedAgain, inspector, stage, tree } from './studio-parts.js'
 import { SMALL_PX, studioStyles } from './studio-styles.js'
 import { NARROW_PX } from './tab-rail-styles.js'
@@ -322,7 +322,10 @@ export class DevtoolsStudio extends StoryView {
         >
           ${
             this.empty
-              ? html`<slot name="instead"></slot>`
+              ? html`${treeButton({
+                    tests: this.tests,
+                    onTree: () => this.#toggleTests()
+                  })}<slot name="instead"></slot>`
               : html`${this.#renderCrumbs()} ${this.#renderBody()}`
           }
         </section>

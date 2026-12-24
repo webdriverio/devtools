@@ -1,6 +1,9 @@
 // Which step the studio is on: as a run goes on and ends, as one is picked, and as it plays.
 // How a run becomes steps is `tests/studio-story.test.ts`.
 
+import type { DevtoolsStudio } from '@components/studio/studio.js'
+import type { StudioTransport } from '@components/studio/transport.js'
+
 import { settle } from '../support/mount.js'
 import { shadow, text } from '../support/queries.js'
 import { current, mountStudio, registryOf } from './fixtures.js'
@@ -18,6 +21,8 @@ import {
   suite
 } from './run.js'
 
+const playing = (studio: DevtoolsStudio) =>
+  shadow<StudioTransport>(studio, 'wdio-devtools-transport')!.playing
 const RUNNING = registryOf([passing, going], 'running')
 
 describe('the step the studio is on', () => {
@@ -157,6 +162,23 @@ describe('the step the studio is on', () => {
     await browser.waitUntil(() => shown.names.length === COMMANDS.length)
     shown.stop()
     expect(shown.names).toEqual(['url', 'getTitle', 'url', 'url', 'click'])
+  })
+
+  // Regression: playback went on, and took the picked action's place.
+  it('stops playing when an action is picked in the list', async () => {
+    const studio = await mountStudio()
+    await browser.waitUntil(() => current(studio).startsWith('click'))
+    press('ArrowLeft')
+    await settle(studio)
+    press(' ')
+    await settle(studio)
+    expect(playing(studio)).toBe(true)
+
+    window.dispatchEvent(
+      new CustomEvent('show-command', { detail: { command: COMMANDS[1] } })
+    )
+    await browser.waitUntil(() => current(studio) === 'getTitle')
+    expect(playing(studio)).toBe(false)
   })
 
   it('leaves its keys to a field being typed in', async () => {

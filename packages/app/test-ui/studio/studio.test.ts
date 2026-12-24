@@ -104,6 +104,11 @@ describe('wdio-devtools-studio', () => {
     expect(shadow(studio, '.tree slot[name="tree"]')).not.toBeNull()
     expect(shadow(studio, '.sheet > slot[name="instead"]')).not.toBeNull()
     expect(shadow(studio, '.crumbs')).toBeNull()
+
+    // Regression: a small window hides the list, and nothing here opened it.
+    shadow(studio, '.sheet > .open-tree')!.click()
+    await settle(studio)
+    expect(shadow(studio, '.row')!.hasAttribute('data-tree-open')).toBe(true)
   })
 
   it('closes its panels, and remembers it', async () => {
