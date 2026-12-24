@@ -62,6 +62,16 @@ describe('compareUtils', () => {
     ).toBe('none')
   })
 
+  it('tells two ids the test typed apart', () => {
+    const typed = (id: string) => cmd('setValue', ['#order', id])
+    expect(
+      commandsEqual(
+        typed('0b3a1c52-7d1e-4b52-9a34-aaaaaaaaaaaa'),
+        typed('0b3a1c52-7d1e-4b52-9a34-bbbbbbbbbbbb')
+      )
+    ).toBe(false)
+  })
+
   it('classifyDivergence labels every kind correctly', () => {
     expect(classifyDivergence(cmd('url'), cmd('url'))).toBe('none')
     expect(classifyDivergence(cmd('url'), undefined)).toBe('missing')

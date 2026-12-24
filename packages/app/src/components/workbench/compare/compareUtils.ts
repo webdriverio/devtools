@@ -43,7 +43,7 @@ export function commandsEqual(
   if (a.command !== b.command) {
     return false
   }
-  if (stableStringify(a.args) !== stableStringify(b.args)) {
+  if (stableArgs(a) !== stableArgs(b)) {
     return false
   }
   // Skip `result` comparison: W3C element refs get a fresh id each session.
@@ -71,7 +71,7 @@ export function classifyDivergence(
   if (a.command !== b.command) {
     return 'commandName'
   }
-  if (stableStringify(a.args) !== stableStringify(b.args)) {
+  if (stableArgs(a) !== stableArgs(b)) {
     return 'args'
   }
   if (errorText(a.error) !== errorText(b.error)) {
@@ -131,19 +131,20 @@ export function extractExpectedFromStepText(
   return stripped || undefined
 }
 
-/** An element's WebDriver id, new in every session: Chrome's, or the UUID Firefox and Safari give. */
-const ELEMENT_ID =
-  /"(?:f\.[0-9A-F]{32}\.d\.[0-9A-F]{32}\.e\.\d+|(?:node-)?[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})"/gi
+/** The key of an element's id in what a WebDriver command sends and receives. */
+const ELEMENT_KEY = 'element-6066-11e4-a52e-4f735466cecf'
 
-/** What a step was called with, apart from the ids of the elements it was called on. */
-function stableStringify(value: unknown): string {
+/** What a step was called with, apart from the ids of the elements it was called on, which are new in every session. */
+function stableArgs({ command, args }: CommandLog): string {
+  // Selenium's own element commands, such as `clickElement`, name theirs `id`.
+  const isId = (key: string) =>
+    key === ELEMENT_KEY || (key === 'id' && /element/i.test(command))
   try {
-    return JSON.stringify(value, sortedReplacer)?.replace(
-      ELEMENT_ID,
-      '"element"'
+    return JSON.stringify(args, (key, value) =>
+      isId(key) ? 'element' : sortedReplacer(key, value)
     )
   } catch {
-    return String(value)
+    return String(args)
   }
 }
 
