@@ -223,6 +223,7 @@ SKIP_STACK_FRAMES = (_PACKAGE_DIR,)
 # (set via ``options.web_socket_url = True`` at build time). Without it,
 # accessing ``driver.script`` / ``driver.network`` raises — attach() degrades.
 BIDI_CAPABILITY = "webSocketUrl"
+PROMPT_CAPABILITY = "unhandledPromptBehavior"
 # BiDi network event names we subscribe to WITHOUT interception — a plain
 # session.subscribe, so requests are observed but never paused (interception
 # would stall the user's page loads if a callback failed to continue them).
