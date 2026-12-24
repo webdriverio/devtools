@@ -192,7 +192,8 @@ describe('traceNetwork', () => {
   })
 
   it('lists the cancelled request among the errors with its reason, and not the one in flight', async () => {
-    const requests = traceErrors(await openUnfinishedTrace()).items.filter(
+    const handle = await openUnfinishedTrace()
+    const requests = traceErrors(handle).items.filter(
       (error) => error.kind === 'request'
     )
     expect(requests.map(({ url, message }) => [url, message])).toEqual([
@@ -201,6 +202,8 @@ describe('traceNetwork', () => {
         'HTTP 200 OK, then net::ERR_ABORTED'
       ]
     ])
+    const listed = await traceNetworkRequest(handle, requests[0]!.requestId!)
+    expect(listed.url).toContain('/api/cancelled')
   })
 
   it('reads an empty status list as no filter', async () => {

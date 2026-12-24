@@ -45,7 +45,8 @@ const OWN_FIELDS = [
   'type',
   'nextCursor',
   'note',
-  'source'
+  'source',
+  'requestId'
 ]
 
 const OWN = new Set(OWN_FIELDS)
@@ -151,6 +152,7 @@ describe('returnedText', () => {
   // Ids, statuses and outcomes are this package's; `children` and `parent` of a detail name actions by callId.
   const ACTION_OWN = new Set([
     'callId',
+    'requestId',
     'status',
     'outcome',
     'kind',

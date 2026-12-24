@@ -330,9 +330,11 @@ class BaselineStore {
       )
     }
 
-    const nextStart = isNewRun
-      ? incomingStart
-      : pickMin(existing?.start, incomingStart)
+    // A step reported before its turn (Nightwatch's Cucumber) starts when it runs, not when it was listed.
+    const nextStart =
+      isNewRun || existing?.state === 'pending'
+        ? (incomingStart ?? existing?.start)
+        : pickMin(existing?.start, incomingStart)
     const nextEnd = isNewRun ? incomingEnd : pickMax(existing?.end, incomingEnd)
     const nextState = isNewRun
       ? (n.state as NodeState | undefined)

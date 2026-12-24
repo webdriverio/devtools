@@ -9,11 +9,13 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import type { FastifyInstance } from 'fastify'
 import type { LiveRerunRequest } from '@wdio/devtools-shared'
 import {
+  MIN_QUERY_CHARS,
   asTraceData,
   bytesZipSource,
+  errorText,
   openTraceSource,
   pageOf,
-  traceActionDetail,
+  traceActionWithCauses,
   traceActions,
   traceCompare,
   traceConsole,
@@ -25,6 +27,7 @@ import {
   traceSource,
   traceSummary,
   traceTimeline,
+  TRACE_ERROR_KIND,
   type TraceHandle
 } from '@wdio/devtools-trace-query'
 
@@ -97,9 +100,10 @@ function status(deps: DashboardToolDeps, args: Args): CallToolResult {
     (uid) => deps.get(uid) !== undefined,
     deps.workerConnected()
   )
-  const tests = args.state
-    ? run.tests.filter((test) => test.state === args.state)
-    : run.tests
+  const shown = errorText(deps.activeRun())
+  const tests = run.tests
+    .filter((test) => !args.state || test.state === args.state)
+    .map((test) => (test.error ? { ...test, error: shown(test.error) } : test))
   return data({
     workerConnected: run.workerConnected,
     counts: run.counts,
@@ -146,7 +150,13 @@ function queries(): Record<string, ToolHandler> {
     trace_actions: async (args) =>
       data(traceActions(traceOf(args), page(args))),
     trace_action: async (args) =>
-      data(traceActionDetail(traceOf(args), String(args.callId), page(args))),
+      data(
+        await traceActionWithCauses(
+          traceOf(args),
+          String(args.callId),
+          page(args)
+        )
+      ),
     trace_console: async (args) =>
       data(traceConsole(traceOf(args), page(args))),
     trace_network: async (args) =>
@@ -190,9 +200,20 @@ function liveTools(deps: DashboardToolDeps): Record<string, ToolHandler> {
         args.uid as string | undefined,
         args.baseline === true
       )
+      // Half each, so the failure a summary names comes with it: reading it is the next call otherwise, as it is when half is too little.
+      const half = Math.floor(Number(budget(args)) / 2)
+      const both = half >= MIN_QUERY_CHARS
+      const maxChars = both ? half : budget(args)
+      const summary = traceSummary(handle, { maxChars })
+      const { kind, callId } = summary.firstError ?? {}
       return data({
         trace: keep(handle),
-        summary: traceSummary(handle, { maxChars: budget(args) })
+        summary,
+        ...(both && kind === TRACE_ERROR_KIND.ACTION && callId
+          ? {
+              failure: await traceActionWithCauses(handle, callId, { maxChars })
+            }
+          : {})
       })
     },
     live_compare: async (args) => {

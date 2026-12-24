@@ -166,6 +166,23 @@ describe('DevtoolsService — expect.* assertion rows', () => {
     )
   })
 
+  // Regression: `toHaveUrl` reads the address without a row, so its assertion had no line in the spec to open.
+  it('places a matcher whose read wrote no row at the line that called it', async () => {
+    capturer.coalesceAssertionIntoLastRead.mockReturnValue(false)
+    const service = new DevToolsHookService({ mode: 'live' })
+    await service.before({} as never, [], mockBrowser)
+    service.beforeAssertion({ matcherName: 'toHaveUrl' })
+    await service.afterAssertion({
+      matcherName: 'toHaveUrl',
+      result: { pass: false, message: () => 'nope' }
+    })
+    expect(capturer.captureMatcherCommand).toHaveBeenCalledWith(
+      expect.objectContaining({
+        callSource: expect.stringMatching(/assertion-rows\.test\.ts:\d+:\d+$/)
+      })
+    )
+  })
+
   it('live fallback: keeps the screenshot but pushes no DOM snapshot', async () => {
     capturer.coalesceAssertionIntoLastRead.mockReturnValue(false)
     const service = new DevToolsHookService({ mode: 'live' })

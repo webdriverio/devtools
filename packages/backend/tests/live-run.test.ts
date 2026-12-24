@@ -69,6 +69,44 @@ describe('liveRunStatus errors', () => {
       'Expected: "ok"\nReceived: "no"'
     )
   })
+
+  // Regression: Nightwatch and pytest report a failed test without its error, so the tool named none.
+  it("takes the error of the failed test's last failed row when the test carries none", () => {
+    const run = freshRun()
+    run.nodes.set('a', node('a', { state: 'failed' }))
+    run.nodes.set('b', node('b', { state: 'passed' }))
+    const failed = (testUid: string, message: string) => ({
+      command: 'click',
+      args: [],
+      timestamp: T0,
+      testUid,
+      error: { name: 'Error', message }
+    })
+    run.commands.push(failed('a', 'x'), failed('a', 'no'), failed('b', 'y'))
+    expect(
+      liveRunStatus(run, () => false, false).tests.map((t) => t.error)
+    ).toEqual(['no', undefined])
+  })
+
+  // Regression: the error of a poll that a passing wait went on from was named as the test's.
+  it('does not take the error of a poll its wait retried past', () => {
+    const run = freshRun()
+    run.nodes.set('a', node('a', { state: 'failed' }))
+    const own = { args: [], timestamp: T0, testUid: 'a' }
+    run.commands.push(
+      { ...own, id: 1, command: 'waitForDisplayed' },
+      {
+        ...own,
+        id: 2,
+        parentId: 1,
+        command: 'isDisplayed',
+        error: { name: 'Error', message: 'stale poll' }
+      }
+    )
+    expect(
+      liveRunStatus(run, () => false, false).tests[0]!.error
+    ).toBeUndefined()
+  })
 })
 
 describe('testRun', () => {

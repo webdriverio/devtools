@@ -210,7 +210,7 @@ describe('the live trace an agent opens', () => {
     recordRun()
     expect(await liveTraceBytes({ uid: 'nope' }, baselineStore)).toEqual({
       code: 404,
-      body: { error: 'No finished test with this uid' }
+      body: { error: 'No finished test or suite with this uid' }
     })
   })
 })

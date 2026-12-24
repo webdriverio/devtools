@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { traceErrors } from '../src/errors.js'
 import { traceSummary } from '../src/summary.js'
-import { openChromeTrace } from './console-network-traces.js'
-import { allPages, openFixture } from './traces.js'
+import { openChromeTrace, START } from './console-network-traces.js'
+import { allPages, openFixture, openWritten } from './traces.js'
 
 function errorKinds(handle: Awaited<ReturnType<typeof openFixture>>) {
   return allPages((cursor) => traceErrors(handle, { cursor })).flatMap((page) =>
@@ -36,5 +36,23 @@ describe('console errors', () => {
     expect(listed.map((error) => error.message)).toEqual([
       'TypeError: user is undefined'
     ])
+  })
+
+  it('counts a repeat only when the whole text repeats, not the part that is shown', async () => {
+    const long = (end: string) => `Error: ${'x'.repeat(2000)} ${end}`
+    const handle = await openWritten({
+      startTime: START,
+      commands: [
+        { command: 'click', args: [], startTime: START, timestamp: START + 1 }
+      ],
+      consoleLogs: ['one', 'two', 'two'].map((end, i) => ({
+        type: 'error' as const,
+        args: [long(end)],
+        timestamp: START + i,
+        source: 'browser' as const
+      }))
+    })
+    const { items } = traceErrors(handle)
+    expect(items.map(({ times }) => times)).toEqual([undefined, 2])
   })
 })
