@@ -87,7 +87,7 @@ export function rowlessFailures(
   )
   const isStep = (uid: string, { ancestry }: TestMetadataEntry) =>
     metadata?.has(stepOwnerUid(uid) ?? '') ||
-    ancestry?.at(-1)?.kind === 'scenario'
+    ancestry?.[ancestry.length - 1]?.kind === 'scenario'
   return [...(metadata ?? [])]
     .filter(
       ([uid, entry]) =>
