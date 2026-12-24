@@ -768,6 +768,43 @@ describe('captureNativeAssertions with no results bag (cucumber runner)', () => 
     ])
   })
 
+  // Regression: the click kept the start it was given while the checks before it were still buffered, so it was listed above the second.
+  it('starts a command queued behind failed checks after them', async () => {
+    const { capturer, sent, replaced } = makeFakeCapturer()
+    const queued = { command: 'pause', args: [], startTime: 1000 }
+    const url = { ...queued, sequence: 0, timestamp: 2000 }
+    const click = { ...queued, sequence: 3, startTime: 2000, timestamp: 11200 }
+    capturer.commandsLog.push(url, click)
+    const calls = ['#flash', '#title'].map((selector) =>
+      call('verify', 'textContains', [selector, 'Welcome'])
+    )
+    emitPending(capturer, calls, 'uid')
+    calls.forEach((each, index) => {
+      each.timestamp = 1000
+      each.entry!.sequence = index + 1
+    })
+
+    await captureNativeAssertions(
+      capturer,
+      browser,
+      currentTestWith(
+        ['#flash (5000ms)', '#title (4000ms)'].map((end) =>
+          failing(`Testing if text contains 'Welcome' in ${end}`)
+        )
+      ),
+      'uid',
+      calls
+    )
+
+    expect(sent.map((row) => [row.startTime, row.timestamp])).toEqual([
+      [2000, 7000],
+      [7000, 11000]
+    ])
+    expect(click.startTime).toBe(11000)
+    expect(replaced.at(-1)).toEqual({ oldTimestamp: 11200, command: click })
+    expect(url.startTime).toBe(1000)
+  })
+
   it('ends an unobserved failed row after the wait its message names', async () => {
     const { capturer, sent } = makeFakeCapturer()
     const calls = [call('assert', 'textContains', ['#flash', 'secure area'])]

@@ -3,9 +3,15 @@ import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { FastifyInstance } from 'fastify'
-import { PAGE_RESOURCE_API, pageResourcePath } from '@wdio/devtools-shared'
+import { WebSocket } from 'ws'
+import {
+  PAGE_RESOURCE_API,
+  pageResourcePath,
+  WS_PATHS
+} from '@wdio/devtools-shared'
 
 import { start } from '../src/index.js'
+import { TestedSites } from '../src/private-sites.js'
 import * as utils from '../src/utils.js'
 
 vi.mock('../src/utils.js', () => ({
@@ -56,6 +62,7 @@ const site: Server = createServer((request, response) => {
 let server: FastifyInstance
 let dashboard = ''
 let origin = ''
+let run: WebSocket
 
 beforeEach(async () => {
   agents.length = 0
@@ -66,9 +73,24 @@ beforeEach(async () => {
   const started = await start({ port: 0 })
   server = started.server
   dashboard = `http://localhost:${started.port}`
+  run = await testing(`${origin}/login`)
 })
 
+/** A run whose test opened `url`; resolves once the server has read that. */
+async function testing(url: string): Promise<WebSocket> {
+  const socket = new WebSocket(
+    `${dashboard.replace('http', 'ws')}${WS_PATHS.worker}`
+  )
+  await new Promise((open) => socket.once('open', open))
+  const seen = vi.spyOn(TestedSites.prototype, 'note')
+  socket.send(JSON.stringify({ scope: 'mutations', data: [{ url }] }))
+  await vi.waitFor(() => expect(seen).toHaveBeenCalled())
+  seen.mockRestore()
+  return socket
+}
+
 afterEach(async () => {
+  run.terminate()
   await server.close()
   site.closeAllConnections()
   await new Promise((done) => site.close(done))
@@ -150,6 +172,17 @@ describe('a replayed live page\u2019s stylesheets and fonts', () => {
       await ask('/css/site.css', { 'sec-fetch-site': 'cross-site' })
     ]
     expect(asked.map((answer) => answer.status)).toEqual([302, 302])
+    expect(agents).toEqual([])
+  })
+
+  // Regression: a public page could have the server ask any address of this machine or its network.
+  it('leaves a private address to the browser while the run tests a public site', async () => {
+    run.terminate()
+    run = await testing('https://93.184.215.14/login')
+
+    const answer = await ask('/css/site.css')
+    expect(answer.status).toBe(302)
+    expect(answer.headers.get('location')).toBe(`${origin}/css/site.css`)
     expect(agents).toEqual([])
   })
 

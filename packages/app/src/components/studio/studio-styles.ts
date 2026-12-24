@@ -485,6 +485,11 @@ export const studioStyles = css`
       display: grid;
       margin-left: -6px;
     }
+    .sheet > .open-tree {
+      position: absolute;
+      inset: 8px auto auto 14px;
+      z-index: 1;
+    }
     .tree-grip {
       display: none;
     }

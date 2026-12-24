@@ -18,7 +18,11 @@ import { type TraceAction } from '@wdio/devtools-shared'
 import { actionResolver } from './ending-lookups.js'
 import { callSourceToStack, type StackFrame } from './trace-sources.js'
 import type { FrameSnapshotIndex } from './trace-frame-snapshots.js'
-import { groupFailures, type GroupFailure } from './group-failures.js'
+import {
+  groupFailures,
+  rowlessFailures,
+  type GroupFailure
+} from './group-failures.js'
 import { buildParamsAndTitle } from './trace-action-params.js'
 import { buildGroupPath } from './trace-hierarchy.js'
 
@@ -373,12 +377,27 @@ export function buildActionEvents(
       testMetadata
     )
   }
+  const rowless = rowlessFailures(
+    [...shown].map((node) => node.command),
+    testMetadata
+  )
+  const showRowless = (until: number) => {
+    while (rowless.length && rowless[0].last.timestamp <= until) {
+      const failure = rowless.shift()!
+      const { last } = failure
+      stream.failures.set(last.testUid!, failure)
+      syncGroups(stream, last, pageId, wallTime, testMetadata)
+      stream.prevEndMs = Math.max(stream.prevEndMs, last.timestamp - wallTime)
+    }
+  }
   for (const node of nodes) {
     if (shown.has(node)) {
+      showRowless(node.command.startTime ?? node.command.timestamp)
       syncGroups(stream, node.command, pageId, wallTime, testMetadata)
     }
     emitNode(stream, node, ctx)
   }
+  showRowless(Number.POSITIVE_INFINITY)
   closeGroupsFrom(stream, 0)
   return stream.events
 }
