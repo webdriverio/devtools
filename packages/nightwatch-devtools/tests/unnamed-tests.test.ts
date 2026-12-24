@@ -1,3 +1,5 @@
+import { BrowserProxy } from '../src/helpers/browserProxy.js'
+import type { SessionCapturer } from '../src/session.js'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -125,6 +127,31 @@ describe('a test whose title the spec does not spell out', () => {
       ['opens the page', 'pending', 3]
     ])
     expect(current?.title).toBe('signs in as tom')
+  })
+
+  // Regression: only a command listed it, so the checks of a test that runs nothing else were given to another test.
+  it('keeps the checks it makes when it runs no command', () => {
+    const browser = {
+      assert: { equal: () => {} },
+      currentTest: { name: 'signs in as tom', module: 'users' }
+    }
+    const proxy = new BrowserProxy(
+      { commandsLog: [] } as unknown as SessionCapturer,
+      ctx.testManager,
+      () => current
+    )
+    proxy.wrapBrowserCommands(browser as unknown as NightwatchBrowser)
+    ;(browser.assert.equal as (...args: unknown[]) => void)(1, 1)
+    browser.currentTest.name = 'signs in as ann'
+    const uid = proxy.assertionTestUid()
+
+    const [tom, ann] = suite.tests as TestStats[]
+    expect([tom.title, ann.title]).toEqual([
+      'signs in as tom',
+      'signs in as ann'
+    ])
+    expect(proxy.drainNativeAssertCalls()[0].entry?.testUid).toBe(tom.uid)
+    expect(uid).toBe(ann.uid)
   })
 
   it('is listed with its outcome when it ran no command at all', () => {

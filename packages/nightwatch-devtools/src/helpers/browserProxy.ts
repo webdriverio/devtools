@@ -94,7 +94,10 @@ export class BrowserProxy {
     this.waits = new WaitRows(sessionCapturer)
     this.assertRecorder = new NativeAssertRecorder(
       sessionCapturer,
-      () => this.rowTest(),
+      () => {
+        this.#startRunningTest()
+        return this.rowTest()
+      },
       () => this.issueCounter++
     )
   }
@@ -120,6 +123,18 @@ export class BrowserProxy {
    *  onto the same test the surrounding commands landed on. */
   rowTestUid(): string | undefined {
     return this.rowTest()?.uid
+  }
+
+  /** The same for an assertion, which can be all a test runs: its test starts here, as it does on a command. */
+  assertionTestUid(): string | undefined {
+    this.#startRunningTest()
+    return this.rowTestUid()
+  }
+
+  #startRunningTest(currentTest = this.browser?.currentTest): void {
+    this.testManager.startTestIfPending(
+      this.testManager.detectTestBoundary(currentTest as NightwatchCurrentTest)
+    )
   }
 
   /**
@@ -571,11 +586,7 @@ export class BrowserProxy {
     // The command's session id is the only evidence a mid-run `browser.end()`
     // leaves behind — Nightwatch raises no event and `end` is never wrapped.
     this.observeSession?.(browser)
-    this.testManager.startTestIfPending(
-      this.testManager.detectTestBoundary(
-        browserAny.currentTest as NightwatchCurrentTest
-      )
-    )
+    this.#startRunningTest(browserAny.currentTest as NightwatchCurrentTest)
 
     // Before the mode gate: the spec path picks the output dir, so telemetry's manifest lands where trace mode's does.
     this.currentTestFullPath ??= getCallSourceFromStack().filePath ?? null
