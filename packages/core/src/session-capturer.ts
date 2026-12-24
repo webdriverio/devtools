@@ -470,10 +470,14 @@ export abstract class SessionCapturerBase implements ReleasableCapturer {
   failLastAction(testUid: string | undefined, error: SerializedError): boolean {
     for (let i = this.commandsLog.length - 1; i >= 0; i--) {
       const command = this.commandsLog[i]
-      if (!mapCommandToAction(command.command)) {
+      if (testUid && command.testUid !== testUid) {
         continue
       }
-      if (testUid && command.testUid !== testUid) {
+      // A failed lookup is no action, but the failure is then its own.
+      if (command.error?.message === error.message) {
+        return false
+      }
+      if (!mapCommandToAction(command.command)) {
         continue
       }
       // First (most-recent) action for this test. If it's already failed, the

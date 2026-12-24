@@ -21,6 +21,8 @@ export interface StdioEvent {
   text?: string
   /** Extension field: test-vs-terminal origin; foreign viewers ignore it. */
   source?: Extract<LogSource, 'test' | 'terminal'>
+  /** Extension field: which of the two a `stderr` line was logged as. */
+  level?: 'warn' | 'error'
 }
 
 // Caps pathological runs (console.log in a loop) so the trace stays openable.
@@ -70,11 +72,14 @@ export function buildConsoleEvents(
         location: { url: '', lineNumber: 0, columnNumber: 0 }
       } satisfies ConsoleEvent
     }
+    const level =
+      log.type === 'error' || log.type === 'warn' ? log.type : undefined
     return {
-      type: log.type === 'error' || log.type === 'warn' ? 'stderr' : 'stdout',
+      type: level ? 'stderr' : 'stdout',
       timestamp: time,
       text,
-      source: log.source
+      source: log.source,
+      ...(level ? { level } : {})
     } satisfies StdioEvent
   })
   if (logs.length > MAX_CONSOLE_EVENTS) {

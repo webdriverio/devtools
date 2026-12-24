@@ -95,6 +95,17 @@ describe('testMetadataFromNodes', () => {
     })
   })
 
+  it('keeps what a test failed with, for the trace to say', () => {
+    const error = { name: 'AssertionError', message: 'assert 1 == 2' }
+    const nodes = new Map<string, TimeWindowNode>([
+      ['t1', node({ uid: 't1', title: 'adds', state: 'failed', error })]
+    ])
+    expect(testMetadataFromNodes(nodes).get('t1')).toMatchObject({
+      state: 'failed',
+      error: 'assert 1 == 2'
+    })
+  })
+
   it('falls back through fullTitle to the uid so a group is never nameless', () => {
     const nodes = new Map<string, TimeWindowNode>([
       ['t1', node({ uid: 't1', fullTitle: 'Login logs in' })],

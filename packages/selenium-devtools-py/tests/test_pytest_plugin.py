@@ -14,6 +14,7 @@ from unittest import mock
 from selenium_devtools import assertions, instrumentation
 from selenium_devtools.per_test_capture import PerTestCapture
 from selenium_devtools import pytest_plugin as plugin
+from selenium_devtools.frames import serialized_error
 from selenium_devtools.pytest_plugin import _SuiteRegistry, reported_state
 from selenium_devtools.utils import iso
 
@@ -305,6 +306,77 @@ class TestEveryPhaseThatCarriesAnOutcome(unittest.TestCase):
     def test_a_passing_teardown_says_nothing(self):
         # Acting on it would overwrite a failed call with its clean teardown.
         self.assertIsNone(reported_state(_Report("teardown", "passed")))
+
+
+class TestTheReasonOfAFailedTest(unittest.TestCase):
+    NODE = f"{FILE}::test_plain"
+
+    def setUp(self):
+        self.registry = _SuiteRegistry()
+        for patch in (
+            mock.patch.object(plugin, "_opted_in", return_value=True),
+            mock.patch.object(plugin, "_registry", self.registry),
+        ):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def _report(self, when, outcome="passed", error=None):
+        report = types.SimpleNamespace(
+            nodeid=self.NODE, when=when, failed=outcome == "failed"
+        )
+        call = types.SimpleNamespace(
+            excinfo=types.SimpleNamespace(value=error) if error else None
+        )
+        hook = plugin.pytest_runtest_makereport(None, call)
+        next(hook)
+        with self.assertRaises(StopIteration):
+            hook.send(types.SimpleNamespace(get_result=lambda: report))
+        self.registry.note_error(report)
+
+    def _test(self, state):
+        self.registry.record(self.NODE, FILE, "test_plain", 0, state)
+        return self.registry.snapshot()[0]["tests"][0]
+
+    def test_a_failed_test_says_what_it_raised(self):
+        self._report("setup")
+        self._report("call", "failed", ValueError("the cart is empty"))
+        self.assertEqual(
+            self._test("failed")["error"],
+            {"name": "ValueError", "message": "the cart is empty"},
+        )
+
+    def test_a_broken_teardown_does_not_replace_the_reason(self):
+        self._report("call", "failed", ValueError("the cart is empty"))
+        self._report("teardown", "failed", RuntimeError("no driver to quit"))
+        self.assertEqual(
+            self._test("failed")["error"]["message"], "the cart is empty"
+        )
+
+    def test_a_skip_is_no_reason_for_the_teardown_that_failed(self):
+        self._report("call", "skipped", Exception("not on mac"))
+        self._report("teardown", "failed", RuntimeError("db not closed"))
+        self.assertEqual(self._test("failed")["error"]["message"], "db not closed")
+
+    def test_another_attempt_starts_without_the_last_ones_error(self):
+        self._report("call", "failed", ValueError("the cart is empty"))
+        self._report("call", "failed", ValueError("the cart is closed"))
+        self.assertEqual(
+            self._test("failed")["error"]["message"], "the cart is closed"
+        )
+
+    def test_an_error_of_any_kind_can_be_sent(self):
+        class Unprintable(Exception):
+            def __str__(self):
+                raise RuntimeError("no words")
+
+        class Wrapping(Exception):
+            def __init__(self, msg):
+                super().__init__(msg)
+                self.msg = msg
+
+        self.assertEqual(serialized_error(Unprintable())["message"], "Unprintable")
+        wrapped = serialized_error(Wrapping(ValueError("inner")))
+        self.assertEqual(wrapped["message"], "inner")
 
 
 class TestStateRollsUp(unittest.TestCase):

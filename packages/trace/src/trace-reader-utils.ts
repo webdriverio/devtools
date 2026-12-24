@@ -316,6 +316,14 @@ function fromTraceLevel(messageType: string): LogLevel {
   return LOG_LEVEL_SET.has(messageType) ? (messageType as LogLevel) : 'log'
 }
 
+/** A zip written without `level` still says it in a logger's own line. */
+function stdioLevel({ type, level, text = '' }: StdioEvent): LogLevel {
+  if (type === 'stdout') {
+    return 'log'
+  }
+  return level ?? (/\bWARN(ING)?\b/.test(text) ? 'warn' : 'error')
+}
+
 /** Map console/stdio events (already carrying absolute times) to console logs. */
 export function buildConsoleLogs(
   consoleEvents: (ConsoleEvent | StdioEvent)[]
@@ -333,7 +341,7 @@ export function buildConsoleLogs(
       }
     }
     return {
-      type: event.type === 'stderr' ? ('error' as const) : ('log' as const),
+      type: stdioLevel(event),
       args: [event.text ?? ''],
       timestamp: event.timestamp,
       // Our zips carry the origin; foreign stdio events default to terminal.

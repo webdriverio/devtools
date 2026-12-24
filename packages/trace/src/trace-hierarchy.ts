@@ -45,7 +45,7 @@ export function buildGroupPath(
   if (cmd.stepUid) {
     const stepEntry = testMetadata?.get(cmd.stepUid)
     path.push({
-      uid: cmd.stepUid,
+      uid: retryKeyOf(cmd.stepUid, cmd.attempt ?? 0),
       title: ownTitle(stepEntry?.title ?? cmd.stepUid, path[path.length - 1])
     })
   }

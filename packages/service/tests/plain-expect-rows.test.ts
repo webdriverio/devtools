@@ -42,6 +42,7 @@ const capturer = vi.hoisted(() => ({
   resetRetryTracker: vi.fn(),
   beginAssertionSelector: vi.fn(),
   noteResolvedSelector: vi.fn(),
+  selectorLocatedBy: vi.fn(),
   commandsLog: [] as unknown[],
   sources: new Map<string, string>()
 }))
@@ -110,6 +111,9 @@ jestExpect.extend({
   // live in the default options the call replaced, so none fires.
   async toShowTextUnhooked() {
     return { pass: true, message: () => '' }
+  },
+  async toNeverAppear() {
+    throw new Error('element was not found')
   }
 })
 /** A spec's `$('#user_value')`: its selector, and element commands. */
@@ -121,6 +125,7 @@ const specElement = {
 type ElementMatchers = {
   toBeShown(): Promise<void>
   toShowTextUnhooked(): Promise<void>
+  toNeverAppear(): Promise<void>
 }
 
 const host = globalThis as unknown as {
@@ -257,6 +262,21 @@ describe('DevtoolsService: expect on a plain value', () => {
     expect(entry.command).toBe('expect.toShowTextUnhooked')
     expect(ownCall).toBeTypeOf('object')
     expect(capturer.captureExpectCommand).not.toHaveBeenCalled()
+  })
+
+  it('folds the failed read of an element that never appeared, named by what the matcher looked for', async () => {
+    capturer.coalesceAssertionIntoLastRead.mockReturnValue(true)
+    capturer.selectorLocatedBy.mockReturnValueOnce('#late')
+    await startService()
+
+    await expect(
+      (specExpect({}) as unknown as ElementMatchers).toNeverAppear()
+    ).rejects.toThrow('not found')
+
+    const [entry, , foldErrored] =
+      capturer.coalesceAssertionIntoLastRead.mock.calls[0]!
+    expect(entry.selector).toBe('#late')
+    expect(foldErrored).toBe(true)
   })
 
   it('writes its own row for an element matcher that fired no hook and made no read', async () => {

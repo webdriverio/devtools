@@ -16,6 +16,7 @@ import { parseTraceZip } from '@wdio/devtools-trace/trace-reader'
 import {
   TraceType,
   type CommandLog,
+  type TestMetadataEntry,
   type TraceLog
 } from '@wdio/devtools-shared'
 
@@ -277,6 +278,172 @@ describe('buildActionEvents — tracingGroup (testUid boundaries)', () => {
     expect(groups).toHaveLength(2)
     expect(groups[0]!.params).toEqual({ name: 'test A' })
     expect(groups[1]!.params).toEqual({ name: 'test A' })
+  })
+
+  it('leaves the locator strategy out of what an action was given', () => {
+    const [typed, clicked] = buildActionEvents(
+      [
+        cmd('setValue', {
+          args: ['css selector', '#user', 'tomsmith'],
+          selector: '#user'
+        }),
+        cmd('click', {
+          args: ['css selector', '#go'],
+          selector: '#go',
+          timestamp: 1500
+        })
+      ],
+      pageId,
+      wallTime
+    ).filter(isBefore)
+    expect(typed).toMatchObject({
+      title: 'Element.fill("#user")',
+      params: { selector: '#user', value: 'tomsmith' }
+    })
+    expect(clicked.params).toMatchObject({ selector: '#go' })
+  })
+
+  // Regression: a test whose own code threw failed with no action of its failing, and its trace read as a pass.
+  describe('a test that failed', () => {
+    const failed = new Map([
+      [
+        'uid-1',
+        {
+          title: 'test A',
+          specFile: 'a.js',
+          state: 'failed' as const,
+          error: 'thrown by the test'
+        }
+      ]
+    ])
+    const groupEnd = (commands: CommandLog[]) => {
+      const events = buildActionEvents(commands, pageId, wallTime, failed)
+      const group = events.filter(isBefore).find(isTracingGroup)!
+      return events
+        .filter(isAfter)
+        .find(({ callId }) => callId === group.callId)
+    }
+
+    it('says so on its group when none of its actions did', () => {
+      expect(groupEnd([cmd('url', { testUid: 'uid-1' })])?.error).toMatchObject(
+        { message: 'thrown by the test' }
+      )
+    })
+
+    // Regression: `throw new Error()` has an empty message, which read as no failure.
+    it('says so of one that gave no reason', () => {
+      const [test] = [...failed.values()]
+      const metadata = new Map([['uid-1', { ...test, error: '' }]])
+      const events = buildActionEvents(
+        [cmd('url', { testUid: 'uid-1' })],
+        pageId,
+        wallTime,
+        metadata
+      )
+      expect(events.filter(isAfter).map(({ error }) => error)).toContainEqual(
+        expect.objectContaining({ message: 'The test failed' })
+      )
+    })
+
+    it('leaves it to the action that failed', () => {
+      const click = cmd('click', {
+        testUid: 'uid-1',
+        error: { name: 'Error', message: 'not there' }
+      })
+      expect(groupEnd([click])).not.toHaveProperty('error')
+    })
+
+    const [entry] = [...failed.values()]
+    /** The groups that say they failed, by their name and place. */
+    const failedGroups = (
+      commands: CommandLog[],
+      metadata: Parameters<typeof buildActionEvents>[3]
+    ) => {
+      const events = buildActionEvents(commands, pageId, wallTime, metadata)
+      const groups = events.filter(isBefore).filter(isTracingGroup)
+      const ends = events.filter(isAfter)
+      return groups.flatMap(({ callId, title }, at) =>
+        ends.some((end) => end.callId === callId && end.error)
+          ? [`${at} ${title}`]
+          : []
+      )
+    }
+
+    it.each([1, undefined])(
+      'says it of the last attempt only, reported as %s',
+      (attempt) => {
+        const rows = [
+          cmd('url', { testUid: 'uid-1' }),
+          cmd('url', { testUid: 'uid-1', attempt: 1, timestamp: 1500 })
+        ]
+        expect(
+          failedGroups(rows, new Map([['uid-1', { ...entry, attempt }]]))
+        ).toEqual(['1 test A'])
+      }
+    )
+
+    // Regression: WebdriverIO's rows name no attempt, so a retry that threw read as passed.
+    it('says it of a retry whose rows name no attempt', () => {
+      const first = cmd('click', {
+        testUid: 'uid-1',
+        timestamp: 1100,
+        error: { name: 'Error', message: 'not there' }
+      })
+      const retry = { ...entry, attempt: 1, startTime: 1400 }
+      const metadata = new Map([['uid-1', retry]])
+      const again = cmd('url', { testUid: 'uid-1', timestamp: 1500 })
+      expect(failedGroups([first, again], metadata)).toEqual(['0 test A'])
+      expect(failedGroups([first], metadata)).toEqual([])
+    })
+
+    // Regression: a test that threw before its first command was missing from the trace of a run in which others ran.
+    it('lists a test that ran no action, where it ended', () => {
+      const rowless = {
+        ...entry,
+        title: 'throws',
+        startTime: 1200,
+        endTime: 1250
+      }
+      const scenario = [{ uid: 'uid-0', title: 'x', kind: 'scenario' as const }]
+      const metadata = new Map<string, TestMetadataEntry>([
+        ['uid-0', rowless],
+        ['uid-0:step:0', { ...rowless, title: 'its step' }],
+        ['uid-9', { ...rowless, title: 'its step', ancestry: scenario }],
+        ['uid-1', { title: 'first', specFile: 'a.js' }],
+        ['uid-2', { title: 'last', specFile: 'a.js' }]
+      ])
+      const rows = [
+        cmd('url', { testUid: 'uid-1', timestamp: 1100 }),
+        cmd('url', { testUid: 'uid-2', timestamp: 1500 })
+      ]
+      expect(failedGroups(rows, metadata)).toEqual(['1 throws'])
+      expect(failedGroups(rows.slice(0, 1), metadata)).toEqual(['1 throws'])
+    })
+
+    it('says it of a step by its last attempt, and not of its test again', () => {
+      const own = { testUid: 'uid-1', stepUid: 'step-1' }
+      const rows = [
+        cmd('url', own),
+        cmd('url', { ...own, attempt: 1, timestamp: 1500 })
+      ]
+      const step = { ...entry, title: 'step' }
+      expect(
+        failedGroups(rows, new Map([...failed, ['step-1', step]]))
+      ).toEqual(['3 step'])
+    })
+
+    it('says it once when its rows lie between those of another test', () => {
+      const other = cmd('url', { testUid: 'uid-2', timestamp: 1200 })
+      const last = { testUid: 'uid-1', timestamp: 1500 }
+      const rows = [cmd('url', { testUid: 'uid-1' }), other]
+      expect(failedGroups([...rows, cmd('url', last)], failed)).toEqual([
+        '2 test A'
+      ])
+      const error = { name: 'Error', message: 'not there' }
+      expect(
+        failedGroups([...rows, cmd('click', { ...last, error })], failed)
+      ).toEqual([])
+    })
   })
 
   it('uses raw testUid as fallback name when testMetadata is missing', () => {

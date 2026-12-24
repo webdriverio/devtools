@@ -330,7 +330,8 @@ function buildTraceBundle(
     transcriptMd: generateTranscript(
       trace.commands,
       wallTime,
-      ctxOptions.title
+      ctxOptions.title,
+      opts.testMetadata
     ),
     mutationsNdjson: buildMutationsNdjson(trace.mutations ?? []).ndjson,
     pageResourcesNdjson: pageResources.indexNdjson,

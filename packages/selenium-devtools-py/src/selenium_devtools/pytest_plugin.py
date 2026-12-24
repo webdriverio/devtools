@@ -14,6 +14,8 @@ import os
 import sys
 from typing import Dict, List, Optional
 
+import pytest
+
 import selenium_devtools as devtools
 from . import assertions, frames, instrumentation, network_replay, read_value_locators, rerun
 from ._contract import TRACE_RESOURCES_MODES
@@ -404,6 +406,10 @@ def _rolled_up_state(tests: list, suites: list) -> str:
     return "passed" if "passed" in states else "skipped"
 
 
+#: Where a report carries what its test raised.
+REPORTED_ERROR = "devtools_error"
+
+
 class _SuiteRegistry:
     """Builds the SuiteStats[] tree the dashboard expects.
 
@@ -420,9 +426,18 @@ class _SuiteRegistry:
         self._classes: Dict[str, dict] = {}
         self._tests: Dict[str, dict] = {}
         self._starts: Dict[str, int] = {}
+        self._errors: Dict[str, dict] = {}
 
     def mark_start(self, nodeid: str) -> None:
         self._starts.setdefault(nodeid, now_ms())
+
+    def note_error(self, report) -> None:  # noqa: ANN001
+        """Keep why the test failed: of a body and a teardown that both did, the body."""
+        if not report.failed and report.when != "teardown":
+            self._errors.pop(report.nodeid, None)
+        error = getattr(report, REPORTED_ERROR, None)
+        if error and (report.when != "teardown" or report.nodeid not in self._errors):
+            self._errors[report.nodeid] = error
 
     def record(
         self,
@@ -481,6 +496,7 @@ class _SuiteRegistry:
             end_ms=end,
             call_source=f"{path}:{line + 1}",
             order=position,
+            error=self._errors.get(nodeid) if state == "failed" else None,
         )
         if class_name:
             class_suite = self._classes.setdefault(
@@ -770,6 +786,16 @@ def reported_state(report) -> Optional[str]:  # noqa: ANN001
     return None
 
 
+@pytest.hookimpl(hookwrapper=True, tryfirst=True)
+def pytest_runtest_makereport(item, call):  # noqa: ANN001, ANN201
+    """Put what a failed phase raised on its report, which holds only text, and travels from an xdist worker."""
+    outcome = yield
+    if _opted_in() and call.excinfo is not None:
+        report = outcome.get_result()
+        if report.failed:
+            setattr(report, REPORTED_ERROR, frames.serialized_error(call.excinfo.value))
+
+
 def pytest_runtest_logreport(report) -> None:  # noqa: ANN001
     if not _opted_in():
         return
@@ -794,6 +820,7 @@ def pytest_runtest_logreport(report) -> None:  # noqa: ANN001
         instrumentation.capture_final_frame()
     instrumentation.drain_native_network(capturer)
     file, line, name = report.location
+    _registry.note_error(report)
     _registry.record(
         report.nodeid, file, name, line or 0, state, abs_file=_absolute(file)
     )

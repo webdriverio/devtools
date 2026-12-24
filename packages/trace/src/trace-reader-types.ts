@@ -85,6 +85,8 @@ export interface StdioEvent {
   text?: string
   /** Extension field restoring the test-vs-terminal origin; absent in foreign zips. */
   source?: 'test' | 'terminal'
+  /** Extension field: which of the two a `stderr` line was logged as; absent in foreign and older zips. */
+  level?: 'warn' | 'error'
 }
 
 export interface ContextOptionsEvent {

@@ -27,6 +27,7 @@ import {
   browserNameOf,
   deriveState,
   freshRun,
+  lastRowError,
   nodeLabels,
   orderEventsWithin,
   toMs,
@@ -77,7 +78,10 @@ class BaselineStore {
         : undefined
     }
     this.#recordStream(scope, data)
-    return undefined
+    // An adapter can send a test's failed row after the test's end.
+    return scope === 'commands' && this.#reruns.unexplained
+      ? this.#recordRerunOutcome()
+      : undefined
   }
 
   #recordStream(scope: string, data: unknown) {
@@ -410,7 +414,11 @@ class BaselineStore {
     }
   }
 
-  #buildTestSnapshot(node: TimeWindowNode): PreservedAttempt['test'] {
+  #buildTestSnapshot(
+    node: TimeWindowNode,
+    commands: readonly CommandLogLike[]
+  ): PreservedAttempt['test'] {
+    const state = deriveState(node, this.#activeRun.nodes)
     return {
       title: node.title,
       fullTitle: node.fullTitle,
@@ -422,8 +430,10 @@ class BaselineStore {
         node.start !== undefined && node.end !== undefined
           ? node.end - node.start
           : undefined,
-      state: deriveState(node, this.#activeRun.nodes),
-      error: this.#deriveError(node)
+      state,
+      error:
+        this.#deriveError(node) ??
+        (state === 'failed' ? lastRowError(commands) : undefined)
     }
   }
 
@@ -469,7 +479,7 @@ class BaselineStore {
       scope,
       capturedAt: Date.now(),
       window,
-      test: this.#buildTestSnapshot(node),
+      test: this.#buildTestSnapshot(node, commands),
       steps: steps.length > 0 ? steps : undefined,
       commands,
       consoleLogs: this.#activeRun.consoleLogs.filter((c) =>
@@ -567,7 +577,11 @@ class BaselineStore {
   }
 
   #recordRerunOutcome(): PreservedAttempt | undefined {
-    const updated = this.#reruns.record(this.#baselines, this.#activeRun.nodes)
+    const updated = this.#reruns.record(
+      this.#baselines,
+      this.#activeRun.nodes,
+      (uid) => this.snapshot(uid, 'test')?.test.error
+    )
     if (updated) {
       this.#baselines.set(updated.testUid, updated)
     }

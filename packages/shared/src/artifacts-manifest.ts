@@ -24,6 +24,19 @@ export function retryKeyOf(uid: string, attempt: number): string {
   return attempt > 0 ? `${uid}-retry${attempt}` : uid
 }
 
+/** Between a test's uid and the index of one of its steps, in the step's own uid. */
+export const STEP_UID_SEPARATOR = ':step:'
+
+/** The uid of the test a step's uid names. Splits on the last separator, so a nested key resolves one level up. */
+export function stepOwnerUid(uid: string): string | undefined {
+  const at = uid.lastIndexOf(STEP_UID_SEPARATOR)
+  if (at < 0) {
+    return undefined
+  }
+  const index = uid.slice(at + STEP_UID_SEPARATOR.length)
+  return /^\d+$/.test(index) ? uid.slice(0, at) : undefined
+}
+
 /** One artifact produced (or, when `retained` is false, decided-against) by a
  *  trace-mode run — a trace slice, a screencast video, or a per-test screenshot. */
 export interface TraceArtifact {
