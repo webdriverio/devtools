@@ -30,10 +30,15 @@ class TestParallelTraces(unittest.TestCase):
         trace_export.saved_paths[:] = self.saved
 
     def test_a_worker_reports_the_paths_it_saved(self):
-        trace_export.saved_paths[:] = ["/out/trace-a.zip"]
+        # A first export that failed is tried again by `disable`, whose path counts too.
+        trace_export.saved_paths[:] = []
         config = _config(workeroutput={})
-        with mock.patch.object(devtools, "export_trace") as export:
-            pytest_plugin._save_trace(config)
+        with mock.patch.object(pytest_plugin, "_opted_in", return_value=True), mock.patch.object(
+            devtools, "export_trace"
+        ) as export, mock.patch.object(
+            devtools, "disable", side_effect=lambda: trace_export.saved_paths.append("/out/trace-a.zip")
+        ), mock.patch.object(devtools, "get_capturer", return_value=None):
+            pytest_plugin.pytest_sessionfinish(types.SimpleNamespace(config=config), 0)
         export.assert_called_once()
         self.assertEqual(
             config.workeroutput, {pytest_plugin._WORKER_TRACES: ["/out/trace-a.zip"]}
@@ -72,7 +77,7 @@ class TestParallelTraces(unittest.TestCase):
             pytest_plugin,
             _enabled=False,
             _resolve_enabled=mock.DEFAULT,
-            _join_dashboard=mock.Mock(side_effect=_Stop),
+            _enable_assertion_pass_hook=mock.Mock(side_effect=_Stop),
         ), self.assertRaises(_Stop):
             pytest_plugin.pytest_configure(types.SimpleNamespace(pluginmanager=manager))
         self.assertEqual(registered, [pytest_plugin._worker_traces])
