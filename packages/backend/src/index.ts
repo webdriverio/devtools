@@ -640,6 +640,9 @@ async function listenOnFreePort(
   return { server, port }
 }
 
+/** Whether anyone is looking at the dashboard now. */
+export const dashboardIsOpen = (): boolean => clients.size > 0
+
 export async function stop() {
   if (!server) {
     return

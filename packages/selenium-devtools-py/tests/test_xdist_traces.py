@@ -15,6 +15,10 @@ def _config(*, plugins=(), **attributes):
     return types.SimpleNamespace(pluginmanager=manager, **attributes)
 
 
+class _Stop(Exception):
+    """Ends `pytest_configure` once the part under test has run."""
+
+
 class TestParallelTraces(unittest.TestCase):
     def setUp(self):
         self.active = dict(devtools._active)
@@ -57,6 +61,22 @@ class TestParallelTraces(unittest.TestCase):
                 "DevTools trace saved to /out/trace-b.zip",
             ],
         )
+
+    def test_a_second_run_in_one_process_forgets_the_paths_of_the_first(self):
+        registered = []
+        manager = types.SimpleNamespace(
+            hasplugin=lambda name: name == "xdist", register=registered.append
+        )
+        pytest_plugin._worker_traces.paths[:] = ["/out/first-run.zip"]
+        with mock.patch.object(pytest_plugin, "_opted_in", return_value=True), mock.patch.multiple(
+            pytest_plugin,
+            _enabled=False,
+            _resolve_enabled=mock.DEFAULT,
+            _join_dashboard=mock.Mock(side_effect=_Stop),
+        ), self.assertRaises(_Stop):
+            pytest_plugin.pytest_configure(types.SimpleNamespace(pluginmanager=manager))
+        self.assertEqual(registered, [pytest_plugin._worker_traces])
+        self.assertEqual(pytest_plugin._worker_traces.paths, [])
 
 
 if __name__ == "__main__":

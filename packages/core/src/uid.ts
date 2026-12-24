@@ -2,6 +2,10 @@
 // djb2-style char-code accumulator that produces compact base36 strings.
 // "Stable" means: the same input produces the same output across runs.
 
+import { STEP_UID_SEPARATOR } from '@wdio/devtools-shared'
+
+export { stepOwnerUid } from '@wdio/devtools-shared'
+
 /**
  * Hash arbitrary string parts into a stable, deterministic UID. Calling this
  * multiple times with the same inputs always returns the same value — no
@@ -15,8 +19,6 @@ export function deterministicUid(...parts: string[]): string {
     .reduce((acc, char) => ((acc << 5) - acc + char.charCodeAt(0)) | 0, 0)
   return `stable-${Math.abs(hash).toString(36)}`
 }
-
-const STEP_UID_SEPARATOR = ':step:'
 
 /**
  * Key for one step (a Cucumber `Given`/`When`/`Then`) inside a test, derived
@@ -33,16 +35,6 @@ export function stepMetadataUid(testUid: string, index: number): string {
  *  characters doesn't match. */
 export function isStepUidOf(uid: string, testUid: string): boolean {
   return uid.startsWith(`${testUid}${STEP_UID_SEPARATOR}`)
-}
-
-// Splits on the last separator, so a nested key resolves one level up.
-export function stepOwnerUid(uid: string): string | undefined {
-  const at = uid.lastIndexOf(STEP_UID_SEPARATOR)
-  if (at < 0) {
-    return undefined
-  }
-  const index = uid.slice(at + STEP_UID_SEPARATOR.length)
-  return /^\d+$/.test(index) ? uid.slice(0, at) : undefined
 }
 
 // Counter for disambiguating repeated (file, name) signatures within a single

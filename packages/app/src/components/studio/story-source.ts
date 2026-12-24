@@ -31,6 +31,22 @@ export function rootEntries(suites: Suites | undefined): TestEntry[] {
   return [...roots.values()].map((suite) => getTestEntry(suite, () => true))
 }
 
+/** A Cucumber scenario is one test, whatever its steps are reported as and whatever language they are in. */
+function isScenario(
+  { children, suiteType, featureFile, specFile }: TestEntry,
+  nested: boolean
+): boolean {
+  if (!children.length || children.some(({ type }) => type !== 'test')) {
+    return false
+  }
+  const inFeature = (featureFile ?? specFile)?.endsWith('.feature')
+  return (
+    suiteType === 'scenario' ||
+    Boolean(nested && inFeature) ||
+    allGherkin(children.map(({ label }) => label))
+  )
+}
+
 const laneState = (state: string | undefined): LaneSource['state'] =>
   (state as LaneSource['state']) ?? 'unknown'
 
@@ -62,9 +78,7 @@ export function liveSources(
       return
     }
     const { children } = entry
-    // A Cucumber scenario is one test, whatever its steps are reported as.
-    const steps = children.every(({ type }) => type === 'test')
-    if (steps && allGherkin(children.map(({ label }) => label))) {
+    if (isScenario(entry, path.length > 0)) {
       const commands = children.flatMap(({ uid }) => actionsOf(uid))
       const own = lane(entry, path)
       lanes.push({ ...own, commands: [...own.commands, ...commands] })

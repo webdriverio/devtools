@@ -229,6 +229,35 @@ describe('liveSources', () => {
     expect(sources.map(({ title }) => title)).toEqual(['Logging in'])
     expect(sources[0].commands).toEqual(commands)
   })
+
+  // Regression: a step in another language made each step a test of its own, and a picked step was not found.
+  it.each([
+    { from: 'its type', scenario: { type: 'scenario' } },
+    { from: 'its file', scenario: { file: '/features/connexion.feature' } }
+  ])(
+    'knows a scenario by $from in any language, and finds a step picked in it',
+    ({ scenario }) => {
+      const steps = suite({
+        ...(scenario as object),
+        uid: 'scenario',
+        title: 'Se connecter',
+        parent: 's',
+        tests: [
+          entry('g', 'Soit la page de connexion', 0),
+          entry('t', 'Alors un message apparait', 2000)
+        ]
+      })
+      const suites = [{ s: suite({ title: 'Connexion', suites: [steps] }) }]
+      const commands = [
+        row('url', 10, { testUid: 'scenario' }),
+        row('getText', 2100, { testUid: 'scenario' })
+      ]
+      const sources = liveSources(suites, commands)
+      expect(sources.map(({ title }) => title)).toEqual(['Se connecter'])
+      const story = buildStory(sources, commands)
+      expect(firstStepOf(story, suites, 't')?.command.command).toBe('getText')
+    }
+  )
 })
 
 describe('traceSources', () => {
