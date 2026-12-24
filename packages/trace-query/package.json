@@ -1,7 +1,6 @@
 {
   "name": "@wdio/devtools-trace-query",
   "version": "0.1.0",
-  "private": true,
   "description": "Query a devtools trace.zip piece by piece, within a size budget, so a coding agent can debug a failed run from its trace",
   "author": "Vishnu Vardhan",
   "license": "MIT",
@@ -22,6 +21,9 @@
     }
   },
   "types": "./dist/index.d.ts",
+  "bin": {
+    "wdio-trace-summary": "./dist/trace-summary-bin.js"
+  },
   "files": [
     "dist",
     "README.md"

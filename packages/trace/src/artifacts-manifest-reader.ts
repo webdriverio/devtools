@@ -1,5 +1,6 @@
 import {
   ARTIFACTS_MANIFEST_VERSION,
+  MIN_ARTIFACTS_MANIFEST_VERSION,
   isSpanId,
   isTraceId,
   type ArtifactManifestTest,
@@ -7,6 +8,8 @@ import {
   type TestAttemptRecord,
   type TraceArtifact
 } from '@wdio/devtools-shared'
+
+import { isPlainRecord } from './is-record.js'
 
 // `scope` is optional: an artifact without it takes the folder rule for its attempt. `format` is not read.
 export type ParsedManifestArtifact = Omit<TraceArtifact, 'scope'> & {
@@ -42,13 +45,40 @@ interface ManifestFile extends Omit<ParsedManifest, 'tests'> {
   tests: unknown[]
 }
 
+export interface ManifestVersionRange {
+  min: number
+  max: number
+}
+
+export type ManifestVersionStatus = 'supported' | 'newer' | 'unsupported'
+
+export const READ_MANIFEST_VERSIONS: ManifestVersionRange = {
+  min: MIN_ARTIFACTS_MANIFEST_VERSION,
+  max: ARTIFACTS_MANIFEST_VERSION
+}
+
+export function classifyManifestVersion(
+  version: unknown,
+  range: ManifestVersionRange
+): ManifestVersionStatus {
+  if (typeof version !== 'number' || !Number.isInteger(version)) {
+    return 'unsupported'
+  }
+  if (version > range.max) {
+    return 'newer'
+  }
+  return version >= range.min ? 'supported' : 'unsupported'
+}
+
+export function describeManifestVersions(range: ManifestVersionRange): string {
+  return range.min === range.max
+    ? `version ${range.min}`
+    : `versions ${range.min}-${range.max}`
+}
+
 const MANIFEST_KEYS = ['sessionId', 'artifacts', 'tests'] as const
 const ARTIFACT_KINDS = ['trace', 'video', 'screenshot'] as const
 const MAX_TRACE_FLAGS = 0xff
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
 
 function isArtifactKind(value: unknown): boolean {
   return ARTIFACT_KINDS.some((kind) => kind === value)
@@ -56,7 +86,7 @@ function isArtifactKind(value: unknown): boolean {
 
 function isArtifact(value: unknown): value is ParsedManifestArtifact {
   return (
-    isRecord(value) &&
+    isPlainRecord(value) &&
     isArtifactKind(value.kind) &&
     typeof value.path === 'string' &&
     (value.key === undefined || typeof value.key === 'string') &&
@@ -104,7 +134,7 @@ function isTraceFlags(value: unknown): boolean {
 
 function isAttempt(value: unknown): value is ParsedManifestAttempt {
   return (
-    isRecord(value) &&
+    isPlainRecord(value) &&
     isAttemptNumber(value.attempt) &&
     isAbsentOr(value.state, isString) &&
     isNumber(value.startTime) &&
@@ -119,7 +149,7 @@ function isAttempt(value: unknown): value is ParsedManifestAttempt {
 
 function isParent(value: unknown): boolean {
   return (
-    isRecord(value) &&
+    isPlainRecord(value) &&
     isTraceId(value.traceId) &&
     isSpanId(value.spanId) &&
     isTraceFlags(value.traceFlags) &&
@@ -129,7 +159,7 @@ function isParent(value: unknown): boolean {
 
 function isTest(value: unknown): value is TestEntry {
   return (
-    isRecord(value) &&
+    isPlainRecord(value) &&
     typeof value.uid === 'string' &&
     typeof value.title === 'string' &&
     typeof value.specFile === 'string' &&
@@ -155,7 +185,7 @@ function isAttemptList(value: unknown): boolean {
 }
 
 function hasManifestShape(value: unknown): value is ManifestFile {
-  if (!isRecord(value) || !Array.isArray(value.tests)) {
+  if (!isPlainRecord(value) || !Array.isArray(value.tests)) {
     return false
   }
   return (
@@ -174,7 +204,8 @@ function hasManifestShape(value: unknown): value is ManifestFile {
 function isManifestFile(value: unknown): value is ManifestFile {
   return (
     hasManifestShape(value) &&
-    value.manifestVersion === ARTIFACTS_MANIFEST_VERSION
+    classifyManifestVersion(value.manifestVersion, READ_MANIFEST_VERSIONS) ===
+      'supported'
   )
 }
 
@@ -202,21 +233,24 @@ function attemptsProblem(
   attempts: unknown[]
 ): string | undefined {
   for (const [index, record] of attempts.entries()) {
-    if (isRecord(record) && !endsAfterStart(record.startTime, record.endTime)) {
+    if (
+      isPlainRecord(record) &&
+      !endsAfterStart(record.startTime, record.endTime)
+    ) {
       return `${path}.attempts[${index}].endTime is earlier than its startTime`
     }
-    if (isRecord(record) && !isTraceId(record.traceId)) {
+    if (isPlainRecord(record) && !isTraceId(record.traceId)) {
       return `${path}.attempts[${index}].traceId is not a 32-hex trace id`
     }
-    if (isRecord(record) && !isSpanId(record.spanId)) {
+    if (isPlainRecord(record) && !isSpanId(record.spanId)) {
       return `${path}.attempts[${index}].spanId is not a 16-hex span id`
     }
-    if (isRecord(record) && !isAttemptNumber(record.attempt)) {
+    if (isPlainRecord(record) && !isAttemptNumber(record.attempt)) {
       return `${path}.attempts[${index}].attempt must be a non-negative integer, found ${describeValue(record.attempt)}`
     }
   }
   const finals = attempts.filter(
-    (record) => isRecord(record) && record.final === true
+    (record) => isPlainRecord(record) && record.final === true
   ).length
   if (attempts.length > 0 && finals === 0) {
     return `${path}.attempts has no record marked final`
@@ -227,7 +261,7 @@ function attemptsProblem(
 }
 
 function testProblem(entry: unknown, index: number): string | undefined {
-  if (!isRecord(entry)) {
+  if (!isPlainRecord(entry)) {
     return undefined
   }
   const path = `tests[${index}]`
@@ -248,7 +282,7 @@ function testProblem(entry: unknown, index: number): string | undefined {
 function artifactProblem(artifacts: unknown[]): string | undefined {
   const index = artifacts.findIndex(
     (artifact) =>
-      isRecord(artifact) &&
+      isPlainRecord(artifact) &&
       Array.isArray(artifact.testUids) &&
       !artifact.testUids.every(isString)
   )
@@ -262,7 +296,7 @@ function specificProblem(json: Record<string, unknown>): string | undefined {
   if (
     json.parent !== undefined &&
     !isParent(json.parent) &&
-    isRecord(json.parent)
+    isPlainRecord(json.parent)
   ) {
     const problem = parentProblem(json.parent)
     if (problem) {
@@ -282,7 +316,7 @@ function specificProblem(json: Record<string, unknown>): string | undefined {
 
 function versionProblem(found: unknown): string {
   const shown = found === undefined ? 'none' : String(found)
-  return `manifest version ${shown}, expected version ${ARTIFACTS_MANIFEST_VERSION}; record the run with a current devtools adapter`
+  return `manifest version ${shown}, expected ${describeManifestVersions(READ_MANIFEST_VERSIONS)}; record the run with a current devtools adapter`
 }
 
 function describeMalformedTest(tests: unknown[]): string | undefined {
@@ -291,15 +325,21 @@ function describeMalformedTest(tests: unknown[]): string | undefined {
     return undefined
   }
   const entry = tests[index]
-  const keys = isRecord(entry) ? Object.keys(entry).join(', ') : typeof entry
+  const keys = isPlainRecord(entry)
+    ? Object.keys(entry).join(', ')
+    : typeof entry
   return `tests[${index}] is not a test (keys: ${keys})`
 }
 
 function manifestProblem(json: unknown): string {
-  if (isRecord(json) && json.manifestVersion !== ARTIFACTS_MANIFEST_VERSION) {
+  if (
+    isPlainRecord(json) &&
+    classifyManifestVersion(json.manifestVersion, READ_MANIFEST_VERSIONS) !==
+      'supported'
+  ) {
     return versionProblem(json.manifestVersion)
   }
-  if (isRecord(json)) {
+  if (isPlainRecord(json)) {
     const specific = specificProblem(json)
     if (specific) {
       return specific
@@ -308,19 +348,30 @@ function manifestProblem(json: unknown): string {
   if (hasManifestShape(json)) {
     return versionProblem(json.manifestVersion)
   }
-  const found = isRecord(json) ? Object.keys(json).join(', ') : typeof json
+  const found = isPlainRecord(json) ? Object.keys(json).join(', ') : typeof json
   const malformedTest =
-    isRecord(json) && Array.isArray(json.tests)
+    isPlainRecord(json) && Array.isArray(json.tests)
       ? describeMalformedTest(json.tests)
       : undefined
   return `expected ${MANIFEST_KEYS.join(', ')} (artifacts and tests with their fields); found ${found}${malformedTest ? `; ${malformedTest}` : ''}`
 }
+
+export class ManifestTooNewError extends Error {}
 
 /** Validates at the file boundary; throws naming the first problem it can name. */
 export function parseArtifactsManifest(
   json: unknown,
   source: string
 ): ParsedManifest {
+  if (
+    isPlainRecord(json) &&
+    classifyManifestVersion(json.manifestVersion, READ_MANIFEST_VERSIONS) ===
+      'newer'
+  ) {
+    throw new ManifestTooNewError(
+      `${source}: manifest version ${json.manifestVersion} was written by a newer devtools than this reader supports (max ${READ_MANIFEST_VERSIONS.max}); upgrade @wdio/opentelemetry or the tool reading it`
+    )
+  }
   if (!isManifestFile(json)) {
     throw new Error(
       `${source} is not an artifacts manifest: ${manifestProblem(json)}`

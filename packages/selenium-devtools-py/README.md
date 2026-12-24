@@ -200,7 +200,7 @@ Two limits:
   otherwise.
 
 Per-test `screenshot`, `video` and inline Allure attachment are still
-Node.js-only — it is the trace **archive** that is now per-test, not the other
+JavaScript-only — it is the trace **archive** that is now per-test, not the other
 artifacts.
 
 A declined run is reported as the policy working, not as a failed export.
@@ -530,6 +530,20 @@ held: they are answered at once from the recording, or reach the server in
 Chrome and Edge. `pnpm demo:python:race` runs a test that fails on its page's
 event order about half the time.
 
+### An AI on the live run
+
+With `mcp` on, any AI client that speaks MCP can use the live dashboard while
+the run is up: the run so far, each test's actions, errors, console, network
+and source, and Rerun, Preserve & Rerun, Compare and Stop. The run prints how
+to connect: `npx -y -p @wdio/devtools-backend devtools-mcp` finds the running
+dashboard on any port, and the dashboard also answers at
+`http://localhost:<port>/mcp`. Only a backend the run starts itself serves the
+tools; one it attaches to (`DEVTOOLS_PORT`) is used as it is.
+
+| Setting | `enable()` | pytest | ini | env |
+|---|---|---|---|---|
+| Let an AI use the live dashboard | `mcp=True` | `--devtools-mcp` | `devtools_mcp = true` | `DEVTOOLS_MCP=1` |
+
 ## Mobile (Appium)
 
 Appium sessions are captured in live and trace mode. A mobile-browser session is captured like a desktop one; a native app gets commands and screenshots, with no DOM; in trace mode the adapter also reads the app's page source per captured action, and the backend builds each action's element list and accessibility tree from it when it writes the trace. On iOS that read is most of a capture's cost; `DEVTOOLS_A11Y=0` turns it off. This adapter decides from the startup capabilities, so a hybrid app's webview half is captured as if it were still native (only the WebdriverIO service follows context switches).
@@ -714,7 +728,7 @@ no auto-resolution, so it's bumped deliberately alongside a contract change.
 
 The backend also serves the page scripts the adapter runs after each command
 (the collector's readiness probe, its injection and drain, and the navigation
-timing read), so they are the same scripts the Node.js adapters run. A backend
+timing read), so they are the same scripts the JavaScript adapters run. A backend
 you start yourself or attach to with `DEVTOOLS_PORT` or `DEVTOOLS_BACKEND_CMD`
 must therefore be at least as new as the pinned version: against an older one
 the run logs a warning and continues with DOM replay and navigation timings off.

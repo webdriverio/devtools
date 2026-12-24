@@ -59,16 +59,17 @@ Want a portable artifact instead of a live UI (CI / agent diffing)? Switch to **
 | Failed command in the Errors tab, with the browser's message | ✓ | ✓ | ✓ | ✓ |
 | Run, Rerun and Run all from the dashboard | ◐ ³ | ◐ ³ | ◐ ³ | ✓ |
 | Preserve & Rerun (compare a failed run with its rerun) | ✓ | ✓ | ✓ | ✓ |
-| Reruns reuse an open browser session | ◐ ⁴ | ✕ ⁵ | ✕ ⁵ | ✕ ⁵ |
+| An AI uses the live dashboard over MCP (`mcp: true`, `npx -y -p @wdio/devtools-backend devtools-mcp`) | ✓ | ✓ | ◐ ⁴ | ✓ |
+| Reruns reuse an open browser session | ◐ ⁵ | ✕ ⁶ | ✕ ⁶ | ✕ ⁶ |
 | Replay a failed run with its recorded network responses (WebDriver BiDi) | ✓ | ✓ | ✓ | ✓ |
 | Replay keeps fetch and XHR requests the recording does not have from the server | ✓ | ✓ | ✓ | ✓ |
 | Record the order of page events and test commands (`recordOrder`) | ✓ | ✓ | ✓ | ✓ |
 | Replay network in the recorded order (`recordOrder`) | ✓ | ✓ | ✓ | ✓ |
-| Replay network says whether it followed the recording | ✓ | ✓ | ✓ | ◐ ⁶ |
-| Dashboard window opens by itself in live mode, and can be turned off | ◐ ⁷ | ✓ ⁸ | ◐ ⁹ | ✓ ¹⁰ |
-| Turn off per-command screenshots (`captureScreenshots`) | ✕ ¹¹ | ✓ | ✕ ¹² | ✕ ¹³ |
-| Force the test browser headless (`headless`) | ✕ ¹⁴ | ◐ ¹⁵ | ✕ ¹⁴ | ✕ ¹⁴ |
-| Safari kept frontmost so input lands (live mode) | ◐ ¹⁶ | ✓ ¹⁷ | ◐ ¹⁶ | ◐ ¹⁶ |
+| Replay network says whether it followed the recording | ✓ | ✓ | ✓ | ◐ ⁷ |
+| Dashboard window opens by itself in live mode, and can be turned off | ◐ ⁸ | ✓ ⁹ | ◐ ¹⁰ | ✓ ¹¹ |
+| Turn off per-command screenshots (`captureScreenshots`) | ✕ ¹² | ✓ | ✕ ¹³ | ✕ ¹⁴ |
+| Force the test browser headless (`headless`) | ✕ ¹⁵ | ◐ ¹⁶ | ✕ ¹⁵ | ✕ ¹⁵ |
+| Safari kept frontmost so input lands (live mode) | ◐ ¹⁷ | ✓ ¹⁸ | ◐ ¹⁷ | ◐ ¹⁷ |
 
 ✓ supported. ◐ partial. ✕ not supported. A number points to its note below the table. Each supported cell is backed by the cross-adapter conformance suite, a named test or a manual check, listed in [the feature list](https://github.com/webdriverio/devtools/blob/main/packages/conformance/src/features.ts).
 
@@ -78,33 +79,35 @@ Want a portable artifact instead of a live UI (CI / agent diffing)? Switch to **
 
 ³ Under Cucumber a Gherkin step has no CLI filter of its own, so the dashboard reruns scenarios and features, not single steps.
 
-⁴ In live mode with one capability, a rerun of a Mocha or Jasmine test or suite runs in a browser session kept open for its spec file; Run all, Cucumber and multiremote reruns start a new browser. Turn it off with `warmReruns: false`.
+⁴ A BDD test's assertion rows reach the backend when its spec file ends, since the plugin's hooks fire once per module, so an agent sees a failed assertion then rather than as it fails. Cucumber scenarios send theirs as each scenario ends.
 
-⁵ Every rerun starts the test command, its driver and a new browser.
+⁵ In live mode with one capability, a rerun of a Mocha or Jasmine test or suite runs in a browser session kept open for its spec file; Run all, Cucumber and multiremote reruns start a new browser. Turn it off with `warmReruns: false`.
 
-⁶ Reports the recorded responses it served and the recorded events and commands it followed, but compares no pages with the recording: its scheduler has no page checks.
+⁶ Every rerun starts the test command, its driver and a new browser.
 
-⁷ The service always opens the dashboard in live mode; `devtoolsCapabilities` picks its browser but cannot skip it.
+⁷ Reports the recorded responses it served and the recorded events and commands it followed, but compares no pages with the recording: its scheduler has no page checks.
 
-⁸ Turn it off with `openUi: false`.
+⁸ The service always opens the dashboard in live mode; `devtoolsCapabilities` picks its browser but cannot skip it.
 
-⁹ Nightwatch always opens the dashboard in live mode.
+⁹ Turn it off with `openUi: false`.
 
-¹⁰ Turn it off with `DEVTOOLS_OPEN=0`.
+¹⁰ Nightwatch always opens the dashboard in live mode.
 
-¹¹ No option: every command row takes a screenshot, except on Appium, where only native sessions in live mode do.
+¹¹ Turn it off with `DEVTOOLS_OPEN=0`.
 
-¹² No option: every command row takes a screenshot.
+¹² No option: every command row takes a screenshot, except on Appium, where only native sessions in live mode do.
 
-¹³ No option: in live mode every command row takes a screenshot; in trace mode every row of a page-changing command does.
+¹³ No option: every command row takes a screenshot.
 
-¹⁴ No option: set headless in the browser capabilities, as for any run.
+¹⁴ No option: in live mode every command row takes a screenshot; in trace mode every row of a page-changing command does.
 
-¹⁵ The option adds `--headless=old` to `goog:chromeOptions` only, so other browsers stay headed; set their own headless capability.
+¹⁵ No option: set headless in the browser capabilities, as for any run.
 
-¹⁶ Brings Safari to the front once after the session starts (live mode, local macOS), so a click issued after another window took the front can still land nowhere.
+¹⁶ The option adds `--headless=old` to `goog:chromeOptions` only, so other browsers stay headed; set their own headless capability.
 
-¹⁷ Brings Safari to the front before each element click, type, clear and submit.
+¹⁷ Brings Safari to the front once after the session starts (live mode, local macOS), so a click issued after another window took the front can still land nowhere.
+
+¹⁸ Brings Safari to the front before each element click, type, clear and submit.
 
 <!-- capability-matrix:readme-dashboard:end -->
 
@@ -233,7 +236,7 @@ The dashboard runs in one of **three modes**, set per adapter via the shared `mo
 - **`trace`** — a headless capture path that writes a portable trace archive, opened later in the **trace player**.
 - **`telemetry`** — no backend, dashboard or per-action capture, and no trace zips: it writes only the `devtools-artifacts-<sessionId>.json` manifest, which carries each test's lifecycle, the run id and each attempt's trace and span ids. Feed it to the `wdio-otel push` CLI (`packages/otel`) to export to OpenTelemetry. Zips stay opt-in through trace mode.
 
-To export telemetry, install [`@wdio/opentelemetry`](packages/otel/README.md) and push the manifests after the run, with `OTEL_EXPORTER_OTLP_ENDPOINT` set: `npx wdio-otel push test-results/devtools-artifacts-*.json`. Each test attempt becomes a span. Its attributes let you slice the spans by commit and branch, CI pipeline (detected on GitHub Actions and GitLab CI, or set in `OTEL_RESOURCE_ATTRIBUTES`), browser, spec and session.
+To export telemetry, install [`@wdio/opentelemetry`](packages/otel/README.md) and set `OTEL_EXPORTER_OTLP_ENDPOINT`. WebdriverIO pushes the run's manifests itself through the service's `otel` option (`services: [['devtools', { mode: 'telemetry', otel: {} }]]`; `artifactBaseUrl` and `traceZips` are optional). Nightwatch, Selenium and custom pipelines push after the run with `npx --package=@wdio/opentelemetry wdio-otel push test-results/devtools-artifacts-*.json`. Each test attempt becomes a span. Its attributes let you slice the spans by commit and branch, CI pipeline (detected on GitHub Actions and GitLab CI, or set in `OTEL_RESOURCE_ATTRIBUTES`), browser, spec and session.
 
 The manifest is format version 2 (`manifestVersion: 2`). Artifact paths are relative to the manifest's directory, so the directory can move; a path on another Windows drive stays absolute. The attempt that decided a test carries `final: true`. There is no `cwd` field; a `specFile` under the run's working directory is stored relative to it, and one outside it stays as the adapter reported it, so it can still be absolute. Without a `TRACEPARENT`, every attempt of one test shares a trace id derived from `DEVTOOLS_RUN_ID` and the test's uid. Field-level reference: [packages/shared/src/artifacts-manifest.ts](packages/shared/src/artifacts-manifest.ts).
 
@@ -264,11 +267,13 @@ The Python adapter (`selenium-devtools-py`) writes the same archive through the 
 | A11y tab + pick-locator overlay (trace player) | ✓ | ✓ | ✓ | ✓ |
 | Transcript + Copy-for-LLM (trace player) | ✓ | ✓ | ✓ | ✓ |
 | Trace queries for coding agents (`@wdio/mcp` trace tools, `@wdio/devtools-trace-query`) | ✓ | ✓ | ✓ | ✓ |
+| Failed-test summary for CI without an AI (`wdio-trace-summary`) | ✓ | ✓ | ✓ | ✓ |
 | Typed passwords and credential headers masked and redacted (`maskInputs`, `maskSelectors`, `secrets`) | ✓ | ✓ | ✓ | ✓ |
 | Unpacked trace output (`traceFormat: 'ndjson-directory'`) | ✓ | ✓ | ✓ | ✕ ²⁰ |
 | Artifacts manifest for CI and reporters (`emitArtifactsManifest`) | ✓ | ✓ | ◐ ²¹ | ✕ ²² |
-| Prints where each kept trace was written | ✓ ²³ | ◐ ²⁴ | ◐ ²⁴ | ◐ ²⁵ |
-| Network without BiDi (Safari, Appium mobile browsers) | ◐ ²⁶ | ◐ ²⁶ | ◐ ²⁶ | ◐ ²⁶ |
+| Push artifacts manifests to OpenTelemetry at end of run (`otel`) | ✓ | ✕ ²³ | ✕ ²³ | ✕ ²² |
+| Prints where each kept trace was written | ✓ ²⁴ | ◐ ²⁵ | ◐ ²⁵ | ◐ ²⁶ |
+| Network without BiDi (Safari, Appium mobile browsers) | ◐ ²⁷ | ◐ ²⁷ | ◐ ²⁷ | ◐ ²⁷ |
 
 ✓ supported. ◐ partial. ✕ not supported. A number points to its note below the table. Each supported cell is backed by the cross-adapter conformance suite, a named test or a manual check, listed in [the feature list](https://github.com/webdriverio/devtools/blob/main/packages/conformance/src/features.ts).
 
@@ -316,13 +321,15 @@ The Python adapter (`selenium-devtools-py`) writes the same archive through the 
 
 ²² The Python adapter writes no artifacts manifest.
 
-²³ Printed to stdout whatever the `logLevel`.
+²³ Not wired into this adapter; push with the wdio-otel CLI after the run.
 
-²⁴ Logs the path at info level through the adapter's logger rather than printing it, so a run that hides info messages does not show it.
+²⁴ Printed to stdout whatever the `logLevel`.
 
-²⁵ Logs the path (the folder, for per-test traces) at info level through Python's `logging`, which hides info messages unless the run enables them (`--log-cli-level=INFO` under pytest).
+²⁵ Logs the path at info level through the adapter's logger rather than printing it, so a run that hides info messages does not show it.
 
-²⁶ Fetch and XHR calls carry headers and bodies; every other load comes from the page's Resource Timing buffer, with timing and size but no headers or body, and no status on Safari.
+²⁶ Logs the path (the folder, for per-test traces) at info level through Python's `logging`, which hides info messages unless the run enables them (`--log-cli-level=INFO` under pytest).
+
+²⁷ Fetch and XHR calls carry headers and bodies; every other load comes from the page's Resource Timing buffer, with timing and size but no headers or body, and no status on Safari.
 
 <!-- capability-matrix:readme-trace:end -->
 
@@ -402,7 +409,11 @@ The URL must be `https` (or a path on the player's own origin), and its host mus
 
 The hash names a position in the trace, for a `?trace=` URL, a picked file and `show-trace` alike: `action=<callId>` opens on that action, by its `callId` in the zip (`call@12` from this writer, stable for the life of the zip), and `tab=<tab>` opens that bottom tab (`source`, `log`, `console`, `network`, `errors`, `metadata`, `a11y`, `transcript`). The player rewrites the hash as you pick actions and tabs, without adding history entries, so the address bar always links to what you are looking at. A link is applied once, to the trace the page opened with (and again whenever you edit the hash yourself); opening another trace by hand clears the hash and the `?trace=` URL, since the address no longer names what is on screen. An action or tab the trace does not have is ignored. When several traces are open as a run, the hash names no run entry, so it carries the tab only.
 
-**Debugging with a coding agent.** The trace tools of [`@wdio/mcp`](https://github.com/webdriverio/mcp) let an agent such as Claude Code or Cursor read a trace a piece at a time: the summary and errors, one failed action with the test source around it, the console and requests around it, and the page as it was then. Each result is capped in size (8000 characters unless the agent asks for more) and redacted of typed passwords and credential headers. The agent opens a zip, a run's output folder or an `https` URL such as an OpenTelemetry span's `devtools.artifact.url`. Enable the tools with `enable_tools({ groups: ['traces'] })` or by setting `WDIO_MCP_TRACING_TOOLS=1`; setup is in [Debug with a Coding Agent](https://webdriver.io/docs/devtools/debug-with-an-agent). The tools are built on [`@wdio/devtools-trace-query`](packages/trace-query/README.md), which any other tool can use to read traces the same way. They also read a trace zip in the same format written by another test tool: its actions with their errors and sources, the console, the requests and the filmstrip, though not the page's accessibility tree. Whatever a tool returns is sent to the agent's model provider.
+**Debugging with a coding agent.** The trace tools of [`@wdio/mcp`](https://github.com/webdriverio/mcp) let an agent such as Claude Code or Cursor read a trace a piece at a time: the summary and errors, one failed action with the test source around it, the console and requests around it, and the page as it was then. Each result is capped in size (8000 characters unless the agent asks for more) and redacted of typed passwords and credential headers. The agent opens a zip, a run's output folder or an `https` URL such as an OpenTelemetry span's `devtools.artifact.url`. Enable the tools with `enable_tools({ groups: ['traces'] })` or by setting `WDIO_MCP_TRACING_TOOLS=1`; setup is in [Debug with a Coding Agent](https://webdriver.io/docs/devtools/debug-with-an-agent). The tools are built on [`@wdio/devtools-trace-query`](packages/trace-query/README.md), which any other tool can use to read traces the same way. They also read a trace zip in the same format written by another test tool: its actions with their errors and sources, the console, the requests, the filmstrip, and the page's accessibility tree, built from the DOM snapshots that tool records. Whatever a tool returns is sent to the agent's model provider.
+
+**A failure summary in CI, without an agent.** `npx --package @wdio/devtools-trace-query wdio-trace-summary test-results/` prints each failed test a zip or a run's output folder records: the failed command with its expected and received values, the test source around it, the failed requests, the page's console errors and the `npx --package @wdio/devtools-backend show-trace` command that opens the trace. It writes Markdown for the CI log, a GitHub job summary (`>> "$GITHUB_STEP_SUMMARY"`) or a pull request comment, or JSON with `--json`; it reads local files only, sends nothing anywhere, masks typed passwords and credential headers like the trace tools, keeps each test within `--max-chars` (4000 unless given) and the whole output within `--max-total-chars` (900000, under GitHub's 1 MiB job-summary limit; pass 65000 for a pull request comment), and exits 0 even when tests failed (2 for a bad option). Details: [Summarizing failed tests in CI](packages/trace-query/README.md#summarizing-failed-tests-in-ci).
+
+**An AI on a live run (`mcp: true`).** With `mcp: true` in the devtools options (WebdriverIO `services`, Selenium `DevTools.configure`, the Nightwatch plugin, or `devtools_mcp = true` / `--devtools-mcp` / `DEVTOOLS_MCP=1` under pytest), any AI client that speaks MCP can use the live dashboard while the run is up: what passed and failed so far, each test's actions, errors with expected and received values, console, network, page and test source, and Rerun, Preserve & Rerun with network replay, Compare and Stop. Add it to the AI client once, with `claude mcp add wdio-devtools -- npx -y -p @wdio/devtools-backend devtools-mcp` in Claude Code or the command `npx -y -p @wdio/devtools-backend devtools-mcp` in any other client: it finds the running dashboard on whatever port it took, through a record the dashboard keeps under `~/.wdio-devtools/live` while it runs. With several dashboards running, no tool answers from any until you pick one: the AI lists each with its port, framework, project folder, start time and first tests, and `live_select` answers from the one you chose until you ask to switch. A client configured by URL can use `http://localhost:<port>/mcp`, which the run prints. The AI never connects as a dashboard, so it neither starts nor ends the run, and the dashboard stays up until you close it. Nothing extra is captured; a live run has no accessibility snapshot, which only trace mode records.
 
 **Other viewers.** The trace uses a portable NDJSON schema, so the same `.zip` also opens in other compatible standalone trace viewers that read the format, and — because it shares that on-disk format — is what an Allure report's **embedded trace viewer** (Allure ≥ 2.35) reads. See the [backend README](./packages/backend/README.md#trace-serving--show-trace) for the reader details.
 
@@ -412,9 +423,10 @@ The hash names a position in the trace, for a `?trace=` URL, a picked file and `
 |--------|--------|---------|-------------|
 | `mode` | `'live'` \| `'trace'` \| `'telemetry'` | `'live'` | `'live'` launches the DevTools UI; `'trace'` writes an offline artifact; `'telemetry'` writes only the artifacts manifest. |
 | `traceFormat` | `'zip'` \| `'ndjson-directory'` | `'zip'` | Output layout. `'zip'` writes a single archive; `'ndjson-directory'` unpacks into `trace-<id>/`. |
-| `traceGranularity` | `'session'` \| `'spec'` \| `'test'` | `'session'` | `'session'` writes one trace per worker; `'spec'` one per spec file; `'test'` one per test into its own `<spec>-<title>-<browser>[-retryN]/trace.zip` folder — the smallest, most navigable artifacts, and the best pairing for a retention policy. |
+| `traceGranularity` | `'session'` \| `'spec'` \| `'test'` | `'session'` | `'session'` writes one trace per worker; `'spec'` one per spec file; `'test'` one per test into its own `<spec>-<title>-<browser>[-retryN]/trace.zip` folder — the smallest, most navigable artifacts, and the best pairing for a retention policy. With `'spec'` or `'test'` the adapter frees what each written trace captured, so a long run holds about two traces' worth in memory; `'session'` holds the whole session's captures until it ends. |
 | `tracePolicy` | `'on'` \| `'retain-on-failure'` \| `'retain-on-first-failure'` \| `'on-first-retry'` \| `'on-all-retries'` \| `'retain-on-failure-and-retries'` | `'on'` | Which traces to keep. `'on'` keeps every trace; the rest keep only failing/retried tests — pairs well with `traceGranularity: 'test'`. |
 | `captureAssertions` | `boolean` | `true` | Capture assertions as action rows: `node:assert` (all adapters), WebdriverIO `expect(...)` matchers on elements and on plain values (`expect(text).toContain('x')`), passing and failing, jest's global `expect` and chai's `expect`/`should`/`assert` (Selenium), and Nightwatch `browser.assert`/`verify`. Set `false` to opt out. |
+| `mcp` | `boolean` | `false` | Live mode: let an AI client use the dashboard over MCP, at `http://localhost:<port>/mcp` or through `npx -y -p @wdio/devtools-backend devtools-mcp`, which finds the running dashboard on any port. Needs a loopback bind (`localhost`, `127.0.0.1`, `::1`, `0.0.0.0` or `::`); only a caller on this machine is answered. The Python adapter takes it as `mcp` (see its README). |
 | `recordOrder` | `boolean` | `false` | Record the order in which each page saw its `fetch`/XHR answers, timers, animation frames and input events, kept with a preserved test and in the trace zip (`trace.order`) for ordered replay, with a hash of the page's DOM before each and what the page did between them. Each test command is placed in that order too (one extra page call per command), and Replay network then replays in that order. The Python adapter takes it as `record_order` (see its README). |
 | `filmstrip` | `boolean` | `true` | Record a dense, continuous screencast *into* the trace for smooth scrubbing in the player (not just one frame per action). Dense frames sit alongside the per-action frames; thinned + content-addressed at export. Runs the screencast recorder (CDP push on Chrome, polling elsewhere). The polling recorder skips a tick while a command or a per-action capture holds the driver (once the newest frame is three intervals old it polls anyway, so the longest gap is about three intervals plus one screenshot; never during a click, typing or a capture), and keeps each per-action capture's screenshot as a frame, so its polls do not queue in front of the test. |
 | `maskInputs` | `boolean` | `true` | Mask password fields in the replayed page, and redact what was typed into them and credential header values from rows, network, console and the trace, live and trace mode alike; `false` turns both off. See [Password masking](#-password-masking) and [Secret redaction](#-secret-redaction). |
@@ -667,6 +679,7 @@ Common options (all optional):
 | `video` | `'off'` \| `<tracePolicy>` | `'off'` | Per-test; needs `traceGranularity: 'test'` |
 | `warmReruns` | `boolean` | `true` | WebdriverIO, live mode: run the dashboard's reruns in a browser session kept open for each spec file |
 | `captureAssertions` | `boolean` | `true` | Capture assertions as action rows |
+| `mcp` | `boolean` | `false` | Live mode: let an AI use the dashboard over MCP |
 | `recordOrder` | `boolean` | `false` | Record the page's event order for ordered replay |
 | `maskInputs` | `boolean` | `true` | Mask password fields in the replayed page and redact typed passwords, credential headers and cookies from what is sent and written; `false` turns both off |
 | `maskSelectors` | `string[]` | `[]` | Also mask text and value under these selectors in the replayed page |
@@ -760,7 +773,7 @@ Capture is always opt-in, and there are three ways to say yes — `--devtools` /
 
 A Python trace carries the dense filmstrip, the A11y tree with its element overlay, DOM time-travel, console, network, screenshots and command selectors. As in the JS adapters, only a command that can change the page takes a capture; a read, wait or lookup shows the capture before it. The transforms that build the zip stay in the backend rather than being ported ([#298](https://github.com/webdriverio/devtools/issues/298)), so trace mode starts the backend but opens no window.
 
-Two settings shape the output, as flags, ini options, environment variables or `enable()` arguments: `traceGranularity` (`session`, the default, or `test` for one archive per test) and `tracePolicy` (`on`, or `retain-on-failure` to keep only what failed). Together, `test` + `retain-on-failure` writes one archive per failing test and nothing for a green run. The four retry-aware policies are accepted but behave exactly like `retain-on-failure`: nothing on the wire carries an attempt number. Per-test `screenshot`, `video` and inline Allure attach remain Node.js-only; it is the trace archive that is per-test. Password fields are masked in the replayed page by default here too: `mask_inputs` / `--devtools-no-mask-inputs` turns it off and `mask_selectors` / `--devtools-mask-selector` masks more (see [Password masking](#-password-masking)). `secrets` / `--devtools-secret` / `--devtools-secret-env` redacts listed values from everything the adapter sends (see [Secret redaction](#-secret-redaction)).
+Two settings shape the output, as flags, ini options, environment variables or `enable()` arguments: `traceGranularity` (`session`, the default, or `test` for one archive per test) and `tracePolicy` (`on`, or `retain-on-failure` to keep only what failed). Together, `test` + `retain-on-failure` writes one archive per failing test and nothing for a green run. The four retry-aware policies are accepted but behave exactly like `retain-on-failure`: nothing on the wire carries an attempt number. Per-test `screenshot`, `video` and inline Allure attach remain JavaScript-only; it is the trace archive that is per-test. Password fields are masked in the replayed page by default here too: `mask_inputs` / `--devtools-no-mask-inputs` turns it off and `mask_selectors` / `--devtools-mask-selector` masks more (see [Password masking](#-password-masking)). `secrets` / `--devtools-secret` / `--devtools-secret-env` redacts listed values from everything the adapter sends (see [Secret redaction](#-secret-redaction)).
 
 → **[`selenium-devtools-py`](./packages/selenium-devtools-py/README.md)** — pytest and plain-script setup, trace mode, assertions, run controls, Preserve & Rerun, and parallel runs.
 

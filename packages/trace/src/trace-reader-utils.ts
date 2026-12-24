@@ -26,6 +26,7 @@ import {
 } from '@wdio/devtools-shared'
 
 import { headerContentType } from './content-type.js'
+import { isRecord } from './is-record.js'
 import { LOG_LEVEL_SET } from './trace-reader-constants.js'
 import type {
   BeforeEvent,
@@ -323,7 +324,10 @@ export function buildConsoleLogs(
     if (event.type === 'console') {
       return {
         type: fromTraceLevel(event.messageType),
-        args: event.args?.map((arg) => arg.value) ?? [event.text],
+        // A message the browser wrote itself, such as a failed load, carries its text with no arguments.
+        args: event.args?.length
+          ? event.args.map((arg) => arg.value)
+          : [event.text],
         timestamp: event.time,
         source: 'browser' as const
       }
@@ -464,10 +468,6 @@ export function errorMessageOf(
   return typeof error?.message === 'string'
     ? stripAnsi(error.message)
     : undefined
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null
 }
 
 /** The text of a page error event: its stack, which opens with its message, else `name: message`. Read by shape, as writers wrap the error differently (`{ error: { error } }` or `{ error }`). */

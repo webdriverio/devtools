@@ -1,7 +1,11 @@
 import { ARTIFACTS_MANIFEST_VERSION } from '@wdio/devtools-shared'
 import { describe, expect, it } from 'vitest'
 import {
+  classifyManifestVersion,
+  describeManifestVersions,
+  ManifestTooNewError,
   parseArtifactsManifest,
+  type ManifestVersionStatus,
   type ParsedManifest
 } from '../src/artifacts-manifest-reader.js'
 
@@ -395,6 +399,7 @@ describe('parseArtifactsManifest run environment', () => {
 describe('parseArtifactsManifest version', () => {
   it.each([
     ['none', { manifestVersion: undefined }],
+    ['0', { manifestVersion: 0 }],
     ['1', { manifestVersion: 1 }]
   ])(
     'rejects a manifest of version %s, naming the version it reads',
@@ -407,6 +412,23 @@ describe('parseArtifactsManifest version', () => {
       )
     }
   )
+
+  it('reads the current version', () => {
+    expect(parseArtifactsManifest(valid, 'm.json').manifestVersion).toBe(
+      ARTIFACTS_MANIFEST_VERSION
+    )
+  })
+
+  it('skips a manifest newer than the current version with a warning', () => {
+    const message =
+      'm.json: manifest version 3 was written by a newer devtools than this reader supports (max 2); upgrade @wdio/opentelemetry or the tool reading it'
+    expect(() =>
+      parseArtifactsManifest({ ...valid, manifestVersion: 3 }, 'm.json')
+    ).toThrow(ManifestTooNewError)
+    expect(() =>
+      parseArtifactsManifest({ ...valid, manifestVersion: 3 }, 'm.json')
+    ).toThrow(message)
+  })
 
   it('reports the version before a versionless manifest whose attempts lack a final record', () => {
     const { manifestVersion: _omitted, ...rest } = valid
@@ -479,5 +501,27 @@ describe('parseArtifactsManifest attempt numbers and testUids', () => {
     expect(() => parseArtifactsManifest(broken, 'm.json')).toThrow(
       'artifacts[0].testUids must hold only strings'
     )
+  })
+})
+
+describe('manifest version range', () => {
+  const range = { min: 1, max: 3 }
+
+  it.each<[unknown, ManifestVersionStatus]>([
+    [1, 'supported'],
+    [2, 'supported'],
+    [3, 'supported'],
+    [0, 'unsupported'],
+    [2.5, 'unsupported'],
+    ['2', 'unsupported'],
+    [undefined, 'unsupported'],
+    [4, 'newer']
+  ])('classifies version %s as %s within 1-3', (version, status) => {
+    expect(classifyManifestVersion(version, range)).toBe(status)
+  })
+
+  it('names a single version or a range', () => {
+    expect(describeManifestVersions({ min: 2, max: 2 })).toBe('version 2')
+    expect(describeManifestVersions(range)).toBe('versions 1-3')
   })
 })

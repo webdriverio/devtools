@@ -5,7 +5,12 @@ import {
   TracerProvider,
   type SpanExporter
 } from '@opentelemetry/sdk-trace'
-import { SteppedExport, telemetryWith } from '../src/providers.js'
+import { resourceFromAttributes } from '@opentelemetry/resources'
+import {
+  SteppedExport,
+  telemetryWith,
+  traceExporterConfig
+} from '../src/providers.js'
 
 const RECORDS = 5000
 const SPAN_COUNT = 20_000
@@ -18,7 +23,12 @@ function telemetryOver(
   ignoreParentSampling = false
 ) {
   const processor = new SteppedExport(exporter)
-  return telemetryWith(processor, processor, ci, ignoreParentSampling)
+  return telemetryWith(
+    processor,
+    processor,
+    resourceFromAttributes(ci),
+    ignoreParentSampling
+  )
 }
 
 describe('one flush per push', () => {
@@ -78,29 +88,54 @@ describe('telemetry wiring', () => {
     telemetry.tracer.startSpan('s').end()
     await expect(telemetry.flush()).rejects.toThrow('refused')
   })
+})
 
-  it('a user-set resource attribute wins over the detected one', async () => {
-    const previous = process.env.OTEL_RESOURCE_ATTRIBUTES
-    process.env.OTEL_RESOURCE_ATTRIBUTES = 'vcs.ref.head.revision=from-user'
-    try {
-      const spans = new InMemorySpanExporter()
-      const telemetry = telemetryOver(spans, {
-        'vcs.ref.head.revision': 'from-ci',
-        'cicd.pipeline.name': 'ci'
-      })
-      telemetry.tracer.startSpan('s').end()
-      await telemetry.flush()
-      expect(spans.getFinishedSpans()[0].resource.attributes).toMatchObject({
-        'vcs.ref.head.revision': 'from-user',
-        'cicd.pipeline.name': 'ci'
-      })
-    } finally {
-      if (previous === undefined) {
-        delete process.env.OTEL_RESOURCE_ATTRIBUTES
-      } else {
-        process.env.OTEL_RESOURCE_ATTRIBUTES = previous
-      }
-    }
+describe('trace exporter config', () => {
+  const expectTimeout = (env: Record<string, string>, timeout: number) =>
+    expect(traceExporterConfig(env)).toEqual({
+      httpAgentOptions: { keepAlive: true, timeout }
+    })
+
+  it('bounds the connect at 10 s by default', () => {
+    expectTimeout({}, 10_000)
+  })
+
+  it('takes OTEL_EXPORTER_OTLP_TRACES_TIMEOUT over OTEL_EXPORTER_OTLP_TIMEOUT', () => {
+    expectTimeout(
+      {
+        OTEL_EXPORTER_OTLP_TRACES_TIMEOUT: '3000',
+        OTEL_EXPORTER_OTLP_TIMEOUT: '2000'
+      },
+      3000
+    )
+  })
+
+  it('ignores a timeout that is not a finite number above 0', () => {
+    expectTimeout(
+      {
+        OTEL_EXPORTER_OTLP_TRACES_TIMEOUT: '-1',
+        OTEL_EXPORTER_OTLP_TIMEOUT: '2000'
+      },
+      2000
+    )
+    expectTimeout({ OTEL_EXPORTER_OTLP_TIMEOUT: 'soon' }, 10_000)
+    expectTimeout({ OTEL_EXPORTER_OTLP_TIMEOUT: '0' }, 10_000)
+  })
+
+  it('treats an empty or whitespace TLS variable as unset', () => {
+    expectTimeout({ OTEL_EXPORTER_OTLP_CERTIFICATE: '  ' }, 10_000)
+    expectTimeout({ OTEL_EXPORTER_OTLP_CLIENT_KEY: '' }, 10_000)
+  })
+
+  it.each([
+    'OTEL_EXPORTER_OTLP_CERTIFICATE',
+    'OTEL_EXPORTER_OTLP_TRACES_CERTIFICATE',
+    'OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE',
+    'OTEL_EXPORTER_OTLP_TRACES_CLIENT_CERTIFICATE',
+    'OTEL_EXPORTER_OTLP_CLIENT_KEY',
+    'OTEL_EXPORTER_OTLP_TRACES_CLIENT_KEY'
+  ])('leaves the exporter to build its own agent when %s is set', (name) => {
+    expect(traceExporterConfig({ [name]: '/etc/tls.pem' })).toBeUndefined()
   })
 })
 

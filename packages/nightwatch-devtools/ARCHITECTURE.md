@@ -443,8 +443,8 @@ class BrowserProxy {
 ```
 1. before() Hook (Global - Once)
    ├─ Start @wdio/devtools-backend server
-   ├─ Open DevTools UI in Chrome window (separate session)
-   └─ Wait for UI connection (10 seconds)
+   └─ Start opening DevTools UI in a Chrome window (separate session, not awaited;
+      the backend replays what the run sent before the window connects)
 
 2. beforeEach() Hook (Per Test)
    ├─ Initialize SessionCapturer (first test only)
@@ -983,7 +983,6 @@ export const TIMING = {
   UI_RENDER_DELAY: 150,           // Delay for UI to render updates
   TEST_START_DELAY: 100,          // Delay before starting test
   SUITE_COMPLETE_DELAY: 200,      // Delay after suite completion
-  UI_CONNECTION_WAIT: 10000,      // Wait for UI to connect (10s)
   BROWSER_CLOSE_WAIT: 2000,       // Wait before browser close
   INITIAL_CONNECTION_WAIT: 500,   // Initial WebSocket connection wait
   BROWSER_POLL_INTERVAL: 1000     // Polling interval for browser status

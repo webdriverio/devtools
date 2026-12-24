@@ -41,7 +41,16 @@ export function toError(value: unknown): Error {
  */
 export function errorMessage(value: unknown): string {
   if (value instanceof Error) {
-    return value.message
+    if (value.message) {
+      return value.message
+    }
+    // Node reports a connection refused on every address of a host as an AggregateError with no message.
+    if (value instanceof AggregateError && value.errors.length > 0) {
+      return value.errors.map(errorMessage).join('; ')
+    }
+    // Callers fall back to their own text on '', so only a code is worth returning here.
+    const { code } = value as { code?: unknown }
+    return typeof code === 'string' ? code : ''
   }
   if (typeof value === 'string') {
     return value

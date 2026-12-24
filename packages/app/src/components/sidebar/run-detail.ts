@@ -48,18 +48,4 @@ export function runDetailOf(entry: TestEntry): TestRunDetail {
   }
 }
 
-/** The spec file an entry runs: its own, or the file its call site names. */
-export function specFileOf(detail: TestRunDetail): string | undefined {
-  if (detail.specFile) {
-    return detail.specFile
-  }
-  const source = detail.callSource
-  if (source?.startsWith('file://')) {
-    try {
-      return new URL(source).pathname
-    } catch {
-      return source
-    }
-  }
-  return source?.match(/^(.*?):\d+:\d+$/)?.[1] || source
-}
+export { specFileOf } from '@wdio/devtools-shared'

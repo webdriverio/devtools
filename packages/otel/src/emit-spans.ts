@@ -16,6 +16,7 @@ import { normalizeSelector } from '@wdio/devtools-trace/action-key'
 import type { ParsedManifestTest } from '@wdio/devtools-trace/artifacts-manifest-reader'
 import * as attr from './attributes.js'
 import {
+  actionEnd,
   actionStart,
   capLength,
   STATE_FAILED,
@@ -81,14 +82,15 @@ function startActionSpan(
     },
     parent
   )
+  const end = new Date(actionEnd(command))
   if (info.failure) {
     span.setStatus({
       code: SpanStatusCode.ERROR,
       message: info.failure.message
     })
-    span.recordException({ message: info.failure.message })
+    span.recordException({ message: info.failure.message }, end)
   }
-  span.end(new Date(Math.max(command.timestamp, actionStart(command))))
+  span.end(end)
   return span
 }
 
@@ -164,18 +166,20 @@ function addTestEvents(
   data.trace.networkRequests
     .filter(isFailedRequest)
     .slice(0, MAX_EVENTS_PER_TEST)
-    .forEach((request) =>
+    .forEach((request) => {
       span.addEvent(
         attr.EVENT_REQUEST_FAILED,
         {
           [attr.ATTR_URL_PATH]: urlPath(request.url),
           [attr.ATTR_HTTP_METHOD]: request.method,
-          [attr.ATTR_NETWORK_STATUS]: request.status ?? -1,
-          ...(request.error ? { [attr.ATTR_ERROR_MESSAGE]: request.error } : {})
+          ...(request.status
+            ? { [attr.ATTR_HTTP_RESPONSE_STATUS_CODE]: request.status }
+            : {}),
+          ...(request.error ? { [attr.ATTR_ERROR_TYPE]: request.error } : {})
         },
         new Date(request.startTime)
       )
-    )
+    })
 }
 
 function emitRoot(

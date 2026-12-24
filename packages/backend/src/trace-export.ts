@@ -21,8 +21,10 @@ import {
   type NativeSnapshot
 } from '@wdio/devtools-trace/native-snapshot'
 import {
+  traceZipBytes,
   writeTraceZip,
-  type TraceCapturer
+  type TraceCapturer,
+  type TraceZipBytesOptions
 } from '@wdio/devtools-trace/trace-exporter'
 import {
   shouldRetainTrace,
@@ -188,16 +190,33 @@ export async function exportActiveRunTrace(
     // this one means it captured a run nobody asked to keep.
     throw new Error(`trace not retained by policy '${request.tracePolicy}'`)
   }
-  // `capabilities` is not passed separately: writeTraceZip spreads the
-  // capturer's own metadata, which already carries it.
   return writeTraceZip(toCapturer(run), {
     outputDir: request.outputDir,
-    sessionId: request.sessionId,
     ...(request.format ? { format: request.format } : {}),
     ...(request.fileStem ? { fileStem: request.fileStem } : {}),
+    ...runTraceOptions(run, request.sessionId)
+  })
+}
+
+/** The zip of the run as accumulated so far, built on request and kept nowhere: what a coding agent reads of a live run. Retention does not apply, since nothing is stored. */
+export function activeRunTraceBytes(
+  run: Readonly<ActiveRun>,
+  sessionId: string
+): Promise<Buffer> {
+  return traceZipBytes(toCapturer(run), runTraceOptions(run, sessionId))
+}
+
+// `capabilities` is not passed separately: the exporter spreads the
+// capturer's own metadata, which already carries it.
+function runTraceOptions(
+  run: Readonly<ActiveRun>,
+  sessionId: string
+): TraceZipBytesOptions {
+  return {
+    sessionId,
     // Absence is meaningful here too, and differently: given none, the
     // exporter synthesizes bare snapshots from commands carrying screenshots,
-    // so an adapter that sends nothing still gets pictures — just no elements.
+    // so an adapter that sends nothing still gets pictures, just no elements.
     ...(run.actionSnapshots.length
       ? { actionSnapshots: serializeTrees(run.actionSnapshots) }
       : {}),
@@ -208,7 +227,7 @@ export async function exportActiveRunTrace(
       ? { screencastFrames: run.screencastFrames }
       : {}),
     testMetadata: testMetadataFromNodes(run.nodes)
-  })
+  }
 }
 
 /** Filesystem-safe fragment of a test's identity, for its artifact name. */

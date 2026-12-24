@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { ARTIFACTS_MANIFEST_VERSION } from '@wdio/devtools-shared'
 import type { ParsedManifest } from '@wdio/devtools-trace/artifacts-manifest-reader'
 import { createTelemetry } from '../src/providers.js'
@@ -84,21 +84,16 @@ function syntheticManifest(count: number): ParsedManifest {
 
 describe('large push', () => {
   let collector: Collector
-  let previousEndpoint: string | undefined
+  let endpoint: string
 
   beforeAll(async () => {
     collector = await startCollector()
     const { port } = collector.server.address() as AddressInfo
-    previousEndpoint = process.env.OTEL_EXPORTER_OTLP_ENDPOINT
-    process.env.OTEL_EXPORTER_OTLP_ENDPOINT = `http://127.0.0.1:${port}`
+    endpoint = `http://127.0.0.1:${port}`
   })
 
   afterAll(() => {
-    if (previousEndpoint === undefined) {
-      delete process.env.OTEL_EXPORTER_OTLP_ENDPOINT
-    } else {
-      process.env.OTEL_EXPORTER_OTLP_ENDPOINT = previousEndpoint
-    }
+    vi.unstubAllEnvs()
     collector.server.close()
   })
 
@@ -120,10 +115,10 @@ describe('large push', () => {
         loadZip: () => new Uint8Array(),
         warn: () => {}
       })
+      vi.stubEnv('OTEL_EXPORTER_OTLP_ENDPOINT', endpoint)
       const telemetry = createTelemetry({
         dryRun: false,
-        ignoreParentSampling: false,
-        env: {}
+        ignoreParentSampling: false
       })
       try {
         await plan.emit(telemetry)

@@ -15,6 +15,8 @@ export interface BeforeEvent {
   title?: string
   /** What the action acts on, kept apart from `title` by writers that split them (a locator); shown after it. */
   subtitle?: string
+  /** Another tool's browser calls: the page the call ran on. */
+  pageId?: string
   /** Foreign runner streams: the runner step a library call renders under. */
   stepId?: string
   /** Group/container step this event nests under. */
@@ -56,9 +58,15 @@ export interface FrameSnapshotEvent {
     wallTime: number
     /** `after@<callId>` from this writer; a foreign zip may name a `before@` one, or none. */
     snapshotName?: string
+    /** Another tool's newer layout names the capture's moment here (`before`, `action`, `after`) in place of `snapshotName`. */
+    phase?: string
+    /** Another tool's captures: the frame a document belongs to, whose earlier captures its references resolve against. */
+    frameId?: string
+    frameUrl?: unknown
+    isMainFrame?: boolean
     /** This writer's names the stored screenshot here; a foreign zip's name page resources. Untrusted, so read by shape. */
     resourceOverrides?: unknown
-    /** The document; the writer before stored screenshots inlined the image in it. Untrusted, so read by shape. */
+    /** The document: this writer's shows the screenshot (inlined in it before stored screenshots), another tool's the page. Untrusted, so read by shape. */
     html?: unknown
   }
 }
@@ -166,3 +174,12 @@ export interface TraceEntries {
   names: ReadonlySet<string>
   entries: TraceZipEntries
 }
+
+/** An element of another tool's DOM snapshot, resolved; its children are elements and text. */
+export interface DomElement {
+  tag: string
+  attributes: Record<string, string>
+  children: DomNode[]
+}
+
+export type DomNode = string | DomElement

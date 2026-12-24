@@ -52,7 +52,7 @@ Two build entries, and they are deliberately separate files.
   ```
 
   - `--port <number>` (or `--port=<number>`): preferred port; a free one is chosen if it's taken.
-  - `--hostname <host>` (or `--hostname=<host>`): host to bind, `localhost` by default.
+  - `--hostname <host>` (or `--hostname=<host>`): host to bind, `localhost` by default. A dashboard opened from another machine can watch a run, but only this machine can run, stop, preserve or compare tests.
   - `-h`, `--help`: print usage and exit without starting.
 
 Don't collapse the CLI back into `index.ts` behind a "start if run directly" guard: `show-trace.ts` imports `start` from index, which makes index a shared module whose body tsup hoists into `dist/chunk-*.js`, and there `import.meta.url` is the chunk's own path and can never equal `process.argv[1]`, so the guard is dead in every build (`node dist/index.js` exited 0 without ever serving); a leaf entry keeps its body in its own output file, which is why `show-trace.js` self-starts correctly.

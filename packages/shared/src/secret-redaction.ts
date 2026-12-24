@@ -15,6 +15,12 @@ export interface SecretRedactorOptions {
   typed?: readonly string[]
 }
 
+/** The characters from `start` up to `end` of a text. */
+export interface TextSpan {
+  start: number
+  end: number
+}
+
 export interface ResolvedSecrets {
   secrets: string[]
   warnings: string[]
@@ -24,6 +30,8 @@ export interface SecretRedactor {
   readonly secrets: readonly string[]
   /** The text with every secret, and each encoded form of it, replaced. */
   redactString(text: string): string
+  /** Where `redactString` replaces text, in order, so a caller can mask them together with spans of its own. */
+  spans(text: string): TextSpan[]
   /** A copy of the value with every string in it redacted; the value itself when nothing changed. Keys are kept. */
   redact<T>(value: T): T
 }
@@ -147,7 +155,8 @@ function isBinaryLike(text: string): boolean {
   )
 }
 
-function escapeRegExp(text: string): string {
+/** Text as a regular expression that matches it literally. */
+export function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\/-]/g, '\\$&')
 }
 
@@ -166,21 +175,25 @@ export function createSecretRedactor(
   if (all.length === 0 && !options.authHeaders) {
     return undefined
   }
+  const { text, spans } = stringRedactor(all)
   const rules = {
-    text: stringRedactor(all),
+    text,
     credentials: options.authHeaders === true,
     secrets: all.length > 0
   }
   return {
     secrets: all,
-    redactString: rules.text,
+    redactString: text,
+    spans,
     redact: <T>(value: T): T => walkRedaction(value, rules) as T
   }
 }
 
-function stringRedactor(secrets: readonly string[]): (text: string) => string {
+function stringRedactor(
+  secrets: readonly string[]
+): Pick<SecretRedactor, 'spans'> & { text: (text: string) => string } {
   if (secrets.length === 0) {
-    return (text) => text
+    return { text: (text) => text, spans: () => [] }
   }
   const variants = [...new Set(secrets.flatMap(secretVariants))].sort(
     longestFirst
@@ -191,10 +204,24 @@ function stringRedactor(secrets: readonly string[]): (text: string) => string {
   )
   // eslint-disable-next-line security/detect-non-literal-regexp -- every alternative is escaped
   const pattern = new RegExp(sources.join('|'), 'g')
-  return (text) => {
-    if (isBinaryLike(text)) {
-      return variants.includes(text) ? REDACTED_SECRET : text
+  return {
+    text: (text) => {
+      if (isBinaryLike(text)) {
+        return variants.includes(text) ? REDACTED_SECRET : text
+      }
+      return text.replace(pattern, REDACTED_SECRET)
+    },
+    spans: (text) => {
+      if (isBinaryLike(text)) {
+        return variants.includes(text) ? [{ start: 0, end: text.length }] : []
+      }
+      // replace on the one compiled pattern: matchAll clones it per call, and an exec loop compiles it twice, each slow for a pattern of thousands of forms.
+      const found: TextSpan[] = []
+      text.replace(pattern, (match: string, start: number) => {
+        found.push({ start, end: start + match.length })
+        return match
+      })
+      return found
     }
-    return text.replace(pattern, REDACTED_SECRET)
   }
 }

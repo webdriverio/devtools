@@ -6,6 +6,17 @@ import type {
   TraceOutcome
 } from '@wdio/devtools-shared'
 import type { ACTION_STATUS, TRACE_ERROR_KIND } from './constants.js'
+/** Values masked on top of the defaults, by where they sit. Names compare case-insensitively. */
+export interface RedactPatterns {
+  /** Headers masked by name, as `Authorization` is; each name is also masked as a body field. */
+  headers?: readonly string[]
+  /** URL query parameters whose values are masked in every text, a URL encoded inside another included. */
+  queryParams?: readonly string[]
+  /** JSON keys at any depth and form fields whose values are masked in bodies, captured values and every other text. */
+  bodyFields?: readonly string[]
+  /** Literal texts of at least 4 characters, masked wherever they appear, as written and JSON-, URL-, form- and XML-encoded. */
+  text?: readonly string[]
+}
 
 declare const traceHandleBrand: unique symbol
 
@@ -53,8 +64,10 @@ export interface OpenTraceOptions {
   maxZipBytes?: number
   /** Most the entries a trace's payload is built from may declare inflating to, in bytes. */
   maxInflatedBytes?: number
-  /** Mask credential headers and values typed into password fields in every result; on unless false. */
+  /** Mask credential headers and values typed into password fields in every result, and what `redactPatterns` names; on unless false. */
   redact?: boolean
+  /** What else to mask in every result, on top of the defaults; checked when the trace is opened, and unused when `redact` is false. */
+  redactPatterns?: RedactPatterns
 }
 
 /** Which test to open, as a span or a manifest names it; uid and spec file together, since tests with the same title share a uid. */
@@ -487,3 +500,21 @@ export interface BlankScreens {
   /** Actions whose image could not be checked, and why the first one could not. */
   unreadable?: { actions: number; reason: string }
 }
+
+export type {
+  TraceCompareRequest,
+  ComparedAction,
+  ComparedSide,
+  DivergenceRest,
+  TraceDivergence,
+  TraceComparison
+} from './compare-types.js'
+
+export type {
+  ListedTest,
+  TimelineEntry,
+  TimelinePage,
+  TimelineQuery,
+  TraceSource,
+  TraceSourceRequest
+} from './list-timeline-source-types.js'

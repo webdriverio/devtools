@@ -16,6 +16,7 @@ import {
   REUSE_ENV,
   RUNNER_ENV,
   encodeInitialArgs,
+  liveMcpLines,
   startsBackend
 } from '@wdio/devtools-shared'
 import { start, stop } from '@wdio/devtools-backend'
@@ -39,7 +40,12 @@ import {
 const log = logger('@wdio/nightwatch-devtools:run-lifecycle')
 
 export interface RunLifecycleCtx {
-  options: { hostname: string; port: number; mode?: DevToolsMode }
+  options: {
+    hostname: string
+    port: number
+    mode?: DevToolsMode
+    mcp?: boolean
+  }
   readonly testReporter: TestReporter | undefined
   readonly suiteManager: SuiteManager | undefined
   readonly testManager: TestManager
@@ -71,7 +77,7 @@ export function handleReuseMode(ctx: RunLifecycleCtx): void {
 
 export interface PluginBeforeCtx extends RunLifecycleCtx {
   setConfigPath(v: string | undefined): void
-  openDevtoolsBrowserAt(url: string): Promise<void>
+  openDevtoolsBrowserAt(url: string): void
   handleReuse(): void
   // The plugin instance to assign to the global slot for cucumber hooks.
   plugin: unknown
@@ -129,10 +135,14 @@ export async function runPluginBefore(ctx: PluginBeforeCtx): Promise<void> {
       const url = `http://${ctx.options.hostname}:${ctx.options.port}`
       log.info(`✓ Backend started on port ${ctx.options.port}`)
       log.info(`  DevTools UI: ${url}`)
-      await ctx.openDevtoolsBrowserAt(url)
-      await new Promise((resolve) =>
-        setTimeout(resolve, TIMING.UI_CONNECTION_WAIT)
-      )
+      // Written past the logger, so a log level cannot hide how to connect an AI.
+      if (ctx.options.mcp) {
+        process.stdout.write(
+          `${liveMcpLines(ctx.options.hostname, ctx.options.port).join('\n')}\n`
+        )
+      }
+      // Not awaited: the backend replays what the run sent before the window connects.
+      ctx.openDevtoolsBrowserAt(url)
     }
     ;(globalThis as Record<string, unknown>)[PLUGIN_GLOBAL_KEY] = ctx.plugin
   } catch (err) {
