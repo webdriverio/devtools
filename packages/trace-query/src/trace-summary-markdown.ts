@@ -1,10 +1,14 @@
+import { clueHeading } from '@wdio/devtools-shared'
+
 import { clipText } from './budget.js'
 import { MAX_LIST_TEXT_CHARS, MAX_TITLE_CHARS } from './constants.js'
 import type {
   FailedTestSummary,
+  SummaryFailure,
   SummaryReport,
   SummaryRequest
 } from './trace-summary-types.js'
+import type { FailureCause } from './types.js'
 
 const MORE_LINE_RESERVE = 30
 const CUT_NOTE = '_Cut to fit the section; open the trace for the rest._\n\n'
@@ -51,6 +55,31 @@ function listBlock(
   return [`**${heading}**\n\n${[...lines, ...more].join('\n')}`]
 }
 
+function causeLines(cause: FailureCause): string[] {
+  return [
+    `- ${code(cause.text)}`,
+    ...(cause.detail ? [`  - ${code(cause.detail)}`] : []),
+    // The library's own words, never recorded text.
+    ...(cause.advice ? [`  - ${cause.advice}`] : []),
+    ...(cause.onPage?.length
+      ? [
+          `  - On the page instead: ${cause.onPage.map(({ label, selector }) => `${code(label)} as ${code(selector)}`).join(', ')}`
+        ]
+      : [])
+  ]
+}
+
+function causesBlock({ causes = [] }: SummaryFailure): string[] {
+  const [first] = causes
+  return first
+    ? listBlock(
+        clueHeading(first.kind, first.likely === true),
+        causes.flatMap(causeLines),
+        undefined
+      )
+    : []
+}
+
 function failureBlocks({ failure }: FailedTestSummary): string[] {
   if (!failure) {
     return [
@@ -65,6 +94,7 @@ function failureBlocks({ failure }: FailedTestSummary): string[] {
   ]
   return [
     `**Failed ${noun}:** ${code(failure.title)}${at}`,
+    ...causesBlock(failure),
     fenced(failure.message.split('\n')),
     ...(values.length ? [values.join('\n')] : []),
     ...(failure.source ? [fenced(failure.source)] : [])

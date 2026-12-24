@@ -52,6 +52,19 @@ const summary = (overrides: Partial<SuiteSummary>): SuiteSummary => ({
 })
 
 describe('computeSuiteSummary', () => {
+  it('counts a suite a rerun has emptied, while it runs and when it fails to load', () => {
+    const emptied = (state: 'running' | 'failed' | 'passed') =>
+      computeSuiteSummary([
+        {
+          login: { uid: 'login', title: 'login', state, tests: [], suites: [] }
+        }
+      ] as unknown as Parameters<typeof computeSuiteSummary>[0])
+
+    expect(emptied('running')).toEqual(summary({ running: 1, total: 1 }))
+    expect(emptied('failed')).toEqual(summary({ failed: 1, total: 1 }))
+    expect(emptied('passed')).toEqual(summary({}))
+  })
+
   it('returns an empty summary for undefined input', () => {
     expect(computeSuiteSummary(undefined)).toEqual(summary({}))
   })

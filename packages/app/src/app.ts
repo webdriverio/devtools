@@ -1,7 +1,7 @@
 import './tailwind.css'
 import { css, html, nothing, type TemplateResult } from 'lit'
 import { customElement, state } from 'lit/decorators.js'
-import { TraceType } from '@wdio/devtools-shared'
+import { failedCommands, TraceType } from '@wdio/devtools-shared'
 
 import { Element } from '@core/element'
 import { DataManagerController } from './controller/DataManager.js'
@@ -47,10 +47,14 @@ export class WebdriverIODevtoolsApplication extends Element {
   dataManager = new DataManagerController(this)
   #traceRun = new TraceRunController(this, async ({ data, archive }) => {
     await crossfade(() => this.dataManager.loadPlayerData(data, archive))
+    this.#traceLink.tracePicked()
   })
   #traceLink = new TraceLinkController(this, {
     isPlayer: () => this.dataManager.playerMode,
-    isRun: () => this.#traceRun.active
+    isRun: () => this.#traceRun.active,
+    hasFailure: () =>
+      failedCommands(this.dataManager.commandsContextProvider.value ?? [])
+        .length > 0
   })
   #traceOpen = HOSTED_PLAYER
     ? new TraceOpenController(
@@ -67,6 +71,7 @@ export class WebdriverIODevtoolsApplication extends Element {
               this.#traceRun.clear()
               await this.updateComplete
             })
+            this.#traceLink.tracePicked()
           },
           many: (sources) => void this.#traceRun.open(sources)
         },

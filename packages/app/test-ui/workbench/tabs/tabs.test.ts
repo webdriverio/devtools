@@ -304,6 +304,28 @@ describe('wdio-devtools-tabs', () => {
       expect(activePanels(el)).toEqual(['Console'])
     })
 
+    it('shows a tab the run asked for, without remembering it, but not over Compare', async () => {
+      const el = await mountTabs([...DOCK, { label: 'Compare' }], {
+        cacheId: 'dock'
+      })
+      const failed = async () => {
+        window.dispatchEvent(
+          new CustomEvent(OPEN_DOCK_TAB_EVENT, {
+            detail: { label: 'Console', unasked: true }
+          })
+        )
+        await settle(el)
+      }
+      tabButton(el, 'Source').click()
+      await failed()
+      expect(activePanels(el)).toEqual(['Console'])
+      expect(localStorage.getItem('dock')).toBe('Source')
+
+      tabButton(el, 'Compare').click()
+      await failed()
+      expect(activePanels(el)).toEqual(['Compare'])
+    })
+
     it('waits for no tab it was asked to open without whenMounted', async () => {
       const el = await mountTabs([{ label: 'Source' }])
       openTab('Compare')
@@ -491,11 +513,46 @@ describe('wdio-devtools-tabs', () => {
     })
 
     it('reopens the remembered tab on the next mount', async () => {
-      localStorage.setItem(CACHE_ID, 'Errors')
+      localStorage.setItem(CACHE_ID, 'Console')
 
       const el = await mountTabs(DOCK, { cacheId: CACHE_ID })
 
+      expect(activePanels(el)).toEqual(['Console'])
+    })
+
+    it('never opens on Errors because it was open before', async () => {
+      const el = await mountTabs(DOCK, { cacheId: CACHE_ID })
+      tabButton(el, 'Console').click()
+      tabButton(el, 'Errors').click()
+      expect(localStorage.getItem(CACHE_ID)).toBe('Console')
+
+      localStorage.setItem(CACHE_ID, 'Errors')
+      const next = await mountTabs(DOCK, { cacheId: CACHE_ID })
+      expect(activePanels(next)).toEqual(['Source'])
+    })
+
+    it('goes back to Source when the last error is gone, but shows an empty list to who asks', async () => {
+      const el = await mountTabs(DOCK, { cacheId: CACHE_ID })
+      const errors = panels(el)[2]
+      tabButton(el, 'Errors').click()
+
+      errors.badge = 0
+      await badgesShown(el)
+      expect(activePanels(el)).toEqual(['Source'])
+
+      tabButton(el, 'Errors').click()
+      await badgesShown(el)
       expect(activePanels(el)).toEqual(['Errors'])
+    })
+
+    it('stays on another tab when the last error is gone', async () => {
+      const el = await mountTabs(DOCK, { cacheId: CACHE_ID })
+      tabButton(el, 'Console').click()
+
+      panels(el)[2].badge = 0
+      await badgesShown(el)
+
+      expect(activePanels(el)).toEqual(['Console'])
     })
 
     it('opens the first tab when the remembered one is not rendered', async () => {

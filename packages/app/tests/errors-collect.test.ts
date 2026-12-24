@@ -74,9 +74,7 @@ describe('collectErrors', () => {
   })
 
   it('exposes only the fields the panel renders', () => {
-    // A row is a flat bag of display values — no reference back to the command
-    // it came from. The panel dispatches nothing per row, so a re-added source
-    // object would be populated for no reader; this locks the shape.
+    // A command row carries the command too: the cause panel and the agent prompt read what ran around it.
     const [fromCommand] = collectErrors(
       [
         command({
@@ -107,6 +105,7 @@ describe('collectErrors', () => {
     expect(Object.keys(fromCommand).sort()).toEqual([
       'actual',
       'callSource',
+      'command',
       'expected',
       'message',
       'stack',
@@ -411,6 +410,27 @@ describe('collectErrors', () => {
     expect(error.message).not.toContain('at World')
   })
 
+  it('pulls Expected/Received from texts that were printed as a diff', () => {
+    const [error] = collectErrors(
+      [
+        command({
+          command: 'expect.toHaveText',
+          error: {
+            name: 'Error',
+            message:
+              'Expect $(`#flash`) to have text\n\n- Expected  - 1\n+ Received  + 2\n\n- secure area\n+ Your username is invalid!\n+ ×\n    at login.ts:9:3'
+          }
+        })
+      ],
+      []
+    )
+    expect(error).toMatchObject({
+      message: 'Expect $(`#flash`) to have text',
+      expected: 'secure area',
+      actual: 'Your username is invalid!\n×'
+    })
+  })
+
   it('reads the diff off a bare `assert` row', () => {
     // Python's `assert` is a statement, not a method, so its rows are named
     // exactly `assert`. Requiring a dotted name dropped their whole
@@ -465,7 +485,7 @@ describe('collectErrors', () => {
     const [error] = collectErrors(
       [
         command({
-          command: 'expect.toHaveText',
+          command: 'assert.strictEqual',
           args: ['Your username is invalid!', 'You logged into a secure area!'],
           error: { name: 'Error', message: 'text mismatch' }
         })
@@ -475,6 +495,29 @@ describe('collectErrors', () => {
     // Raw values are printed once, here, so the renderer never formats them.
     expect(error.actual).toBe("'Your username is invalid!'")
     expect(error.expected).toBe("'You logged into a secure area!'")
+  })
+
+  it("reads a matcher's values off its message, not its expected value and options", () => {
+    const failed = (message: string) =>
+      collectErrors(
+        [
+          command({
+            command: 'expect.toHaveText',
+            args: ['Nope', { wait: 500 }],
+            error: { name: 'Error', message }
+          })
+        ],
+        []
+      )[0]
+    expect(
+      failed(
+        'Expect $(`h3`) to have text\n\nExpected: "Nope"\nReceived: "Checkboxes"'
+      )
+    ).toMatchObject({ expected: '"Nope"', actual: '"Checkboxes"' })
+    expect(failed('element not found')).toMatchObject({
+      expected: undefined,
+      actual: undefined
+    })
   })
 
   it('extracts expected/received from a failed-test matcher error', () => {

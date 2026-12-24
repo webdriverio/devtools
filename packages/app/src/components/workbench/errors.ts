@@ -1,28 +1,74 @@
 import { Element } from '@core/element'
-import { html, css, nothing, type TemplateResult } from 'lit'
-import { customElement, state } from 'lit/decorators.js'
+import {
+  html,
+  css,
+  nothing,
+  type PropertyValues,
+  type TemplateResult
+} from 'lit'
+import { customElement, property, state } from 'lit/decorators.js'
 import { consume } from '@lit/context'
 
-import type { CommandLog } from '@wdio/devtools-shared'
-import { commandContext, suiteContext } from '../../controller/context.js'
+import {
+  failureClues,
+  requestsWorthReading,
+  type CommandLog,
+  type ConsoleLog,
+  type FailureClue,
+  type FailureEvidence,
+  type NetworkRequest,
+  type TraceActionChild,
+  type TraceMutation
+} from '@wdio/devtools-shared'
+import {
+  actionGroupsContext,
+  commandContext,
+  consoleLogContext,
+  mutationContext,
+  networkRequestContext,
+  playerArchiveContext,
+  sourceContext,
+  suiteContext,
+  type PlayerArchive
+} from '../../controller/context.js'
 import type { SuiteStatsFragment } from '../../controller/types.js'
 import {
   collectErrors,
+  commandErrors,
   GENERIC_ERROR_TITLE,
   type CollectedError
 } from './errors/collect.js'
+import { StoredResponseBodies } from './network/stored-bodies.js'
+import { buildFailurePrompt } from './failure-prompt.js'
+import { resolveSourceFile } from './call-source.js'
+
+import '../copy-button.js'
+import './errors/failure-cause.js'
 import { emptySkin, errorsSkin } from '../studio/skins/panels.js'
 
 const COMPONENT = 'wdio-devtools-errors'
 
 /** Last three path segments of a `file:line:col` source, so the label stays
  *  short (`step-definitions/steps.ts:31:3`) instead of an absolute path. */
+/** What went wrong is the first line; a locator's candidates or a diff follow it. */
+function renderMessage(message: string) {
+  const [first, ...more] = message.split('\n')
+  const rest = more.length
+    ? ['\n', html`<div class="error-more">${more.join('\n')}</div>`]
+    : nothing
+  // Its line breaks are kept, so none may come from this template.
+  return html`<div class="error-message">${[first, rest]}</div>`
+}
+
 function shortSource(callSource: string): string {
   return callSource.split(/[\\/]/).slice(-3).join('/')
 }
 
 @customElement(COMPONENT)
 export class DevtoolsErrors extends Element {
+  /** Shows this failed action alone, instead of every failure of the run, where its name and source already stand above. */
+  @property({ attribute: false }) only?: CommandLog
+
   @consume({ context: commandContext, subscribe: true })
   @state()
   commands: CommandLog[] | undefined = undefined
@@ -30,6 +76,31 @@ export class DevtoolsErrors extends Element {
   @consume({ context: suiteContext, subscribe: true })
   @state()
   suites: Record<string, SuiteStatsFragment>[] | undefined = undefined
+
+  @consume({ context: networkRequestContext, subscribe: true })
+  @state()
+  networkRequests: NetworkRequest[] | undefined = undefined
+
+  @consume({ context: consoleLogContext, subscribe: true })
+  @state()
+  consoleLogs: ConsoleLog[] | undefined = undefined
+
+  @consume({ context: actionGroupsContext, subscribe: true })
+  @state()
+  groups: TraceActionChild[] | undefined = undefined
+
+  @consume({ context: mutationContext, subscribe: true })
+  @state()
+  mutations: TraceMutation[] | undefined = undefined
+
+  @consume({ context: playerArchiveContext, subscribe: true })
+  @state()
+  archive?: PlayerArchive
+
+  #storedBodies = new StoredResponseBodies(() => this.requestUpdate())
+
+  @consume({ context: sourceContext, subscribe: true })
+  sources: Record<string, string> | undefined = undefined
 
   static styles = [
     ...Element.styles,
@@ -52,6 +123,19 @@ export class DevtoolsErrors extends Element {
       }
       .error-entry + .error-entry {
         border-top: 1px solid var(--hairline);
+      }
+      /* Side by side where the dock is wide, so both fit its height. */
+      .error-entry:has(wdio-devtools-failure-cause) {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+        gap: 12px 24px;
+        align-items: start;
+      }
+      .error-facts {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        min-width: 0;
       }
 
       /* Which action, step or test failed — the row heading. Monospace and
@@ -199,45 +283,119 @@ export class DevtoolsErrors extends Element {
     </div>`
   }
 
+  #clues = new Map<CommandLog, FailureClue[]>()
+
+  // A live run's page changes far more often than what the clues read.
+  protected willUpdate(changed: PropertyValues<this>): void {
+    if (changed.size !== 1 || !changed.has('mutations')) {
+      this.#clues.clear()
+    }
+  }
+
+  #cluesFor(failed: CommandLog): FailureClue[] {
+    const known = this.#clues.get(failed)
+    if (known) {
+      return known
+    }
+    const clues = failureClues(failed, this.#evidenceFor(failed))
+    this.#clues.set(failed, clues)
+    return clues
+  }
+
+  #evidenceFor(failed: CommandLog): FailureEvidence {
+    const requests = this.networkRequests ?? []
+    const wanted = new Set(requestsWorthReading(requests, failed))
+    return {
+      commands: this.commands ?? [],
+      networkRequests: requests.map((request) =>
+        wanted.has(request)
+          ? this.#storedBodies.withBody(request, this.archive)
+          : request
+      ),
+      consoleLogs: this.consoleLogs ?? [],
+      groups: this.groups
+    }
+  }
+
+  #promptFor(failed: CommandLog, clues: readonly FailureClue[]): string {
+    const sources = this.sources ?? {}
+    return buildFailurePrompt({
+      failed,
+      clues,
+      commands: this.commands ?? [],
+      sourceOf: (file) => {
+        const key = resolveSourceFile(sources, file)
+        return key === undefined ? undefined : sources[key]
+      }
+    })
+  }
+
   #renderEntry(error: CollectedError): TemplateResult {
+    const { command } = error
+    const clues = command ? this.#cluesFor(command) : []
     return html`
       <div class="error-entry">
+        <div class="error-facts">${this.#renderFacts(error, clues)}</div>
         ${
-          error.title
-            ? html`<div class="error-title">${error.title}</div>`
-            : nothing
-        }
-        ${
-          error.callSource
-            ? html`<button
-                class="error-loc"
-                title="Open source at this line"
-                @click="${() => this.#openSource(error.callSource!)}"
-              >
-                @${shortSource(error.callSource)}
-              </button>`
-            : nothing
-        }
-        ${
-          this.#showsHeadline(error)
-            ? html`<div class="error-message">${error.message}</div>`
-            : nothing
-        }
-        ${this.#renderDiff(error)}
-        ${
-          error.stack
-            ? html`<details class="error-stack">
-                <summary>Stack</summary>
-                <pre>${error.stack}</pre>
-              </details>`
+          clues.length
+            ? html`<wdio-devtools-failure-cause
+                .clues="${clues}"
+              ></wdio-devtools-failure-cause>`
             : nothing
         }
       </div>
     `
   }
 
+  #renderFacts(
+    error: CollectedError,
+    clues: readonly FailureClue[]
+  ): TemplateResult {
+    const { command } = error
+    return html`
+      ${
+        error.title && !this.only
+          ? html`<div class="error-title">${error.title}</div>`
+          : nothing
+      }
+      ${
+        error.callSource && !this.only
+          ? html`<button
+              class="error-loc"
+              title="Open source at this line"
+              @click="${() => this.#openSource(error.callSource!)}"
+            >
+              @${shortSource(error.callSource)}
+            </button>`
+          : nothing
+      }
+      ${this.#showsHeadline(error) ? renderMessage(error.message) : nothing}
+      ${this.#renderDiff(error)}
+      ${
+        error.stack
+          ? html`<details class="error-stack">
+              <summary>Stack</summary>
+              <pre>${error.stack}</pre>
+            </details>`
+          : nothing
+      }
+      ${
+        command
+          ? html`<wdio-devtools-copy-button
+              class="self-start"
+              label="Copy this failure as a prompt for a coding agent"
+              .source="${() => this.#promptFor(command, clues)}"
+              >Copy for AI</wdio-devtools-copy-button
+            >`
+          : nothing
+      }
+    `
+  }
+
   render() {
-    const errors = collectErrors(this.commands, this.suites)
+    const errors = this.only
+      ? commandErrors([this.only])
+      : collectErrors(this.commands, this.suites)
     if (!errors.length) {
       return html`
         <div class="empty-state">

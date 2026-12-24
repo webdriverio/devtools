@@ -1,8 +1,8 @@
 import { parseCallSource } from '@wdio/devtools-shared'
-import { traceActionDetail } from './action-detail.js'
 import { MIN_QUERY_CHARS, TRACE_ERROR_KIND } from './constants.js'
 import { traceConsole } from './console.js'
 import { traceErrors } from './errors.js'
+import { traceActionWithCauses } from './failure-causes.js'
 import { traceNetwork } from './network.js'
 import type {
   FailedTestSummary,
@@ -37,11 +37,11 @@ function failuresOf(handle: TraceHandle): TraceError[] {
   return failures
 }
 
-function failureOf(
+async function failureOf(
   handle: TraceHandle,
   error: TraceError,
   maxChars: number
-): { failure: SummaryFailure; test?: string } {
+): Promise<{ failure: SummaryFailure; test?: string }> {
   const kind = error.kind === TRACE_ERROR_KIND.STEP ? 'step' : 'action'
   if (kind === 'step' || error.callId === undefined) {
     const title = error.title ?? error.message
@@ -50,7 +50,7 @@ function failureOf(
       test: title
     }
   }
-  const detail = traceActionDetail(handle, error.callId, { maxChars })
+  const detail = await traceActionWithCauses(handle, error.callId, { maxChars })
   const { expected, actual, message = error.message } = detail.error ?? {}
   return {
     failure: {
@@ -61,6 +61,7 @@ function failureOf(
       ...(expected === undefined ? {} : { expected }),
       ...(actual === undefined ? {} : { actual }),
       ...(detail.callSite ? { callSite: detail.callSite } : {}),
+      ...(detail.causes ? { causes: detail.causes } : {}),
       ...(detail.source ? { source: detail.source } : {})
     },
     test: detail.test?.at(-1)
@@ -125,15 +126,20 @@ export function unrecordedFailureOf(
 }
 
 /** Each failed action or step in a trace with the facts that explain it, each query cut to its share of `maxChars`: half for the failure, a quarter each for requests and console errors. */
-export function recordedFailuresOf(
+export async function recordedFailuresOf(
   handle: TraceHandle,
   label: TraceLabel,
   maxChars: number
-): FailedTestSummary[] {
+): Promise<FailedTestSummary[]> {
   const failures = failuresOf(handle)
   const ownTest = label.test && !label.test.sharedZip ? label.test : undefined
-  return failures.map((error) => {
-    const { failure, test } = failureOf(handle, error, share(maxChars, 1 / 2))
+  const summaries: FailedTestSummary[] = []
+  for (const error of failures) {
+    const { failure, test } = await failureOf(
+      handle,
+      error,
+      share(maxChars, 1 / 2)
+    )
     // With several failures in one zip, only the time around each failed action is its own.
     const around =
       failures.length > 1 && failure.kind === 'action' && failure.callId
@@ -142,7 +148,7 @@ export function recordedFailuresOf(
     const specFile =
       ownTest?.specFile ??
       (failure.callSite && parseCallSource(failure.callSite)?.file)
-    return {
+    summaries.push({
       title: ownTest?.title ?? test ?? failure.title,
       ...(specFile ? { specFile } : {}),
       trace: label.trace,
@@ -151,6 +157,7 @@ export function recordedFailuresOf(
       ...(around.action ? { aroundFailure: true as const } : {}),
       ...requestsOf(handle, around, share(maxChars, 1 / 4)),
       ...consoleErrorsOf(handle, around, share(maxChars, 1 / 4))
-    }
-  })
+    })
+  }
+  return summaries
 }

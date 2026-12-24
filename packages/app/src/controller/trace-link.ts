@@ -22,7 +22,11 @@ export interface TraceLinkOptions {
   isPlayer: () => boolean
   /** Several traces are open as a run; the hash names no run entry, so it carries no action then. */
   isRun: () => boolean
+  /** Whether the trace shown holds a failure, whose cause the Errors tab then opens with. */
+  hasFailure: () => boolean
 }
+
+const FAILURE_TAB = 'errors'
 
 const seekAction = (callId: string): boolean =>
   window.dispatchEvent(
@@ -70,6 +74,13 @@ export class TraceLinkController implements ReactiveController {
     clearTraceAddress()
   }
 
+  /** Another trace was opened in the dock already on screen, which announces itself only once. */
+  tracePicked() {
+    if (this.#options.hasFailure()) {
+      openLinkedTab(FAILURE_TAB)
+    }
+  }
+
   // A live command has no callId, so the live dashboard's address is never touched.
   #onShowCommand = (event: CustomEvent<CommandEventProps>): void => {
     if (!this.#options.isPlayer()) {
@@ -97,7 +108,9 @@ export class TraceLinkController implements ReactiveController {
   }
 
   #onDockReady = (): void => {
-    const { tab } = this.#pending
+    const tab =
+      this.#pending.tab ??
+      (this.#options.hasFailure() ? FAILURE_TAB : undefined)
     this.#pending.tab = undefined
     if (tab && this.#options.isPlayer()) {
       openLinkedTab(tab)
