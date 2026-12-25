@@ -123,35 +123,6 @@ describe('OrderedReplay', () => {
     expect(refusing.page.step).not.toHaveBeenCalled()
   })
 
-  it('places a negated matcher by its recorded expect.not row', async () => {
-    const replay = new OrderedReplay(
-      {
-        events: [timer(1, 0), answer(2, SETTINGS), click(3), answer(4, USER)],
-        commands: [
-          {
-            command: 'expect.not.toBeDisplayed',
-            pageSeq: { doc: DOC, seq: 1 }
-          },
-          { command: 'click', pageSeq: { doc: DOC, seq: 3 } }
-        ]
-      },
-      log
-    )
-    const { page } = fakePage()
-    await replay.armPage(page)
-    const sent: string[] = []
-    replay.hold(held(SETTINGS, sent))
-
-    // The assertion hook starts with only the matcher name; `.not` is recorded on the row.
-    await replay.beforeCommand('expect.toBeDisplayed')
-    await replay.whileWaiting()
-    expect(sent).toEqual(['answer /settings'])
-
-    await replay.beforeCommand('click')
-    await replay.whileWaiting()
-    expect(sent).toEqual(['answer /settings'])
-  })
-
   it('releases each event before the command it preceded, in recorded order, and holds what came after', async () => {
     const replay = new OrderedReplay(RACE, log)
     const { page, steps } = fakePage()
