@@ -54,31 +54,48 @@ export function clueHeading(kind: FailureClueKind, likely: boolean): string {
     : 'Recorded nearby'
 }
 
-/** Failed rows whose failure another row tells: a lookup inside a failed wait for the same element. */
+/** Whether `next` acted on the element this lookup did not find, as in `findElement(x).click()`: it fails with the same error. */
+const failedInNext = (lookup: CommandLog, next?: CommandLog): boolean =>
+  lookup.command === 'findElement' &&
+  next !== undefined &&
+  next.command !== 'findElement' &&
+  next.error?.message === lookup.error?.message
+
+/** Failed rows whose failure another row tells: a lookup inside a failed wait for the same element, and one the next command was chained to. */
 export function repeatedFailures(
   commands: readonly CommandLog[]
 ): Set<CommandLog> {
-  const failed = commands.filter(({ error }) => error)
-  // Parallel workers number their rows alike.
+  const failed = commands
+    .filter(({ error }) => error)
+    .sort((a, b) => startOf(a) - startOf(b))
+  // Parallel workers number their rows alike, and their tests' rows interleave.
   const key = ({ testUid }: CommandLog, id?: number) => `${id} ${testUid}`
   const targets = new Map(failed.map((row) => [key(row, row.id), row.selector]))
+  const nextInTest = ({ testUid, attempt }: CommandLog, at: number) =>
+    failed.find(
+      (row, i) => i > at && row.testUid === testUid && row.attempt === attempt
+    )
   return new Set(
     failed.filter(
-      (row) =>
-        row.parentId !== undefined &&
-        row.selector !== undefined &&
-        targets.get(key(row, row.parentId)) === row.selector
+      (row, at) =>
+        (row.parentId !== undefined &&
+          row.selector !== undefined &&
+          targets.get(key(row, row.parentId)) === row.selector) ||
+        failedInNext(row, nextInTest(row, at))
     )
   )
 }
 
-/** The rows a test shows as failed: not the polls a passing wait retried past, nor the ones a failed wait holds. */
+/** The rows a test shows as failed: not the polls a passing wait retried past, nor the ones a failed wait holds, nor any whose failure another tells. */
 export function failedCommands(commands: readonly CommandLog[]): CommandLog[] {
   const retried = retriedRows(commands)
+  const repeated = repeatedFailures(commands)
   return commands
     .filter(
       (command) =>
-        command.parentId === undefined && effectiveFailure(command, retried)
+        command.parentId === undefined &&
+        !repeated.has(command) &&
+        effectiveFailure(command, retried)
     )
     .sort((a, b) => startOf(a) - startOf(b))
 }

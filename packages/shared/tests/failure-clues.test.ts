@@ -530,6 +530,31 @@ describe('failedCommands', () => {
     ])
   })
 
+  // Selenium's `findElement(x).click()` fails both with one error.
+  it('lists a lookup and the action chained to it once', () => {
+    const at = (name: string, ms: number, testUid = 'a') =>
+      failing('no such element: #x', {
+        command: name,
+        startTime: ms,
+        timestamp: ms + 9,
+        testUid
+      })
+    const [alone, lookup, click] = [
+      at('findElement', 1),
+      at('findElement', 20),
+      at('click', 21)
+    ]
+    const other = at('findElement', 40, 'b')
+    expect(failedCommands([alone, lookup, click, other])).toEqual([
+      alone,
+      click,
+      other
+    ])
+    // A parallel test's row between the two.
+    const between = at('findElement', 20.5, 'b')
+    expect(failedCommands([lookup, between, click])).toEqual([between, click])
+  })
+
   it('tells the waits of parallel workers apart, which number their rows alike', () => {
     const row = (testUid: string, selector: string, parentId?: number) =>
       failing('no such element', {
