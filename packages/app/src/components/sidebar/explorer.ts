@@ -171,7 +171,8 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
 
   #onSave = new RerunOnSave(this, {
     entries: () => this.#allEntries(),
-    launch: (request) => this.#requestRun(request)
+    launch: (detail) =>
+      this.#handleTestRun(new CustomEvent('app-test-run', { detail }))
   })
 
   connectedCallback(): void {
