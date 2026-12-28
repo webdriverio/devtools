@@ -1,8 +1,9 @@
-import type {
-  CommandLog,
-  Metadata,
-  MetadataBySession,
-  TracePlayerFrame
+import {
+  noteWorker,
+  type CommandLog,
+  type Metadata,
+  type MetadataBySession,
+  type TracePlayerFrame
 } from '@wdio/devtools-shared'
 
 import {
@@ -425,6 +426,43 @@ describe('wdio-devtools-browser', () => {
       expect(doc.querySelector('#flash')).toBeNull()
       expect(replayDoc(el)?.querySelector('#flash')).toBeNull()
     })
+  })
+
+  // Regression: one worker's page stayed up under the name of the other worker's test.
+  it("shows a watched worker's own page only, once it has recorded one", async () => {
+    const other = { ...loginTrace.loginDocument }
+    const own = { ...loginTrace.loginDocument }
+    const watchedBy = (worker: number, screenshot?: string): CommandLog => {
+      const row = { ...loginTrace.findUsername, screenshot }
+      noteWorker([row], worker)
+      return row
+    }
+    noteWorker([other], 1)
+    noteWorker([own], 2)
+    const el = await mountBrowser({ ...loginTrace, mutations: [] })
+    const show = async (watched: CommandLog, list: TraceMutation[]) => {
+      Object.assign(el, { watched, commands: [watched], mutations: list })
+      el.requestUpdate()
+      await settle(el)
+    }
+
+    await show(watchedBy(1), [other])
+    await waitFor(
+      () => replayDoc(el)?.querySelector('#username'),
+      "the first worker's page"
+    )
+
+    await show(watchedBy(2, SECURE_SHOT), [other])
+    expect(shadow(el, 'iframe')).toBeNull()
+    expect(
+      shadow(el, '.screenshot-overlay img')?.getAttribute('src')
+    ).toContain(SECURE_SHOT)
+
+    await show(watchedBy(2), [other, own])
+    await waitFor(
+      () => replayDoc(el)?.querySelector('#username'),
+      "the watched worker's page"
+    )
   })
 
   describe('form state', () => {

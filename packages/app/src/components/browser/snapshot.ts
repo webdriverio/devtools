@@ -269,7 +269,16 @@ export class DevtoolsBrowser extends Element {
 
   /** The page replayed; none for a step of the run before this one. */
   get #replays(): boolean {
-    return !this.#fromEarlierRun && Boolean(this.mutations?.length)
+    if (this.#fromEarlierRun || !this.mutations?.length) {
+      return false
+    }
+    // A watched worker with no page yet shows its own screenshot, or the page followed before stays up under its test's name.
+    const worker = workerOf(this.watched)
+    return (
+      worker === undefined ||
+      !this.#liveFollow.following ||
+      this.mutations.some((m) => workerOf(m) === worker)
+    )
   }
 
   /**
