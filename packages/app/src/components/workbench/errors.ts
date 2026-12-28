@@ -10,6 +10,7 @@ import { customElement, property, state } from 'lit/decorators.js'
 import { consume } from '@lit/context'
 
 import {
+  besideWorkersOf,
   failureClues,
   requestsWorthReading,
   type CommandLog,
@@ -312,16 +313,18 @@ export class DevtoolsErrors extends Element {
   }
 
   #evidenceFor(failed: CommandLog): FailureEvidence {
-    const requests = this.networkRequests ?? []
+    // Before the bodies are read in: a request's copy no longer tells its worker.
+    const own = besideWorkersOf([failed])
+    const requests = (this.networkRequests ?? []).filter(own)
     const wanted = new Set(requestsWorthReading(requests, failed))
     return {
-      commands: this.commands ?? [],
+      commands: (this.commands ?? []).filter(own),
       networkRequests: requests.map((request) =>
         wanted.has(request)
           ? this.#storedBodies.withBody(request, this.archive)
           : request
       ),
-      consoleLogs: this.consoleLogs ?? [],
+      consoleLogs: (this.consoleLogs ?? []).filter(own),
       groups: this.groups
     }
   }
@@ -331,7 +334,7 @@ export class DevtoolsErrors extends Element {
     return buildFailurePrompt({
       failed,
       clues,
-      commands: this.commands ?? [],
+      commands: (this.commands ?? []).filter(besideWorkersOf([failed])),
       sourceOf: (file) => {
         const key = resolveSourceFile(sources, file)
         return key === undefined ? undefined : sources[key]
