@@ -71,6 +71,8 @@ export interface SearchSource {
 }
 
 const PER_GROUP = 8
+/** Added to a group each time more of it is asked for. */
+const MORE_STEP = 50
 const MAX_LABEL_CHARS = 300
 /** Page text is searched from here on; one or two letters match every page. */
 const MIN_PAGE_CHARS = 3
@@ -257,7 +259,10 @@ export function matchScore(item: SearchItem, words: readonly string[]): number {
   return score + (item.failed ? 0.5 : 0)
 }
 
-function grouped(items: readonly SearchItem[]): SearchGroup[] {
+function grouped(
+  items: readonly SearchItem[],
+  opened: ReadonlyMap<SearchKind, number>
+): SearchGroup[] {
   const groups = new Map<SearchKind, SearchItem[]>()
   for (const item of items) {
     const group = groups.get(item.kind)
@@ -267,16 +272,19 @@ function grouped(items: readonly SearchItem[]): SearchGroup[] {
       groups.set(item.kind, [item])
     }
   }
-  return [...groups].map(([kind, all]) => ({
-    kind,
-    // Matched whole, and cut only to be shown.
-    items: all.slice(0, PER_GROUP).map((item) => ({
-      ...item,
-      label: item.label.slice(0, MAX_LABEL_CHARS),
-      detail: item.detail?.slice(0, MAX_LABEL_CHARS)
-    })),
-    more: Math.max(0, all.length - PER_GROUP)
-  }))
+  return [...groups].map(([kind, all]) => {
+    const shown = PER_GROUP + (opened.get(kind) ?? 0) * MORE_STEP
+    return {
+      kind,
+      // Matched whole, and cut only to be shown.
+      items: all.slice(0, shown).map((item) => ({
+        ...item,
+        label: item.label.slice(0, MAX_LABEL_CHARS),
+        detail: item.detail?.slice(0, MAX_LABEL_CHARS)
+      })),
+      more: Math.max(0, all.length - shown)
+    }
+  })
 }
 
 /** One run's searchable entries, built when the search opens; its page text only once a query needs it. */
@@ -305,11 +313,14 @@ export class SearchIndex {
     )
   }
 
-  /** The groups that answer `query`, the best answer's group first. */
-  find(query: string): SearchGroup[] {
+  /** The groups that answer `query`, the best answer's group first; `opened` says how often more of a group was asked for. */
+  find(
+    query: string,
+    opened: ReadonlyMap<SearchKind, number> = new Map()
+  ): SearchGroup[] {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean)
     if (!words.length) {
-      return grouped(this.#suggested)
+      return grouped(this.#suggested, opened)
     }
     const searched =
       query.trim().length >= MIN_PAGE_CHARS
@@ -323,7 +334,8 @@ export class SearchIndex {
         .map((item) => ({ item, score: matchScore(item, words) }))
         .filter(({ score }) => score > 0)
         .sort((a, b) => b.score - a.score)
-        .map(({ item }) => item)
+        .map(({ item }) => item),
+      opened
     )
   }
 }

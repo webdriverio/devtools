@@ -33,13 +33,14 @@ const requests: NetworkRequest[] = [
 ]
 
 async function openSearch(
-  props: Partial<DevtoolsSearch> = {}
+  props: Partial<DevtoolsSearch> = {},
+  sent = requests
 ): Promise<DevtoolsSearch> {
   const search = await mountWithContext<DevtoolsSearch>(
     SEARCH,
     [
       { context: commandContext, value: commands },
-      { context: networkRequestContext, value: requests }
+      { context: networkRequestContext, value: sent }
     ],
     props as Record<string, unknown>
   )
@@ -99,6 +100,26 @@ describe('wdio-devtools-search', () => {
     expect(search.input.getAttribute('aria-activedescendant')).toBe(
       `option-${count - 1}`
     )
+  })
+
+  it('lists the matches past the first eight with its last row, by keyboard too', async () => {
+    const same = Array.from({ length: 10 }, (_, i) => ({
+      ...requests[0],
+      id: `same-${i}`
+    }))
+    const search = await openSearch({}, same)
+    await type(search, 'api/login')
+    expect(shadowAll(search, '.label').length).toBe(8)
+
+    await press(search, 'ArrowUp')
+    expect(text(shadow(search, SELECTED))).toBe('Show more (2 hidden)')
+    await press(search, 'Enter')
+    expect(search.dialog.open).toBe(true)
+    expect(shadowAll(search, '.label').length).toBe(10)
+    expect(shadow(search, SELECTED)!.id).toBe('option-8')
+
+    await type(search, 'api')
+    expect(shadowAll(search, '.label').length).toBe(8)
   })
 
   it('shows the action picked with Enter', async () => {
