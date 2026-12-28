@@ -27,8 +27,9 @@ function app(): ShadowRoot {
   return host('wdio-devtools', document.body).shadowRoot as ShadowRoot
 }
 
-function commandRow(parent: ParentNode, label: string, toggle?: boolean) {
-  return host(
+/** A row recorded as `title`, which shows its shorter label. */
+function commandRow(parent: ParentNode, title: string, toggle?: boolean) {
+  const row = host(
     'wdio-devtools-command-item',
     parent,
     `${
@@ -36,9 +37,10 @@ function commandRow(parent: ParentNode, label: string, toggle?: boolean) {
         ? ''
         : `<button class="toggle" aria-expanded="${toggle}"></button>`
     }<button><code class="label">
-      ${label}
+      ${title.replace(/^\w+\./, '').replace('()', '')}
     </code></button>`
   )
+  return Object.assign(row, { entry: { command: 'any', title } })
 }
 
 beforeEach(() => {
@@ -47,18 +49,16 @@ beforeEach(() => {
 
 describe('READ_PLAYER_STATE', () => {
   it('reads the landing screen and its error through two shadow roots', () => {
-    const landing = host(
+    host(
       'wdio-devtools-open-trace',
       app(),
       '<h2>WebdriverIO Trace Viewer</h2><p class="error" role="alert">Could not open x.txt: no</p>'
     )
-    Object.assign(landing, { busy: false })
 
     const state = run<PlayerState>(READ_PLAYER_STATE)
 
     expect(state.landing).toEqual({
       heading: 'WebdriverIO Trace Viewer',
-      busy: false,
       error: 'Could not open x.txt: no'
     })
     expect(state.alerts).toEqual(['Could not open x.txt: no'])
@@ -74,7 +74,7 @@ describe('READ_PLAYER_STATE', () => {
     host(
       'wdio-devtools-trace-timeline',
       workbench.shadowRoot as ShadowRoot,
-      '<button><img src="data:image/png;base64,AA"></button><button><img src="blob:http://localhost/1"></button><button><img src="/robot.png"></button>'
+      '<div class="thumb" style="left:0;background-image:url(data:image/png;base64,AA)"></div><div class="thumb" style="background-image:url(blob:http://localhost/1)"></div><div class="thumb" style="left:50%"></div>'
     )
 
     const state = run<PlayerState>(READ_PLAYER_STATE)

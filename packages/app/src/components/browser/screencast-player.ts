@@ -1,11 +1,13 @@
 import { Element } from '@core/element'
-import { css, html } from 'lit'
+import { css, html, type PropertyValues } from 'lit'
 import { customElement, property, query, state } from 'lit/decorators.js'
 import { consume } from '@lit/context'
 import type { CommandLog } from '@wdio/devtools-shared'
 
 import { commandContext } from '../../controller/context.js'
 import { computeMarkers, formatClock } from './scrubber.js'
+import '../placeholder.js'
+import { recordingSkin } from '../studio/skins/page.js'
 
 const COMPONENT = 'wdio-devtools-screencast-player'
 
@@ -31,6 +33,8 @@ export class ScreencastPlayer extends Element {
   @state() private currentTime = 0
   @state() private videoDuration = 0
   @state() private playing = false
+  /** The recording has a picture to show, or never will. */
+  @state() private loaded = false
 
   @query('video')
   video?: HTMLVideoElement
@@ -45,10 +49,15 @@ export class ScreencastPlayer extends Element {
         min-height: 0;
       }
 
-      video {
+      .picture {
+        position: relative;
         flex: 1;
         min-height: 0;
+      }
+
+      video {
         width: 100%;
+        height: 100%;
         object-fit: contain;
         /* Letterbox bars track the theme (near-black in dark, light in light)
            instead of a fixed #111 that looked wrong in light mode. */
@@ -185,8 +194,15 @@ export class ScreencastPlayer extends Element {
       .scrub-marker.other {
         background: var(--vscode-descriptionForeground, #8a929c);
       }
-    `
+    `,
+    recordingSkin
   ]
+
+  willUpdate(changed: PropertyValues<this>) {
+    if (changed.has('src')) {
+      this.loaded = false
+    }
+  }
 
   #togglePlay() {
     const video = this.video
@@ -202,6 +218,10 @@ export class ScreencastPlayer extends Element {
 
   #onLoaded = () => {
     this.videoDuration = this.video?.duration ?? 0
+  }
+
+  #onPicture = () => {
+    this.loaded = true
   }
 
   #onTime = () => {
@@ -322,15 +342,25 @@ export class ScreencastPlayer extends Element {
 
   render() {
     return html`
-      <video
-        src=${this.src}
-        @loadedmetadata=${this.#onLoaded}
-        @durationchange=${this.#onLoaded}
-        @timeupdate=${this.#onTime}
-        @play=${this.#onPlayState}
-        @pause=${this.#onPlayState}
-        @click=${() => this.#togglePlay()}
-      ></video>
+      <div class="picture">
+        <video
+          src=${this.src}
+          preload="auto"
+          @loadeddata=${this.#onPicture}
+          @error=${this.#onPicture}
+          @loadedmetadata=${this.#onLoaded}
+          @durationchange=${this.#onLoaded}
+          @timeupdate=${this.#onTime}
+          @play=${this.#onPlayState}
+          @pause=${this.#onPlayState}
+          @click=${() => this.#togglePlay()}
+        ></video>
+        <wdio-devtools-placeholder
+          layout="page"
+          over
+          ?done=${this.loaded}
+        ></wdio-devtools-placeholder>
+      </div>
       ${this.#renderScrubber()}
     `
   }

@@ -118,6 +118,9 @@ export function createWorkerMessageHandler(
       // partitioning at preserve time. After special-case handling so we
       // don't accumulate control frames (clearCommands, screencast).
       rerunEnded = ctx.baselineStore.recordEvent(parsed.scope, parsed.data)
+      if (parsed.scope === 'suites') {
+        ctx.testRunner.noteReport()
+      }
       // Bodies only the trace writer reads: a dashboard client has no use for them, and the replay buffer would hold them for the run.
       if (ARCHIVE_ONLY_SCOPES.has(parsed.scope)) {
         return

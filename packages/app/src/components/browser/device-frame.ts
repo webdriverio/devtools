@@ -80,17 +80,14 @@ export function deviceFrameSize(
 
 /**
  * The frame's header for a device capture: what it was recorded on, in place of
- * window furniture that does not apply. Keeps the view-toggle slot, which is
- * how the Snapshot/Screencast switch stays reachable.
+ * window furniture that does not apply, with the page's tools beside it.
  */
 export function renderDeviceChrome(
   device: DeviceInfo,
   viewToggle: TemplateResult | typeof nothing
 ): TemplateResult {
   return html`
-    <header
-      class="device-chrome flex items-center mx-2 bg-sideBarBackground rounded-t-[14px]"
-    >
+    <header class="device-chrome flex flex-wrap items-center">
       <span class="device-label truncate" title=${deviceLabel(device)}
         >${deviceLabel(device)}</span
       >

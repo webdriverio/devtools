@@ -1,3 +1,5 @@
+import { browser } from '@wdio/globals'
+
 import '@components/tabs.js'
 import type { DevtoolsTab, DevtoolsTabs } from '@components/tabs.js'
 
@@ -77,10 +79,9 @@ async function mountTabs(
   return el
 }
 
-/** The bar polls its children for badge changes every 250ms rather than
- *  observing them, so a count that changes after mount lands a tick later. */
-async function nextBadgePoll(el: DevtoolsTabs): Promise<void> {
-  await new Promise<void>((resolve) => setTimeout(resolve, 300))
+/** A tab tells the bar that its count changed, so the bar shows it within the same turn. */
+async function badgesShown(el: DevtoolsTabs): Promise<void> {
+  await nextTask()
   await settle(el)
 }
 
@@ -123,6 +124,45 @@ const DOCK: TabSpec[] = [
 
 describe('wdio-devtools-tabs', () => {
   afterEach(() => localStorage.removeItem(CACHE_ID))
+
+  describe('the keyboard', () => {
+    const openLabel = (el: DevtoolsTabs) =>
+      text(shadow(el, '[role="tab"][aria-selected="true"]'))
+
+    it('keeps one tab in the tab order and moves between tabs with the arrows', async () => {
+      const el = await mountTabs(DOCK)
+      await browser.keys('Tab')
+
+      expect(shadowAll(el, '[role="tab"][tabindex="0"]')).toHaveLength(1)
+      expect(openLabel(el)).toBe('Source')
+
+      await browser.keys('ArrowRight')
+      await settle(el)
+      expect(openLabel(el)).toContain('Console')
+
+      await browser.keys('End')
+      await settle(el)
+      expect(openLabel(el)).toContain('Errors')
+
+      await browser.keys('ArrowRight')
+      await settle(el)
+      expect(openLabel(el)).toBe('Source')
+      expect(text(el.shadowRoot?.activeElement as Element)).toBe('Source')
+    })
+
+    it('leaves the arrows to playback after a tab is clicked', async () => {
+      const el = await mountTabs(DOCK)
+      await browser.$(tabButton(el, 'Console') as never).click()
+      let reached = 0
+      const onKey = () => reached++
+      window.addEventListener('keydown', onKey)
+      await browser.keys('ArrowRight')
+      window.removeEventListener('keydown', onKey)
+
+      expect(openLabel(el)).toContain('Console')
+      expect(reached).toBe(1)
+    })
+  })
 
   describe('the tab strip', () => {
     it('renders one button per labelled child, in child order', async () => {
@@ -400,7 +440,7 @@ describe('wdio-devtools-tabs', () => {
       const el = await mountTabs([{ label: 'Console' }])
 
       panels(el)[0].setAttribute('badge', '9')
-      await nextBadgePoll(el)
+      await badgesShown(el)
 
       expect(texts(el, BADGE)).toEqual(['9'])
     })
@@ -414,11 +454,28 @@ describe('wdio-devtools-tabs', () => {
       expect(shadowAll(el, `${BADGE}--danger`)).toHaveLength(1)
     })
 
+    it('keeps the marker under the open tab when a count before it grows', async () => {
+      const el = await mountTabs([
+        { label: 'Log' },
+        { label: 'Network', active: true }
+      ])
+      const strip = shadow<HTMLElement>(el, '[role="tablist"]')!
+      const marker = () => parseFloat(strip.style.getPropertyValue('--pill-x'))
+      const open = shadow<HTMLElement>(el, ACTIVE_BUTTON)!
+      await browser.waitUntil(() => marker() === open.offsetLeft)
+      const before = open.offsetLeft
+
+      panels(el)[0].badge = 12345
+
+      await browser.waitUntil(() => open.offsetLeft > before)
+      await browser.waitUntil(() => marker() === open.offsetLeft)
+    })
+
     it('picks up a count that changes after the strip rendered', async () => {
       const el = await mountTabs([{ label: 'Console', badge: 0 }])
 
       panels(el)[0].badge = 7
-      await nextBadgePoll(el)
+      await badgesShown(el)
 
       expect(texts(el, BADGE)).toEqual(['7'])
     })
@@ -549,5 +606,21 @@ describe('wdio-devtools-tabs', () => {
       expect(activePanels(el)).toEqual(['Console'])
       expect(heard).toEqual([])
     })
+  })
+
+  it('scrolls a strip too narrow for its tabs to the one opened', async () => {
+    const el = await mountTabs(DOCK)
+    el.style.width = '120px'
+    const strip = shadow<HTMLElement>(el, '[role="tablist"]')!
+    const last = DOCK[DOCK.length - 1].label
+
+    tabButton(el, last).click()
+    await settle(el)
+
+    const { left, right } = strip.getBoundingClientRect()
+    const tab = tabButton(el, last).getBoundingClientRect()
+    expect(strip.scrollLeft).toBeGreaterThan(0)
+    expect(tab.right).toBeLessThanOrEqual(right + 1)
+    expect(tab.left).toBeGreaterThanOrEqual(left - 1)
   })
 })

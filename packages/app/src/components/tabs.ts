@@ -1,7 +1,10 @@
 import { Element } from '@core/element'
-import { html, css, nothing } from 'lit'
+import { html, css, nothing, type TemplateResult } from 'lit'
 import { customElement, property } from 'lit/decorators.js'
 
+import { onKeyboardFocus } from '../controller/keyboard.js'
+import { PillGlide } from './pill-glide.js'
+import { NARROW_PX, tabRailStyles } from './studio/tab-rail-styles.js'
 import {
   DOCK_TAB_CHANGE_EVENT,
   DOCK_TABS_READY_EVENT,
@@ -11,6 +14,9 @@ import {
 /** Badge colour variant; `danger` tints the count red (e.g. the Errors tab). */
 type BadgeTone = 'default' | 'danger'
 
+/** A tab to its strip: its count changed. */
+const BADGE_CHANGE_EVENT = 'tab-badge-change'
+
 const TABS_COMPONENT = 'wdio-devtools-tabs'
 @customElement(TABS_COMPONENT)
 export class DevtoolsTabs extends Element {
@@ -18,7 +24,11 @@ export class DevtoolsTabs extends Element {
   /** A tab asked for before it was shown (Compare appears once its baseline arrives), opened when it is; `key` names whose tab it must be. */
   #pendingTab: { label: string; key?: string } | undefined
   #tabList: string[] = []
-  #badgeCheckInterval?: number
+  readonly pillGlide = new PillGlide(
+    this,
+    '[role="tablist"]',
+    '[aria-selected="true"]'
+  )
 
   // Programmatic tab open (e.g. clicking an element overlay box jumps to A11y).
   // Guarded by activateTab, so only the tabs instance that owns the label reacts.
@@ -46,6 +56,10 @@ export class DevtoolsTabs extends Element {
   @property({ type: Boolean })
   linked = false
 
+  /** The tabs stand at the right edge, an icon over a name each, and lie down on top where the window is narrow. */
+  @property({ type: Boolean, reflect: true })
+  rail = false
+
   #ready = false
 
   static styles = [
@@ -58,19 +72,55 @@ export class DevtoolsTabs extends Element {
         display: flex;
         flex-direction: column;
         color: var(--vscode-foreground);
-        background-color: var(--vscode-sideBar-background);
+      }
+
+      [role='tablist'] {
+        position: relative;
+        display: flex;
+        min-width: 0;
+        overflow-x: auto;
+        scrollbar-width: none;
+      }
+      nav {
+        flex: none;
+        min-width: 0;
+      }
+      slot[name='actions']::slotted(*) {
+        flex: none;
+      }
+      [role='tablist']::before {
+        content: '';
+        position: absolute;
+        top: 5px;
+        bottom: 5px;
+        left: 4px;
+        width: calc(var(--pill-w, 0px) - 8px);
+        transform: translateX(var(--pill-x, 0));
+        border-radius: 8px;
+        background: var(--raised);
+      }
+      [role='tablist'][data-pill]::before {
+        transition:
+          transform var(--glide),
+          width var(--glide);
       }
 
       .tab-btn {
+        position: relative;
+        white-space: nowrap;
         color: var(--vscode-descriptionForeground);
         cursor: pointer;
+      }
+      .tab-btn:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: -6px;
+        border-radius: 10px;
       }
       .tab-btn:hover {
         color: var(--vscode-foreground);
       }
       .tab-btn--active {
         color: var(--vscode-foreground);
-        font-weight: 600;
       }
       .tab-badge {
         font-size: 11px;
@@ -92,13 +142,15 @@ export class DevtoolsTabs extends Element {
         );
         color: var(--vscode-charts-red);
       }
-    `
+    `,
+    tabRailStyles
   ]
 
   #getTabButton(tabId: string) {
     const tabElement = this.tabs.find(
       (el) => el.getAttribute('label') === tabId
-    ) as { badge?: number; badgeTone?: BadgeTone } | undefined
+    ) as Pick<DevtoolsTab, 'badge' | 'badgeTone' | 'icon'> | undefined
+    const open = this.#activeTab === tabId
     const badge = tabElement?.badge
     const showBadge = badge && badge > 0
     const badgeClass =
@@ -108,13 +160,15 @@ export class DevtoolsTabs extends Element {
 
     return html`
       <button
+        role="tab"
+        aria-selected="${open}"
+        tabindex="${open ? 0 : -1}"
         @click="${() => this.activateTab(tabId)}"
-        class="tab-btn transition-colors px-4 py-2 border-b-2 flex items-center gap-2 ${
-          this.#activeTab === tabId
-            ? 'tab-btn--active border-accent'
-            : 'border-transparent'
+        class="tab-btn transition-colors px-4 py-2 flex items-center gap-2 ${
+          open ? 'tab-btn--active' : ''
         }"
       >
+        ${this.rail ? tabElement?.icon : nothing}
         <span>${tabId}</span>
         ${
           showBadge
@@ -123,6 +177,32 @@ export class DevtoolsTabs extends Element {
         }
       </button>
     `
+  }
+
+  // Arrow keys move between tabs, as in any tab list, and not through the trace behind it.
+  #onTabKey = (event: KeyboardEvent) => {
+    const at = this.#tabList.indexOf(this.#activeTab ?? '')
+    const last = this.#tabList.length - 1
+    const after = at === last ? 0 : at + 1
+    const before = at <= 0 ? last : at - 1
+    const next = {
+      ArrowRight: after,
+      ArrowLeft: before,
+      ...(this.rail ? { ArrowDown: after, ArrowUp: before } : {}),
+      Home: 0,
+      End: last
+    }[event.key]
+    if (next === undefined || !onKeyboardFocus(event)) {
+      return
+    }
+    event.preventDefault()
+    event.stopPropagation()
+    this.activateTab(this.#tabList[next])
+    void this.updateComplete.then(() =>
+      this.shadowRoot
+        ?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
+        ?.focus()
+    )
   }
 
   get tabs() {
@@ -192,6 +272,7 @@ export class DevtoolsTabs extends Element {
     this.#activeTab = label
     this.tabs.forEach((el) => el.removeAttribute('active'))
     tab.setAttribute('active', '')
+    this.dispatchEvent(new CustomEvent<string>('tab-open', { detail: label }))
     this.requestUpdate()
   }
 
@@ -231,6 +312,7 @@ export class DevtoolsTabs extends Element {
   connectedCallback() {
     super.connectedCallback()
     window.addEventListener(OPEN_DOCK_TAB_EVENT, this.#onOpenTab)
+    this.addEventListener(BADGE_CHANGE_EVENT, this.#onBadgeChange)
     setTimeout(() => {
       // wait till innerHTML is parsed; this opens the tab claiming to be active,
       // or the first one
@@ -250,12 +332,11 @@ export class DevtoolsTabs extends Element {
       }
 
       this.requestUpdate()
-
-      // Check for badge changes periodically
-      this.#badgeCheckInterval = window.setInterval(() => {
-        this.requestUpdate()
-      }, 250)
     })
+  }
+
+  #onBadgeChange = () => {
+    this.requestUpdate()
   }
 
   firstUpdated() {
@@ -271,9 +352,7 @@ export class DevtoolsTabs extends Element {
   disconnectedCallback() {
     super.disconnectedCallback()
     window.removeEventListener(OPEN_DOCK_TAB_EVENT, this.#onOpenTab)
-    if (this.#badgeCheckInterval) {
-      clearInterval(this.#badgeCheckInterval)
-    }
+    this.removeEventListener(BADGE_CHANGE_EVENT, this.#onBadgeChange)
   }
 
   render() {
@@ -281,8 +360,19 @@ export class DevtoolsTabs extends Element {
       ${
         this.#tabList.length
           ? html`
-              <nav class="flex w-full bg-sideBarBackground shadow-md z-10">
-                ${this.#tabList.map((tab) => this.#getTabButton(tab))}
+              <nav role="none" class="flex w-full px-1 z-10">
+                <div
+                  role="tablist"
+                  aria-label="Panels"
+                  aria-orientation="${
+                    this.rail && window.innerWidth >= NARROW_PX
+                      ? 'vertical'
+                      : nothing
+                  }"
+                  @keydown="${this.#onTabKey}"
+                >
+                  ${this.#tabList.map((tab) => this.#getTabButton(tab))}
+                </div>
                 <slot name="actions"></slot>
               </nav>
             `
@@ -302,6 +392,10 @@ export class DevtoolsTab extends Element {
   @property({ type: String })
   badgeTone?: BadgeTone
 
+  /** Drawn over its name in a rail. */
+  @property({ attribute: false })
+  icon?: TemplateResult
+
   static styles = [
     ...Element.styles,
     css`
@@ -314,9 +408,27 @@ export class DevtoolsTab extends Element {
 
       :host([active]) {
         display: flex;
+        opacity: 1;
+        transition: opacity 0.16s;
+      }
+      @starting-style {
+        :host([active]) {
+          opacity: 0;
+        }
       }
     `
   ]
+
+  protected firstUpdated(): void {
+    this.setAttribute('role', 'tabpanel')
+    this.setAttribute('aria-label', this.getAttribute('label') ?? '')
+  }
+
+  protected updated(changed: Map<string, unknown>): void {
+    if (changed.has('badge')) {
+      this.dispatchEvent(new Event(BADGE_CHANGE_EVENT, { bubbles: true }))
+    }
+  }
 
   render() {
     return html` <slot></slot> `

@@ -29,16 +29,16 @@ describe('wdio-devtools-command-item', () => {
       expect(text(shadow(el, LABEL))).toBe('click')
     })
 
-    it('prefers the entry title so the label keeps its arguments', async () => {
+    it("reads a trace's title as what was done and to what", async () => {
       const el = await mount<CommandItem>(TAG, {
         entry: commandLog({
           command: 'setValue',
           args: ['#user', 'admin'],
-          title: 'Element.setValue("#user", "admin")'
+          title: 'Element.setValue("#user")'
         })
       })
 
-      expect(text(shadow(el, LABEL))).toBe('Element.setValue("#user", "admin")')
+      expect(text(shadow(el, LABEL))).toBe('setValue #user')
     })
 
     it('renders the command name when the entry has no arguments', async () => {
@@ -233,10 +233,13 @@ describe('wdio-devtools-command-item', () => {
       expect(el.hasAttribute('failed')).toBe(true)
       expect(shadow(el, LABEL)?.classList.contains('text-chartsRed')).toBe(true)
       expect(
-        shadow(el, 'icon-mdi-cursor-default-click-outline')?.classList.contains(
+        shadow(el, 'icon-mdi-close-circle-outline')?.classList.contains(
           'text-chartsRed'
         )
       ).toBe(true)
+      expect(
+        shadow(el, 'icon-mdi-close-circle-outline')?.getAttribute('aria-label')
+      ).toBe('Failed')
     })
 
     it('renders a poll a passing wait retried past neutral, its message in the title', async () => {
@@ -344,9 +347,9 @@ describe('wdio-devtools-command-item', () => {
       })
 
       expect(text(shadow(el, BADGE))).toBe('0ms')
-      expect(shadow(el, BADGE)?.classList.contains('text-chartsGreen')).toBe(
-        true
-      )
+      expect(
+        shadow(el, BADGE)?.classList.contains('text-descriptionForeground')
+      ).toBe(true)
     })
 
     it('buckets a step just under 500ms as fast', async () => {
@@ -356,9 +359,9 @@ describe('wdio-devtools-command-item', () => {
       })
 
       expect(text(shadow(el, BADGE))).toBe('499ms')
-      expect(shadow(el, BADGE)?.classList.contains('text-chartsGreen')).toBe(
-        true
-      )
+      expect(
+        shadow(el, BADGE)?.classList.contains('text-descriptionForeground')
+      ).toBe(true)
     })
 
     it('buckets a step at exactly 500ms as mid', async () => {
@@ -380,7 +383,7 @@ describe('wdio-devtools-command-item', () => {
       })
 
       // Reads below the boundary it is below: rounding to `2.00s` put the same
-      // label as the slow bucket's first value on a yellow badge.
+      // label as the slow bucket's first value on a lighter badge.
       expect(text(shadow(el, BADGE))).toBe('1.99s')
       expect(shadow(el, BADGE)?.classList.contains('text-chartsYellow')).toBe(
         true
@@ -394,7 +397,7 @@ describe('wdio-devtools-command-item', () => {
       })
 
       expect(text(shadow(el, BADGE))).toBe('2.00s')
-      expect(shadow(el, BADGE)?.classList.contains('text-chartsRed')).toBe(true)
+      expect(shadow(el, BADGE)?.classList.contains('font-semibold')).toBe(true)
     })
 
     it('renders a step over a minute in minutes and seconds', async () => {
@@ -404,7 +407,7 @@ describe('wdio-devtools-command-item', () => {
       })
 
       expect(text(shadow(el, BADGE))).toBe('1m 5s')
-      expect(shadow(el, BADGE)?.classList.contains('text-chartsRed')).toBe(true)
+      expect(shadow(el, BADGE)?.classList.contains('font-semibold')).toBe(true)
     })
 
     it("shows the command's own span rather than the gap to the next action", async () => {
@@ -420,9 +423,9 @@ describe('wdio-devtools-command-item', () => {
 
       expect(duration).toBe(120)
       expect(text(shadow(el, BADGE))).toBe('120ms')
-      expect(shadow(el, BADGE)?.classList.contains('text-chartsGreen')).toBe(
-        true
-      )
+      expect(
+        shadow(el, BADGE)?.classList.contains('text-descriptionForeground')
+      ).toBe(true)
     })
 
     it('falls back to the inter-action gap when the entry has no start time', async () => {
@@ -439,13 +442,10 @@ describe('wdio-devtools-command-item', () => {
   })
 
   describe('events', () => {
-    it('dispatches show-command on window with the entry and elapsed time', async () => {
+    it('dispatches show-command on window with the entry', async () => {
       const entry = commandLog({ command: 'click' })
-      const el = await mount<CommandItem>(TAG, { entry, elapsedTime: 1250 })
-      const received: CustomEvent<{
-        command: CommandLog
-        elapsedTime?: number
-      }>[] = []
+      const el = await mount<CommandItem>(TAG, { entry })
+      const received: CustomEvent<CommandEventProps>[] = []
       const listener = (event: Event) => received.push(event as CustomEvent)
 
       window.addEventListener('show-command', listener)
@@ -457,29 +457,6 @@ describe('wdio-devtools-command-item', () => {
 
       expect(received.length).toBe(1)
       expect(received[0]?.detail.command).toBe(entry)
-      expect(received[0]?.detail.elapsedTime).toBe(1250)
-    })
-
-    it('announces a zero elapsed time when it was handed none', async () => {
-      const el = await mount<CommandItem>(TAG, {
-        entry: commandLog({ command: 'click' })
-      })
-      const received: CommandEventProps[] = []
-      const listener = (event: Event) =>
-        received.push((event as CustomEvent<CommandEventProps>).detail)
-
-      window.addEventListener('show-command', listener)
-      try {
-        shadow(el, 'button')?.dispatchEvent(new MouseEvent('click'))
-      } finally {
-        window.removeEventListener('show-command', listener)
-      }
-
-      // The contract declares a number, and the Log tab drops its duration chip
-      // for `undefined` — so a row with no offset of its own announces the start
-      // of its list, not "no answer".
-      expect(received.length).toBe(1)
-      expect(received[0].elapsedTime).toBe(0)
     })
   })
 

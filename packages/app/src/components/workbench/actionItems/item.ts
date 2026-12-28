@@ -4,6 +4,7 @@ import { property } from 'lit/decorators.js'
 import type { CommandLog } from '@wdio/devtools-shared'
 
 import { formatDuration, durationHeat, type DurationHeat } from './duration.js'
+import { actionRowSkin } from '../../studio/skins/tree.js'
 
 export type ActionEntry = TraceMutation | CommandLog
 
@@ -13,17 +14,16 @@ export type RowRevealKey = string | ActionEntry
 /** Icon sized to sit inside the `.ic` chip rendered by `iconChip`. */
 export const ICON_CLASS = 'w-[15px] h-[15px] block shrink-0'
 
+/** Height of every action row; also the step between pinned group rows. */
+export const ACTION_ROW_HEIGHT = 30
+
 const HEAT_CLASS: Record<DurationHeat, string> = {
-  fast: 'bg-chartsGreen/10 text-chartsGreen',
-  mid: 'bg-chartsYellow/10 text-chartsYellow',
-  slow: 'bg-chartsRed/10 text-chartsRed'
+  fast: 'text-descriptionForeground',
+  mid: 'text-chartsYellow',
+  slow: 'text-chartsYellow font-semibold'
 }
 
 export class ActionItem extends Element {
-  /** Cumulative time since run start — forwarded to the `show-command` event. */
-  @property({ type: Number })
-  elapsedTime?: number
-
   /** Gap to the next action (≈ how long this step took) — drives the heat badge. */
   @property({ type: Number })
   duration?: number
@@ -68,13 +68,15 @@ export class ActionItem extends Element {
         display: flex;
         flex-grow: 0;
         width: 100%;
+        /* A long run holds thousands of rows; the browser lays out only those near the view. */
+        content-visibility: auto;
+        contain-intrinsic-block-size: auto ${ACTION_ROW_HEIGHT}px;
       }
 
       button {
         position: relative;
-        /* Same height for every row whether or not it carries an icon chip
-           (chip 26px + its 4px margins). */
-        min-height: 34px;
+        /* Same height for every row whether or not it carries an icon chip. */
+        min-height: ${ACTION_ROW_HEIGHT}px;
       }
 
       /* One line per row; clicking a row is what reflows its full text. */
@@ -97,38 +99,34 @@ export class ActionItem extends Element {
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        width: 26px;
-        height: 26px;
-        margin: 0.25rem 0.5rem 0.25rem 0.25rem;
-        border-radius: 7px;
-        background: var(--vscode-editorWidget-background);
-        border: 1px solid var(--vscode-panel-border);
-        position: relative;
-        z-index: 1;
+        width: 22px;
+        height: 22px;
+        margin: 0 6px 0 4px;
       }
 
       button {
         border-radius: 8px;
+        transition: background-color 0.18s;
+      }
+      /* A live run's row comes in while it still runs. */
+      :host([running]) button {
+        animation: arrive 0.28s var(--ease-out);
+      }
+      @keyframes arrive {
+        from {
+          opacity: 0;
+          transform: translateY(-6px);
+        }
       }
       :host([active]) button {
-        background: var(--vscode-editorWidget-background);
-        box-shadow: inset 0 0 0 1px var(--vscode-panel-border);
-      }
-      :host([active]) .ic {
-        border-color: var(--accent);
-      }
-      :host([failed]) button {
-        background: color-mix(
-          in srgb,
-          var(--vscode-charts-red) 8%,
-          transparent
-        );
-        box-shadow: inset 2px 0 0 var(--vscode-charts-red);
+        background: color-mix(in srgb, var(--accent) 16%, transparent);
       }
       :host([failed][active]) button {
-        box-shadow:
-          inset 2px 0 0 var(--vscode-charts-red),
-          inset 0 0 0 1px var(--vscode-panel-border);
+        background: color-mix(
+          in srgb,
+          var(--vscode-charts-red) 16%,
+          transparent
+        );
       }
 
       .running-dot {
@@ -152,10 +150,11 @@ export class ActionItem extends Element {
           animation: none;
         }
       }
-    `
+    `,
+    actionRowSkin
   ]
 
-  /** Wrap an action icon in the timeline chip the connector rail threads. */
+  /** Wrap an action icon in the chip every row's label starts after. */
   protected iconChip(icon: TemplateResult) {
     return html`<span class="ic">${icon}</span>`
   }
@@ -178,7 +177,7 @@ export class ActionItem extends Element {
     const heatCls = HEAT_CLASS[durationHeat(this.duration)]
     return html`
       <span
-        class="text-[10px] flex-none whitespace-nowrap rounded-xl ml-auto px-1.5 py-px font-medium ${heatCls}"
+        class="time text-[11px] tabular-nums flex-none whitespace-nowrap ml-auto px-1 ${heatCls}"
         >${formatDuration(this.duration)}</span
       >
     `

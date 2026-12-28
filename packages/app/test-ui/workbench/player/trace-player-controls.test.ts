@@ -14,7 +14,7 @@ import { mount, settle } from '../../support/mount.js'
 import { shadow, shadowAll, text, texts } from '../../support/queries.js'
 
 const TAG = 'wdio-devtools-trace-player-controls'
-const TIMECODE = 'code'
+const TIMECODE = 'time'
 const CONTROL = 'button[title]'
 const SPEED_SELECT = 'select'
 const SPEED_OPTION = 'select option'
@@ -76,7 +76,7 @@ describe('wdio-devtools-trace-player-controls', () => {
     it('starts at zero with the recording length still unknown', async () => {
       const el = await mountControls()
 
-      expect(texts(el, TIMECODE)).toEqual(['0:00.00', '0:00.00'])
+      expect(texts(el, TIMECODE)).toEqual(['0:00.00', '/ 0:00.00'])
     })
 
     it('mirrors the clock the timeline broadcasts', async () => {
@@ -91,10 +91,10 @@ describe('wdio-devtools-trace-player-controls', () => {
       // the state without the shared formatter fails here...
       expect(texts(el, TIMECODE)).toEqual([
         formatTimecode(position),
-        formatTimecode(length)
+        `/ ${formatTimecode(length)}`
       ])
       // ...and pinned, so the derivation cannot drift with a broken formatter.
-      expect(texts(el, TIMECODE)).toEqual(['0:32.27', '1:01.00'])
+      expect(texts(el, TIMECODE)).toEqual(['0:32.27', '/ 1:01.00'])
     })
 
     it('stops mirroring the clock once it leaves the page', async () => {
@@ -105,7 +105,7 @@ describe('wdio-devtools-trace-player-controls', () => {
       await settle(el)
 
       expect(el.playerState.currentMs).toBe(0)
-      expect(texts(el, TIMECODE)).toEqual(['0:00.00', '0:00.00'])
+      expect(texts(el, TIMECODE)).toEqual(['0:00.00', '/ 0:00.00'])
     })
   })
 

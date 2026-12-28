@@ -1,10 +1,20 @@
 import { Element } from '@core/element'
+import { PillGlide } from '../pill-glide.js'
 import { html, css } from 'lit'
 import { customElement, state } from 'lit/decorators.js'
 import { consume } from '@lit/context'
-import type { ConsoleLog } from '@wdio/devtools-shared'
+import type {
+  CommandLog,
+  ConsoleLog,
+  TracePlayerFrame
+} from '@wdio/devtools-shared'
 
-import { consoleLogContext } from '../../controller/context.js'
+import {
+  commandContext,
+  consoleLogContext,
+  framesContext
+} from '../../controller/context.js'
+import { runStart } from '../../utils/elapsed.js'
 import { LOG_ICONS, CONSOLE_SOURCE_BADGE } from '../../controller/constants.js'
 import {
   filterConsoleLogs,
@@ -13,10 +23,14 @@ import {
   type ConsoleLevelFilter
 } from './console-filter.js'
 import { filterToolbarStyles } from '../shared-styles.js'
+import { emptySkin } from '../studio/skins/panels.js'
+import { consoleSkin, toolbarSkin } from '../studio/skins/tables.js'
 
 const SOURCE_COMPONENT = 'wdio-devtools-console-logs'
 @customElement(SOURCE_COMPONENT)
 export class DevtoolsConsoleLogs extends Element {
+  readonly pillGlide = new PillGlide(this, '.filter-tabs', '.active')
+
   static styles = [
     ...Element.styles,
     filterToolbarStyles,
@@ -150,29 +164,37 @@ export class DevtoolsConsoleLogs extends Element {
       }
       .empty-state-text {
         font-size: 14px;
-        opacity: 0.6;
       }
-    `
+    `,
+    toolbarSkin,
+    emptySkin,
+    consoleSkin
   ]
 
   @consume({ context: consoleLogContext, subscribe: true })
   logs: ConsoleLog[] | undefined = undefined
 
+  @consume({ context: commandContext, subscribe: true })
+  commands: CommandLog[] | undefined = undefined
+
+  @consume({ context: framesContext, subscribe: true })
+  frames: TracePlayerFrame[] | undefined = undefined
+
   @state()
   private searchText = ''
+
+  /** The line a link asked for, marked until the next one. */
+  @state()
+  private revealedAt?: number
 
   @state()
   private activeLevel: ConsoleLevelFilter = 'all'
 
-  // Read from the current logs on every call rather than cached: the context
-  // value is replaced when a new run starts, and a cached origin would elapse
-  // that run's rows from the previous run's first log.
-  #formatElapsedTime(timestamp: number): string {
-    const origin = this.logs?.[0]?.timestamp ?? timestamp
+  #formatElapsedTime(timestamp: number, start: number): string {
     // Browser and terminal logs are stamped by different clocks, so an entry
     // can predate the first captured one; clamped because a negative elapsed
     // (and `-0.0s` from sub-100ms skew) describes nothing a reader can use.
-    const elapsed = Math.max(0, timestamp - origin) / 1000
+    const elapsed = Math.max(0, timestamp - start) / 1000
     return `${elapsed.toFixed(1)}s`
   }
 
@@ -188,11 +210,12 @@ export class DevtoolsConsoleLogs extends Element {
             this.searchText = (e.target as HTMLInputElement).value
           }}
         />
-        <div class="filter-tabs">
+        <div class="filter-tabs" role="group" aria-label="Console level">
           ${CONSOLE_LEVEL_FILTERS.map(
             ({ key, label }) => html`
               <button
                 class="filter-tab ${this.activeLevel === key ? 'active' : ''}"
+                aria-pressed="${this.activeLevel === key}"
                 @click=${() => {
                   this.activeLevel = key
                 }}
@@ -210,20 +233,26 @@ export class DevtoolsConsoleLogs extends Element {
     return html`
       <div class="empty-state">
         <div class="empty-state-icon">📋</div>
-        <div class="empty-state-text">No console logs captured yet</div>
+        <div class="empty-state-text">No console logs captured</div>
       </div>
     `
   }
 
-  #renderLogEntry(log: ConsoleLog) {
+  #renderLogEntry(log: ConsoleLog, start: number) {
     // `LOG_ICONS` is keyed by the levels that have an icon of their own, so a
     // miss here is a real absence — unlike `log.type`/`log.timestamp`, which
     // `ConsoleLog` requires and which are therefore rendered unguarded.
     const icon = LOG_ICONS[log.type] ?? LOG_ICONS.log
     const badge = log.source ? CONSOLE_SOURCE_BADGE[log.source] : undefined
     return html`
-      <div class="log-entry log-type-${log.type}">
-        <div class="log-time">${this.#formatElapsedTime(log.timestamp)}</div>
+      <div
+        class="log-entry log-type-${log.type} ${
+          log.timestamp === this.revealedAt ? 'revealed' : ''
+        }"
+      >
+        <div class="log-time">
+          ${this.#formatElapsedTime(log.timestamp, start)}
+        </div>
         <div class="log-icon">${icon}</div>
         ${
           badge
@@ -244,12 +273,13 @@ export class DevtoolsConsoleLogs extends Element {
       this.activeLevel,
       this.searchText
     )
+    const start = runStart(this.commands, this.frames) ?? this.logs[0].timestamp
     return html`
       ${this.#renderToolbar()}
-      <div class="console-container">
+      <div class="console-container" tabindex="0">
         ${
           visible.length
-            ? visible.map((log) => this.#renderLogEntry(log))
+            ? visible.map((log) => this.#renderLogEntry(log, start))
             : html`<div class="empty-state-text" style="padding: 16px 14px">
                 No logs match the current filter.
               </div>`

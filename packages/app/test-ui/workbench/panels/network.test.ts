@@ -42,7 +42,7 @@ const PLACEHOLDER = 'wdio-devtools-placeholder'
 const EMPTY_ICON = '.empty-state-icon'
 const EMPTY_HEADING = '.empty-state-text'
 const EMPTY_DETAIL = '.empty-state-detail'
-const SKELETON = '.ph-item'
+const SKELETON = '.rows'
 
 /** Glyph the panel hands its empty-state placeholder. */
 const NETWORK_GLYPH = '🌐'
@@ -90,11 +90,16 @@ const prettyJson = (body: string | undefined) =>
 /** Bar width per timed request, scaled against the set actually in view — the
  *  panel scales against the *filtered* list, which is what makes this derived
  *  form worth asserting. */
-const expectedBarWidths = (inView: NetworkRequest[]) => {
+const rounded = (percent: number) => Math.round(percent * 100) / 100
+
+const expectedBars = (inView: NetworkRequest[]) => {
   const range = networkWindow(inView)
   return inView
     .filter((request) => typeof request.time === 'number' && request.time > 0)
-    .map((request) => `${waterfallBar(request, range).width}%`)
+    .map((request) => {
+      const { offset, width } = waterfallBar(request, range)
+      return { left: rounded(offset), width: rounded(width) }
+    })
 }
 
 /** A 204: an answered request that transferred nothing and took no measurable
@@ -136,15 +141,15 @@ const attrOf = (el: Element | null, name: string) =>
   el?.getAttribute(name) ?? null
 
 /** Bar width per row — `null` where the row drew no bar at all. */
-const barWidths = (panel: DevtoolsNetwork) =>
-  rows(panel).map((row) => shadow<HTMLElement>(row, BAR)?.style.width ?? null)
-
-/** Both halves of a bar's geometry, so a bar wired to the wrong half of the
- *  helper's `{ offset, width }` fails on the row where the two differ. */
-const barGeometry = (panel: DevtoolsNetwork) =>
+const bars = (panel: DevtoolsNetwork) =>
   rows(panel).map((row) => {
     const bar = shadow<HTMLElement>(row, BAR)
-    return bar ? { left: bar.style.left, width: bar.style.width } : null
+    return bar
+      ? {
+          left: rounded(parseFloat(bar.style.left)),
+          width: rounded(parseFloat(bar.style.width))
+        }
+      : null
   })
 
 const detailSections = (panel: DevtoolsNetwork): DetailSection[] =>
@@ -288,7 +293,7 @@ describe('wdio-devtools-network', () => {
     it('reports a zero duration and a zero size as measured values', async () => {
       const panel = await mountNetwork([emptyBody, loginNetwork.pending])
 
-      expect(texts(panel, DURATION)).toEqual(['0.00ms', NO_VALUE])
+      expect(texts(panel, DURATION)).toEqual(['0ms', NO_VALUE])
       expect(texts(panel, SIZE)).toEqual(['0B', '-'])
     })
 
@@ -405,27 +410,18 @@ describe('wdio-devtools-network', () => {
   })
 
   describe('waterfall', () => {
-    it('scales every bar against the slowest request in view', async () => {
+    it('places every bar where its request ran in the stretch the list covers', async () => {
       const panel = await mountNetwork(loginNetwork.requests)
 
-      expect(barWidths(panel)).toEqual([
-        ...expectedBarWidths(loginNetwork.requests),
+      const drawn = bars(panel)
+      expect(drawn).toEqual([
+        ...expectedBars(loginNetwork.requests),
         // The in-flight request draws no bar at all.
         null
       ])
-      // 800ms is the slowest; the 8ms request is held at the visible minimum.
-      // Read with the offset each bar was placed at: every bar starts at the
-      // left edge, so only the pairing tells a width bound to `left` apart from
-      // one bound to `width`.
-      expect(barGeometry(panel)).toEqual([
-        { left: '0%', width: '100%' },
-        { left: '0%', width: '50%' },
-        { left: '0%', width: '2%' },
-        { left: '0%', width: '15%' },
-        { left: '0%', width: '25%' },
-        { left: '0%', width: '5%' },
-        null
-      ])
+      // The first request starts the column, and the ones after it start later.
+      expect(drawn[0]?.left).toBe(0)
+      expect(drawn[1]!.left).toBeGreaterThan(0)
     })
 
     it('draws no bar and dashes the duration of an in-flight request', async () => {
@@ -451,17 +447,13 @@ describe('wdio-devtools-network', () => {
       ])
     })
 
-    it('rescales the bars against the slowest request left after filtering', async () => {
+    it('rescales the bars to the requests left after filtering', async () => {
       const unfiltered = await mountNetwork(loginNetwork.requests)
       const panel = await mountNetwork(loginNetwork.requests)
       await clickTypeTab(panel, 'JS')
 
-      // Scaled against the filtered set, so the 400ms script now fills the
-      // track; scaling against the unfiltered 800ms maximum would give 50% —
-      // which is what the same request's bar reads in the unfiltered panel.
-      expect(barWidths(panel)).toEqual(expectedBarWidths([loginNetwork.script]))
-      expect(barWidths(panel)).toEqual(['100%'])
-      expect(barWidths(unfiltered)[1]).toBe('50%')
+      expect(bars(panel)).toEqual([{ left: 0, width: 100 }])
+      expect(bars(unfiltered)[1]!.width).toBeLessThan(50)
     })
   })
 
@@ -600,7 +592,7 @@ describe('wdio-devtools-network', () => {
         'DELETE',
         '204 No Content',
         contentType(emptyBody),
-        '0.00ms',
+        '0ms',
         '0B'
       ])
     })

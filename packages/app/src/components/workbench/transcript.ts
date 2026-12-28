@@ -10,6 +10,7 @@ import { stripAnsi } from './console-filter.js'
 import '../placeholder.js'
 import '~icons/mdi/content-copy.js'
 import '~icons/mdi/check.js'
+import { transcriptSkin } from '../studio/skins/panels.js'
 
 const COMPONENT = 'wdio-devtools-transcript'
 const EMPTY_GLYPH = '📝'
@@ -90,7 +91,8 @@ export class DevtoolsTranscript extends Element {
         white-space: pre-wrap;
         word-break: break-word;
       }
-    `
+    `,
+    transcriptSkin
   ]
 
   #errorMessage(command: CommandLog): string {

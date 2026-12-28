@@ -1,7 +1,8 @@
 import type { ReactiveController, ReactiveControllerHost } from 'lit'
 
-import { TRACE_OPEN_EVENT } from './constants.js'
+import { TRACE_OPEN_EVENT, TRACE_OPEN_PHASE_LABEL } from './constants.js'
 import { downloadTrace, traceUrlFrom } from './trace-download.js'
+import type { ButtonProgress } from '../components/progress-button.js'
 import type {
   TraceOpenPhase,
   TraceOpenProgress
@@ -13,7 +14,12 @@ type Host = ReactiveControllerHost & HTMLElement
 
 /** What the app does with what was opened: one zip into the player, several into a list. */
 export interface TraceOpenTargets {
-  one: (bytes: Blob, onPhase: TraceOpenProgress) => Promise<void>
+  /** Calls `onRead` once the trace is read, before it is shown, so nothing reads the address in between. */
+  one: (
+    bytes: Blob,
+    onPhase: TraceOpenProgress,
+    onRead: () => void
+  ) => Promise<void>
   many: (sources: readonly TraceSource[]) => void
 }
 
@@ -23,6 +29,10 @@ const fileName = (path: string): string => path.split('/').pop() || path
 export class TraceOpenController implements ReactiveController {
   opening = false
   phase?: TraceOpenPhase
+  /** How far through the phase the open is, from 0 to 1, where that can be known. */
+  share?: number
+  /** What is opening came with the address, so nothing on this page was asked for it. */
+  linked = false
   error?: string
 
   readonly #host: Host
@@ -39,6 +49,19 @@ export class TraceOpenController implements ReactiveController {
     this.#targets = targets
     this.#onUserOpen = onUserOpen
     host.addController(this)
+  }
+
+  /** What the open is doing, for the button that started it. */
+  get progress(): ButtonProgress | undefined {
+    if (!this.opening) {
+      return undefined
+    }
+    const { phase = 'reading', share } = this
+    return {
+      label: TRACE_OPEN_PHASE_LABEL[phase],
+      share,
+      done: phase === 'opened'
+    }
   }
 
   hostConnected() {
@@ -93,12 +116,16 @@ export class TraceOpenController implements ReactiveController {
       return
     }
     this.error = undefined
+    this.linked = true
     // Named by host and path alone: a signed URL's query is a credential, not a name.
     await this.#openOne({
       path: `${url.host}${url.pathname}`,
       read: () => {
         this.#onPhase('downloading')
-        return downloadTrace(url, { page })
+        return downloadTrace(url, {
+          page,
+          onShare: (share) => this.#onPhase('downloading', share)
+        })
       }
     })
   }
@@ -108,24 +135,27 @@ export class TraceOpenController implements ReactiveController {
     this.#host.requestUpdate()
   }
 
-  // `onLoaded` runs before the player renders the new trace, so nothing reads the address in between.
-  async #openOne(source: TraceSource, onLoaded = () => {}) {
+  async #openOne(source: TraceSource, onRead = () => {}) {
     this.opening = true
     this.#host.requestUpdate()
     try {
-      await this.#targets.one(await source.read(), this.#onPhase)
-      onLoaded()
+      await this.#targets.one(await source.read(), this.#onPhase, () => {
+        this.#onPhase('opened', 1)
+        onRead()
+      })
     } catch (error) {
       this.error = `Could not open ${fileName(source.path)}: ${(error as Error).message}`
     } finally {
       this.opening = false
-      this.phase = undefined
+      this.linked = false
+      this.phase = this.share = undefined
       this.#host.requestUpdate()
     }
   }
 
-  #onPhase = (phase: TraceOpenPhase): void => {
+  #onPhase = (phase: TraceOpenPhase, share?: number): void => {
     this.phase = phase
+    this.share = share
     this.#host.requestUpdate()
   }
 

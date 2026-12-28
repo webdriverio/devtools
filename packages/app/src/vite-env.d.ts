@@ -11,9 +11,6 @@ declare module '~icons/*' {}
 
 interface CommandEventProps {
   command: import('@wdio/devtools-shared').CommandLog
-  elapsedTime: number
-  /** Set when the player placed the clock itself (a trace opening, a link followed), so the dock keeps its tab. */
-  keepTab?: boolean
 }
 
 interface GlobalEventHandlersEventMap {

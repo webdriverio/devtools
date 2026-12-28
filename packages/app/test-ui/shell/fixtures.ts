@@ -98,8 +98,9 @@ export const loginRun = {
   failing,
   running,
   skipped,
-  /** Row labels top to bottom: the root suite, then its tests in frame order. */
+  /** Row labels top to bottom: the spec file, the root suite, then its tests in frame order. */
   rowLabels: [
+    'login.e2e.ts',
     LOGIN_TITLE,
     passing.title,
     failing.title,

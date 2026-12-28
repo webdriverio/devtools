@@ -10,6 +10,9 @@ export interface TestEntry {
   featureFile?: string
   featureLine?: number
   suiteType?: string
+  /** Wall-clock ms the entry started and ended; no end while it runs. */
+  start?: number
+  end?: number
 }
 
 import type { RunnerRequestBody } from '@wdio/devtools-shared'

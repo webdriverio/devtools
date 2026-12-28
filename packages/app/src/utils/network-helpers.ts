@@ -35,8 +35,8 @@ export function formatTime(ms?: number): string {
   if (ms === undefined || ms === null) {
     return '-'
   }
-  if (ms < 1) {
-    return `${ms.toFixed(2)}ms`
+  if (ms > 0 && ms < 1) {
+    return '<1ms'
   }
   if (ms < 1000) {
     return `${ms.toFixed(0)}ms`

@@ -96,7 +96,11 @@ describe('TraceOpenController', () => {
 
     await controller.open(trace)
 
-    expect(one).toHaveBeenCalledWith(file, expect.any(Function))
+    expect(one).toHaveBeenCalledWith(
+      file,
+      expect.any(Function),
+      expect.any(Function)
+    )
     expect(many).not.toHaveBeenCalled()
   })
 
@@ -128,7 +132,11 @@ describe('TraceOpenController', () => {
 
     host.dispatchEvent(new CustomEvent(TRACE_OPEN_EVENT, { detail: trace }))
     await vi.waitFor(() =>
-      expect(one).toHaveBeenCalledWith(file, expect.any(Function))
+      expect(one).toHaveBeenCalledWith(
+        file,
+        expect.any(Function),
+        expect.any(Function)
+      )
     )
   })
 
@@ -144,7 +152,11 @@ describe('TraceOpenController', () => {
 
     expect(drop.defaultPrevented).toBe(true)
     await vi.waitFor(() =>
-      expect(one).toHaveBeenCalledWith(file, expect.any(Function))
+      expect(one).toHaveBeenCalledWith(
+        file,
+        expect.any(Function),
+        expect.any(Function)
+      )
     )
   })
 
@@ -171,6 +183,29 @@ describe('TraceOpenController', () => {
     expect(seen).toEqual(['reading', 'building'])
     expect(host.updates - updatesBefore).toBe(4)
     expect(controller.phase).toBeUndefined()
+  })
+
+  it('tells the button that asked how far the open is, and only while it is open', async () => {
+    const seen: TraceOpenController['progress'][] = []
+    const { controller } = setup(async (_bytes, onPhase, onRead) => {
+      seen.push(controller.progress)
+      onPhase('unpacking', 0.5)
+      seen.push(controller.progress)
+      onPhase('building')
+      seen.push(controller.progress)
+      onRead()
+      seen.push(controller.progress)
+    })
+
+    await controller.open(trace)
+
+    expect(seen).toEqual([
+      { label: 'Reading the file…', share: undefined, done: false },
+      { label: 'Unpacking the archive…', share: 0.5, done: false },
+      { label: 'Building the timeline…', share: undefined, done: false },
+      { label: 'Opened', share: 1, done: true }
+    ])
+    expect(controller.progress).toBeUndefined()
   })
 
   it('dismisses the error', async () => {
@@ -204,6 +239,7 @@ describe('TraceOpenController.openUrl', () => {
 
     vi.unstubAllGlobals()
     expect(phases).toEqual(['downloading'])
+    expect(controller.linked).toBe(false)
     expect(new Uint8Array(await opened!.arrayBuffer())).toEqual(ZIP)
     expect(String(fetchZip.mock.calls[0][0])).toBe(
       'https://ci.example.com/a/trace.zip?sig=s3cret'
@@ -279,7 +315,7 @@ describe('TraceOpenController.openUrl', () => {
     const onUserOpen = vi.fn()
     const controller = new TraceOpenController(
       host,
-      { one: () => Promise.resolve(), many: () => {} },
+      { one: async (_bytes, _onPhase, onRead) => onRead(), many: () => {} },
       onUserOpen
     )
 

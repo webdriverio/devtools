@@ -8,12 +8,19 @@ import {
 } from 'lit'
 import { customElement, state } from 'lit/decorators.js'
 
-import type { CommandLog } from '@wdio/devtools-shared'
+import { consume } from '@lit/context'
+import type { CommandLog, TracePlayerFrame } from '@wdio/devtools-shared'
 import type { CommandEndpoint } from '@wdio/protocols'
 
+import { commandContext, framesContext } from '../../controller/context.js'
+import { runStart } from '../../utils/elapsed.js'
+import { formatTimecode } from '../browser/trace-timeline-utils.js'
 import { commandCategory } from './actionItems/category.js'
-import { formatDuration } from './actionItems/duration.js'
+import { entryDuration, formatDuration } from './actionItems/duration.js'
+import { rowLabel } from './actionItems/target.js'
 import { keyValueCardStyles } from '../shared-styles.js'
+import { logSkin } from '../studio/skins/panels.js'
+import { toolbarSkin } from '../studio/skins/tables.js'
 
 const SOURCE_COMPONENT = 'wdio-devtools-logs'
 
@@ -55,9 +62,13 @@ function loadCommandDefinitions(): Promise<Record<string, CommandEndpoint>> {
   return commandDefinitionsLoad
 }
 
-/** Detail view of one command in the Log tab. Its only input is the window
- *  `show-command` event, dispatched by the Actions row, the player timeline and
- *  keyboard command navigation. */
+/** A navigation's result repeats every request of the page, which the Network tab lists. */
+const repeatsNetwork = (key: string, result: object): boolean =>
+  key === 'resources' && 'resourceCount' in result
+
+/** Detail view of one command in the Log tab: the one the window's
+ *  `show-command` event names, which the Actions row, the player timeline and
+ *  keyboard command navigation dispatch. */
 @customElement(SOURCE_COMPONENT)
 export class DevtoolsCommandLogs extends Element {
   /** Derived from `command` on every change, so a definition can never outlive
@@ -66,7 +77,11 @@ export class DevtoolsCommandLogs extends Element {
 
   @state() private command?: CommandLog
 
-  @state() private elapsedTime?: number
+  @consume({ context: commandContext, subscribe: true })
+  commands: CommandLog[] | undefined = undefined
+
+  @consume({ context: framesContext, subscribe: true })
+  frames: TracePlayerFrame[] | undefined = undefined
 
   static styles = [
     ...Element.styles,
@@ -123,12 +138,27 @@ export class DevtoolsCommandLogs extends Element {
         font-weight: 700;
         font-size: 14px;
       }
-      .cmd-dur {
+      .cmd-target {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
         font-family: var(--vscode-editor-font-family);
-        font-size: 11px;
-        color: var(--vscode-editorLineNumber-foreground);
+        font-size: 13px;
+        color: var(--vscode-descriptionForeground);
+      }
+      .cmd-when {
+        flex: none;
+        font-size: 11.5px;
+        color: var(--vscode-descriptionForeground);
+        font-variant-numeric: tabular-nums;
+      }
+      .cmd-dur {
+        font-weight: 600;
+        color: var(--vscode-foreground);
       }
       .cmd-ref {
+        flex: none;
         margin-left: auto;
         font-size: 12px;
         color: var(--accent);
@@ -159,29 +189,27 @@ export class DevtoolsCommandLogs extends Element {
         line-height: 1.65;
       }
 
+      .cmd-error {
+        color: var(--vscode-charts-red);
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+
       .kv {
-        grid-template-columns: minmax(80px, auto) 1fr;
+        grid-template-columns: minmax(80px, 20%) 1fr;
       }
       .kv .v.empty {
         color: var(--vscode-editorLineNumber-foreground);
       }
-    `
+    `,
+    toolbarSkin,
+    logSkin
   ]
 
   /** A stable field rather than a bound method or inline arrow: only the exact
    *  reference that was added can be removed again. */
   #onShowCommand = (event: Event): void => {
-    const { command, elapsedTime, keepTab } = (
-      event as CustomEvent<CommandEventProps>
-    ).detail
-    this.elapsedTime = elapsedTime
-    this.command = command
-
-    // Source line-tracking is dispatched by the Actions handler; here we only
-    // surface the command's detail in the Log tab.
-    if (!keepTab) {
-      this.closest('wdio-devtools-tabs')?.activateTab('Log')
-    }
+    this.command = (event as CustomEvent<CommandEventProps>).detail.command
   }
 
   connectedCallback(): void {
@@ -255,7 +283,7 @@ export class DevtoolsCommandLogs extends Element {
       return nothing
     }
     const rows = args.map((val, i): [string, unknown] => [
-      String(this.#commandDefinition?.parameters?.[i]?.name ?? i),
+      this.#commandDefinition?.parameters?.[i]?.name ?? `argument ${i + 1}`,
       val
     ])
     return html`
@@ -272,7 +300,9 @@ export class DevtoolsCommandLogs extends Element {
       return nothing
     }
     const rows: Array<[string, unknown]> =
-      typeof result === 'object' ? Object.entries(result) : [['value', result]]
+      typeof result === 'object'
+        ? Object.entries(result).filter(([key]) => !repeatsNetwork(key, result))
+        : [['value', result]]
     return html`
       <div class="dsec">
         <h4>Result</h4>
@@ -287,19 +317,28 @@ export class DevtoolsCommandLogs extends Element {
         Select a command to view its details
       </div>`
     }
-    const category = commandCategory(this.command.command)
+    const { command } = this
+    const { name, target } = rowLabel(command)
+    const took = entryDuration(command, undefined)
+    const start = runStart(this.commands, this.frames) ?? command.timestamp
     const definition = this.#commandDefinition
     return html`
       <div class="cmd-head">
-        <span class="cat-dot cat-${category}"></span>
-        <span class="cmd-name">${this.command.command}</span>
-        ${
-          this.elapsedTime !== undefined
-            ? html`<span class="cmd-dur"
-                >${formatDuration(this.elapsedTime)}</span
-              >`
-            : nothing
-        }
+        <span class="cat-dot cat-${commandCategory(command.command)}"></span>
+        <span class="cmd-name">${name}</span>
+        ${target ? html`<span class="cmd-target">${target}</span>` : nothing}
+        <span class="cmd-when"
+          >${
+            took === undefined
+              ? nothing
+              : html`<b class="cmd-dur">${formatDuration(took)}</b> `
+          }${
+            command.startTime === undefined
+              ? 'at'
+              : `from ${formatTimecode(command.startTime - start)} to`
+          }
+          ${formatTimecode(command.timestamp - start)}</span
+        >
         ${
           definition
             ? html`<a class="cmd-ref" href="${definition.ref}" target="_blank"
@@ -308,7 +347,15 @@ export class DevtoolsCommandLogs extends Element {
             : nothing
         }
       </div>
-      <div class="cmd-body">
+      <div class="cmd-body" tabindex="0">
+        ${
+          command.error
+            ? html`<div class="dsec">
+                <h4>Error</h4>
+                <div class="cmd-error">${command.error.message}</div>
+              </div>`
+            : nothing
+        }
         ${
           definition?.description
             ? html`<div class="dsec">

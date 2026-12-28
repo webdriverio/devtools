@@ -102,6 +102,8 @@ export class MutationItem extends ActionItem {
 
     return html`
       <button
+        data-row
+        tabindex="-1"
         @mouseenter="${() => this.#showMutationTarget()}"
         @click="${() => this.#selectMutation()}"
         class="px-1 flex items-center justify-center text-[12.5px] w-full hover:bg-toolbarHoverBackground"

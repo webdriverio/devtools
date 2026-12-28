@@ -141,6 +141,36 @@ describe('downloadTrace', () => {
     expect(pulled).toBeLessThan(3)
   })
 
+  it('says how much of the zip is there, when the host says how large it is', async () => {
+    const zip = new Uint8Array(100).fill(9)
+    zip.set([0x50, 0x4b, 0x03, 0x04])
+    const serve = (headers: Record<string, string>) =>
+      (async () =>
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue(zip.slice(0, 25))
+              controller.enqueue(zip.slice(25))
+              controller.close()
+            }
+          }),
+          { headers }
+        )) as typeof fetch
+    const heard = async (headers: Record<string, string>) => {
+      const shares: number[] = []
+      await downloadTrace(new URL('https://ci.example.com/t.zip'), {
+        page: new URL('https://trace.webdriver.io/'),
+        fetch: serve(headers),
+        onShare: (share) => shares.push(share)
+      })
+      return shares
+    }
+
+    expect(await heard({ 'content-length': '100' })).toEqual([0.25, 1])
+    expect(await heard({ 'content-length': '50' })).toEqual([0.5, 1])
+    expect(await heard({})).toEqual([])
+  })
+
   it('reads a signature split across chunks', async () => {
     const body = new ReadableStream<Uint8Array>({
       start(controller) {

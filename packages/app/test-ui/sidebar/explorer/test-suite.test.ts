@@ -15,7 +15,7 @@ const ENTRY = 'wdio-test-entry'
 const GROUP_SLOT = 'slot:not([name])'
 const CHILDREN_SLOT = 'slot[name="children"]'
 const LABEL_SLOT = 'slot[name="label"]'
-const LABEL_SPAN = 'section.row > span'
+const ROW_LABEL_BUTTON = 'section.row > .row-label'
 const CHEVRON_BUTTON = 'section.row > button'
 const RUN_BUTTON = 'nav.row-actions button:has(icon-mdi-play)'
 
@@ -215,7 +215,7 @@ describe('wdio-test-suite', () => {
       const group = await mountGroup(rows)
 
       const received = capture<string>(group, 'app-test-select', () =>
-        shadow(rows[1], LABEL_SPAN)?.click()
+        shadow(rows[1], ROW_LABEL_BUTTON)?.click()
       )
 
       expect(received).toHaveLength(1)

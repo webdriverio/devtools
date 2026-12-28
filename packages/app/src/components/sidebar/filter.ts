@@ -4,6 +4,7 @@ import { customElement, query } from 'lit/decorators.js'
 
 import { KBD } from '../../controller/keyboard.js'
 import '~icons/mdi/magnify.js'
+import { filterSkin } from '../studio/skins/tree.js'
 
 @customElement('wdio-devtools-sidebar-filter')
 export class DevtoolsSidebarFilter extends Element {
@@ -24,14 +25,13 @@ export class DevtoolsSidebarFilter extends Element {
         gap: 0.4rem;
         height: 2rem;
         padding: 0 0.6rem;
-        border: 1px solid var(--vscode-panel-border);
-        border-radius: 8px;
-        background: var(--vscode-input-background);
-        box-shadow: 0 1px 2px var(--vscode-widget-shadow);
-        transition: border-color 0.12s;
+        border-radius: 10px;
+        background: var(--raised);
+        box-shadow: inset 0 0 0 1px transparent;
+        transition: box-shadow 0.15s;
       }
       .field:focus-within {
-        border-color: var(--accent);
+        box-shadow: inset 0 0 0 1px var(--accent);
       }
       .field icon-mdi-magnify {
         flex: none;
@@ -49,7 +49,16 @@ export class DevtoolsSidebarFilter extends Element {
         color: var(--vscode-input-foreground);
         outline: none;
       }
-    `
+      .field input::placeholder {
+        color: var(--vscode-descriptionForeground);
+        opacity: 1;
+      }
+      /* Seen in contrast themes only, which drop the ring. */
+      .field:focus-within {
+        outline: 2px solid transparent;
+      }
+    `,
+    filterSkin
   ]
 
   @query('input[name="filter"]')
@@ -96,6 +105,7 @@ export class DevtoolsSidebarFilter extends Element {
         <input
           type="text"
           name="filter"
+          aria-label="Filter the tests"
           placeholder="Filter (e.g. text, @tag)"
           @keyup="${this.#updateQuery.bind(this)}"
         />

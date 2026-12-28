@@ -6,13 +6,17 @@ import { CollapseableEntry } from './collapseableEntry.js'
 import type { TestRunDetail, TestStatus } from './types.js'
 import { TestState } from './types.js'
 import { stateIcon, STATE_ICON_STYLES } from './state-icon.js'
+import { renderRunRing, runRingStyles } from './run-ring.js'
+import { ACTION_SHOWN_EVENT } from '../../controller/constants.js'
 
 import '~icons/mdi/menu-down.js'
 import '~icons/mdi/play.js'
-import '~icons/mdi/stop.js'
+import '~icons/mdi/square.js'
 import '~icons/mdi/collapse-all.js'
 import '~icons/mdi/expand-all.js'
-import '~icons/mdi/bug-play.js'
+import '~icons/lucide/git-compare-arrows.js'
+import '~icons/mdi/file-code-outline.js'
+import { entrySkin } from '../studio/skins/tree.js'
 
 const TEST_SUITE = 'wdio-test-suite'
 
@@ -41,6 +45,32 @@ const TEST_ENTRY = 'wdio-test-entry'
 const ACTION_BTN =
   'shrink-0 grid place-items-center w-6 h-[18px] rounded hover:bg-toolbarHoverBackground group/button'
 const ACTION_ICON = 'w-[15px] h-[15px]'
+
+/** Height of one tree row, which is also the step between pinned rows. */
+export const TREE_ROW_HEIGHT = 30
+
+/** What a row and its pinned copy have at their right edge: the summary, and the buttons over it. */
+export const ROW_END_STYLES = css`
+  ${runRingStyles}
+  .row-actions {
+    background: inherit;
+    padding-left: 4px;
+  }
+  .meta {
+    flex: none;
+    padding: 0 6px 0 8px;
+    font-size: 11.5px;
+    line-height: 18px;
+    white-space: nowrap;
+    color: var(--vscode-descriptionForeground);
+    font-variant-numeric: tabular-nums;
+  }
+  /* The buttons can be narrower than it, and would leave half of it showing. */
+  :is(.row, .pinned-row):is(:hover, :focus-within) .meta {
+    visibility: hidden;
+  }
+`
+
 @customElement(TEST_ENTRY)
 export class ExplorerTestEntry extends CollapseableEntry {
   /** Present ⇔ the children are hidden. Reflected so the tree-wide controls in
@@ -99,6 +129,26 @@ export class ExplorerTestEntry extends CollapseableEntry {
   @property({ type: Boolean, reflect: true })
   root = false
 
+  /** Nesting level, 0 for a root suite: where the row pins while its children scroll past. */
+  @property({ type: Number })
+  depth = 0
+
+  /** A spec file's row: a file icon and its name in the code font. */
+  @property({ type: Boolean, reflect: true, attribute: 'file-row' })
+  fileRow = false
+
+  /** False on a row that only groups others, so it offers no run of its own. */
+  @property({ type: Boolean })
+  runnable = true
+
+  /** What the row says at its right edge: a test's actions and time, a suite's tally. */
+  @property({ type: String })
+  meta = ''
+
+  /** How much of the running entry is done, 0 to 1; unknown for a single test. */
+  @property({ type: Number })
+  progress?: number
+
   static styles = [
     ...Element.styles,
     css`
@@ -127,9 +177,63 @@ export class ExplorerTestEntry extends CollapseableEntry {
         overflow-wrap: anywhere;
       }
 
+      /* Opaque, so the buttons laid over the summary hide it. */
+      .row {
+        position: relative;
+        min-height: ${TREE_ROW_HEIGHT}px;
+        background-color: var(--vscode-sideBar-background);
+      }
+      .row:hover {
+        background-image: linear-gradient(
+          var(--vscode-toolbar-hoverBackground),
+          var(--vscode-toolbar-hoverBackground)
+        );
+      }
+
       :host([selected]) .row {
-        background: color-mix(in srgb, var(--accent) 14%, transparent);
-        box-shadow: inset 2px 0 0 var(--accent);
+        background-image: linear-gradient(var(--raised) 0 0);
+      }
+      /* Out of the tab order until their row is the one in use. */
+      .row:not(:hover, :focus-within) .row-actions {
+        visibility: hidden;
+      }
+      :host([selected]) .row .row-actions {
+        visibility: visible;
+      }
+      /* A ring nobody sees would still cost a frame's work each frame. */
+      :host(:not([selected])) .row:not(:hover, :focus-within) .run-ring {
+        animation: none;
+      }
+      .row button:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: -1px;
+        border-radius: 4px;
+      }
+      .row:focus-within .row-actions {
+        opacity: 1;
+      }
+      /* Folds open and shut; content-visibility keeps what is folded away from focus and screen readers. */
+      .children {
+        display: block;
+        height: auto;
+        overflow: clip;
+        interpolate-size: allow-keywords;
+        transition:
+          height 0.24s var(--ease-out),
+          content-visibility 0.24s allow-discrete;
+      }
+      .children.hidden {
+        height: 0;
+        content-visibility: hidden;
+      }
+      .file-icon {
+        flex: none;
+        width: 15px;
+        height: 18px;
+        color: var(--vscode-descriptionForeground);
+      }
+      :host([file-row]) ::slotted(label) {
+        font-family: var(--vscode-editor-font-family, monospace);
       }
       /* a selected row keeps its action buttons visible without hover */
       :host([selected]) .row-actions {
@@ -143,10 +247,7 @@ export class ExplorerTestEntry extends CollapseableEntry {
         color: var(--vscode-charts-blue);
       }
       :host([state='failed']) ::slotted(label) {
-        color: var(--vscode-charts-red);
-      }
-      :host([state='skipped']) ::slotted(label) {
-        color: var(--vscode-charts-yellow);
+        color: var(--vscode-foreground);
       }
       :host([selected]) ::slotted(label) {
         color: var(--vscode-foreground);
@@ -156,10 +257,29 @@ export class ExplorerTestEntry extends CollapseableEntry {
         font-weight: 600;
       }
     `,
-    STATE_ICON_STYLES
+    STATE_ICON_STYLES,
+    ROW_END_STYLES,
+    entrySkin
   ]
 
-  #toggleEntry() {
+  // The selected action sits in this row's children: open them, or it is selected out of sight.
+  #onActionShown = () => {
+    if (this.isCollapsed) {
+      this.toggle()
+    }
+  }
+
+  connectedCallback(): void {
+    super.connectedCallback()
+    this.addEventListener(ACTION_SHOWN_EVENT, this.#onActionShown)
+  }
+
+  disconnectedCallback(): void {
+    super.disconnectedCallback()
+    this.removeEventListener(ACTION_SHOWN_EVENT, this.#onActionShown)
+  }
+
+  toggle() {
     // Toggle the attribute, not the property: Lit reflects a property on the
     // next update, but the listeners below read the DOM synchronously.
     this.toggleAttribute('is-collapsed', !this.isCollapsed)
@@ -282,9 +402,10 @@ export class ExplorerTestEntry extends CollapseableEntry {
         title="Stop run"
         @click="${(event: Event) => this.#stopEntry(event)}"
       >
-        <icon-mdi-stop
-          class="${ACTION_ICON} group-hover/button:text-chartsRed"
-        ></icon-mdi-stop>
+        ${renderRunRing(this.progress)}
+        <icon-mdi-square
+          class="stop-icon group-hover/button:text-chartsRed"
+        ></icon-mdi-square>
       </button>
     `
   }
@@ -330,9 +451,9 @@ export class ExplorerTestEntry extends CollapseableEntry {
                 title="Preserve this failure and rerun it with its recorded network, to compare with it"
                 @click="${(event: Event) => this.#launchEntry(event, 'app-test-preserve-rerun')}"
               >
-                <icon-mdi-bug-play
+                <icon-lucide-git-compare-arrows
                   class="${ACTION_ICON} group-hover/button:text-chartsBlue"
-                ></icon-mdi-bug-play>
+                ></icon-lucide-git-compare-arrows>
               </button>
             `
           : nothing
@@ -340,18 +461,20 @@ export class ExplorerTestEntry extends CollapseableEntry {
     `
   }
 
-  #renderToolbar(hasNoChildren: boolean) {
+  /** The row's buttons, which its pinned copy shows too; there, `toggle` first scrolls back to the row. */
+  renderToolbar(toggle = () => this.toggle()) {
     return html`
       <nav
-        class="row-actions flex items-center gap-0.5 flex-none self-center ml-auto mr-1 transition-opacity opacity-0 group-hover/sidebar:opacity-100"
+        class="row-actions absolute right-1 top-[6px] flex items-center gap-0.5 transition-opacity opacity-0 group-hover/sidebar:opacity-100"
       >
-        ${this.#renderRunStopButtons()}
+        ${this.runnable ? this.#renderRunStopButtons() : nothing}
         ${
-          !hasNoChildren
+          this.hasChildren
             ? html`
                 <button
                   class="${ACTION_BTN}"
-                  @click="${() => this.#toggleEntry()}"
+                  title="${this.isCollapsed ? 'Expand' : 'Collapse'}"
+                  @click="${toggle}"
                 >
                   ${this.renderCollapseOrExpandIcon(
                     `${ACTION_ICON} group-hover:text-chartsBlue`
@@ -364,18 +487,30 @@ export class ExplorerTestEntry extends CollapseableEntry {
     `
   }
 
+  #renderEntryIcon() {
+    if (this.fileRow) {
+      return html`<icon-mdi-file-code-outline
+        class="file-icon"
+      ></icon-mdi-file-code-outline>`
+    }
+    return this.root ? nothing : this.testStateIcon
+  }
+
   render() {
     const hasNoChildren = !this.hasChildren
     const isCollapsed = this.isCollapsed
     return html`
       <section
-        class="row flex w-full items-start text-sm group/sidebar rounded-md my-0.5 px-1 py-1 cursor-pointer hover:bg-toolbarHoverBackground"
+        class="row flex w-full items-start text-sm group/sidebar rounded-md px-1 py-[6px] cursor-pointer"
       >
         <button
+          tabindex="-1"
           class="flex-none pointer px-2 h-[18px] flex items-center justify-center ${
             hasNoChildren ? 'hidden' : ''
           }"
-          @click="${() => this.#toggleEntry()}"
+          aria-label="${this.labelText ?? 'Entry'}"
+          aria-expanded="${!isCollapsed}"
+          @click="${() => this.toggle()}"
         >
           <icon-mdi-menu-down
             class="text-[11px] transition-transform block text-disabledForeground ${
@@ -383,19 +518,23 @@ export class ExplorerTestEntry extends CollapseableEntry {
             }"
           ></icon-mdi-menu-down>
         </button>
-        <span
-          class="flex items-start flex-nowrap min-w-0 flex-1 leading-[18px] ${
+        <button
+          data-row
+          tabindex="-1"
+          class="row-label flex items-start flex-nowrap min-w-0 flex-1 text-left leading-[18px] ${
             hasNoChildren ? 'pl-9' : ''
           }"
+          aria-current="${this.selected ? 'true' : nothing}"
           @click="${() => this.#selectEntry()}"
         >
-          ${this.root ? nothing : this.testStateIcon}
+          ${this.#renderEntryIcon()}
           <slot name="label" class="mx-2 block min-w-0 flex-1"></slot>
-        </span>
-        ${this.#renderToolbar(hasNoChildren)}
+        </button>
+        ${this.meta ? html`<span class="meta">${this.meta}</span>` : nothing}
+        ${this.renderToolbar()}
       </section>
       <section
-        class="ml-3 border-l border-panelBorder pl-1 ${
+        class="children ml-4 border-l border-panelBorder pl-1 ${
           !isCollapsed ? '' : 'hidden'
         }"
       >

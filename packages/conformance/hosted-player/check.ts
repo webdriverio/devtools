@@ -147,8 +147,7 @@ async function openLanding(browser: Browser, baseUrl: string): Promise<void> {
   await browser.url(`${baseUrl}/`)
   await waitForState(
     browser,
-    (state) =>
-      state.landing?.heading === LANDING_HEADING && !state.landing.busy,
+    (state) => state.landing?.heading === LANDING_HEADING,
     LANDING_TIMEOUT_MS,
     `${baseUrl}/ never showed the landing screen ("${LANDING_HEADING}")`
   )

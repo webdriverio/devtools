@@ -1,6 +1,4 @@
-// Pure helpers behind the player's collapsible action tree: flattening the
-// tree into render rows and deciding which nodes start expanded. A node is a
-// group, or a command row with the rows its execution issued (a wait's reads).
+// Helpers behind the player's action tree; groups all start open, as the test tree's rows do.
 
 import type {
   CommandLog,
@@ -49,7 +47,8 @@ export function rowKey(row: ActionTreeRow): string {
     : nodeKey({ commandIndex: row.commandIndex })
 }
 
-const childrenOf = (child: TraceActionChild): TraceActionChild[] =>
+/** The nodes under a node: a group's children, or the rows a command issued. */
+export const childrenOf = (child: TraceActionChild): TraceActionChild[] =>
   ('group' in child ? child.group.children : child.children) ?? []
 
 /** Keys of every node above the active command, found in one walk so each node's default is a set lookup. */
@@ -76,14 +75,6 @@ export function activeAncestorKeys(
   return holds(children) ? new Set(path) : new Set()
 }
 
-/** Groups open by default when failed or when holding the active command. */
-export function defaultExpanded(
-  group: TraceActionGroupNode,
-  activeAncestors: ReadonlySet<string>
-): boolean {
-  return Boolean(group.failed) || activeAncestors.has(nodeKey({ group }))
-}
-
 /** A row that issued others opens by default when it failed (and no passing wait retried past it) or one of its rows is the active command. */
 export function defaultCommandExpanded(
   node: TraceActionCommandNode,
@@ -96,32 +87,4 @@ export function defaultCommandExpanded(
     (Boolean(command?.error) && !retried.has(command)) ||
     activeAncestors.has(nodeKey(node))
   )
-}
-
-/** Flatten the tree into render rows, descending only into expanded nodes. */
-export function flattenActionTree(
-  children: TraceActionChild[],
-  isExpanded: (node: TraceActionChild) => boolean,
-  depth = 0
-): ActionTreeRow[] {
-  const rows: ActionTreeRow[] = []
-  for (const child of children) {
-    const nested = childrenOf(child)
-    const expanded =
-      ('group' in child || nested.length > 0) && isExpanded(child)
-    if ('group' in child) {
-      rows.push({ kind: 'group', group: child.group, depth, expanded })
-    } else {
-      rows.push({
-        kind: 'command',
-        commandIndex: child.commandIndex,
-        depth,
-        ...(nested.length ? { expanded } : {})
-      })
-    }
-    if (expanded) {
-      rows.push(...flattenActionTree(nested, isExpanded, depth + 1))
-    }
-  }
-  return rows
 }

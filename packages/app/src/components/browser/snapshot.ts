@@ -2,6 +2,7 @@ import { Element } from '@core/element'
 import { html, nothing, type PropertyValues } from 'lit'
 import { consume } from '@lit/context'
 import { snapshotStyles } from './snapshot-styles.js'
+import { pageSkin } from '../studio/skins/page.js'
 import { compactSelectStyles } from '../shared-styles.js'
 import { renderBrowserChrome } from './browser-chrome.js'
 import {
@@ -9,21 +10,32 @@ import {
   edgeInset,
   renderDeviceChrome
 } from './device-frame.js'
+import { phoneStyles, renderScreen, type Phone } from './phone.js'
+import {
+  phoneBars,
+  isSideways,
+  picturesPageOnly,
+  screenOf,
+  unmeasuredPhone
+} from './phone-screen.js'
 import {
   drawElementOverlay,
   clearElementOverlay,
+  MUTATION_SELECTOR,
   resolveTestSelector
 } from './element-overlay.js'
 import { commandPageUrl } from './url-at-timestamp.js'
 import { LiveFollow, type FollowStep } from './live-follow.js'
 import { mutationForCommand } from './mutation-at-command.js'
+import { centreInPage } from './scroll-in-page.js'
 import {
   documentRootIndex,
   MutationReplay,
   replayMutations
 } from './mutation-replay.js'
 
-import { customElement, query } from 'lit/decorators.js'
+import { customElement, property, query } from 'lit/decorators.js'
+import { PageHandoff } from './page-handoff.js'
 import { PlayerFrames } from './player-frame.js'
 import {
   imageDimensions,
@@ -43,17 +55,14 @@ import {
   type PlayerArchive
 } from '../../controller/context.js'
 import { OPEN_DOCK_TAB_EVENT } from '../../controller/constants.js'
-import type {
-  DeviceInfo,
-  Metadata,
-  MetadataBySession
-} from '@wdio/devtools-shared'
+import type { Metadata, MetadataBySession } from '@wdio/devtools-shared'
 
 import '../placeholder.js'
 import './screencast-player.js'
-import '~icons/mdi/cursor-default-click-outline.js'
+import '~icons/mdi/select-multiple.js'
 
-const MUTATION_SELECTOR = '__mutation-highlight__'
+/** Narrowest browser frame: its address bar, page tools and view switch side by side. */
+const MIN_BROWSER_FRAME_WIDTH = 480
 
 declare global {
   interface WindowEventMap {
@@ -64,6 +73,8 @@ declare global {
     }>
   }
 }
+/** Narrowest header over a phone: its name, the page tools and the view switch. */
+const MIN_PHONE_HEADER_WIDTH = 340
 
 const COMPONENT = 'wdio-devtools-browser'
 @customElement(COMPONENT)
@@ -79,6 +90,8 @@ export class DevtoolsBrowser extends Element {
   #following: Promise<void> = Promise.resolve()
   /** Base64 PNG of the screenshot for the currently selected command, or null. */
   #screenshotData: string | null = null
+  /** The selected command is of the run before this one: what this run's page looked like says nothing about it. */
+  #fromEarlierRun = false
   /** A player trace's frame for the selected command, read from its zip. */
   #playerFrames = new PlayerFrames(() => this.requestUpdate())
   /**
@@ -94,6 +107,8 @@ export class DevtoolsBrowser extends Element {
     duration?: number
   }> = []
   /** Index into #videos of the currently displayed video. */
+  /** The skeleton over the page, until there is one to see. */
+  #handoff = new PageHandoff(this)
   #activeVideoIdx = 0
   /**
    * Which view is active in the browser panel.
@@ -104,6 +119,12 @@ export class DevtoolsBrowser extends Element {
   /** When on, outline the elements the test interacted with (their command
    *  target selectors) on the replayed page; click a box to copy its locator. */
   #overlayOn = false
+  /** How many elements the overlay outlined; it says so when there are none. */
+  #outlined = 0
+
+  /** Whoever holds this browser keeps a picture over it until the page is there, so it draws no skeleton. */
+  @property({ type: Boolean, reflect: true })
+  covered = false
 
   @consume({ context: metadataContext, subscribe: true })
   metadata: Metadata | undefined = undefined
@@ -123,7 +144,13 @@ export class DevtoolsBrowser extends Element {
   @consume({ context: playerArchiveContext, subscribe: true })
   archive: PlayerArchive | undefined = undefined
 
-  static styles = [...Element.styles, compactSelectStyles, snapshotStyles]
+  static styles = [
+    ...Element.styles,
+    compactSelectStyles,
+    snapshotStyles,
+    pageSkin,
+    phoneStyles
+  ]
 
   @query('iframe')
   iframe?: HTMLIFrameElement
@@ -133,6 +160,9 @@ export class DevtoolsBrowser extends Element {
 
   @query('section')
   section?: HTMLElement
+
+  @query('.screen')
+  screen?: HTMLElement
 
   /**
    * Watches the player's OWN box rather than the window. Re-fitting used to
@@ -227,100 +257,121 @@ export class DevtoolsBrowser extends Element {
     return this.#captureShape.size
   }
 
+  /** The page replayed; none for a step of the run before this one. */
+  get #replays(): boolean {
+    return !this.#fromEarlierRun && Boolean(this.mutations?.length)
+  }
+
   /**
-   * The device a capture was recorded on, once there is an image to shape the
-   * frame around — a mobile BROWSER session (Appium driving Chrome on Android)
-   * reports a device too, and must keep the browser frame. Two conditions
-   * separate them, because either alone is decidable too late:
+   * The phone the capture was taken on.
    *
-   * - no DOM. That replay is an iframe laid out at its own captured viewport,
-   *   so shaping the frame to a screenshot would fight
-   *   `#sizeSnapshotToViewport` for the same box. It is the same signal
-   *   `#renderViewport` branches on, so the frame can never disagree with what
-   *   is inside it — but mutations arrive in batches, so early in a live run a
-   *   browser session has none yet.
-   * - no url ON THE METADATA. A native session never issues a navigation, so
-   *   it never reports one, while a browser session reports one from its first
-   *   navigation — which lands before any DOM batch and closes that window.
-   *   Deliberately not `#displayUrl`: that is a display concern, resolved from
-   *   the selected command and empty until one is selected.
+   * A web page is only part of the screen, so the phone's status bar and its
+   * browser's address go around it. A native app's picture is the whole screen
+   * already, and so is one Appium takes of a web session. A phone lying on its
+   * side keeps the browser window, which has its shape.
    */
-  get #deviceCapture(): { device: DeviceInfo; size: ImageSize } | null {
-    if (this.mutations?.length || this.metadata?.url) {
-      return null
-    }
+  get #phone(): Phone | undefined {
     const device = this.metadata?.device
-    const size = device ? this.#captureSize : null
-    return device && size ? { device, size } : null
+    if (!device) {
+      return undefined
+    }
+    if (!this.#replays && !this.metadata?.url) {
+      const size =
+        this.#captureSize ??
+        (this.metadata?.viewport ? null : unmeasuredPhone(device))
+      return size ? { device, size } : undefined
+    }
+    const viewport = this.metadata?.viewport
+    const page =
+      viewport?.width && viewport.height ? viewport : unmeasuredPhone(device)
+    if (isSideways(page)) {
+      return undefined
+    }
+    const picture = this.#replays ? null : this.#captureSize
+    if (picture && !picturesPageOnly(picture, page)) {
+      return picture.height > picture.width
+        ? { device, size: picture }
+        : undefined
+    }
+    const bars = phoneBars(device, page)
+    return { device, size: screenOf(page, bars), bars, page }
+  }
+
+  /** The phone drawn around the capture; a recording has none, as its player has controls of its own under the picture. */
+  get #onPhone(): Phone | undefined {
+    return this.#viewMode === 'video' ? undefined : this.#phone
   }
 
   #setIframeSize() {
     if (!this.section || !this.header) {
       return
     }
-    // Screencast: let the device frame fill the pane and the video object-fit
-    // inside it, so the frame spans the column like the mockup regardless of
-    // the captured window's aspect ratio. Snapshot mode keeps its aspect-lock
-    // (the DOM-replay iframe is scaled to the captured viewport).
-    if (this.#viewMode === 'video') {
-      this.section.style.width = '100%'
-      this.section.style.height = '100%'
+    if (this.#onPhone) {
+      this.#sizeToPhone()
       return
     }
-    if (this.#deviceCapture) {
-      this.#sizeSectionToDevice()
+    this.screen?.style.removeProperty('width')
+    // A recording is of that same page, so the browser frame keeps its size when the view changes to it.
+    if (this.#viewMode === 'video' && this.metadata?.device) {
+      this.section.style.width = '100%'
+      this.section.style.height = '100%'
       return
     }
     this.#sizeSnapshotToViewport()
   }
 
-  /** Shape the frame to the device rather than to the pane. A native capture
-   *  reaches the screenshot branch, which fills whatever box it is given — so
-   *  in a landscape frame a portrait capture was a narrow strip with ~60% of
-   *  the frame backdrop, wrapped in window furniture describing nothing. */
-  #sizeSectionToDevice() {
+  /** Shapes the frame to the phone rather than to the pane, as large as the pane holds it. */
+  #sizeToPhone() {
     requestAnimationFrame(() => {
-      const capture = this.#deviceCapture
-      // The mode can flip between scheduling and firing: `updated()` re-sizes
-      // on every view-mode change and the video branch is synchronous, so an
-      // unguarded callback lands AFTER it and pins the screencast inside a
-      // phone-shaped box until the next resize.
-      if (
-        !this.section ||
-        !this.header ||
-        !capture ||
-        this.#viewMode === 'video'
-      ) {
+      const phone = this.#onPhone
+      // The mode can flip between scheduling and firing, and the view it flips
+      // to is sized at once: this must not land after it.
+      if (!this.section || !this.header || !this.screen || !phone) {
         return
       }
-      const hostStyle = getComputedStyle(this)
-      const rect = this.getBoundingClientRect()
-      const padX =
-        parseFloat(hostStyle.paddingLeft || '0') +
-        parseFloat(hostStyle.paddingRight || '0')
-      const padY =
-        parseFloat(hostStyle.paddingTop || '0') +
-        parseFloat(hostStyle.paddingBottom || '0')
-      const sectionStyle = getComputedStyle(this.section)
+      const host = getComputedStyle(this)
+      const body = getComputedStyle(this.screen)
+      const pane = this.getBoundingClientRect()
+      const width = Math.max(0, pane.width - edgeInset(host, 'Left', 'Right'))
+      const insetX = edgeInset(body, 'Left', 'Right')
+      const gap = parseFloat(getComputedStyle(this.section).rowGap) || 0
       const frame = deviceFrameSize(
         {
-          width: Math.max(0, rect.width - padX),
-          height: Math.max(0, rect.height - padY)
+          width,
+          height: Math.max(0, pane.height - edgeInset(host, 'Top', 'Bottom'))
         },
-        capture.size,
+        phone.size,
         {
-          headerHeight: this.header.getBoundingClientRect().height,
-          // Padding AND border: the section is border-box, so both come out of
-          // the width and height set on it. Omitting the 2px border left the
-          // capture area 4px short per axis and letterboxed it inside a frame
-          // that was supposed to be its shape.
-          insetX: edgeInset(sectionStyle, 'Left', 'Right'),
-          insetY: edgeInset(sectionStyle, 'Top', 'Bottom')
+          headerHeight: this.header.getBoundingClientRect().height + gap,
+          insetX,
+          insetY: edgeInset(body, 'Top', 'Bottom')
         }
       )
-      this.section.style.width = `${frame.width}px`
+      this.section.style.width = `${Math.max(frame.width, Math.min(width, MIN_PHONE_HEADER_WIDTH))}px`
       this.section.style.height = `${frame.height}px`
+      this.screen.style.width = `${frame.width}px`
+      const screen = frame.width - insetX
+      const shape = phone.size.height / phone.size.width
+      this.screen.style.setProperty(
+        '--screen',
+        `${screen * Math.min(1, shape)}px`
+      )
+      if (phone.page) {
+        const { width: pageWidth, height } = phone.page
+        this.#scaleReplayIframe(pageWidth, height, screen / pageWidth)
+        this.#paintBars()
+        this.#redrawOverlay()
+      }
     })
+  }
+
+  /** The phone's bars take the page's own colour, as its browser gives them. */
+  #paintBars() {
+    const page = this.iframe?.contentDocument
+    const colour = [page?.body, page?.documentElement]
+      .map((el) => el && getComputedStyle(el).backgroundColor)
+      .find((value) => value && !/, 0\)$/.test(value))
+    this.screen?.style.setProperty('--page', colour || '#fff')
   }
 
   #sizeSnapshotToViewport() {
@@ -372,11 +423,12 @@ export class DevtoolsBrowser extends Element {
         Math.min(availW / viewportWidth, availH / effectiveViewportH)
       )
 
-      // Keep the frame at full pane size (same as screencast) so toggling
-      // between the two modes never resizes it; the replay iframe is scaled to
-      // fit and centred horizontally inside the stable frame.
-      this.section.style.width = '100%'
-      this.section.style.height = '100%'
+      // The frame hugs the page, so nothing empty is drawn beside it; a narrow page still leaves room for the address bar.
+      this.section.style.width = `${Math.max(
+        viewportWidth * scale,
+        Math.min(availW, MIN_BROWSER_FRAME_WIDTH)
+      )}px`
+      this.section.style.height = `${viewportHeight * scale + headerSize.height}px`
 
       // Iframe absent in screenshot/video modes — section sizing above still runs.
       this.#scaleReplayIframe(viewportWidth, viewportHeight, scale)
@@ -442,6 +494,9 @@ export class DevtoolsBrowser extends Element {
     // A trace in the player starts at its first capture and never follows.
     const player = Boolean(this.archive) || Boolean(this.frames?.length)
     this.#liveFollow.observe(this.mutations ?? [], !player)
+    if (this.#liveFollow.following) {
+      this.#fromEarlierRun = false
+    }
   }
 
   #followLatest() {
@@ -465,7 +520,12 @@ export class DevtoolsBrowser extends Element {
     if (url) {
       this.#activeUrl = url
     }
+    this.#onReplayed()
     this.requestUpdate()
+  }
+
+  #onReplayed() {
+    void this.#handoff.drawn()
   }
 
   async #handleMutation(mutation: TraceMutation) {
@@ -530,6 +590,10 @@ export class DevtoolsBrowser extends Element {
   }
 
   async #renderCommandScreenshot(command?: CommandLog) {
+    this.#fromEarlierRun = Boolean(
+      command &&
+      !this.commands?.some(({ timestamp }) => timestamp === command.timestamp)
+    )
     this.#screenshotData = this.#screenshotForCommand(command)
     void this.#playerFrames.show(
       this.frames ?? [],
@@ -551,8 +615,7 @@ export class DevtoolsBrowser extends Element {
     // this method requested had finally created the iframe. A recording arriving
     // switches the view on its own (`#handleScreencastReady`), so the very first
     // row clicked after any run with a screencast hit it.
-    this.#viewMode = 'snapshot'
-    this.requestUpdate()
+    this.#setViewMode('snapshot')
     await this.updateComplete
     // DOM time-travel: rebuild the iframe DOM to the command's RESULT state (see
     // #mutationForCommand). The await above has already rendered the screenshot
@@ -592,7 +655,7 @@ export class DevtoolsBrowser extends Element {
     if (!docEl) {
       return
     }
-    el.scrollIntoView({ block: 'center', inline: 'center' })
+    centreInPage(el)
     const rect = el.getBoundingClientRect()
     const scrollY = this.iframe?.contentWindow?.scrollY || 0
     const scrollX = this.iframe?.contentWindow?.scrollX || 0
@@ -663,11 +726,15 @@ export class DevtoolsBrowser extends Element {
       clearElementOverlay(this.iframe)
       return
     }
-    drawElementOverlay(this.iframe, this.#testSelectors(), {
+    const outlined = drawElementOverlay(this.iframe, this.#testSelectors(), {
       onPick: (selector, label) => this.#pickElement(selector, label),
       onHover: (selector, label) => this.#revealA11yRow(selector, label),
       onLeave: () => this.#revealA11yRow()
     })
+    if (outlined !== this.#outlined) {
+      this.#outlined = outlined
+      this.requestUpdate()
+    }
   }
 
   /** Clicking a box: copy the locator, open the A11y tab, and pin its row. */
@@ -691,6 +758,9 @@ export class DevtoolsBrowser extends Element {
   }
 
   #toggleOverlay() {
+    if (this.#viewMode === 'video') {
+      this.#setViewMode('snapshot')
+    }
     this.#overlayOn = !this.#overlayOn
     this.#redrawOverlay()
     this.requestUpdate()
@@ -719,10 +789,11 @@ export class DevtoolsBrowser extends Element {
      * scroll changed element into view
      */
     const mutation = mutations[mutationIndex]
+    this.#onReplayed()
     if (mutation.target) {
       const el = this.#replay.query(mutation.target)
       if (el) {
-        el.scrollIntoView({ block: 'center', inline: 'center' })
+        centreInPage(el)
       }
     }
 
@@ -764,26 +835,29 @@ export class DevtoolsBrowser extends Element {
     return null
   }
 
-  /** Compact "element overlay" toggle in the browser chrome. Shown only when
-   *  the DOM is replayable; boxes the elements the test interacted with. */
-  #renderOverlayToggle(hasMutations: number | null) {
-    if (!hasMutations) {
+  /** The tools that read the replayed page, shown only when there is one. */
+  #renderPageTools(replays: boolean) {
+    if (!replays) {
       return nothing
     }
-    const on = this.#overlayOn
-    return html`<button
-      title="Element overlay — outline what the test interacted with"
-      @click=${() => this.#toggleOverlay()}
-      style="display:inline-grid;place-items:center;width:24px;height:24px;margin:0 8px;flex:none;border-radius:6px;cursor:pointer;border:1px solid var(--vscode-panel-border, #2a2a31);background:${
-        on ? 'var(--accent, #ff6a3d)' : 'transparent'
-      };color:${
-        on ? '#1a0d06' : 'var(--vscode-descriptionForeground, #8b8b96)'
-      };"
-    >
-      <icon-mdi-cursor-default-click-outline
-        style="width:14px;height:14px;"
-      ></icon-mdi-cursor-default-click-outline>
-    </button>`
+    return html`<div class="page-tools">
+      <output
+        >${
+          this.#overlayOn && !this.#outlined
+            ? 'The test used nothing that is on this page'
+            : nothing
+        }</output
+      >
+      <button
+        class="page-tool"
+        title="Outline the elements the test used"
+        aria-label="Outline the elements the test used"
+        aria-pressed=${this.#overlayOn}
+        @click=${() => this.#toggleOverlay()}
+      >
+        <icon-mdi-select-multiple></icon-mdi-select-multiple>
+      </button>
+    </div>`
   }
 
   #renderViewToggle() {
@@ -794,12 +868,14 @@ export class DevtoolsBrowser extends Element {
       <div class="view-toggle">
         <button
           class=${this.#viewMode === 'snapshot' ? 'active' : ''}
+          aria-pressed=${this.#viewMode === 'snapshot'}
           @click=${() => this.#setViewMode('snapshot')}
         >
           Snapshot
         </button>
         <button
           class=${this.#viewMode === 'video' ? 'active' : ''}
+          aria-pressed=${this.#viewMode === 'video'}
           @click=${() => this.#setViewMode('video')}
         >
           Screencast
@@ -808,6 +884,7 @@ export class DevtoolsBrowser extends Element {
           this.#videos.length > 1
             ? html`<select
                 class="compact-select video-select"
+                aria-label="Recording"
                 ?disabled=${this.#viewMode !== 'video'}
                 @change=${(e: Event) => {
                   this.#setActiveVideo(
@@ -832,48 +909,111 @@ export class DevtoolsBrowser extends Element {
     `
   }
 
-  #renderViewport(hasMutations: number | null) {
-    if (this.#viewMode === 'video' && this.#activeVideoUrl) {
-      const rec = this.#activeRecording
-      return html`<div class="iframe-wrapper">
-        <wdio-devtools-screencast-player
-          src=${this.#activeVideoUrl}
-          .startTime=${rec.startTime}
-          .duration=${rec.duration}
-        ></wdio-devtools-screencast-player>
-      </div>`
+  /** The page in the view chosen, under a skeleton until it can be seen. */
+  #renderViewport(replays: boolean) {
+    const recording = this.#viewMode === 'video' && this.#activeVideoUrl
+    const page = recording
+      ? this.#renderRecording(recording)
+      : this.#renderSnapshot(replays)
+    if (recording || !page) {
+      this.#handoff.restart()
     }
+    if (!page && this.#pictureless) {
+      return html`<wdio-devtools-placeholder
+        class="min-h-0"
+        heading="No picture of this page"
+        description="The trace holds neither the page nor a screenshot here. The panels below still have its actions, requests and console."
+      ></wdio-devtools-placeholder>`
+    }
+    return html`<div class="view">
+      ${page ?? nothing}
+      <wdio-devtools-placeholder
+        layout="page"
+        over
+        ?done=${recording || this.#handoff.there}
+      ></wdio-devtools-placeholder>
+    </div>`
+  }
+
+  /** Only a trace read whole can say that no picture will come. */
+  get #pictureless(): boolean {
+    return (
+      Boolean(this.archive) &&
+      (!this.frames?.length || this.#playerFrames.missing)
+    )
+  }
+
+  #renderRecording(src: string) {
+    const rec = this.#activeRecording
+    return html`<div class="iframe-wrapper">
+      <wdio-devtools-screencast-player
+        src=${src}
+        .startTime=${rec.startTime}
+        .duration=${rec.duration}
+      ></wdio-devtools-screencast-player>
+    </div>`
+  }
+
+  /** The step's screenshot, which arrives with the page, over a replay whose stylesheets the tested site is still sending. */
+  #renderStandIn() {
+    const latest = this.#liveFollow.following
+      ? this.#latestAutoScreenshot
+      : null
+    const src = this.#pictureOf(this.#screenshotData ?? latest)
+    return src && !this.#handoff.styled && !this.covered
+      ? html`<img
+          class="stand-in"
+          src="${src}"
+          alt=""
+          @load="${this.#handoff.seen}"
+        />`
+      : nothing
+  }
+
+  #pictureOf(screenshot: string | null): string | null {
+    return screenshot
+      ? `data:${imageMime(screenshot)};base64,${screenshot}`
+      : this.#playerFrames.current
+  }
+
+  #renderSnapshot(replays: boolean) {
     // DOM replay is the primary snapshot whenever the trace carries mutations:
     // #renderBrowserState reconstructs the iframe DOM at the selected command's
     // time, so points without a captured frame (assertions, static waits) still
     // show the real page instead of a blank/stale screenshot.
-    if (hasMutations) {
+    if (replays) {
       return html`<div class="iframe-wrapper iframe-wrapper--replay">
         <div class="iframe-sizer">
-          <iframe class="origin-top-left" sandbox="allow-same-origin"></iframe>
+          <iframe
+            class="origin-top-left"
+            sandbox="allow-same-origin"
+            title="The page at the selected action"
+          ></iframe>
         </div>
+        ${this.#renderStandIn()}
       </div>`
     }
     // No mutation stream (DOM-less / foreign trace): fall back to the selected
     // command's screenshot, a player trace's frame for it, then the latest
     // available frame.
-    const screenshot = this.#screenshotData ?? this.#latestAutoScreenshot
-    const src = screenshot
-      ? `data:${imageMime(screenshot)};base64,${screenshot}`
-      : this.#playerFrames.current
-    if (src) {
-      return html`<div class="iframe-wrapper">
-        <div
-          class="screenshot-overlay"
-          style="position:relative;flex:1;min-height:0;"
-        >
-          <img src="${src}" />
-        </div>
-      </div>`
-    }
-    return html`<wdio-devtools-placeholder
-      style="height: 100%"
-    ></wdio-devtools-placeholder>`
+    const src = this.#pictureOf(
+      this.#screenshotData ?? this.#latestAutoScreenshot
+    )
+    return src
+      ? html`<div class="iframe-wrapper">
+          <div
+            class="screenshot-overlay"
+            style="position:relative;flex:1;min-height:0;"
+          >
+            <img
+              src="${src}"
+              alt="The page at the selected action"
+              @load="${this.#handoff.seen}"
+              @error="${this.#handoff.seen}"
+            />
+          </div>
+        </div>`
+      : undefined
   }
 
   render() {
@@ -887,25 +1027,22 @@ export class DevtoolsBrowser extends Element {
       this.#setIframeSize()
       this.#renderBrowserState()
     }
-    const hasMutations = this.mutations && this.mutations.length
+    const replays = this.#replays
+    const phone = this.#phone
+    const onPhone = this.#onPhone
+    const tools = html`${this.#renderPageTools(replays)}${this.#renderViewToggle()}`
     return html`
-      <section
-        class="w-full h-full bg-sideBarBackground rounded-[14px] border-2 border-panelBorder"
-      >
+      <section class="${onPhone ? 'on-phone' : ''}">
         ${
-          this.#deviceCapture
-            ? renderDeviceChrome(
-                this.#deviceCapture.device,
-                this.#renderViewToggle()
-              )
-            : renderBrowserChrome(
-                this.#displayUrl,
-                html`${this.#renderOverlayToggle(
-                  hasMutations
-                )}${this.#renderViewToggle()}`
-              )
+          phone
+            ? renderDeviceChrome(phone.device, tools)
+            : renderBrowserChrome(this.#displayUrl, tools)
         }
-        ${this.#renderViewport(hasMutations)}
+        ${renderScreen(
+          this.#renderViewport(replays),
+          onPhone,
+          this.#displayUrl
+        )}
       </section>
     `
   }

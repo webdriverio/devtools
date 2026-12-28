@@ -1,0 +1,5 @@
+---
+'@wdio/devtools-app': minor
+---
+
+A new look for the dashboard and the trace player: panes as cards on a calmer background, a slimmer browser frame that fits the page it shows, and one row style for tests, actions and traces. The player's controls and timeline sit right under the page. The timeline shows what the page looked like, with a new picture wherever it changed, marks where each test begins, and pointing at it shows that moment larger with the test and action that ran then. A card over an opened trace's actions gives its result. Picking an action anywhere (the tree, the timeline, an error) selects it everywhere, and the timeline, Log, Console and Network read one clock. The Log tab shows a failed command's error. The lists work from the keyboard: one stop for Tab, arrows between rows. Switching traces or the theme cross-fades, and opening a test unfolds its actions. The dark theme now also works in Firefox. Playing a trace with many actions takes less of the processor than before.

@@ -1,17 +1,9 @@
-// Mount harness + data for the workbench parent spec.
+// Mount harness and data for the studio's panels.
 //
-// The workbench takes everything by context and nothing by property, so its
-// spec needs what `mountWithContext` cannot give it: a handle on the providers,
-// so a baseline can be preserved and dropped — and a different test selected —
-// *after* the mount; those two contexts joined are where the Compare tab lives.
-// The provider set mirrors DataManagerController's constructor one for one, so
-// the element sees exactly the context surface the running app gives it (a panel
-// whose context is missing altogether renders a different empty state than one
-// reading `[]`).
-//
-// The values published here go through the same `ContextProvider.setValue` the
-// controller calls on a WS frame; the frame → provider hop itself is covered in
-// packages/app/tests/data-manager.test.ts.
+// `mountWithContext` gives no handle on the providers, and these specs preserve
+// a baseline, drop it and select another test after the mount. The provider set
+// mirrors DataManagerController's constructor, so the studio sees what the
+// running app gives it.
 
 import { ContextProvider, type Context } from '@lit/context'
 import type {
@@ -23,6 +15,7 @@ import type {
   PreservedStep
 } from '@wdio/devtools-shared'
 
+import { STUDIO_PANELS_KEY } from '@/controller/constants.js'
 import {
   actionGroupsContext,
   baselineContext,
@@ -44,8 +37,8 @@ import type {
   SuiteStatsFragment,
   TestStatsFragment
 } from '@/controller/types.js'
-import '@components/workbench.js'
-import type { DevtoolsWorkbench } from '@components/workbench.js'
+import '@components/studio/studio.js'
+import type { DevtoolsStudio } from '@components/studio/studio.js'
 import type { DevtoolsTabs } from '@components/tabs.js'
 import type { DevtoolsTab } from '@components/tabs.js'
 
@@ -256,7 +249,7 @@ export function failingSuites(
   return [{ 'login-suite': failingSuite(uid) }]
 }
 
-export interface WorkbenchContexts {
+export interface PanelsContexts {
   /** Session metadata — `device` is what selects the device layout. */
   metadata?: Metadata
   commands?: CommandLog[]
@@ -267,96 +260,20 @@ export interface WorkbenchContexts {
   suites?: Record<string, SuiteStatsFragment>[]
 }
 
-export interface WorkbenchHarness {
-  workbench: DevtoolsWorkbench
-  /** The dock tab bar — Source/Log/Console/Network/Errors (+ Compare). */
+export interface PanelsHarness {
+  studio: DevtoolsStudio
+  /** The dock tab bar: Source/Log/Console/Network/Errors/Metadata (+ Compare). */
   dock: DevtoolsTabs
-  /** The left bar — Actions/Metadata. */
-  sidebar: DevtoolsTabs
-  /** Republish `baselineContext` the way DataManager does on a
-   *  `baseline:saved` / `baseline:cleared` broadcast: always a fresh Map. */
-  /** Republish `metadataContext` the way DataManager does when a session's
-   *  metadata arrives — which is AFTER the workbench has built its
-   *  controllers, so anything derived from it starts from a fallback. */
-  publishMetadata(next: Metadata | undefined): Promise<void>
   publishBaselines(next: Map<string, PreservedAttempt>): Promise<void>
   /** Republish `selectedTestUidContext` through the one setter DataManager
    *  exposes for it (`setSelectedTestUid`); `undefined` deselects. */
   publishSelectedTestUid(next: string | undefined): Promise<void>
   /** Await a tab-bar rebuild — it refreshes its list off `slotchange`, a task
-   *  after the workbench's own render. */
+   *  after the studio's own render. */
   settleTabs(): Promise<void>
 }
 
 export const DOCK_CACHE_ID = 'activeWorkbenchTab'
-export const SIDEBAR_CACHE_ID = 'activeActionsTab'
-
-/** `DragController` storage keys for the two splits a live workbench renders. */
-export const SPLIT_HEIGHT_KEY = 'toolbarHeight'
-export const SIDEBAR_WIDTH_KEY = 'workbenchSidebarWidth'
-
-/** Keys the workbench, its bars and its drag handles persist. Cleared between
- *  tests so specs can't leak layout state into each other. */
-const PERSISTED_KEYS = [
-  'toolbar',
-  'workbenchSidebar',
-  DOCK_CACHE_ID,
-  SIDEBAR_CACHE_ID,
-  SPLIT_HEIGHT_KEY,
-  SIDEBAR_WIDTH_KEY,
-  'traceTimelineHeight',
-  'playerPaneHeight'
-]
-
-/** Height the vertical split gives the browser pane, off the inline style the
- *  workbench computes from the drag position. */
-export function browserPaneHeight(workbench: DevtoolsWorkbench): number {
-  const pane = workbench.shadowRoot?.querySelector<HTMLElement>(
-    'section:has(> wdio-devtools-browser)'
-  )
-  const basis = pane?.getAttribute('style')?.match(/flex:\s*0 0 ([\d.]+)px/)
-  if (!basis) {
-    throw new Error('the workbench rendered no sized browser pane')
-  }
-  return parseFloat(basis[1])
-}
-
-/**
- * Drag the live split's handle by `delta` pixels, as a real pointer would.
- *
- * The events carry no `pointerId`, which puts `PointerTracker` on its
- * no-PointerEvent (mouse) path — the one that needs no `setPointerCapture`, a
- * call that throws for a pointer id the browser never issued. That path listens
- * for the move and the release on `window`, so they must be `composed` to leave
- * the workbench's shadow root at all. `pageY` is derived from `clientY`, so the
- * offsets go in as client coordinates.
- */
-export async function dragLiveSplit(
-  workbench: DevtoolsWorkbench,
-  delta: number
-): Promise<void> {
-  const handle = workbench.shadowRoot?.querySelector<HTMLElement>(
-    'button[data-draggable-id].cursor-row-resize'
-  )
-  if (!handle) {
-    throw new Error('the workbench rendered no vertical resize handle')
-  }
-  const from = Math.round(handle.getBoundingClientRect().top)
-  const at = (type: string, clientY: number, buttons: number) =>
-    new MouseEvent(type, {
-      bubbles: true,
-      composed: true,
-      buttons,
-      clientX: 0,
-      clientY
-    })
-
-  handle.dispatchEvent(at('pointerdown', from, 1))
-  handle.dispatchEvent(at('mousemove', from + delta, 1))
-  handle.dispatchEvent(at('mouseup', from + delta, 0))
-  await workbench.updateComplete
-}
-
 /** Mocha's root hook — declared locally, as in `support/mount.ts`. */
 declare const afterEach: (teardown: () => void) => void
 
@@ -366,22 +283,11 @@ afterEach(() => {
   for (const host of mountedHosts.splice(0)) {
     host.remove()
   }
-  for (const key of PERSISTED_KEYS) {
-    localStorage.removeItem(key)
-  }
+  localStorage.removeItem(DOCK_CACHE_ID)
+  localStorage.removeItem(STUDIO_PANELS_KEY)
 })
 
 const nextTask = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
-
-function tabBar(workbench: DevtoolsWorkbench, cacheId: string): DevtoolsTabs {
-  const bar = workbench.shadowRoot?.querySelector<DevtoolsTabs>(
-    `wdio-devtools-tabs[cacheid="${cacheId}"]`
-  )
-  if (!bar) {
-    throw new Error(`the workbench rendered no tab bar for "${cacheId}"`)
-  }
-  return bar
-}
 
 export function dockTabs(dock: DevtoolsTabs): DevtoolsTab[] {
   return Array.from(dock.querySelectorAll<DevtoolsTab>('wdio-devtools-tab'))
@@ -401,10 +307,14 @@ export const openPanelTags = (bar: DevtoolsTabs): string[] =>
     .filter((tab) => tab.hasAttribute('active'))
     .map((tab) => (tab.firstElementChild?.tagName ?? '').toLowerCase())
 
-export function mountWorkbench(
-  contexts: WorkbenchContexts = {},
-  props: { playerMode?: boolean } = {}
-): Promise<WorkbenchHarness> {
+interface PanelsProps {
+  playerMode?: boolean
+}
+
+export function mountPanels(
+  contexts: PanelsContexts = {},
+  props: PanelsProps = {}
+): Promise<PanelsHarness> {
   const host = document.createElement('div')
   document.body.append(host)
   mountedHosts.push(host)
@@ -452,37 +362,28 @@ export function mountWorkbench(
 async function finishMount(
   host: HTMLElement,
   providers: Map<unknown, ContextProvider<Context<unknown, unknown>>>,
-  props: { playerMode?: boolean }
-): Promise<WorkbenchHarness> {
-  const workbench = document.createElement(
-    'wdio-devtools-workbench'
-  ) as DevtoolsWorkbench
-  if (props.playerMode) {
-    workbench.playerMode = true
-  }
-  host.append(workbench)
-  await workbench.updateComplete
+  props: PanelsProps
+): Promise<PanelsHarness> {
+  const studio = document.createElement(
+    'wdio-devtools-studio'
+  ) as DevtoolsStudio
+  studio.playerMode = Boolean(props.playerMode)
+  host.append(studio)
+  await studio.updateComplete
 
-  const dock = tabBar(workbench, DOCK_CACHE_ID)
-  const sidebar = tabBar(workbench, SIDEBAR_CACHE_ID)
-
+  const dock = studio.shadowRoot!.querySelector<DevtoolsTabs>(
+    `wdio-devtools-tabs[cacheid="${DOCK_CACHE_ID}"]`
+  )!
   const settleTabs = async () => {
     await nextTask()
-    await workbench.updateComplete
-    await dock.updateComplete
-    await sidebar.updateComplete
+    await Promise.all([studio.updateComplete, dock.updateComplete])
   }
   await settleTabs()
 
   return {
-    workbench,
+    studio,
     dock,
-    sidebar,
     settleTabs,
-    publishMetadata: async (next) => {
-      providers.get(metadataContext)?.setValue(next)
-      await settleTabs()
-    },
     publishBaselines: async (next) => {
       providers.get(baselineContext)?.setValue(next)
       await settleTabs()

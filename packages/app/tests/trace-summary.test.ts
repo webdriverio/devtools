@@ -17,7 +17,8 @@ import { parseTraceZip } from '@wdio/devtools-trace/trace-reader'
 
 import {
   summarizeTrace,
-  traceLabelFromPath
+  traceLabelFromPath,
+  traceName
 } from '../src/utils/trace-summary.js'
 
 const dirs: string[] = []
@@ -82,12 +83,45 @@ describe('summarizeTrace', () => {
     })
   })
 
+  it('times a trace by its actions, not by what the page did after them', async () => {
+    const data = await perTestZip([row('url', 2000), row('click', 3000)])
+    const { commands } = data.trace
+    const span =
+      commands[1].timestamp - (commands[0].startTime ?? commands[0].timestamp)
+
+    expect(summarizeTrace({ ...data, duration: 60_000 }).duration).toBe(span)
+  })
+
   it('names no test when the zip holds no test groups', async () => {
     const data = await perTestZip([
       { command: 'url', args: ['https://example.com'], timestamp: 2000 }
     ])
 
     expect(summarizeTrace(data).titlePath).toBeUndefined()
+  })
+})
+
+describe('traceName', () => {
+  const group = (title: string) => ({
+    group: { callId: title, title, startTime: 0, endTime: 1, children: [] }
+  })
+
+  it('names a trace of several tests by the first of them', async () => {
+    const data = await perTestZip([row('url', 2000)])
+    const summary = summarizeTrace({
+      ...data,
+      groups: [group('Login'), group('Checkout')]
+    })
+
+    expect(summary).toMatchObject({ tops: ['Login', 'Checkout'] })
+    expect(traceName('trace-abc', summary)).toBe('Login')
+  })
+
+  it('names a trace of one test by that test, and one of none by its file', async () => {
+    const data = await perTestZip([row('url', 2000)])
+
+    expect(traceName('trace-abc', summarizeTrace(data))).toBe('logs in')
+    expect(traceName('trace-abc')).toBe('trace-abc')
   })
 })
 

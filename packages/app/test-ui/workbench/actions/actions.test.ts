@@ -10,6 +10,7 @@ import {
   entryDuration,
   stepDurations
 } from '@components/workbench/actionItems/duration.js'
+import { ACTION_ROW_HEIGHT } from '@components/workbench/actionItems/item.js'
 import '@components/workbench/actions.js'
 import type { DevtoolsActions } from '@components/workbench/actions.js'
 
@@ -31,7 +32,8 @@ const COMMAND_ROW = 'wdio-devtools-command-item'
 const MUTATION_ROW = 'wdio-devtools-mutation-item'
 const GROUP_ROW = 'wdio-devtools-group-item'
 const PLACEHOLDER = 'wdio-devtools-placeholder'
-const ROWS = '.timeline > *'
+// Every rendered row, in list order: the player tree nests a group's rows in a block of their own.
+const ROWS = `.timeline :is(${GROUP_ROW}, ${COMMAND_ROW}, ${MUTATION_ROW})`
 const ACTIVE_ROW = '[active]'
 
 type CommandRowElement = HTMLElementTagNameMap[typeof COMMAND_ROW]
@@ -99,7 +101,7 @@ const framedInputs = {
  * The row order the panel derives: `#sortedEntries` keeps the childList
  * mutations that carry a url, drops the rest, and merges them into the command
  * stream by timestamp. Asserted against the rendered rows first, then reused as
- * the basis for every elapsed/duration expectation below — so those follow the
+ * the basis for every duration expectation below — so those follow the
  * panel's own list rather than a second hand-maintained copy of it.
  */
 const mergedOrder: TimelineEntry[] = [
@@ -116,9 +118,6 @@ function durationsFor(entries: TimelineEntry[]): Array<number | undefined> {
   const gaps = stepDurations(entries.map((entry) => entry.timestamp))
   return entries.map((entry, index) => entryDuration(entry, gaps[index]))
 }
-
-const elapsedFor = (entries: TimelineEntry[]) =>
-  entries.map((entry) => entry.timestamp - entries[0].timestamp)
 
 interface PanelInputs {
   commands?: CommandLog[]
@@ -147,11 +146,21 @@ const entryOf = (row: Element) =>
 const durationOf = (row: Element) =>
   (row as CommandRowElement | MutationRowElement).duration
 
-const elapsedOf = (row: Element) =>
-  (row as CommandRowElement | MutationRowElement).elapsedTime
-
 const clickRow = (row: Element) =>
   (shadow(row, 'button:not(.toggle)') as HTMLButtonElement | null)?.click()
+
+/** The row showing `entry`, wherever the tree nests it. */
+const rowOf = (panel: Element, entry: TimelineEntry) => {
+  const found = shadowAll(panel, COMMAND_ROW).find(
+    (row) => entryOf(row) === entry
+  )
+  if (!found) {
+    throw new Error(
+      `no row rendered for ${String((entry as CommandLog).command)}`
+    )
+  }
+  return found
+}
 
 /** Actions of the rows currently showing their label in full. */
 const revealedOf = (panel: Element): TimelineEntry[] =>
@@ -196,68 +205,6 @@ describe('wdio-devtools-actions', () => {
       const mutationRows = shadowAll(panel, MUTATION_ROW)
       expect(mutationRows).toHaveLength(1)
       expect(entryOf(mutationRows[0])).toEqual(loginTimeline.documentLoad)
-    })
-
-    it('measures elapsed time from the first entry of the merged list', async () => {
-      const panel = await mountPanel()
-
-      // Derived from the merged order, so a baseline taken from the run start or
-      // from the first COMMAND (rather than the first row) fails here.
-      expect(shadowAll(panel, ROWS).map(elapsedOf)).toEqual(
-        elapsedFor(mergedOrder)
-      )
-      expect(shadowAll(panel, ROWS).map(elapsedOf)).toEqual([
-        0, 30, 220, 360, 880
-      ])
-    })
-
-    it('times its rows from a document load that precedes the first command', async () => {
-      // Routine rather than a corner case: a command's timestamp is when it
-      // ENDED, and a navigation's DOM is captured before `url` returns.
-      const load = documentLoaded(LOGIN_URL, { timestamp: RUN_START })
-      const navigate = commandLog({
-        command: 'url',
-        args: [LOGIN_URL],
-        timestamp: RUN_START + 300
-      })
-      const click = commandLog({ command: 'click', timestamp: RUN_START + 800 })
-
-      const panel = await mountPanel({
-        commands: [navigate, click],
-        mutations: [load]
-      })
-
-      // The column stays monotonic from the top row. Timing these rows against
-      // the commands alone would badge the document load at -300ms.
-      expect(shadowAll(panel, ROWS).map(elapsedOf)).toEqual([0, 300, 800])
-    })
-
-    it('announces the offset it displays when a row is clicked', async () => {
-      const load = documentLoaded(LOGIN_URL, { timestamp: RUN_START })
-      const navigate = commandLog({
-        command: 'url',
-        args: [LOGIN_URL],
-        timestamp: RUN_START + 300
-      })
-      const panel = await mountPanel({
-        commands: [navigate],
-        mutations: [load]
-      })
-      const shown = new Promise<CommandEventProps>((resolve) => {
-        window.addEventListener(
-          'show-command',
-          (event) => resolve(event.detail),
-          { once: true }
-        )
-      })
-
-      clickRow(shadowAll(panel, ROWS)[1])
-
-      // The Log tab's chip shows the number the user clicked. It is measured from
-      // this list, so it can differ from what the keyboard and the player's strip
-      // announce for the same command — neither of those panes has document-load
-      // rows, so they measure the commands they navigate.
-      expect(await shown).toEqual({ command: navigate, elapsedTime: 300 })
     })
 
     it('renders the placeholder while no commands or mutations have arrived', async () => {
@@ -377,56 +324,47 @@ describe('wdio-devtools-actions', () => {
       expect(shadowAll(panel, MUTATION_ROW)).toHaveLength(0)
     })
 
-    it('starts a failed group expanded and a passing group collapsed', async () => {
+    it('starts every group expanded, so the trace shows all its actions', async () => {
       const panel = await mountPanel({ groups })
 
-      const rows = shadowAll(panel, ROWS)
-      expect(tagsOf(rows)).toEqual([
+      expect(tagsOf(shadowAll(panel, ROWS))).toEqual([
         GROUP_ROW,
+        COMMAND_ROW,
         GROUP_ROW,
         COMMAND_ROW,
         COMMAND_ROW,
-        GROUP_ROW
+        GROUP_ROW,
+        COMMAND_ROW
       ])
-      expect((rows[0] as GroupRowElement).group).toEqual(
-        loginActionTree.passingStep
-      )
-      expect(rows[0].hasAttribute('expanded')).toBe(false)
-      expect((rows[1] as GroupRowElement).group).toEqual(
-        loginActionTree.failedStep
-      )
-      expect(rows[1].hasAttribute('expanded')).toBe(true)
-      // The nested group is a row of the expanded parent but stays closed itself.
-      expect((rows[4] as GroupRowElement).group).toEqual(
-        loginActionTree.nestedStep
-      )
-      expect(rows[4].hasAttribute('expanded')).toBe(false)
+      expect(
+        shadowAll(panel, GROUP_ROW).every((row) => row.hasAttribute('expanded'))
+      ).toBe(true)
     })
 
     it('renders only the commands of expanded groups', async () => {
       const panel = await mountPanel({ groups })
 
+      clickRow(shadowAll(panel, GROUP_ROW)[1])
+      await settle(panel)
+
       expect(shadowAll(panel, COMMAND_ROW).map(entryOf)).toEqual([
-        loginTimeline.findInput,
-        loginTimeline.setValue
+        loginTimeline.url
       ])
     })
 
-    it('times a tree row against the commands alone, not the merged list', async () => {
-      // Tree mode has no mutation rows, so its gaps and its baseline come from
-      // the command stream. Driven with `framedRun`, where that really differs:
-      // the load before the first command moves the baseline, and the load
-      // between two commands moves the gap. Literal numbers rather than the
+    it('measures a tree row against the commands alone, not the merged list', async () => {
+      // Tree mode has no mutation rows, so its gaps come from the command stream.
+      // Driven with `framedRun`, where that really differs: the load between two
+      // commands moves the gap. Literal numbers rather than the
       // duration helpers, so the pairing is pinned independently of them.
       const panel = await mountPanel({ ...framedInputs, groups: framedGroups })
 
       const rows = shadowAll(panel, COMMAND_ROW)
       expect(rows).toHaveLength(3)
-      expect(rows.map(elapsedOf)).toEqual([0, 400, 1300])
       expect(rows.map(durationOf)).toEqual([300, 900, 900])
     })
 
-    it('times the same commands by the merged list once the tree is gone', async () => {
+    it('measures the same commands by the merged list once the tree is gone', async () => {
       // The other half of the pair: same run, no groups. Every command's numbers
       // move, so a tree row handed these values — or a flat row handed the tree's
       // — fails one of the two specs.
@@ -440,7 +378,6 @@ describe('wdio-devtools-actions', () => {
         MUTATION_ROW,
         COMMAND_ROW
       ])
-      expect(rows.map(elapsedOf)).toEqual([0, 300, 700, 900, 1600])
       expect(rows.map(durationOf)).toEqual([300, 300, 200, 700, 700])
     })
 
@@ -449,11 +386,11 @@ describe('wdio-devtools-actions', () => {
     it('reflows only the row clicked last', async () => {
       const panel = await mountPanel({ groups })
 
-      clickRow(shadowAll(panel, ROWS)[2])
+      clickRow(rowOf(panel, loginTimeline.findInput))
       await settle(panel)
       expect(revealedOf(panel)).toEqual([loginTimeline.findInput])
 
-      clickRow(shadowAll(panel, ROWS)[3])
+      clickRow(rowOf(panel, loginTimeline.setValue))
       await settle(panel)
 
       expect(revealedOf(panel)).toEqual([loginTimeline.setValue])
@@ -462,9 +399,9 @@ describe('wdio-devtools-actions', () => {
     it('folds a reflowed row when it is clicked again', async () => {
       const panel = await mountPanel({ groups })
 
-      clickRow(shadowAll(panel, ROWS)[2])
+      clickRow(rowOf(panel, loginTimeline.findInput))
       await settle(panel)
-      clickRow(shadowAll(panel, ROWS)[2])
+      clickRow(rowOf(panel, loginTimeline.findInput))
       await settle(panel)
 
       expect(revealedOf(panel)).toEqual([])
@@ -474,7 +411,7 @@ describe('wdio-devtools-actions', () => {
     it('folds a reflowed action when a step row is clicked', async () => {
       const panel = await mountPanel({ groups })
 
-      clickRow(shadowAll(panel, ROWS)[2])
+      clickRow(rowOf(panel, loginTimeline.findInput))
       await settle(panel)
       clickRow(shadowAll(panel, ROWS)[0])
       await settle(panel)
@@ -483,23 +420,25 @@ describe('wdio-devtools-actions', () => {
       expect(shadowAll(panel, GROUP_ROW)[0].hasAttribute('revealed')).toBe(true)
     })
 
-    it("reveals a collapsed group's commands when the group row is clicked", async () => {
+    it("folds a group's commands away when its row is clicked, and shows them again", async () => {
       const panel = await mountPanel({ groups })
 
-      clickRow(shadowAll(panel, ROWS)[0])
+      clickRow(shadowAll(panel, GROUP_ROW)[0])
       await settle(panel)
-
       const rows = shadowAll(panel, ROWS)
-      expect(rows[0].hasAttribute('expanded')).toBe(true)
+      expect(rows[0].hasAttribute('expanded')).toBe(false)
       expect(tagsOf(rows)).toEqual([
         GROUP_ROW,
-        COMMAND_ROW,
         GROUP_ROW,
         COMMAND_ROW,
         COMMAND_ROW,
-        GROUP_ROW
+        GROUP_ROW,
+        COMMAND_ROW
       ])
-      expect(entryOf(rows[1])).toEqual(loginTimeline.url)
+
+      clickRow(shadowAll(panel, GROUP_ROW)[0])
+      await settle(panel)
+      expect(entryOf(shadowAll(panel, ROWS)[1])).toEqual(loginTimeline.url)
     })
   })
 
@@ -634,8 +573,6 @@ describe('wdio-devtools-actions', () => {
         mutations: [],
         groups
       })
-      ;(shadow(shadowAll(panel, GROUP_ROW)[0], 'button') as HTMLElement).click()
-      await settle(panel)
       toggle(shadowAll(panel, COMMAND_ROW)[0])
       await settle(panel)
 
@@ -661,6 +598,19 @@ describe('wdio-devtools-actions', () => {
 
       expect((await shown).command).toBe(reads[1])
       expect(shadowAll(panel, ACTIVE_ROW).map(entryOf)).toEqual([reads[1]])
+    })
+
+    // Regression: another trace says what failed in it before its own list is on screen, and no row was lit.
+    it('lights the row that was shown before the list was there', async () => {
+      const shown = commandLog({ command: 'click', timestamp: RUN_START + 9 })
+      const before = await mountPanel(liveInputs())
+      window.dispatchEvent(
+        new CustomEvent('show-command', { detail: { command: shown } })
+      )
+      before.remove()
+
+      const panel = await mountPanel({ commands: [shown], mutations: [] })
+      expect(shadowAll(panel, ACTIVE_ROW).map(entryOf)).toEqual([shown])
     })
 
     // Regression: fallback durations came from the visible tree order, where a wait is listed before what it issued.
@@ -807,6 +757,117 @@ describe('wdio-devtools-actions', () => {
           { indent: 28, inside: true }
         ])
       })
+    })
+  })
+
+  describe('pinned group rows', () => {
+    // A test holding a step holding more actions than the box shows.
+    const many = Array.from({ length: 30 }, (_, i) =>
+      commandLog({ command: `step${i}`, timestamp: RUN_START + i })
+    )
+    const tree: TraceActionChild[] = [
+      {
+        group: {
+          callId: 'suite',
+          title: 'Login',
+          startTime: RUN_START,
+          endTime: RUN_START + 30,
+          children: [
+            {
+              group: {
+                callId: 'test',
+                title: 'signs in',
+                startTime: RUN_START,
+                endTime: RUN_START + 30,
+                children: [
+                  {
+                    group: {
+                      callId: 'step',
+                      title: 'When I sign in',
+                      startTime: RUN_START,
+                      endTime: RUN_START + 30,
+                      children: many.map((_, commandIndex) => ({
+                        commandIndex
+                      }))
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ]
+    const nextFrame = () =>
+      new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+
+    /** The tree in a box of its own that scrolls, as the workbench tab and the trace list do. */
+    async function scrolledTree(props: Partial<DevtoolsActions> = {}) {
+      const panel = await mountPanel({
+        commands: many,
+        mutations: [],
+        groups: tree
+      })
+      Object.assign(panel, props)
+      const box = document.createElement('div')
+      box.style.cssText = 'height:240px; overflow-y:auto; display:flex'
+      panel.before(box)
+      box.append(panel)
+      await settle(panel)
+      box.scrollTop = box.scrollHeight
+      await nextFrame()
+      await nextFrame()
+      await settle(panel)
+      return { panel, box }
+    }
+    const pinnedTitles = (panel: Element) =>
+      shadowAll(panel, '.pinned-row .pinned-label').map((label) =>
+        label.textContent?.replace(/\s+/g, ' ').trim()
+      )
+
+    it('pins no step before the list scrolls', async () => {
+      const panel = await mountPanel({ groups: loginActionTree.groups })
+
+      expect(pinnedTitles(panel)).toEqual([])
+      expect(
+        shadowAll(panel, GROUP_ROW).map((row) => getComputedStyle(row).position)
+      ).not.toContain('sticky')
+    })
+
+    it('pins the suite, test and step holding the actions in view', async () => {
+      const { panel } = await scrolledTree()
+
+      expect(pinnedTitles(panel)).toEqual([
+        'Login',
+        'signs in',
+        'When I sign in'
+      ])
+    })
+
+    it('pins below a row pinned above the list, folding the outer steps into fewer slots', async () => {
+      const { panel } = await scrolledTree({ pinOffset: 44, pinnedRows: 2 })
+
+      expect(pinnedTitles(panel)).toEqual([
+        'Login › signs in',
+        'When I sign in'
+      ])
+      expect(shadow<HTMLElement>(panel, '.pin-anchor')?.style.top).toBe('44px')
+    })
+
+    it('scrolls back to a step when its pinned row is clicked', async () => {
+      const { panel, box } = await scrolledTree()
+      const [, test] = shadowAll<HTMLButtonElement>(panel, '.pinned-row')
+
+      test.click()
+      await nextFrame()
+
+      const row = shadowAll<GroupRowElement>(panel, GROUP_ROW).find(
+        (r) => r.group?.title === 'signs in'
+      )!
+      expect(row.getBoundingClientRect().top).toBeCloseTo(
+        box.getBoundingClientRect().top + ACTION_ROW_HEIGHT,
+        0
+      )
     })
   })
 })

@@ -14,6 +14,7 @@ import { compactSelectStyles } from '../shared-styles.js'
 
 import '../placeholder.js'
 import '~icons/mdi/chevron-right.js'
+import { metadataSkin } from '../studio/skins/panels.js'
 
 const COMPONENT = 'wdio-devtools-metadata'
 const EMPTY_GLYPH = '🧾'
@@ -59,10 +60,12 @@ export class DevtoolsMetadata extends Element {
       }
 
       .meta-sec h4 {
+        margin: 0 0 8px;
+      }
+      .meta-sec h4 button {
         display: flex;
         align-items: center;
         gap: 6px;
-        margin: 0 0 8px;
         font-size: 12px;
         font-weight: 700;
         color: var(--vscode-foreground);
@@ -142,7 +145,8 @@ export class DevtoolsMetadata extends Element {
         white-space: pre-wrap;
         word-break: break-all;
       }
-    `
+    `,
+    metadataSkin
   ]
 
   #buildSessionInfo(m: Metadata): Record<string, unknown> {
@@ -223,10 +227,12 @@ export class DevtoolsMetadata extends Element {
     return html`
       <div class="meta-sec">
         <h4 @click="${() => this.#toggle(label)}">
-          <icon-mdi-chevron-right
-            class="chev ${open ? 'open' : ''}"
-          ></icon-mdi-chevron-right>
-          ${label}
+          <button aria-expanded="${open}">
+            <icon-mdi-chevron-right
+              class="chev ${open ? 'open' : ''}"
+            ></icon-mdi-chevron-right>
+            ${label}
+          </button>
         </h4>
         ${
           open
@@ -289,6 +295,7 @@ export class DevtoolsMetadata extends Element {
     return html`
       <select
         class="compact-select session-select"
+        aria-label="Session"
         .value=${selectedKey ?? ''}
         @change=${(e: Event) => {
           this.selectedSessionId = (e.target as HTMLSelectElement).value

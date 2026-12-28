@@ -36,6 +36,7 @@ import {
   NOTHING_TO_REPLAY,
   NOTHING_TO_REPLAY_STATUS,
   replaysPageLoads,
+  RUN_OVERTAKEN_STATUS,
   buildElementScripts,
   buildPageScripts,
   isTestRunnerId,
@@ -196,11 +197,15 @@ async function handleTestRun(
   if (refusal) {
     return reply.code(refusal.code).send({ error: refusal.error })
   }
-  // Logged through fastify so it survives a config `logLevel` that silences
-  // @wdio/logger: a rerun that filters to nothing reports only "spec skipped",
-  // and these fields are what decide the filter.
-  reply.log.info(
-    `run ${body.entryType} uid=${body.uid} framework=${body.framework} spec=${body.specFile} title=${JSON.stringify(body.fullTitle)}`
+  if (body.afterRun && !(await testRunner.rerunEnded())) {
+    return reply
+      .code(RUN_OVERTAKEN_STATUS)
+      .send({ error: 'The run was stopped, or another one started' })
+  }
+  // Printed rather than logged, so it survives a config `logLevel`: a rerun that filters to
+  // nothing reports only "spec skipped", and these fields are what decide the filter.
+  process.stdout.write(
+    `Rerun ${JSON.stringify({ type: body.entryType, title: body.fullTitle, spec: body.specFile, framework: body.framework, uid: body.uid })}\n`
   )
   // Broadcast a clear so popouts (which only see WS events) wipe too.
   // `runStart` says this clear is a run beginning rather than one entry
@@ -573,7 +578,8 @@ export async function start(
   // Resolved before the server binds: a backend that cannot serve the collector
   // should fail at startup, not when an adapter first asks for it mid-run.
   const collectorSource = await getCollectorSource()
-  server = Fastify({ logger: true })
+  // At `info` it prints a JSON line per address and per file loaded, which buries the test output.
+  server = Fastify({ logger: { level: 'warn' } })
   await server.register(rateLimit, { max: 100, timeWindow: '1 minute' })
   await server.register(websocket)
   await server.register(staticServer, { root: appPath })
@@ -625,6 +631,8 @@ export async function stop() {
   log.info('Shutting down WebdriverIO Devtools application')
   idleExit.disarm()
   forgetDashboard?.()
+  // Its request is still open, and the server waits for that.
+  testRunner.dropWaiting()
 
   // Close all WebSocket connections first
   clients.forEach((client) => {

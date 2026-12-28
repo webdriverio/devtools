@@ -46,12 +46,18 @@ import {
 const EXPLORER = 'wdio-devtools-sidebar-explorer'
 const ENTRY = 'wdio-test-entry'
 const GROUP = 'wdio-test-suite'
-const NESTED_GROUP = 'wdio-test-suite[slot="children"]'
+/** A suite's group of children; the file row's group, which holds the outermost suites, is not one. */
+const NESTED_GROUP =
+  'wdio-test-entry:not([suite-type="file"]) > wdio-test-suite[slot="children"]'
 const ROOT_ROW = 'wdio-test-entry[root]'
+/** An outermost suite: the first row under its spec file's row. */
+const OUTER_SUITE = `${ROOT_ROW} > wdio-test-suite > wdio-test-entry`
 const TEST_ROW = 'wdio-test-entry[entry-type="test"]'
 const SELECTED_ROW = 'wdio-test-entry[selected]'
 const REVEALED_ROW = 'wdio-test-entry[revealed]'
-const ROW_LABEL = 'wdio-test-entry > label'
+/** A suite's or test's row: the spec file's row above them only groups them, and has its own cases. */
+const TREE_ROW = 'wdio-test-entry:not([suite-type="file"])'
+const ROW_LABEL = `${TREE_ROW} > label`
 const EMPTY_STATE = 'p.text-disabledForeground'
 // Located by its icon, not its title: the title carries the refusal reason when
 // the runner cannot run everything, so a title selector would stop matching
@@ -60,13 +66,14 @@ const RUN_ALL_BUTTON = 'header button:has(icon-mdi-play)'
 const STOP_ALL_BUTTON = 'header button[title="Stop"]'
 const EXPAND_ALL_ICON = 'header icon-mdi-expand-all'
 const COLLAPSE_ALL_ICON = 'header icon-mdi-collapse-all'
-const LABEL_SPAN = 'section.row > span'
+const ROW_LABEL_BUTTON = 'section.row > .row-label'
 const CHEVRON_BUTTON = 'section.row > button'
 const CHILDREN_SLOT = 'slot[name="children"]'
 const RUN_BUTTON = 'nav.row-actions button:has(icon-mdi-play)'
-const STOP_BUTTON = 'nav.row-actions button:has(icon-mdi-stop)'
-const RERUN_BUTTON = 'nav.row-actions button:has(icon-mdi-bug-play)'
-const NOT_RUN_ICON = 'icon-mdi-circle-outline'
+const STOP_BUTTON = 'nav.row-actions button:has(icon-mdi-square)'
+const RERUN_BUTTON =
+  'nav.row-actions button:has(icon-lucide-git-compare-arrows)'
+const NOT_RUN_ICON = 'icon-lucide-circle-dashed'
 
 const CUCUMBER_REASON =
   'Single-test execution is not supported by this framework.'
@@ -176,9 +183,9 @@ async function settleTree(explorer: DevtoolsSidebarExplorer): Promise<void> {
 const rowLabels = (explorer: Element) => texts(explorer, ROW_LABEL)
 
 const rowStates = (explorer: Element) =>
-  shadowAll(explorer, ENTRY).map((row) => row.getAttribute('state'))
+  shadowAll(explorer, TREE_ROW).map((row) => row.getAttribute('state'))
 
-const rowUids = (explorer: Element, selector = ENTRY) =>
+const rowUids = (explorer: Element, selector = TREE_ROW) =>
   shadowAll(explorer, selector).map((row) => row.getAttribute('uid'))
 
 const applyQuery = (filterQuery: string) =>
@@ -239,10 +246,10 @@ describe('wdio-devtools-sidebar-explorer', () => {
       ).toBe(true)
     })
 
-    it('marks only the outermost suite as a root row', async () => {
+    it("marks only the spec file's row, above the outermost suite, as a root row", async () => {
       const explorer = await mountExplorer(mixedStateRun.registry)
 
-      expect(rowUids(explorer, ROOT_ROW)).toEqual([mixedStateRun.suite.uid])
+      expect(rowUids(explorer, ROOT_ROW)).toEqual([`file:${SPEC_FILE}`])
     })
 
     it('carries the reported state of every test onto its row', async () => {
@@ -380,7 +387,7 @@ describe('wdio-devtools-sidebar-explorer', () => {
     it('keeps a nested suite out of the root list even though the registry lists it flat', async () => {
       const explorer = await mountExplorer(nestedRun.registry)
 
-      expect(rowUids(explorer, ROOT_ROW)).toEqual([nestedRun.feature.uid])
+      expect(rowUids(explorer, OUTER_SUITE)).toEqual([nestedRun.feature.uid])
       expect(rowLabels(explorer)).toEqual(nestedRun.rowLabels)
     })
 
@@ -510,12 +517,12 @@ describe('wdio-devtools-sidebar-explorer', () => {
       const explorer = await mountExplorer(
         suiteRegistry(mixedStateRun.suite, profileSuite)
       )
-      expect(rowUids(explorer, ROOT_ROW)).toHaveLength(2)
+      expect(rowUids(explorer, OUTER_SUITE)).toHaveLength(2)
 
       applyQuery('discount')
       await settle(explorer)
 
-      expect(rowUids(explorer, ROOT_ROW)).toEqual([mixedStateRun.suite.uid])
+      expect(rowUids(explorer, OUTER_SUITE)).toEqual([mixedStateRun.suite.uid])
     })
 
     it('keeps a suite whose own title matches even when none of its tests do', async () => {
@@ -583,7 +590,7 @@ describe('wdio-devtools-sidebar-explorer', () => {
       applyStatus('failed')
       await settle(explorer)
 
-      expect(rowUids(explorer, ROOT_ROW)).toEqual([mixedStateRun.suite.uid])
+      expect(rowUids(explorer, OUTER_SUITE)).toEqual([mixedStateRun.suite.uid])
     })
 
     it('shows the empty state when no test is in the filtered status', async () => {
@@ -639,7 +646,10 @@ describe('wdio-devtools-sidebar-explorer', () => {
     it('moves the highlight to a row that is clicked', async () => {
       const explorer = await mountExplorer(mixedStateRun.registry)
 
-      shadow(rowByUid(explorer, mixedStateRun.passing.uid), LABEL_SPAN)?.click()
+      shadow(
+        rowByUid(explorer, mixedStateRun.passing.uid),
+        ROW_LABEL_BUTTON
+      )?.click()
       await settle(explorer)
 
       expect(rowUids(explorer, SELECTED_ROW)).toEqual([
@@ -660,7 +670,10 @@ describe('wdio-devtools-sidebar-explorer', () => {
     it('reflows the name of the row that is clicked', async () => {
       const explorer = await mountExplorer(mixedStateRun.registry)
 
-      shadow(rowByUid(explorer, mixedStateRun.passing.uid), LABEL_SPAN)?.click()
+      shadow(
+        rowByUid(explorer, mixedStateRun.passing.uid),
+        ROW_LABEL_BUTTON
+      )?.click()
       await settle(explorer)
 
       expect(rowUids(explorer, REVEALED_ROW)).toEqual([
@@ -673,9 +686,15 @@ describe('wdio-devtools-sidebar-explorer', () => {
     it('folds the previous name when another row is clicked', async () => {
       const explorer = await mountExplorer(mixedStateRun.registry)
 
-      shadow(rowByUid(explorer, mixedStateRun.passing.uid), LABEL_SPAN)?.click()
+      shadow(
+        rowByUid(explorer, mixedStateRun.passing.uid),
+        ROW_LABEL_BUTTON
+      )?.click()
       await settle(explorer)
-      shadow(rowByUid(explorer, mixedStateRun.failing.uid), LABEL_SPAN)?.click()
+      shadow(
+        rowByUid(explorer, mixedStateRun.failing.uid),
+        ROW_LABEL_BUTTON
+      )?.click()
       await settle(explorer)
 
       expect(rowUids(explorer, REVEALED_ROW)).toEqual([
@@ -686,9 +705,15 @@ describe('wdio-devtools-sidebar-explorer', () => {
     it('folds a reflowed name when its own row is clicked again', async () => {
       const explorer = await mountExplorer(mixedStateRun.registry)
 
-      shadow(rowByUid(explorer, mixedStateRun.passing.uid), LABEL_SPAN)?.click()
+      shadow(
+        rowByUid(explorer, mixedStateRun.passing.uid),
+        ROW_LABEL_BUTTON
+      )?.click()
       await settle(explorer)
-      shadow(rowByUid(explorer, mixedStateRun.passing.uid), LABEL_SPAN)?.click()
+      shadow(
+        rowByUid(explorer, mixedStateRun.passing.uid),
+        ROW_LABEL_BUTTON
+      )?.click()
       await settle(explorer)
 
       expect(rowUids(explorer, REVEALED_ROW)).toEqual([])

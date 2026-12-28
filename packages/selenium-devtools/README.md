@@ -393,7 +393,7 @@ Because the Selenium adapter captures the page's **DOM mutation stream** and a p
 - **A11y tab + element overlay** — inspect the accessibility tree for the selected action; hover the snapshot to outline elements and click a box to copy its locator ("pick locator").
 - **Transcript tab + Copy-for-LLM** — a Markdown rendering of the run (actions, selectors, values) ready to paste into an agent or LLM.
 - **Cucumber Feature → Scenario → Step nesting** — Gherkin steps render as a collapsible tree.
-- **Timeline** — a dense filmstrip (with `filmstrip: true`), input markers, and Actions / Network / Console tracks with a draggable playhead and playback controls.
+- **Timeline**: what the page showed at each moment (dense with `filmstrip: true`), a track of the actions, a draggable playhead and playback controls. Pointing at it shows the page at that moment, larger.
 - **Errors, Console, Network, and Source** panels per action.
 
 The trace uses a portable NDJSON schema, so the same `.zip` (or `ndjson-directory`) also opens in other compatible trace viewers, and — when an `allure-js-commons` runner adapter is active — per-test traces / screenshots / videos attach inline to the Allure report.

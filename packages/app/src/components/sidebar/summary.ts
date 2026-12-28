@@ -1,16 +1,16 @@
 import { Element } from '@core/element'
-import { html, css, nothing, type TemplateResult } from 'lit'
+import { html, css, nothing } from 'lit'
 import { customElement, property, state } from 'lit/decorators.js'
 import { consume } from '@lit/context'
 import type { TestStatus } from '@wdio/devtools-shared'
 import { suiteContext } from '../../controller/context.js'
 import type { SuiteStatsFragment } from '../../controller/types.js'
+import { RUN_CARD_STYLES, renderRunCard } from '../run-card.js'
 import { TestState } from './types.js'
 import {
   computeSuiteSummary,
   deriveRunStatus,
-  type RunStatus,
-  type SuiteSummary
+  type RunStatus
 } from './suite-summary.js'
 
 const SUMMARY = 'wdio-devtools-sidebar-summary'
@@ -24,139 +24,23 @@ const STATUS_LABEL: Record<RunStatus, string> = {
 }
 
 const STATUS_CHIPS = [
-  { status: TestState.PASSED, label: 'Passed' },
-  { status: TestState.FAILED, label: 'Failed' },
-  { status: TestState.RUNNING, label: 'Running' },
-  { status: TestState.SKIPPED, label: 'Skipped' }
+  { status: TestState.PASSED, label: 'passed' },
+  { status: TestState.FAILED, label: 'failed' },
+  { status: TestState.RUNNING, label: 'running' },
+  { status: TestState.SKIPPED, label: 'skipped' }
 ] as const
+
+const BAR_STATES = ['passed', 'failed', 'running'] as const
 
 @customElement(SUMMARY)
 export class DevtoolsSidebarSummary extends Element {
   static styles = [
     ...Element.styles,
+    RUN_CARD_STYLES,
     css`
       :host {
         display: block;
         font-size: 12px;
-      }
-
-      .card {
-        border: 1px solid var(--vscode-panel-border);
-        border-radius: 8px;
-        padding: 0.625rem 0.75rem;
-        background: var(--vscode-input-background);
-        box-shadow: 0 1px 2px var(--vscode-widget-shadow);
-      }
-
-      .row {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        margin-bottom: 0.5rem;
-      }
-
-      .pill {
-        display: inline-flex;
-        align-items: center;
-        gap: 0.375rem;
-        font-weight: 700;
-        color: var(--status);
-      }
-
-      .pill .dot {
-        width: 7px;
-        height: 7px;
-        border-radius: 50%;
-        background: var(--status);
-      }
-
-      :host([data-status='running']) .pill .dot {
-        animation: pulse 1.6s infinite;
-      }
-
-      @keyframes pulse {
-        0% {
-          box-shadow: 0 0 0 0 color-mix(in srgb, var(--status) 60%, transparent);
-        }
-        70% {
-          box-shadow: 0 0 0 7px transparent;
-        }
-        100% {
-          box-shadow: 0 0 0 0 transparent;
-        }
-      }
-
-      .count {
-        color: var(--vscode-foreground);
-      }
-      .count b {
-        font-weight: 700;
-      }
-
-      .progress {
-        display: flex;
-        height: 6px;
-        border-radius: 999px;
-        overflow: hidden;
-        background: var(--vscode-panel-border);
-      }
-      .progress > span {
-        height: 100%;
-      }
-      .seg-passed {
-        background: var(--vscode-charts-green);
-      }
-      .seg-failed {
-        background: var(--vscode-charts-red);
-      }
-      .seg-running {
-        background: var(--vscode-charts-blue);
-      }
-
-      .legend {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 0.5rem 0.875rem;
-        margin-top: 0.75rem;
-        font-size: 0.85em;
-      }
-      .legend button {
-        display: inline-flex;
-        align-items: center;
-        gap: 0.25rem;
-        padding: 0;
-        border: none;
-        background: none;
-        cursor: pointer;
-        white-space: nowrap;
-        font-size: inherit;
-        color: var(--vscode-descriptionForeground);
-        transition: color 0.12s;
-      }
-      .legend button:hover {
-        color: var(--vscode-foreground);
-      }
-      .legend button[aria-pressed='true'] {
-        color: var(--accent);
-        font-weight: 700;
-      }
-      .legend i {
-        width: 8px;
-        height: 8px;
-        border-radius: 2px;
-        flex: none;
-      }
-      .legend .passed i {
-        background: var(--vscode-charts-green);
-      }
-      .legend .failed i {
-        background: var(--vscode-charts-red);
-      }
-      .legend .running i {
-        background: var(--vscode-charts-blue);
-      }
-      .legend .skipped i {
-        background: var(--vscode-charts-yellow);
       }
     `
   ]
@@ -194,57 +78,33 @@ export class DevtoolsSidebarSummary extends Element {
     )
   }
 
-  #renderProgress(summary: SuiteSummary): TemplateResult {
-    const pct = (n: number) => `${(n / summary.total) * 100}%`
-    return html`
-      <div class="progress">
-        <span class="seg-passed" style="width:${pct(summary.passed)}"></span>
-        <span class="seg-failed" style="width:${pct(summary.failed)}"></span>
-        <span class="seg-running" style="width:${pct(summary.running)}"></span>
-      </div>
-    `
-  }
-
-  #renderLegend(): TemplateResult {
-    return html`
-      <div class="legend">
-        ${STATUS_CHIPS.map(
-          (chip) => html`
-            <button
-              class="${chip.status}"
-              aria-pressed="${this.activeStatus === chip.status}"
-              @click="${() => this.#toggleStatus(chip.status)}"
-            >
-              <i></i>${chip.label}
-            </button>
-          `
-        )}
-      </div>
-    `
-  }
-
   render() {
     const summary = computeSuiteSummary(this.suites)
+    const status = deriveRunStatus(summary)
     if (summary.total === 0) {
       return nothing
     }
-    const status = deriveRunStatus(summary)
     this.setAttribute('data-status', status)
     this.style.setProperty('--status', this.#statusColor(status))
 
-    return html`
-      <div class="card">
-        <div class="row">
-          <span class="pill"
-            ><span class="dot"></span>${STATUS_LABEL[status]}</span
-          >
-          <span class="count">
-            <b>${summary.passed}</b>/${summary.total} passed
-          </span>
-        </div>
-        ${this.#renderProgress(summary)} ${this.#renderLegend()}
-      </div>
-    `
+    return renderRunCard({
+      label: STATUS_LABEL[status],
+      count: html`<b>${summary.passed}</b>/${summary.total} passed`,
+      segments: BAR_STATES.map((state) => ({
+        status: state,
+        count: summary[state]
+      })),
+      total: summary.total,
+      // One being filtered by stays, or nothing would take the filter off.
+      chips: STATUS_CHIPS.filter(
+        ({ status: state }) => summary[state] || this.activeStatus === state
+      ).map((chip) => ({
+        status: chip.status,
+        label: `${summary[chip.status]} ${chip.label}`,
+        pressed: this.activeStatus === chip.status,
+        toggle: () => this.#toggleStatus(chip.status)
+      }))
+    })
   }
 }
 

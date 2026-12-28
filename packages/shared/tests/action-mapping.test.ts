@@ -3,7 +3,8 @@ import { ACTION_MAP } from '@wdio/devtools-shared'
 import {
   assertTitleValue,
   formatActionTitle,
-  mapCommandToAction
+  mapCommandToAction,
+  openedAddress
 } from '../src/action-mapping.js'
 
 describe('mapCommandToAction for read/query commands', () => {
@@ -285,5 +286,21 @@ describe('assertTitleValue', () => {
     const cut = assertTitleValue('x'.repeat(50))
     expect(cut).toBe(`"${'x'.repeat(38)}…`)
     expect(cut).toHaveLength(40)
+  })
+})
+
+describe('openedAddress', () => {
+  it('reads the address however the adapter recorded it', () => {
+    const url = 'https://shop.test/login'
+    expect(openedAddress({ command: 'url', args: [url] })).toBe(url)
+    expect(openedAddress({ command: 'get', args: [{ url }] })).toBe(url)
+  })
+
+  it('is nothing for a command that opens no address', () => {
+    expect(openedAddress({ command: 'setValue', args: ['#a'] })).toBeUndefined()
+    expect(
+      openedAddress({ command: 'switchToFrame', args: ['checkout'] })
+    ).toBeUndefined()
+    expect(openedAddress({ command: 'refresh', args: [{}] })).toBeUndefined()
   })
 })

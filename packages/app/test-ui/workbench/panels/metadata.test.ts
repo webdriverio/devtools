@@ -35,7 +35,7 @@ const PLACEHOLDER = 'wdio-devtools-placeholder'
 const EMPTY_ICON = '.empty-state-icon'
 const EMPTY_HEADING = '.empty-state-text'
 const EMPTY_DETAIL = '.empty-state-detail'
-const SKELETON = '.ph-item'
+const SKELETON = '.rows'
 
 /** Copy the panel hands its placeholder — shown both when no session metadata
  *  arrived at all and when what arrived carries no renderable field. */

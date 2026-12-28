@@ -73,17 +73,22 @@ function headersSection(
   `
 }
 
-function bodySection(title: string, body: string | undefined) {
-  if (!body) {
+/** A body, under a skeleton while it is still being read from the trace. */
+function bodySection(title: string, body: string | undefined, reading = false) {
+  if (!body && !reading) {
     return nothing
   }
   return html`
     <div class="detail-section">
       <div class="detail-title">${title}</div>
-      <div class="kv-card">
+      <div class="kv-card relative ${reading ? 'min-h-24' : ''}">
         <div class="kv">
-          <span class="v"><pre>${formatBody(body)}</pre></span>
+          <span class="v"><pre>${body && formatBody(body)}</pre></span>
         </div>
+        <wdio-devtools-placeholder
+          over
+          ?done="${!reading}"
+        ></wdio-devtools-placeholder>
       </div>
     </div>
   `
@@ -121,9 +126,10 @@ function generalSection(req: NetworkRequest) {
   `
 }
 
-/** Render the full request detail. `networkStyles` must be in the host's styles. */
+/** Render the full request detail; `readingBody` while its response is still read from the trace. `networkStyles` must be in the host's styles. */
 export function renderNetworkRequestDetail(
-  req: NetworkRequest
+  req: NetworkRequest,
+  readingBody = false
 ): TemplateResult {
   return html`
     <div class="request-detail">
@@ -131,7 +137,7 @@ export function renderNetworkRequestDetail(
       ${headersSection('Request Headers', req.requestHeaders)}
       ${bodySection('Request Body', req.requestBody)}
       ${headersSection('Response Headers', req.responseHeaders)}
-      ${bodySection('Response Body', req.responseBody)}
+      ${bodySection('Response Body', req.responseBody, readingBody)}
     </div>
   `
 }

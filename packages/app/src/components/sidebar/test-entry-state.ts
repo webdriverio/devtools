@@ -13,6 +13,12 @@ import type { TestEntry, TestStatus } from './types.js'
 
 type Fragment = TestStatsFragment | SuiteStatsFragment
 
+/** A reporter time as ms: a Date in the worker, an ISO string once it crossed the socket. */
+const msOf = (time: unknown): number | undefined => {
+  const ms = time ? new Date(time as Date | string).getTime() : NaN
+  return Number.isFinite(ms) ? ms : undefined
+}
+
 /** Narrowing wrapper over the shared predicate so the tree keeps one rule for
  *  "is this a suite?". */
 function isSuiteFragment(entry: Fragment): entry is SuiteStatsFragment {
@@ -95,6 +101,8 @@ export function getTestEntry(
       featureFile: entry.featureFile,
       featureLine: entry.featureLine,
       suiteType: derivedType,
+      start: msOf(entry.start),
+      end: msOf(entry.end),
       children: Object.values(entries)
         .map((e) => getTestEntry(e, filterEntry))
         .filter(filterEntry)
@@ -110,6 +118,8 @@ export function getTestEntry(
     fullTitle: entry.fullTitle || entry.title,
     featureFile: entry.featureFile,
     featureLine: entry.featureLine,
+    start: msOf(entry.start),
+    end: msOf(entry.end),
     children: []
   }
 }

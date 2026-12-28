@@ -1,0 +1,134 @@
+/* The Studio look: its type, colours and depth, over the palette in colors.css. Set on <body>, so every shadow root inherits them. */
+
+@font-face {
+  font-family: 'Geist';
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('@fontsource-variable/geist/files/geist-latin-wght-normal.woff2')
+    format('woff2');
+}
+@font-face {
+  font-family: 'Geist Mono';
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('@fontsource-variable/geist-mono/files/geist-mono-latin-wght-normal.woff2')
+    format('woff2');
+}
+
+/* The light round the chip of a running test (studio-styles.ts); a shadow root cannot declare it. */
+@property --beam {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+
+body {
+  --vscode-font-family:
+    'Geist', -apple-system, blinkmacsystemfont, 'Segoe UI', system-ui,
+    sans-serif;
+  --vscode-editor-font-family:
+    'Geist Mono', ui-monospace, 'SF Mono', menlo, consolas, monospace;
+  --header-height: 48px;
+
+  /* Light. Text on these reaches 4.5:1, marks 3:1. */
+  --canvas: #f2f2f3;
+  --sheet: #fff;
+  --float: #fff;
+  --vscode-foreground: #18191b;
+  --vscode-descriptionForeground: #5d6068;
+  --vscode-disabledForeground: #6c7079;
+  --vscode-icon-foreground: #5d6068;
+  --vscode-charts-red: #c4242e;
+  --vscode-charts-green: #14794a;
+  --vscode-charts-blue: #2563c9;
+  --vscode-charts-yellow: #855700;
+  --vscode-charts-orange: #b8480b;
+  --vscode-charts-purple: #6b40c9;
+  --accent: #c2410c;
+  --accent-hover: #a83609;
+  --accent-foreground: #fff;
+  --hairline: rgb(12 13 16 / 0.09);
+  --raised: rgb(12 13 16 / 0.045);
+  --hover: rgb(12 13 16 / 0.05);
+  --pressed: rgb(12 13 16 / 0.08);
+  /* The one button that matters is the ink's own colour, as nothing else is. */
+  --main: #18191b;
+  --main-hover: #34363a;
+  --main-foreground: #fff;
+  /* Edge, then light from above, then what it throws. */
+  --rest:
+    0 0 0 1px rgb(12 13 16 / 0.07), 0 1px 1px rgb(12 13 16 / 0.03),
+    0 3px 6px -2px rgb(12 13 16 / 0.05);
+  --lift:
+    0 0 0 1px rgb(12 13 16 / 0.08), 0 2px 4px rgb(12 13 16 / 0.04),
+    0 16px 32px -12px rgb(12 13 16 / 0.16), 0 40px 64px -32px rgb(12 13 16 / 0.2);
+  --sheet-edge:
+    0 0 0 1px rgb(12 13 16 / 0.07), 0 1px 2px rgb(12 13 16 / 0.04),
+    0 12px 32px -20px rgb(12 13 16 / 0.18);
+  --dots: rgb(12 13 16 / 0.11);
+  --page-light-opacity: 0;
+}
+
+body.dark {
+  --canvas: #08090a;
+  --sheet: #0f1012;
+  --float: #191a1d;
+  --vscode-foreground: #f0f1f3;
+  --vscode-descriptionForeground: #9a9ea8;
+  --vscode-disabledForeground: #7f848e;
+  --vscode-icon-foreground: #9a9ea8;
+  --vscode-charts-red: #ff6b6e;
+  --vscode-charts-green: #45d08a;
+  --vscode-charts-blue: #72a7ff;
+  --vscode-charts-yellow: #f0bd4f;
+  --vscode-charts-orange: #ff9a5c;
+  --vscode-charts-purple: #b69bff;
+  --accent: #ff7a3c;
+  --accent-hover: #ff8f59;
+  --accent-foreground: #1a0d05;
+  --hairline: rgb(255 255 255 / 0.08);
+  --raised: rgb(255 255 255 / 0.05);
+  --hover: rgb(255 255 255 / 0.05);
+  --pressed: rgb(255 255 255 / 0.085);
+  --main: #f0f1f3;
+  --main-hover: #fff;
+  --main-foreground: #0c0d0f;
+  --rest:
+    inset 0 1px 0 rgb(255 255 255 / 0.045), 0 0 0 1px rgb(255 255 255 / 0.07),
+    0 1px 2px rgb(0 0 0 / 0.4);
+  --lift:
+    inset 0 1px 0 rgb(255 255 255 / 0.08), 0 0 0 1px rgb(255 255 255 / 0.09),
+    0 0 0 2px rgb(0 0 0 / 0.5), 0 16px 40px -12px rgb(0 0 0 / 0.75),
+    0 40px 80px -32px rgb(0 0 0 / 0.8);
+  --sheet-edge:
+    inset 0 1px 0 rgb(255 255 255 / 0.05), 0 0 0 1px rgb(255 255 255 / 0.075),
+    0 24px 60px -32px #000;
+  --dots: rgb(255 255 255 / 0.075);
+  --page-light-opacity: 0.1;
+}
+
+body {
+  --vscode-editor-background: var(--sheet);
+  --vscode-sideBar-background: var(--sheet);
+  --vscode-editorWidget-background: var(--float);
+  --vscode-input-background: var(--raised);
+  --vscode-input-foreground: var(--vscode-foreground);
+  --vscode-toolbar-hoverBackground: var(--hover);
+  --vscode-panel-border: var(--hairline);
+  --vscode-list-hoverBackground: var(--hover);
+  --vscode-editorLineNumber-foreground: var(--vscode-disabledForeground);
+  --vscode-errorForeground: var(--vscode-charts-red);
+  --vscode-textLink-foreground: var(--vscode-charts-blue);
+  --vscode-button-background: var(--main);
+  --vscode-button-hoverBackground: var(--main-hover);
+  --vscode-button-foreground: var(--main-foreground);
+  --vscode-badge-background: var(--pressed);
+  --vscode-badge-foreground: var(--vscode-foreground);
+  --vscode-diffEditor-removedTextBackground: color-mix(
+    in srgb,
+    var(--vscode-charts-red) 16%,
+    transparent
+  );
+
+  background: var(--canvas);
+}

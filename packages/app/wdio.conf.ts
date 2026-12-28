@@ -186,6 +186,8 @@ export const config: WebdriverIO.Config = {
   capabilities: [
     {
       browserName: 'chrome',
+      // Over BiDi every shadow root is reported to the runner, about 100 ms each.
+      'wdio:enforceWebDriverClassic': true,
       ...(inspect
         ? {
             'goog:chromeOptions': {

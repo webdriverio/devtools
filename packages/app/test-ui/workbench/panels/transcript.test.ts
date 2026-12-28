@@ -17,7 +17,7 @@ const PLACEHOLDER = 'wdio-devtools-placeholder'
 const EMPTY_ICON = '.empty-state-icon'
 const EMPTY_HEADING = '.empty-state-text'
 const EMPTY_DETAIL = '.empty-state-detail'
-const SKELETON = '.ph-item'
+const SKELETON = '.rows'
 
 /** Copy the panel hands its placeholder. The panel mounts in player mode only,
  *  over an already-loaded trace, so this is a terminal state — a skeleton here

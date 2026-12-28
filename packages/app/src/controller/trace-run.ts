@@ -65,6 +65,8 @@ export class TraceRunController {
   #sources: readonly TraceSource[] = []
   #generation = 0
   #selection = 0
+  /** The pick being opened, a new run's first one from its start. */
+  #opening?: number
 
   constructor(
     host: ReactiveControllerHost,
@@ -84,6 +86,15 @@ export class TraceRunController {
     return this.entries.some((entry) => entry.status === 'pending')
   }
 
+  /** Nothing is shown yet, and something is on its way: the run is being read, or a trace is opening. */
+  get awaitingFirst(): boolean {
+    return (
+      this.selectedId === undefined &&
+      this.active &&
+      this.#opening === this.#selection
+    )
+  }
+
   /** As found while reading, so rows do not move under the pointer; sorted once all are read. */
   get ordered(): TraceRunEntry[] {
     return this.loading ? this.entries : orderTraceRun(this.entries)
@@ -93,6 +104,8 @@ export class TraceRunController {
     const generation = ++this.#generation
     const selection = ++this.#selection
     this.selectedId = undefined
+    this.error = undefined
+    this.#opening = selection
     this.#sources = sources
     this.entries = sources.map((source, id) => ({
       ...this.#base(id, source),
@@ -117,12 +130,15 @@ export class TraceRunController {
       return
     }
     const selection = ++this.#selection
+    this.#opening = selection
+    this.#host.requestUpdate()
     let opened: OpenedTrace
     try {
       opened = await this.#open(await source.read())
     } catch (error) {
       // It read once, so the row stays pickable: a failure here can be passing (a file moved back, a backend restarted).
       if (selection === this.#selection) {
+        this.#opening = undefined
         this.error = `Could not open ${source.path}: ${reason(error)}`
         this.#host.requestUpdate()
       }
@@ -134,6 +150,7 @@ export class TraceRunController {
     }
     await this.#show(opened)
     if (selection === this.#selection) {
+      this.#opening = undefined
       this.selectedId = id
       this.error = undefined
       this.#host.requestUpdate()
@@ -191,6 +208,9 @@ export class TraceRunController {
     const first = this.ordered.find((entry) => entry.status === 'ready')
     if (first) {
       await this.select(first.id)
+    } else {
+      this.#opening = undefined
+      this.#host.requestUpdate()
     }
   }
 }

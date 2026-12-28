@@ -12,14 +12,16 @@ const COLLECT_NODES = `
   }
   walk(document)
   const text = (el) => (el ? (el.textContent || '').trim() : '')
+  /** A row's recorded title, once the row has drawn its label. */
+  const titleOf = (row) => (text(inShadow(row, 'code.label')) && row.entry ? row.entry.title || row.entry.command : '')
   const inShadow = (el, selector) => (el && el.shadowRoot ? el.shadowRoot.querySelector(selector) : null)
 `
 
 export interface PlayerState {
-  landing: { heading: string; busy: boolean; error: string } | null
+  landing: { heading: string; error: string } | null
   /** Text of every `role="alert"`: the landing error and the open-failure banner. */
   alerts: string[]
-  /** The label of every rendered action row. */
+  /** The recorded title of every rendered action row. */
   rows: string[]
   /** Rendered group rows; a trace whose groups start collapsed shows these and no action row. */
   groups: number
@@ -37,15 +39,14 @@ export const READ_PLAYER_STATE = `${COLLECT_NODES}
     landing: landing
       ? {
           heading: text(inShadow(landing, 'h2')),
-          busy: Boolean(landing.busy),
           error: text(inShadow(landing, '.error'))
         }
       : null,
     alerts: nodes.filter((el) => el.getAttribute('role') === 'alert').map(text),
-    rows: byTag('wdio-devtools-command-item').map((el) => text(inShadow(el, 'code.label'))),
+    rows: byTag('wdio-devtools-command-item').map(titleOf),
     groups: byTag('wdio-devtools-group-item').length,
     frames: byTag('wdio-devtools-trace-timeline').reduce(
-      (count, el) => count + (el.shadowRoot ? el.shadowRoot.querySelectorAll('img[src^="data:image/"], img[src^="blob:"]').length : 0),
+      (count, el) => count + (el.shadowRoot ? el.shadowRoot.querySelectorAll('.thumb[style*="url("]').length : 0),
       0
     ),
     resources: performance.getEntriesByType('resource').map((entry) => entry.name)
@@ -116,7 +117,7 @@ export function cspViolationReporter(prefix: string): string {
 }
 
 export interface TracePosition {
-  /** Label of the action row marked active, or null with none. */
+  /** Recorded title of the action row marked active, or null with none. */
   activeRow: string | null
   /** Label of the bottom dock's open tab, or null with none. */
   dockTab: string | null
@@ -130,16 +131,16 @@ export const READ_TRACE_POSITION = `${COLLECT_NODES}
   const dock = nodes.find((el) => el.localName === 'wdio-devtools-tabs' && el.getAttribute('cacheid') === 'activeWorkbenchTab')
   const tab = dock ? dock.querySelector(':scope > wdio-devtools-tab[active]') : null
   return {
-    activeRow: row ? text(inShadow(row, 'code.label')) : null,
+    activeRow: row ? titleOf(row) : null,
     dockTab: tab ? tab.getAttribute('label') : null,
     hash: location.hash
   }
 `
 
-/** Clicks the action row labelled `label`; resolves whether one was found. */
-export function clickRow(label: string): string {
+/** Clicks the action row recorded as `title`; resolves whether one was found. */
+export function clickRow(title: string): string {
   return `${COLLECT_NODES}
-  const row = nodes.find((el) => el.localName === 'wdio-devtools-command-item' && text(inShadow(el, 'code.label')) === ${JSON.stringify(label)})
+  const row = nodes.find((el) => el.localName === 'wdio-devtools-command-item' && titleOf(el) === ${JSON.stringify(title)})
   const target = row && inShadow(row, 'code.label')
   if (target) target.click()
   return Boolean(target)

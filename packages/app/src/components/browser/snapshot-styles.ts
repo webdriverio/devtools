@@ -1,6 +1,4 @@
-import { css, unsafeCSS } from 'lit'
-
-import { BROWSER_BACKDROP_GRADIENT } from '../../controller/constants.js'
+import { css } from 'lit'
 
 /** Component styles for `<wdio-devtools-snapshot>`. Pulled out of snapshot.ts
  *  so the main component file stays focused on the iframe/screencast logic. */
@@ -9,11 +7,10 @@ export const snapshotStyles = css`
     width: 100%;
     height: 100%;
     display: flex;
-    padding: 1.25rem !important;
+    padding: 6px !important;
     align-items: center;
     justify-content: center;
     box-sizing: border-box !important;
-    background: ${unsafeCSS(BROWSER_BACKDROP_GRADIENT)};
   }
 
   /* A device frame owns its column, which already provides the backdrop and the
@@ -33,18 +30,82 @@ export const snapshotStyles = css`
     flex-direction: column;
     overflow: hidden;
     background: var(--vscode-sideBar-background);
-    padding: 0.5rem;
-    gap: 0;
+    border-radius: 12px;
     box-shadow:
-      0 12px 40px rgba(0, 0, 0, 0.45),
-      0 0 60px color-mix(in srgb, var(--accent) 12%, transparent);
+      0 0 0 1px var(--hairline),
+      0 18px 50px -12px rgba(0, 0, 0, 0.4);
+  }
+
+  header {
+    flex: none;
+    gap: 8px;
+    min-height: 38px;
+    padding: 0 10px;
+  }
+  .address {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    flex: 1;
+    min-width: 0;
+    height: 26px;
+    padding: 0 10px;
+    border-radius: 8px;
+    font-size: 12px;
+    color: var(--vscode-descriptionForeground);
+    background: var(--raised);
+  }
+  .address > :first-child {
+    flex: none;
+    width: 13px;
+    height: 13px;
+  }
+
+  .page-tools {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    flex: none;
+  }
+  .page-tools output {
+    margin-right: 6px;
+    font-size: 11.5px;
+    color: var(--vscode-descriptionForeground);
+  }
+  .page-tool {
+    display: inline-grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    color: var(--vscode-descriptionForeground, #8b8b96);
+    transition:
+      background-color 0.15s,
+      color 0.15s;
+  }
+  .page-tool:hover {
+    color: var(--vscode-foreground);
+    background: var(--raised);
+  }
+  .page-tool[aria-pressed='true'] {
+    background: var(--accent, #ff6a3d);
+    color: var(--accent-foreground);
+  }
+  .page-tool:focus-visible {
+    outline: 2px solid var(--accent, #ff6a3d);
+    outline-offset: 1px;
+  }
+  .page-tool > * {
+    width: 16px;
+    height: 16px;
   }
 
   .frame-dot {
     border-radius: 50%;
-    height: 12px;
-    width: 12px;
-    margin: 1em 0.25em;
+    height: 9px;
+    width: 9px;
+    margin-right: -2px;
     flex-shrink: 0;
   }
 
@@ -64,12 +125,13 @@ export const snapshotStyles = css`
   }
 
   iframe {
+    /* A replayed page that asks which theme it is in gets the system's, not the dashboard's. */
+    color-scheme: light dark;
     background-color: white;
     position: absolute;
     top: 0;
     left: 0;
     border: none;
-    border-radius: 0 0 14px 14px;
   }
 
   /* Device frame: the header states what the capture came off, in place of an
@@ -97,7 +159,7 @@ export const snapshotStyles = css`
     display: flex;
     align-items: flex-start;
     justify-content: center;
-    border-radius: 0 0 14px 14px;
+
     overflow: hidden;
   }
 
@@ -111,6 +173,31 @@ export const snapshotStyles = css`
     height: 100%;
     object-fit: contain;
     display: block;
+  }
+
+  /* Lies where the replayed page is, at the size it is drawn at. */
+  .stand-in {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    object-position: top;
+    background: var(--vscode-editor-background, #111);
+    pointer-events: none;
+  }
+
+  /* Its skeleton stays under what lies over the browser. */
+  .view {
+    position: relative;
+    isolation: isolate;
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  :host([covered]) .view > wdio-devtools-placeholder {
+    display: none;
   }
 
   .iframe-wrapper {
@@ -143,17 +230,15 @@ export const snapshotStyles = css`
   .view-toggle {
     display: flex;
     gap: 0;
-    margin-left: 0.5rem;
     flex-shrink: 0;
     padding: 2px;
-    border: 1px solid var(--vscode-panel-border);
-    border-radius: 8px;
-    background: var(--vscode-input-background);
+    border-radius: 9px;
+    background: var(--raised);
   }
 
   .view-toggle button {
-    padding: 5px 11px;
-    min-width: 78px;
+    padding: 5px 9px;
+    min-width: 72px;
     text-align: center;
     font-size: 11px;
     font-weight: 600;

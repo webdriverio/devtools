@@ -45,6 +45,7 @@ import { memoizedCompareNetwork } from './compare/memo-network.js'
 import { failureValue } from './compare/failure-value.js'
 import { renderNetworkSection } from './compare/render-network.js'
 import type { CompareSide } from './compare/types.js'
+import { compareSkin } from '../studio/skins/tables.js'
 
 const COMPONENT = 'wdio-devtools-compare'
 
@@ -61,7 +62,7 @@ interface RenderPairCtx {
 
 @customElement(COMPONENT)
 export class DevtoolsCompare extends Element {
-  static styles = [...Element.styles, compareStyles]
+  static styles = [...Element.styles, compareStyles, compareSkin]
 
   @consume({ context: baselineContext, subscribe: true })
   @state()

@@ -190,6 +190,7 @@ describe('wdio-devtools-sidebar', () => {
       await typeFilter(parts, 'flash')
 
       expect(rowLabels(parts)).toEqual([
+        loginRun.rowLabels[0],
         loginRun.suite.title,
         loginRun.failing.title
       ])
@@ -222,6 +223,7 @@ describe('wdio-devtools-sidebar', () => {
       await settleTree(parts)
 
       expect(rowLabels(parts)).toEqual([
+        loginRun.rowLabels[0],
         loginRun.suite.title,
         loginRun.failing.title
       ])

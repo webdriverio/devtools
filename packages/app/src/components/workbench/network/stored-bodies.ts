@@ -8,6 +8,7 @@ export class StoredResponseBodies {
   #archive?: PlayerArchive
   #bodies = new Map<string, string>()
   #requested = new Set<string>()
+  #reading = new Set<string>()
 
   constructor(onLoad: () => void) {
     this.#onLoad = onLoad
@@ -22,6 +23,7 @@ export class StoredResponseBodies {
       this.#archive = archive
       this.#bodies = new Map()
       this.#requested = new Set()
+      this.#reading = new Set()
     }
     const entry = archive?.responseBodies[request.id]
     if (!archive || !entry || request.responseBody !== undefined) {
@@ -34,13 +36,24 @@ export class StoredResponseBodies {
     if (!this.#requested.has(entry)) {
       this.#requested.add(entry)
       const bodies = this.#bodies
+      this.#reading.add(entry)
       void archive.entries.text(entry).then((text) => {
-        if (text !== undefined && bodies === this.#bodies) {
-          bodies.set(entry, text)
-          this.#onLoad()
+        if (bodies !== this.#bodies) {
+          return
         }
+        if (text !== undefined) {
+          bodies.set(entry, text)
+        }
+        this.#reading.delete(entry)
+        this.#onLoad()
       })
     }
     return request
+  }
+
+  /** Whether `request`'s stored body is still being read. */
+  reading(request: NetworkRequest): boolean {
+    const entry = this.#archive?.responseBodies[request.id]
+    return entry !== undefined && this.#reading.has(entry)
   }
 }

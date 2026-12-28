@@ -18,20 +18,21 @@ import {
 } from '../fixtures.js'
 
 const TAG = 'wdio-test-entry'
-const LABEL_SPAN = 'section.row > span'
+const ROW_LABEL_BUTTON = 'section.row > .row-label'
 const CHEVRON_BUTTON = 'section.row > button'
 const CHEVRON = 'icon-mdi-menu-down'
 const LABEL_SLOT = 'slot[name="label"]'
 const CHILDREN_SLOT = 'slot[name="children"]'
 const TOOLBAR_BUTTON = 'nav.row-actions button'
 const RUN_BUTTON = 'nav.row-actions button:has(icon-mdi-play)'
-const STOP_BUTTON = 'nav.row-actions button:has(icon-mdi-stop)'
-const RERUN_BUTTON = 'nav.row-actions button:has(icon-mdi-bug-play)'
-const RUNNING_DOT = '.run-dot'
-const PASSED_ICON = 'icon-mdi-check'
-const FAILED_ICON = 'icon-mdi-close'
-const SKIPPED_ICON = 'icon-mdi-debug-step-over'
-const NOT_RUN_ICON = 'icon-mdi-circle-outline'
+const STOP_BUTTON = 'nav.row-actions button:has(icon-mdi-square)'
+const RERUN_BUTTON =
+  'nav.row-actions button:has(icon-lucide-git-compare-arrows)'
+const RUNNING_ICON = 'icon-lucide-loader-circle'
+const PASSED_ICON = 'icon-mdi-check-circle'
+const FAILED_ICON = 'icon-mdi-close-circle'
+const SKIPPED_ICON = 'icon-lucide-circle-slash'
+const NOT_RUN_ICON = 'icon-lucide-circle-dashed'
 const COLLAPSE_ALL_ICON = 'icon-mdi-collapse-all'
 const EXPAND_ALL_ICON = 'icon-mdi-expand-all'
 
@@ -82,7 +83,7 @@ describe('wdio-test-entry', () => {
       ).toBe(true)
     })
 
-    it('shows a step-over arrow for a skipped test', async () => {
+    it('shows a slashed circle for a skipped test', async () => {
       const row = await mountRow(rowProps(mixedStateRun.skipped))
 
       expect(shadowAll(row, SKIPPED_ICON)).toHaveLength(1)
@@ -91,15 +92,15 @@ describe('wdio-test-entry', () => {
       ).toBe(true)
     })
 
-    it('shows a pulsing dot instead of an icon while a test runs', async () => {
+    it('shows a turning ring while a test runs', async () => {
       const row = await mountRow(rowProps(mixedStateRun.running))
 
-      expect(shadowAll(row, RUNNING_DOT)).toHaveLength(1)
+      expect(shadowAll(row, RUNNING_ICON)).toHaveLength(1)
       expect(shadowAll(row, PASSED_ICON)).toHaveLength(0)
       expect(shadowAll(row, NOT_RUN_ICON)).toHaveLength(0)
     })
 
-    it('shows an empty circle for a test that is only pending', async () => {
+    it('shows a dashed circle for a test that is only pending', async () => {
       // A leaf with no state and no end stamp is the one fragment shape that
       // derives to 'pending' — a *reported* pending leaf is a run in progress
       // and derives to 'running'.
@@ -112,7 +113,7 @@ describe('wdio-test-entry', () => {
       ).toBe(true)
     })
 
-    it('shows an empty circle for a test with no state at all', async () => {
+    it('shows a dashed circle for a test with no state at all', async () => {
       // Hand-set: `computeEntryState` always returns a status, so a stateless
       // row is only reachable when something other than the explorer mounts it.
       const row = await mountRow({ state: undefined })
@@ -120,7 +121,7 @@ describe('wdio-test-entry', () => {
       expect(shadowAll(row, NOT_RUN_ICON)).toHaveLength(1)
     })
 
-    it('shows an empty circle for a state it does not recognise', async () => {
+    it('shows a dashed circle for a state it does not recognise', async () => {
       const row = await mountRow(rowProps(mixedStateRun.passing))
 
       // Hand-set through the attribute: no fragment derives to a state outside
@@ -139,7 +140,7 @@ describe('wdio-test-entry', () => {
       row.state = rowProps(mixedStateRun.failing).state
       await settle(row)
 
-      expect(shadowAll(row, RUNNING_DOT)).toHaveLength(0)
+      expect(shadowAll(row, RUNNING_ICON)).toHaveLength(0)
       expect(shadowAll(row, FAILED_ICON)).toHaveLength(1)
     })
 
@@ -179,7 +180,7 @@ describe('wdio-test-entry', () => {
     it('does not reflow itself on click', async () => {
       const row = await mountRow(rowProps(mixedStateRun.failing))
 
-      shadow(row, LABEL_SPAN)?.click()
+      shadow(row, ROW_LABEL_BUTTON)?.click()
       await settle(row)
 
       expect(row.hasAttribute('revealed')).toBe(false)
@@ -211,7 +212,7 @@ describe('wdio-test-entry', () => {
       const row = await mountRow(rowProps(mixedStateRun.failing))
 
       const received = capture<string>(row, 'app-test-select', () =>
-        shadow(row, LABEL_SPAN)?.click()
+        shadow(row, ROW_LABEL_BUTTON)?.click()
       )
 
       expect(received).toHaveLength(1)
@@ -227,7 +228,7 @@ describe('wdio-test-entry', () => {
       const row = await mountRow({ uid: undefined })
 
       const received = capture<string>(row, 'app-test-select', () =>
-        shadow(row, LABEL_SPAN)?.click()
+        shadow(row, ROW_LABEL_BUTTON)?.click()
       )
 
       expect(received).toHaveLength(0)
@@ -237,7 +238,7 @@ describe('wdio-test-entry', () => {
       const row = await mountRow(rowProps(mixedStateRun.passing))
 
       const received = capture<string>(window, 'app-source-highlight', () =>
-        shadow(row, LABEL_SPAN)?.click()
+        shadow(row, ROW_LABEL_BUTTON)?.click()
       )
 
       expect(received).toHaveLength(1)
@@ -249,7 +250,7 @@ describe('wdio-test-entry', () => {
       const row = await mountRow(rowProps(mixedStateRun.running))
 
       const received = capture<string>(window, 'app-source-highlight', () =>
-        shadow(row, LABEL_SPAN)?.click()
+        shadow(row, ROW_LABEL_BUTTON)?.click()
       )
 
       expect(received).toHaveLength(0)
@@ -287,6 +288,22 @@ describe('wdio-test-entry', () => {
       expect(shadowAll(row, STOP_BUTTON)).toHaveLength(1)
       expect(shadowAll(row, RUN_BUTTON)).toHaveLength(0)
       expect(shadowAll(row, RERUN_BUTTON)).toHaveLength(0)
+    })
+
+    it('draws how much of a running suite is done around its stop button', async () => {
+      const row = await mountRow(rowProps(mixedStateRun.running))
+      const arc = () =>
+        shadow(row, `${STOP_BUTTON} circle:last-child`)?.getAttribute(
+          'stroke-dasharray'
+        )
+
+      expect(shadow(row, `${STOP_BUTTON} .waiting`)).not.toBeNull()
+
+      row.progress = 0.4
+      await settle(row)
+
+      expect(shadow(row, `${STOP_BUTTON} .waiting`)).toBeNull()
+      expect(arc()).toBe('40 100')
     })
 
     it('offers a preserve-and-rerun button only after a failure', async () => {

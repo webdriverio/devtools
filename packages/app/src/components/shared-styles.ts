@@ -20,6 +20,7 @@ export const filterToolbarStyles = css`
     border-color: var(--accent);
   }
   .filter-tabs {
+    position: relative;
     display: flex;
     gap: 2px;
     padding: 2px;
@@ -27,7 +28,24 @@ export const filterToolbarStyles = css`
     border-radius: 8px;
     background: var(--vscode-input-background);
   }
+  .filter-tabs::before {
+    content: '';
+    position: absolute;
+    top: 2px;
+    bottom: 2px;
+    left: 0;
+    width: var(--pill-w, 0);
+    transform: translateX(var(--pill-x, 0));
+    border-radius: 6px;
+    background: var(--accent);
+  }
+  .filter-tabs[data-pill]::before {
+    transition:
+      transform var(--glide),
+      width var(--glide);
+  }
   .filter-tab {
+    position: relative;
     border: none;
     background: transparent;
     color: var(--vscode-descriptionForeground);
@@ -36,15 +54,12 @@ export const filterToolbarStyles = css`
     font-weight: 600;
     padding: 4px 10px;
     border-radius: 6px;
-    transition:
-      background-color 0.15s ease,
-      color 0.15s ease;
+    transition: color 0.15s ease;
   }
   .filter-tab:hover {
     color: var(--vscode-foreground);
   }
   .filter-tab.active {
-    background: var(--accent);
     color: var(--accent-foreground);
   }
 `
@@ -75,8 +90,8 @@ export const keyValueCardStyles = css`
   .kv .v {
     color: var(--vscode-foreground);
     font-family: var(--vscode-editor-font-family);
-    word-break: break-all;
-    text-align: right;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
   }
 `
 

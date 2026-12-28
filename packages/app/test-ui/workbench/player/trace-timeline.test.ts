@@ -21,6 +21,7 @@ import {
 } from '@components/browser/trace-timeline-utils.js'
 import '@components/browser/trace-timeline.js'
 
+import { commandLog } from '../../support/builders.js'
 import { mountWithContext, settle } from '../../support/mount.js'
 import { playerArchive } from '../../support/trace-archive.js'
 import { shadow, shadowAll, text, texts } from '../../support/queries.js'
@@ -33,13 +34,10 @@ import {
 
 const TAG = 'wdio-devtools-trace-timeline'
 const STRIP = '[data-scrub]'
-const THUMB = '[data-scrub] button'
-const GRIDLINE = 'div.w-px'
-const TICK_LABEL = 'span.absolute'
-/** Action marks are the only titled divs; the thumbnails are buttons. */
-const MARK = 'div[title]'
-/** The playhead knob is the only div rounded by a class. */
-const PLAYHEAD = 'div.rounded-full'
+const THUMB = '.thumb'
+const TICK_LABEL = '.ruler span'
+const BAR = '.action'
+const PREVIEW = '.preview'
 
 type Timeline = HTMLElementTagNameMap[typeof TAG]
 
@@ -61,21 +59,46 @@ function mountTimeline(
   ])
 }
 
-/** The thumbnails' images once each has been read from the zip and decoded. */
-async function loadedThumbs(el: Timeline): Promise<HTMLImageElement[]> {
+const imageOf = (thumb: HTMLElement) =>
+  thumb.style.backgroundImage.replace(/^url\("?|"?\)$/g, '')
+
+/** The film's images once each has been read from the zip. */
+async function loadedThumbs(el: Timeline, count = 1): Promise<string[]> {
   for (let tick = 0; tick < 100; tick++) {
     await settle(el)
-    const images = shadowAll<HTMLImageElement>(el, `${THUMB} img`)
-    if (
-      images.length === shadowAll(el, THUMB).length &&
-      images.every((img) => img.complete && img.naturalWidth > 0)
-    ) {
+    const images = shadowAll(el, THUMB).map(imageOf)
+    if (images.length >= count && images.every(Boolean)) {
       return images
     }
     await new Promise((resolve) => setTimeout(resolve, 20))
   }
-  throw new Error('the thumbnails never loaded')
+  throw new Error('the film never loaded')
 }
+
+const pointerAt = (el: Timeline, type: string, ms: number) => {
+  const strip = shadow(el, STRIP)!
+  const { left, width } = strip.getBoundingClientRect()
+  strip.dispatchEvent(
+    new PointerEvent(type, {
+      bubbles: true,
+      composed: true,
+      clientX: left + (ms / DURATION) * width
+    })
+  )
+}
+
+/** Clicks the strip at a moment of the recording. */
+async function clickAt(el: Timeline, ms: number): Promise<void> {
+  pointerAt(el, 'pointerdown', ms)
+  pointerAt(el, 'pointerup', ms)
+  await settle(el)
+}
+
+/** Where the playhead is, as a share of the strip. */
+const playhead = (el: Timeline) =>
+  parseFloat(
+    shadow(el, '.playhead')!.style.transform.replace('translateX(', '')
+  ) / 100
 
 /** The clock the strip mirrors to the controls bar on its next render. */
 function nextPlayerState(): Promise<PlayerState> {
@@ -102,9 +125,6 @@ function nextShowCommand(): Promise<CommandEventProps> {
 const nextShownCommand = (): Promise<CommandLog> =>
   nextShowCommand().then((detail) => detail.command)
 
-const attrs = (els: Element[], name: string) =>
-  els.map((el) => el.getAttribute(name))
-
 const lefts = (els: HTMLElement[]) => els.map((el) => el.style.left)
 
 /** Where the strip puts a wall-clock timestamp: its share of the window, from
@@ -125,60 +145,47 @@ function rulerTicks(duration: number): number[] {
 const byTimestamp = (entries: CommandLog[]) =>
   [...entries].sort((a, b) => a.timestamp - b.timestamp)
 
-const isActive = (thumb: HTMLElement) => thumb.classList.contains('ring-1')
-
 describe('wdio-devtools-trace-timeline', () => {
-  describe('filmstrip', () => {
-    it('renders one thumbnail per captured frame, timecoded from the start', async () => {
-      const el = await mountTimeline(commands, frames)
+  describe('opening', () => {
+    it('shows the first action of a trace nothing failed in', async () => {
+      const shown = nextShownCommand()
+      await mountTimeline(commands, frames)
 
-      // Derived, so a strip that timecoded from the wrong origin — or stopped
-      // running its labels through the shared formatter — fails here.
-      expect(attrs(shadowAll(el, THUMB), 'title')).toEqual(
-        frames.map((frame) => formatTimecode(frame.timestamp - START))
-      )
-      // ...and pinned, so the derivation can't drift along with a broken
-      // formatter. These are the fixture's designed offsets: 0/500/750/1250/2000.
-      expect(attrs(shadowAll(el, THUMB), 'title')).toEqual([
-        '0:00.00',
-        '0:00.50',
-        '0:00.75',
-        '0:01.25',
-        '0:02.00'
-      ])
+      expect(await shown).toBe(byTimestamp(commands)[0])
     })
+  })
 
-    it('positions each thumbnail at its share of the recording', async () => {
+  describe('filmstrip', () => {
+    it('shows each capture from its moment until the page changed', async () => {
       const el = await mountTimeline(commands, frames)
 
-      expect(lefts(shadowAll(el, THUMB))).toEqual(
-        frames.map((frame) => at(frame.timestamp))
+      // The last one, captured in the last instant, gets room of its own.
+      expect(lefts(shadowAll(el, THUMB)).slice(0, -1)).toEqual(
+        frames.slice(0, -1).map((frame) => at(frame.timestamp))
       )
-      expect(lefts(shadowAll(el, THUMB))).toEqual([
-        '0%',
-        '25%',
-        '37.5%',
-        '62.5%',
-        '100%'
-      ])
+      const last = shadowAll(el, THUMB)[frames.length - 1]!.style
+      expect(parseFloat(last.left) + parseFloat(last.width)).toBe(100)
+      expect(parseFloat(last.width)).toBeGreaterThan(0)
     })
 
     it("renders each frame's image, read from the zip, as its thumbnail", async () => {
       const archive = playerArchive(FRAME_IMAGES)
       const el = await mountTimeline(commands, frames, archive)
 
-      const images = await loadedThumbs(el)
+      // Wide enough for every one of them.
+      el.style.width = '800px'
+      const images = await loadedThumbs(el, frames.length)
 
-      expect(images.map((img) => img.getAttribute('src'))).toEqual(
+      expect(images).toEqual(
         frames.map((frame) => archive.entries.cachedUrl(frame.entry))
       )
-      expect(images[0]!.src).toMatch(/^blob:/)
+      expect(images[0]).toMatch(/^blob:/)
     })
 
     it('holds a placeholder for a frame not read yet', async () => {
       const el = await mountTimeline(commands, frames, playerArchive({}))
 
-      expect(shadowAll(el, `${THUMB} img`)).toHaveLength(0)
+      expect(shadowAll(el, THUMB).map(imageOf).some(Boolean)).toBe(false)
       expect(shadowAll(el, THUMB)).toHaveLength(frames.length)
     })
 
@@ -206,7 +213,7 @@ describe('wdio-devtools-trace-timeline', () => {
       await settle(el)
 
       expect(shadowAll(el, THUMB).length).toBeGreaterThan(0)
-      expect(shadowAll(el, `${THUMB} img`)).toHaveLength(0)
+      expect(shadowAll(el, THUMB).map(imageOf).some(Boolean)).toBe(false)
       expect(huge.entries.cachedUrl(frames[0]!.entry)).toBeUndefined()
     })
 
@@ -245,26 +252,8 @@ describe('wdio-devtools-trace-timeline', () => {
       const drawn = shadowAll(el, THUMB)
       expect(drawn.length).toBeLessThan(many.length / 4)
       expect(drawn[0]!.style.left).toBe('0%')
-      expect(drawn[drawn.length - 1]!.style.left).toBe('100%')
-    })
-
-    it('marks the frame nearest the playhead as the active one', async () => {
-      const el = await mountTimeline(commands, frames)
-      const thumbs = shadowAll(el, THUMB)
-
-      expect(isActive(thumbs[0])).toBe(true)
-      expect(thumbs.filter(isActive)).toHaveLength(1)
-    })
-
-    it('moves the active frame to the thumbnail clicked', async () => {
-      const el = await mountTimeline(commands, frames)
-
-      shadowAll(el, THUMB)[3].click()
-      await settle(el)
-
-      const thumbs = shadowAll(el, THUMB)
-      expect(isActive(thumbs[3])).toBe(true)
-      expect(isActive(thumbs[0])).toBe(false)
+      const last = drawn[drawn.length - 1]!.style
+      expect(parseFloat(last.left) + parseFloat(last.width)).toBeCloseTo(100)
     })
 
     it('says so when the trace captured no frames', async () => {
@@ -280,129 +269,139 @@ describe('wdio-devtools-trace-timeline', () => {
 
       expect(thumbs).toHaveLength(1)
       expect(thumbs[0].style.left).toBe('0%')
-      expect(isActive(thumbs[0])).toBe(true)
+      expect(thumbs[0].style.width).toBe('100%')
     })
 
-    /**
-     * A thumbnail box is filled by the frame, so its shape decides what survives:
-     * in a fixed 16:9 box a portrait capture was cropped to a horizontal band
-     * through its middle — empty page on a phone screen, so the strip rendered as
-     * blank rectangles. The shape is read from the capture's own pixels, which is
-     * also all a DOM-less trace has: it carries no viewport, and on mobile the
-     * viewport disagrees with the screenshot anyway.
-     */
-    describe('thumbnail shape', () => {
-      /** Height for the strip to lay out in — the component is auto-height, and
-       *  a collapsed strip makes every ratio below 0/0. */
-      const STRIP_HEIGHT = 200
-
-      const shapeOf = (thumb: HTMLElement) => {
-        const box = thumb.getBoundingClientRect()
-        return box.width / box.height
-      }
-
-      async function laidOutStrip(
-        frameSize: PlayerArchive['frameSize']
-      ): Promise<Timeline> {
+    it('fits more of a narrow capture than of a wide one', async () => {
+      const many = Array.from({ length: 400 }, (_, i) => ({
+        timestamp: START + i * 5,
+        entry: frames[i % frames.length]!.entry
+      }))
+      const drawnFor = async (frameSize: PlayerArchive['frameSize']) => {
         const el = await mountTimeline(
           commands,
-          frames,
+          many,
           playerArchive(FRAME_IMAGES, frameSize)
         )
-        el.style.height = `${STRIP_HEIGHT}px`
-        el.style.width = '600px'
-        await settle(el)
-        return el
+        // The strip is measured by a ResizeObserver, which reports after layout.
+        for (let frame = 0; frame < 3; frame++) {
+          await new Promise((resolve) => requestAnimationFrame(resolve))
+          await settle(el)
+        }
+        return shadowAll(el, THUMB).length
       }
 
-      it("takes the capture's own shape, as the reader measured it", async () => {
-        const el = await laidOutStrip(PORTRAIT_CAPTURE)
-
-        const portrait = PORTRAIT_CAPTURE.width / PORTRAIT_CAPTURE.height
-        for (const thumb of shadowAll(el, THUMB)) {
-          expect(shapeOf(thumb)).toBeCloseTo(portrait, 2)
-        }
-      })
-
-      it('keeps nothing cropped away', async () => {
-        const el = await laidOutStrip(PORTRAIT_CAPTURE)
-        await loadedThumbs(el)
-        const thumb = shadowAll(el, THUMB)[0]
-        const img = shadow<HTMLImageElement>(thumb, 'img')!
-
-        // The frame fills its box rather than being covered into it, so the box
-        // holding the capture's shape means the whole capture is on screen.
-        expect(getComputedStyle(img).objectFit).toBe('contain')
-        expect(img.getBoundingClientRect().height).toBeCloseTo(
-          thumb.getBoundingClientRect().height,
-          1
-        )
-      })
-
-      it('falls back to 16:9 when the bytes name no size', async () => {
-        const el = await laidOutStrip(undefined)
-
-        expect(shapeOf(shadowAll(el, THUMB)[0])).toBeCloseTo(16 / 9, 2)
-      })
+      expect(await drawnFor(PORTRAIT_CAPTURE)).toBeGreaterThan(
+        await drawnFor(undefined)
+      )
     })
   })
 
-  describe('action marks', () => {
-    it('orders the marks by timestamp, whatever order the commands arrived in', async () => {
-      const el = await mountTimeline([...commands].reverse(), frames)
+  describe('pointing at the strip', () => {
+    it('shows the page at that moment, larger, with the action that ran then', async () => {
+      const archive = playerArchive(FRAME_IMAGES)
+      const el = await mountTimeline(commands, frames, archive)
+      await loadedThumbs(el)
 
-      expect(attrs(shadowAll(el, MARK), 'title')).toEqual([
-        'url',
-        '$',
-        'setValue',
-        'click',
-        // The last command carries a display title, which wins over its name.
-        readFlash.title
+      pointerAt(el, 'pointermove', typing.timestamp - START)
+      await settle(el)
+
+      const preview = shadow(el, PREVIEW)!
+      expect(preview.matches(':popover-open')).toBe(true)
+      expect(shadow(el, `${PREVIEW} img`)?.getAttribute('src')).toBe(
+        archive.entries.cachedUrl(typing.entry)
+      )
+      expect(text(preview)).toContain(formatTimecode(typing.timestamp - START))
+      expect(text(preview)).toContain(typeUsername.command)
+    })
+
+    it('leaves the clock where it is, and closes when the pointer leaves', async () => {
+      const el = await mountTimeline(commands, frames)
+      const before = el.currentMs
+
+      pointerAt(el, 'pointermove', 1000)
+      await settle(el)
+      pointerAt(el, 'pointerleave', 1000)
+      await settle(el)
+
+      expect(el.currentMs).toBe(before)
+      expect(shadow(el, PREVIEW)!.matches(':popover-open')).toBe(false)
+    })
+  })
+
+  it('tells a screen reader the time and the action the playhead is on', async () => {
+    const el = await mountTimeline(commands, frames)
+
+    await clickAt(el, typing.timestamp - START)
+
+    const strip = shadow(el, STRIP)!
+    expect(strip.getAttribute('role')).toBe('slider')
+    expect(strip.getAttribute('aria-valuenow')).toBe(
+      String(typing.timestamp - START)
+    )
+    expect(strip.getAttribute('aria-valuetext')).toContain(typeUsername.command)
+  })
+
+  describe('action bars', () => {
+    const spanned = (
+      command: string,
+      from: number,
+      to: number,
+      extra: Partial<CommandLog> = {}
+    ) => commandLog({ command, startTime: from, timestamp: to, ...extra })
+    const share = (ms: number) => ((ms - START) / DURATION) * 100
+
+    it('draws each action from when it started to when it finished', async () => {
+      const el = await mountTimeline(
+        [spanned('click', START + 300, START + 500)],
+        frames
+      )
+
+      const [bar] = shadowAll<HTMLElement>(el, BAR)
+      expect(parseFloat(bar.style.left)).toBeCloseTo(share(START + 300))
+      expect(parseFloat(bar.style.width)).toBeCloseTo(
+        share(START + 500) - share(START + 300)
+      )
+      expect(text(bar)).toBe('click')
+    })
+
+    it('draws one bar for an action that ran others inside it', async () => {
+      const el = await mountTimeline(
+        [
+          spanned('findElement', START + 110, START + 120),
+          spanned('waitUntil', START + 100, START + 400)
+        ],
+        frames
+      )
+
+      expect(texts(el, BAR)).toEqual(['waitUntil'])
+    })
+
+    it('colours a failure over what kind of action it was', async () => {
+      const el = await mountTimeline(
+        [
+          spanned('setValue', START + 100, START + 200),
+          spanned('click', START + 200, START + 300, {
+            point: { x: 1, y: 1 }
+          } as Partial<CommandLog>),
+          spanned('setValue', START + 300, START + 400, {
+            error: { name: 'Error', message: 'no such element' }
+          })
+        ],
+        frames
+      )
+
+      expect(shadowAll(el, BAR).map((bar) => bar.classList.item(1))).toEqual([
+        'keyboard',
+        'pointer',
+        'failed'
       ])
     })
 
-    it('positions each mark at its share of the recording', async () => {
-      const el = await mountTimeline(commands, frames)
-
-      // A mark sits at its command's END, not its start — the two differ for
-      // every spanned command in the fixture, so a mark drawn from `startTime`
-      // moves every position here.
-      expect(lefts(shadowAll(el, MARK))).toEqual(
-        byTimestamp(commands).map((command) => at(command.timestamp))
-      )
-      expect(lefts(shadowAll(el, MARK))).toEqual([
-        '20%',
-        '32%',
-        '39%',
-        '63%',
-        '76%'
-      ])
-    })
-
-    it('gives a typing command the keyboard glyph', async () => {
-      const el = await mountTimeline(commands, frames)
-
-      expect(shadowAll(el, MARK)[2].style.backgroundColor).toBe(
-        'rgb(70, 201, 106)'
-      )
-    })
-
-    it('gives a command with a hit point the pointer dot', async () => {
-      const el = await mountTimeline(commands, frames)
-
-      expect(shadowAll(el, MARK)[3].style.borderRadius).toBe('50%')
-    })
-
-    it('gives every other command a plain tick', async () => {
-      const el = await mountTimeline(commands, frames)
-
-      expect(shadowAll(el, MARK)[0].style.width).toBe('1px')
-    })
-
-    it('renders no marks for a trace without commands', async () => {
+    it('draws none for a trace without commands', async () => {
       const el = await mountTimeline([], frames)
 
-      expect(shadowAll(el, MARK)).toHaveLength(0)
+      expect(shadowAll(el, BAR)).toHaveLength(0)
     })
   })
 
@@ -434,18 +433,10 @@ describe('wdio-devtools-trace-timeline', () => {
       )
     })
 
-    it('draws one gridline per ruler tick', async () => {
-      const el = await mountTimeline(commands, frames)
-
-      expect(shadowAll(el, GRIDLINE)).toHaveLength(rulerTicks(DURATION).length)
-      expect(shadowAll(el, GRIDLINE)).toHaveLength(7)
-    })
-
     it('draws no ruler at all for an empty trace', async () => {
       const el = await mountTimeline([], [])
 
       expect(texts(el, TICK_LABEL)).toEqual([])
-      expect(shadowAll(el, GRIDLINE)).toHaveLength(0)
       expect(text(shadow(el, STRIP))).toContain('No frames captured')
     })
   })
@@ -459,44 +450,58 @@ describe('wdio-devtools-trace-timeline', () => {
       expect(await shown).toEqual(openLogin)
     })
 
-    it('announces the action running at the frame clicked', async () => {
+    it('announces the action running at the moment clicked', async () => {
       const el = await mountTimeline(commands, frames)
       const shown = nextShownCommand()
 
-      shadowAll(el, THUMB)[frames.indexOf(typing)].click()
+      await clickAt(el, typing.timestamp - START)
 
       expect(await shown).toEqual(typeUsername)
     })
 
-    it('times the first action from itself, so its badge reads zero', async () => {
-      const shown = nextShowCommand()
+    it('moves the clock to an action picked elsewhere, and stops playing', async () => {
+      const el = await mountTimeline(commands, frames)
+      window.dispatchEvent(new CustomEvent(KBD.togglePlay))
+      let announced = 0
+      const count = () => announced++
 
-      await mountTimeline(commands, frames)
+      window.dispatchEvent(
+        new CustomEvent('show-command', { detail: { command: typeUsername } })
+      )
+      window.addEventListener('show-command', count)
+      await settle(el)
+      await new Promise((resolve) => requestAnimationFrame(resolve))
+      window.removeEventListener('show-command', count)
 
-      // Placed by the strip itself as the trace opens, so the dock keeps its tab.
-      expect(await shown).toEqual({
-        command: openLogin,
-        elapsedTime: 0,
-        keepTab: true
-      })
+      expect(el.playing).toBe(false)
+      expect(el.currentMs).toBe(typeUsername.timestamp - START)
+      expect(announced).toBe(0)
     })
 
-    it('times the announced action from the first command, as the actions list does', async () => {
+    it('steps on from an action picked elsewhere', async () => {
       const el = await mountTimeline(commands, frames)
-      const shown = nextShowCommand()
+      window.dispatchEvent(
+        new CustomEvent('show-command', { detail: { command: openLogin } })
+      )
+      await settle(el)
+      const shown = nextShownCommand()
 
-      shadowAll(el, THUMB)[frames.indexOf(typing)].click()
+      window.dispatchEvent(new CustomEvent(KBD.step, { detail: { dir: 1 } }))
 
-      // The offset the Logs panel badges, derived the way actions.ts derives the
-      // one it sends on a row click: from the first COMMAND. The strip's own
-      // window starts 400ms earlier (at the first captured frame), so measuring
-      // from that origin would badge 780ms for this action instead of 380ms and
-      // the same action would read differently in the two panes.
-      expect(await shown).toEqual({
-        command: typeUsername,
-        elapsedTime: typeUsername.timestamp - openLogin.timestamp
-      })
-      expect((await shown).elapsedTime).toBe(380)
+      const sorted = byTimestamp(commands)
+      expect(await shown).toBe(sorted[sorted.indexOf(openLogin) + 1])
+    })
+
+    it('leaves the clock for an action of another trace', async () => {
+      const el = await mountTimeline(commands, frames)
+      window.dispatchEvent(
+        new CustomEvent('show-command', {
+          detail: { command: { ...readFlash } }
+        })
+      )
+      await settle(el)
+
+      expect(el.currentMs).toBe(0)
     })
 
     it('does not re-announce the action already selected', async () => {
@@ -508,8 +513,7 @@ describe('wdio-devtools-trace-timeline', () => {
       window.addEventListener('show-command', count)
 
       // The frame at 500ms still falls after `url` and before `$`.
-      shadowAll(el, THUMB)[1].click()
-      await settle(el)
+      await clickAt(el, frames[1].timestamp - START)
       window.removeEventListener('show-command', count)
 
       expect(announced).toBe(0)
@@ -546,7 +550,7 @@ describe('wdio-devtools-trace-timeline', () => {
       window.dispatchEvent(new CustomEvent(KBD.jump, { detail: { to: 'end' } }))
       await settle(el)
 
-      expect(shadow(el, PLAYHEAD)?.style.left).toBe('calc(100% - 6px)')
+      expect(playhead(el)).toBe(1)
     })
 
     it('returns the clock to the start on restart', async () => {
@@ -595,7 +599,7 @@ describe('wdio-devtools-trace-timeline', () => {
         new CustomEvent<string>(PLAYER_SEEK_ACTION_EVENT, { detail: callId })
       )
 
-    it('moves to the linked action, keeping the dock tab', async () => {
+    it('moves to the linked action', async () => {
       const linked = withIds(commands)
       const target = linked[commands.indexOf(typeUsername)]
       const el = await mountTimeline(linked, frames)
@@ -605,7 +609,6 @@ describe('wdio-devtools-trace-timeline', () => {
 
       const detail = await shown
       expect(detail.command).toBe(target)
-      expect(detail.keepTab).toBe(true)
       expect(el.currentMs).toBe(target.timestamp - START)
     })
 

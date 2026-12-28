@@ -127,6 +127,9 @@ export const RERUN_SLOT = {
   testId: '{{testId}}'
 } as const
 
+/** The status of a run that waited for its turn (`afterRun`) and lost it. */
+export const RUN_OVERTAKEN_STATUS = 410
+
 /** POST /api/tests/run body. */
 export interface RunnerRequestBody {
   uid: string
@@ -147,6 +150,8 @@ export interface RunnerRequestBody {
   rerunCommand?: string
   launchCommand?: string
   preserveBaseline?: boolean
+  /** Start once the rerun in progress has ended, instead of stopping it; refused with `RUN_OVERTAKEN_STATUS` when a stop or another run came in between. */
+  afterRun?: boolean
   /** Rerun serving this preserved test's recorded responses; implies `preserveBaseline`. */
   replayFrom?: string
 }
@@ -180,10 +185,11 @@ export interface WarmRerunRequest {
 
 /** Runs dashboard reruns warm in the launcher's process; the backend spawns a cold rerun for any it declines. */
 export interface WarmRerunHandler {
-  /** Starts the rerun; false when it cannot run warm. `onEarlyExit` is told when it ends before its session starts. */
+  /** Starts the rerun; false when it cannot run warm. `onEarlyExit` is told when it ends before its session starts, `onEnd` when it ends after. */
   run(
     request: WarmRerunRequest,
-    onEarlyExit: (reason: string) => void
+    onEarlyExit: (reason: string) => void,
+    onEnd?: (exit: string) => void
   ): Promise<boolean>
   /** Stops the warm rerun in progress, if any. */
   stop(): void

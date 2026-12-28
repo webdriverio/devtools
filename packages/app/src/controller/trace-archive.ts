@@ -88,7 +88,7 @@ class ChannelArchiveClient implements TraceArchiveClient {
 
   #receive(message: TraceReaderMessage): void {
     if (message.type === 'phase') {
-      this.#opening?.onPhase(message.phase)
+      this.#opening?.onPhase(message.phase, message.share)
     } else if (message.type === 'done') {
       this.#opening?.resolve(message.data)
       this.#opening = undefined

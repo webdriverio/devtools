@@ -216,8 +216,27 @@ describe('getTestEntry', () => {
       fullTitle: 'Checkout flow applies a discount code',
       featureFile: '/repo/test/checkout.feature',
       featureLine: 12,
+      end: FINISHED_AT.getTime(),
       children: []
     })
+  })
+
+  it("carries the entry's run window as ms, from a Date or the ISO string it crosses the socket as", () => {
+    const fromDate = getTestEntry(
+      test('t', { start: new Date(1000), end: FINISHED_AT }),
+      keepAll
+    )
+    const fromJson = getTestEntry(
+      test('t', {
+        start: new Date(1000).toISOString(),
+        end: FINISHED_AT.toISOString()
+      } as never),
+      keepAll
+    )
+    for (const entry of [fromDate, fromJson]) {
+      expect([entry.start, entry.end]).toEqual([1000, FINISHED_AT.getTime()])
+    }
+    expect(getTestEntry(test('t', {}), keepAll).end).toBeUndefined()
   })
 
   it('falls back from a missing fullTitle to the title', () => {

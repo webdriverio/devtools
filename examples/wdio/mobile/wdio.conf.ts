@@ -96,7 +96,10 @@ export const config: WebdriverIO.Config = {
       `devtools mobile: ${MODE} mode — ` +
         {
           live: 'opens the dashboard, writes no trace zip',
-          trace: 'writes a trace zip to test-results/, opens no window',
+          trace:
+            'writes a trace zip to test-results/, opens no window. Open it with ' +
+            '`pnpm show-trace examples/wdio/mobile/test-results`, or set ' +
+            'DEVTOOLS_MODE=live to watch the run',
           telemetry:
             'writes only the artifacts manifest to test-results/, no trace zip and no window'
         }[MODE]

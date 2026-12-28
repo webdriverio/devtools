@@ -347,7 +347,7 @@ uiautomator2 7.6.1:
 - **The tests pass and the trace is correct.** `context-options` carried
   `device: {platform: 'android', name: 'sdk_gphone64_arm64', version: '16'}` and
   the device's real portrait viewport, `1080 × 2400` — not the 1280x720
-  fallback — so the player takes the device-column layout.
+  fallback — so the player shows the phone at its own shape.
 - **The `web` target was NOT verified on a device.** With the flag and a
   writable driver directory the session is created and chromedriver 133 is
   fetched, but every command then timed out at 180 s, including the capture's
@@ -472,11 +472,13 @@ instead.
 
 ## What to look for
 
-- The player uses the **device column** layout: the phone occupies the full
-  height at the right, with the dock between it and the Actions list. Drag the
-  divider between them to resize.
-- The capture is framed in **device chrome** with the device's name above it,
-  rather than the mock browser window a desktop trace gets.
+- The phone stands on the stage in the middle, as tall as the window allows,
+  with the actions on its left and the panels on its right taking the room it
+  leaves. Drag the dividers to resize.
+- The capture is on a **phone** with the device's name above it, rather than in
+  the browser window a desktop trace gets. A page in Safari or Chrome stands
+  between the phone's status bar and the browser's address, which is at the
+  bottom on an iPhone and at the top on Android.
 - The filmstrip thumbnails are **portrait**.
 - **Metadata** names the device (`Pixel 7 (android 14)`) and the viewport the
   device reported — not `1280 × 720`.
@@ -502,10 +504,6 @@ a failure as "the device disagreed" rather than "the example is broken".
 
 All are tracked, and all are visible in these examples rather than hidden:
 
-- **Selenium and Nightwatch publish no viewport** (#373). The reader then falls
-  back to `1280 × 720`, which is landscape — and the player picks the stacked
-  layout for a landscape capture. So a native trace from those two adapters
-  does not get the device column until that is fixed. WDIO and Python do.
 - **A native session captures no network by default** (#444). All four
   adapters can read it from the appium-interceptor plugin when the session
   sets `appium:intercept: true` (see each adapter's README), on Appium 3 only

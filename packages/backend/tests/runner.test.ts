@@ -704,6 +704,7 @@ describe('TestRunner', () => {
           args: { mochaOpts: { grep: 'Login[.\\s]signs in' } },
           env: expect.objectContaining({ [REUSE_ENV.PORT]: '3000' })
         },
+        expect.any(Function),
         expect.any(Function)
       )
       expect(spawn).not.toHaveBeenCalled()
@@ -758,6 +759,102 @@ describe('TestRunner', () => {
       testRunner.stop()
 
       expect(warm.stop).toHaveBeenCalledTimes(2)
+    })
+  })
+
+  describe('a rerun that waits for the one before it', () => {
+    const payload = {
+      uid: 'a',
+      entryType: 'test',
+      rerunCommand: 'npx mocha -g "{{testName}}"',
+      label: 'a'
+    } as RunnerRequestBody
+    const child = () => {
+      const running = Object.assign(new EventEmitter(), { pid: 1 })
+      vi.mocked(spawn).mockImplementationOnce(() => {
+        queueMicrotask(() => running.emit('spawn'))
+        return running as never
+      })
+      return running
+    }
+    const answered = async (waiting: Promise<boolean>) =>
+      Promise.race([
+        waiting,
+        new Promise((resolve) => setTimeout(() => resolve('waiting'), 5))
+      ])
+
+    it('is let through once the process has gone, or when there is none', async () => {
+      expect(await testRunner.rerunEnded()).toBe(true)
+      const running = child()
+      await testRunner.run(payload)
+      const waiting = testRunner.rerunEnded()
+      expect(await answered(waiting)).toBe('waiting')
+      running.emit('close', 1, null)
+      expect(await waiting).toBe(true)
+      expect(await testRunner.rerunEnded()).toBe(true)
+    })
+
+    it('is dropped by a stop, and by another run', async () => {
+      child()
+      await testRunner.run(payload)
+      const stopped = testRunner.rerunEnded()
+      testRunner.stop()
+      expect(await stopped).toBe(false)
+
+      child()
+      await testRunner.run(payload)
+      const overtaken = testRunner.rerunEnded()
+      child()
+      await testRunner.run({ ...payload, uid: 'b' })
+      expect(await overtaken).toBe(false)
+    })
+
+    it('lets only one of those that wait go next', async () => {
+      const running = child()
+      await testRunner.run(payload)
+      const waiting = [testRunner.rerunEnded(), testRunner.rerunEnded()]
+      running.emit('close', 0, null)
+      expect(await Promise.all(waiting)).toEqual([true, false])
+    })
+
+    // Regression: the one that waited took its place at once, and nobody was told.
+    it('lets a run that ran no test be told before the next one starts', async () => {
+      const told = vi.fn()
+      testRunner.onEarlyExit(told)
+      const running = child()
+      await testRunner.run(payload)
+      const waiting = testRunner.rerunEnded()
+      running.emit('close', 1, null)
+      expect(await waiting).toBe(true)
+      expect(told).toHaveBeenCalledTimes(1)
+      testRunner.onEarlyExit(() => {})
+    })
+
+    // Regression: a rerun that could not be started was waited for without end.
+    it('does not wait for a rerun that failed to start', async () => {
+      vi.mocked(spawn).mockImplementationOnce(() => {
+        throw new Error('no such command')
+      })
+      await expect(testRunner.run(payload)).rejects.toThrow('no such command')
+      expect(await answered(testRunner.rerunEnded())).toBe(true)
+    })
+
+    it('waits for a warm rerun too', async () => {
+      const run = vi.fn((..._args: unknown[]) => Promise.resolve(true))
+      testRunner.setWarmRerunHandler({ run, stop: vi.fn() })
+      await testRunner.run({
+        uid: 'a',
+        entryType: 'test',
+        framework: 'mocha',
+        fullTitle: 'a',
+        specFile: mockSpecFile,
+        configFile: mockConfigPath
+      })
+      const waiting = testRunner.rerunEnded()
+      expect(await answered(waiting)).toBe('waiting')
+      ;(run.mock.calls[0]![2] as (exit: string) => void)('exit code 0')
+      expect(await waiting).toBe(true)
+      testRunner.setWarmRerunHandler(undefined)
     })
   })
 

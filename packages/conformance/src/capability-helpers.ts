@@ -11,6 +11,7 @@ export const ADAPTER_TESTS: Record<AdapterId, string> = {
 
 /** Packages every adapter builds on, so their tests may stand in where an adapter adds no logic of its own. */
 export const SHARED_TESTS = [
+  'packages/app/tests/',
   'packages/core/tests/',
   'packages/trace/tests/',
   'packages/trace-query/tests/',

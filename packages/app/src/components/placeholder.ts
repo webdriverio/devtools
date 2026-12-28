@@ -1,13 +1,26 @@
 import { Element } from '@core/element'
-import { html, nothing, unsafeCSS, type TemplateResult } from 'lit'
+import { html, nothing, type TemplateResult } from 'lit'
 import { customElement, property } from 'lit/decorators.js'
 
-import placeholderLoadingCSS from 'placeholder-loading/dist/css/placeholder-loading.css?inline'
+import { placeholderStyles, waitingLight } from './placeholder-styles.js'
+import { emptySkin } from './studio/skins/panels.js'
+
+/** Widths of the list's rows, uneven as real ones are. */
+const LIST_ROW_WIDTHS = [100, 82, 64, 90, 58, 76, 70, 88]
+
+/** Panels named in the rail. */
+const RAIL_NAMES = [0, 1, 2, 3, 4, 5]
+
+/** What a page mostly is: its bar, a heading, a line, a form's fields and its button. */
+const PAGE_PARTS = ['bar', 'heading', 'line', 'field', 'field', 'button']
 
 /** Panel filler in one of two modes: a loading skeleton while data is still on
  *  its way, or — once a caller supplies `heading`/`description` — an empty state
  *  that says why the panel has nothing to show. `heading` rather than `title` so
- *  the copy doesn't double as a native tooltip on the host. */
+ *  the copy doesn't double as a native tooltip on the host.
+ *
+ *  A skeleton hands over to what it stood for: with `over` it lies on the
+ *  content, and `done` uncovers that from the top once it is there. */
 @customElement('wdio-devtools-placeholder')
 export class DevtoolsPlaceholder extends Element {
   /** Empty-state glyph, in the same spirit as the panels' own `.empty-state`
@@ -21,79 +34,124 @@ export class DevtoolsPlaceholder extends Element {
   @property({ type: String })
   description?: string
 
+  /** Draws the skeleton as what it stands in for: a whole view, or one page of the tested app. Rows of a list without it. */
+  @property({ type: String })
+  layout?: 'studio' | 'page'
+
+  /** Lies on the content it stands in for, in a parent that is positioned. */
+  @property({ type: Boolean, reflect: true })
+  over = false
+
+  /** The content is there: hands over to it, and takes no room and no part in the page after. */
+  @property({ type: Boolean, reflect: true })
+  done = false
+
+  /** Hands over as it is drawn, to a view that took its place already. */
+  @property({ type: Boolean, reflect: true })
+  leaving = false
+
+  /** With `layout="studio"`: stands in for a live run, which has no timeline. */
+  @property({ type: Boolean })
+  live = false
+
+  /** With `layout="studio"`: also draws the list left of the page. */
+  @property({ type: Boolean })
+  list = false
+
+  /** With a `layout`: what opening the trace is doing now. */
+  @property({ type: String })
+  phase?: string
+
+  /** With a `phase`: how far through it that is, from 0 to 1. */
+  @property({ type: Number })
+  share?: number
+
   static styles = [
-    unsafeCSS(placeholderLoadingCSS),
-    unsafeCSS(`
-    :host {
-      display: block;
-      width: 100%;
-      height: 100%;
-    }
-
-    .ph-item {
-      border: 0;
-      height: 100%;
-      background-color: transparent;
-    }
-
-    .ph-item div {
-      opacity: .6;
-    }
-
-    .empty-state {
-      box-sizing: border-box;
-      height: 100%;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      gap: 10px;
-      padding: 16px;
-      text-align: center;
-      color: var(--vscode-descriptionForeground, #8b8b96);
-    }
-
-    .empty-state-icon {
-      font-size: 40px;
-      line-height: 1;
-      opacity: .3;
-    }
-
-    .empty-state-text {
-      font-size: 14px;
-      opacity: .6;
-    }
-
-    .empty-state-detail {
-      font-size: 12px;
-      opacity: .5;
-      max-width: 46ch;
-      line-height: 1.5;
-    }
-  `)
+    ...Element.styles,
+    waitingLight,
+    placeholderStyles,
+    emptySkin
   ]
 
-  #skeleton(): TemplateResult {
-    return html`
-      <div class="ph-item">
-        <div class="ph-col-12">
-          <div class="ph-row">
-            <div class="ph-col-6 big"></div>
-            <div class="ph-col-4 empty big"></div>
-            <div class="ph-col-4"></div>
-            <div class="ph-col-8 empty"></div>
-            <div class="ph-col-6"></div>
-            <div class="ph-col-6 empty"></div>
-            <div class="ph-col-12"></div>
-          </div>
+  /** What a view that is not there yet says about itself. */
+  get #status(): string {
+    return (
+      this.phase ?? (this.live ? 'Connecting to the run' : 'Opening the trace')
+    )
+  }
+
+  // The phase is read out as it changes; every percent of it would not stop talking.
+  #words(): TemplateResult | typeof nothing {
+    if (!this.phase) {
+      return nothing
+    }
+    return html`<p>
+      ${this.phase}${
+        this.share === undefined
+          ? nothing
+          : html`<span aria-hidden="true">
+              ${Math.round(this.share * 100)}%</span
+            >`
+      }
+    </p>`
+  }
+
+  #rows(): TemplateResult {
+    return html`<div class="rows" aria-hidden="true">
+      ${this.#listShapes()}
+    </div>`
+  }
+
+  #page(): TemplateResult {
+    return html`<div class="sheet" aria-hidden="true">
+      ${PAGE_PARTS.map((part) => html`<div class="shape ${part}"></div>`)}
+    </div>`
+  }
+
+  #listShapes(): TemplateResult[] {
+    return LIST_ROW_WIDTHS.map(
+      (width) => html`<div class="shape" style="width:${width}%"></div>`
+    )
+  }
+
+  #studio(): TemplateResult {
+    return html`<div
+      class="studio ${this.live ? 'live' : ''}"
+      role="status"
+      aria-label="${this.#status}"
+    >
+      ${
+        this.list
+          ? html`<div class="list">${this.#listShapes()}</div>`
+          : nothing
+      }
+      <div class="ground">
+        <div class="top"><div class="shape"></div></div>
+        <div class="page">
+          <div class="browser">${this.#page()}</div>
+          ${this.#words()}
+        </div>
+        ${
+          this.live
+            ? html`<div class="side"></div>`
+            : html`<div class="shape strip"></div>`
+        }
+        <div class="rail">
+          ${RAIL_NAMES.map(() => html`<div class="shape"></div>`)}
         </div>
       </div>
-    `
+    </div>`
   }
 
   render() {
+    switch (this.layout) {
+      case 'studio':
+        return this.#studio()
+      case 'page':
+        return this.#page()
+    }
     if (!this.heading && !this.description) {
-      return this.#skeleton()
+      return this.#rows()
     }
     return html`
       <div class="empty-state">

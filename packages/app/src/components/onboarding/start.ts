@@ -27,7 +27,7 @@ export class DevtoolsStart extends Element {
         class="h-full flex-1 flex justify-center items-center bg-sideBarBackground"
       >
         <h1 class="border-r-2 pr-12 mr-12 border-panelBorder">
-          <img src="/robot.png" width="200px" />
+          <img src="/robot.png" width="200px" alt="" />
         </h1>
         <section>
           <h2 class="text-4xl font-bold">WebdriverIO Devtools</h2>

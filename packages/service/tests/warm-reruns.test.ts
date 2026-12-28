@@ -185,10 +185,12 @@ describe('WarmReruns', () => {
     const { warm, runner, worker } = setup()
     await warm.run(request(), onEarlyExit)
     ends(worker, { started: true })
-    await warm.run(request(), onEarlyExit)
+    const onEnd = vi.fn()
+    await warm.run(request(), onEarlyExit, onEnd)
 
     // Killed or crashed after its session started: its end-of-run hook never reported the session clean.
     ends(worker, { started: true, cleaned: false })
+    expect(onEnd).toHaveBeenCalledExactlyOnceWith('exit code 1')
     await vi.waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
         'http://localhost:9515/session/session-1',

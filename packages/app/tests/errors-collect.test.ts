@@ -306,7 +306,7 @@ describe('collectErrors', () => {
       })
     )
     expect(errors).toHaveLength(1)
-    expect(errors[0].title).toBe('expect.toHaveText')
+    expect(errors[0].title).toBe('Expect.toHaveText')
     expect(errors[0].actual).toBe('"Your username is invalid!"')
     expect(errors[0].expected).toBe(
       'StringContaining "You logged into a secure area!"'

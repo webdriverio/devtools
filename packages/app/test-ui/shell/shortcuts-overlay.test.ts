@@ -11,20 +11,30 @@ const TITLE = 'header'
 const CLOSE = 'header .x'
 const KEY = 'dt kbd'
 const DESCRIPTION = 'dd'
-const DIMMED = 'dd.dim'
 
 /** The overlay's own table, restated: `SHORTCUTS` is module-private and this is
- *  the copy the user reads. Player-only rows come first. */
-const KEYS = ['Space', '← / →', 'Home / End', ', / .', '/', '?']
-const DESCRIPTIONS = [
-  'Play / pause',
-  'Previous / next action',
-  'First / last action',
-  'Slower / faster',
-  'Focus filter',
-  'Toggle this help'
+ *  the copy the user reads. Each mode lists only the keys that work in it. */
+const PLAYER = [
+  ['Space', 'Play / pause'],
+  ['← / →', 'Previous / next action'],
+  ['↑ / ↓', 'Previous / next test'],
+  ['Home / End', 'First / last action'],
+  [', / .', 'Slower / faster'],
+  ['F', 'Go to the failure'],
+  ['P', 'Show or hide the panels'],
+  ['?', 'Toggle this help']
 ]
-const PLAYER_ONLY = DESCRIPTIONS.slice(0, 4)
+const LIVE = [
+  ['Space', 'Play / pause'],
+  ['← / →', 'Previous / next action'],
+  ['↑ / ↓', 'Previous / next test'],
+  ['Home / End', 'First / last action'],
+  [', / .', 'Slower / faster'],
+  ['F', 'Go to the failure'],
+  ['P', 'Show or hide the panels'],
+  ['T', 'Find a test'],
+  ['?', 'Toggle this help']
+]
 
 async function mountOverlay(
   props: { open?: boolean; playerMode?: boolean } = {}
@@ -94,38 +104,23 @@ describe('wdio-devtools-shortcuts', () => {
   })
 
   describe('keybinding list', () => {
-    it('lists every shortcut key once, in order', async () => {
-      const overlay = await mountOverlay()
+    const listed = (overlay: DevtoolsShortcuts) => {
+      const does = texts(overlay, DESCRIPTION)
+      return texts(overlay, KEY).map((key, index) => [key, does[index]])
+    }
 
-      expect(texts(overlay, KEY)).toEqual(KEYS)
+    it('lists the keys of the mode it is opened in, and what each does', async () => {
+      expect(listed(await mountOverlay({ playerMode: true }))).toEqual(PLAYER)
+      expect(listed(await mountOverlay({ playerMode: false }))).toEqual(LIVE)
     })
 
-    it('pairs each key with the action it performs', async () => {
-      const overlay = await mountOverlay()
-
-      expect(texts(overlay, DESCRIPTION)).toEqual(DESCRIPTIONS)
-    })
-
-    it('dims the playback shortcuts in the live dashboard, where they no-op', async () => {
-      const overlay = await mountOverlay({ playerMode: false })
-
-      expect(texts(overlay, DIMMED)).toEqual(PLAYER_ONLY)
-    })
-
-    it('dims nothing in the trace player, where every key works', async () => {
-      const overlay = await mountOverlay({ playerMode: true })
-
-      expect(shadowAll(overlay, DIMMED)).toHaveLength(0)
-      expect(texts(overlay, DESCRIPTION)).toEqual(DESCRIPTIONS)
-    })
-
-    it('undims the playback shortcuts when the player takes over', async () => {
+    it('changes the list when the player takes over', async () => {
       const overlay = await mountOverlay({ playerMode: false })
 
       overlay.playerMode = true
       await settle(overlay)
 
-      expect(shadowAll(overlay, DIMMED)).toHaveLength(0)
+      expect(listed(overlay)).toEqual(PLAYER)
     })
   })
 

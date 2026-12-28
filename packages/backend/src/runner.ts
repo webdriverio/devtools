@@ -26,6 +26,9 @@ import { resolveNightwatchBin, resolveWdioBin } from './bin-resolver.js'
 
 const log = logger('@wdio/devtools-runner')
 
+/** How long a finished run's last frames may still be on their way over its socket. */
+const LAST_FRAMES_MS = 500
+
 /**
  * Detect a `--name "{{testName}}"` slot anywhere in `template`, with optional
  * surrounding whitespace. Uses linear-time string scanning (split/indexOf) so
@@ -75,14 +78,62 @@ class TestRunner {
   // accumulated suite tree is preserved instead of wiped.
   #expectingRerunChild = false
   #onEarlyExit?: (reason: string) => void
+  /** Whether the run in progress has reported a suite; replaced by each run, so a late check reads its own. */
+  #run = { reported: true }
   #warm?: WarmRerunHandler
-  /** Fires when a spawned run exits before any worker connected. */
+  /** The rerun in progress, for one that waits for it. */
+  #rerun?: { ended: Promise<void>; end: () => void }
+  /** Fires when a run ends without reporting a test: no worker connected, or its spec did not load. */
   onEarlyExit(listener: (reason: string) => void) {
     this.#onEarlyExit = listener
   }
   /** The launcher's handler for reruns it can run in a browser session it keeps open; none spawns every rerun. */
   setWarmRerunHandler(handler: WarmRerunHandler | undefined) {
     this.#warm = handler
+  }
+
+  #rerunStarts() {
+    this.#rerun?.end()
+    let end = () => {}
+    const ended = new Promise<void>((resolve) => (end = resolve))
+    return (this.#rerun = { ended, end })
+  }
+
+  /** Waits for the rerun in progress to end by itself; false when a stop or another run came in between. */
+  async rerunEnded(): Promise<boolean> {
+    const run = this.#run
+    await this.#rerun?.ended
+    if (run === this.#run && !run.reported) {
+      // The check that it ran a test comes first, or this wait would hide a spec that did not load.
+      await new Promise((resolve) => setTimeout(resolve, LAST_FRAMES_MS))
+    }
+    if (run !== this.#run) {
+      return false
+    }
+    // Only one of those that wait goes next.
+    this.#run = { reported: true }
+    return true
+  }
+
+  dropWaiting(): void {
+    this.#run = { reported: true }
+    this.#rerun?.end()
+  }
+
+  noteReport(): void {
+    this.#run.reported = true
+  }
+
+  // A worker that connected can still end with nothing run: a spec that does not compile, or a filter nothing matches.
+  #checkReported(exit: string): void {
+    const run = this.#run
+    setTimeout(() => {
+      if (run === this.#run && !run.reported) {
+        const reason = `Run ended without running a test (${exit}). Its terminal output says why.`
+        log.warn(reason)
+        this.#onEarlyExit?.(reason)
+      }
+    }, LAST_FRAMES_MS).unref()
   }
 
   consumeRerunChildFlag(): boolean {
@@ -204,6 +255,18 @@ class TestRunner {
       this.stop()
       await new Promise<void>((resolve) => setTimeout(resolve, 500))
     }
+    this.#run = { reported: false }
+    const { end } = this.#rerunStarts()
+    try {
+      await this.#launch(payload, end)
+    } catch (error) {
+      this.#run.reported = true
+      end()
+      throw error
+    }
+  }
+
+  async #launch(payload: RunnerRequestBody, end: () => void): Promise<void> {
     // devtoolsHost/Port in the payload = REUSE handshake (rerun child).
     this.#expectingRerunChild = Boolean(
       payload.devtoolsHost && payload.devtoolsPort
@@ -220,7 +283,7 @@ class TestRunner {
     if (
       !isNightwatch &&
       !isGenericShell &&
-      (await this.#runWarm(payload, childEnv))
+      (await this.#runWarm(payload, childEnv, end))
     ) {
       return
     }
@@ -231,6 +294,7 @@ class TestRunner {
     this.#child = child
     this.#lastPayload = payload
     child.once('close', (code, signal) => {
+      end()
       // stop() detached this child already, and a later run() may own the slot.
       if (this.#child !== child) {
         return
@@ -240,10 +304,13 @@ class TestRunner {
       this.#lastPayload = undefined
       this.#expectingRerunChild = false
       this.#baseDir = process.cwd()
+      const exit = signal ? `signal ${signal}` : `exit code ${code}`
       if (neverConnected) {
-        const reason = `Run exited before reporting (${signal ? `signal ${signal}` : `exit code ${code}`})`
+        const reason = `Run exited before reporting (${exit})`
         log.warn(reason)
         this.#onEarlyExit?.(reason)
+      } else {
+        this.#checkReported(exit)
       }
     })
     await this.#waitForSpawn(child)
@@ -317,7 +384,8 @@ class TestRunner {
   /** Hands the rerun to the warm handler; false when there is none or it declines, and the rerun spawns cold. */
   async #runWarm(
     payload: RunnerRequestBody,
-    childEnv: NodeJS.ProcessEnv
+    childEnv: NodeJS.ProcessEnv,
+    end: () => void
   ): Promise<boolean> {
     const specFile = payload.runAll
       ? undefined
@@ -342,9 +410,14 @@ class TestRunner {
       const started = await this.#warm.run(
         { specFile, args, env },
         (reason) => {
+          end()
           this.#expectingRerunChild = false
           log.warn(reason)
           this.#onEarlyExit?.(reason)
+        },
+        (exit) => {
+          end()
+          this.#checkReported(exit)
         }
       )
       if (started) {
@@ -361,6 +434,8 @@ class TestRunner {
 
   stop() {
     this.#warm?.stop()
+    // The dashboard is told of a stop by its route.
+    this.dropWaiting()
     if (!this.#child || !this.#child.pid) {
       return
     }

@@ -1,18 +1,23 @@
 import { Element } from '@core/element'
-import { html, css, nothing } from 'lit'
+import { html, css, nothing, type PropertyValues } from 'lit'
 import { customElement, property } from 'lit/decorators.js'
+
+import { characterKeysOn, switchCharacterKeys } from '../controller/keyboard.js'
+import { shortcutsSkin } from './studio/skins/dialogs.js'
 
 const COMPONENT = 'wdio-devtools-shortcuts'
 
-/** Shortcuts (key, description, player-only). Player-only rows are dimmed in
- *  the live dashboard where the keys are no-ops. */
-const SHORTCUTS: Array<[string, string, boolean]> = [
-  ['Space', 'Play / pause', true],
-  ['← / →', 'Previous / next action', true],
-  ['Home / End', 'First / last action', true],
-  [', / .', 'Slower / faster', true],
-  ['/', 'Focus filter', false],
-  ['?', 'Toggle this help', false]
+/** Key, what it does, and the one mode that has it when it is not in both. */
+const SHORTCUTS: Array<[string, string, ('player' | 'live')?]> = [
+  ['Space', 'Play / pause'],
+  ['← / →', 'Previous / next action'],
+  ['↑ / ↓', 'Previous / next test'],
+  ['Home / End', 'First / last action'],
+  [', / .', 'Slower / faster'],
+  ['F', 'Go to the failure'],
+  ['P', 'Show or hide the panels'],
+  ['T', 'Find a test', 'live'],
+  ['?', 'Toggle this help']
 ]
 
 @customElement(COMPONENT)
@@ -24,12 +29,27 @@ export class DevtoolsShortcuts extends Element {
     ...Element.styles,
     css`
       .backdrop {
-        position: fixed;
-        inset: 0;
-        z-index: 1000;
+        width: 100vw;
+        height: 100vh;
+        max-width: none;
+        max-height: none;
+        padding: 0;
+        border: 0;
+        background: rgba(0, 0, 0, 0.5);
+        color: inherit;
+      }
+      .backdrop[open] {
         display: grid;
         place-items: center;
-        background: rgba(0, 0, 0, 0.5);
+      }
+      .backdrop[open] .panel {
+        animation: sheet-in 200ms var(--ease-out);
+      }
+      @keyframes sheet-in {
+        from {
+          transform: translateY(10px) scale(0.97);
+          opacity: 0;
+        }
       }
       .panel {
         width: min(420px, 92vw);
@@ -65,6 +85,18 @@ export class DevtoolsShortcuts extends Element {
         gap: 9px 18px;
         align-items: center;
       }
+      label {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        padding: 12px 16px;
+        border-top: 1px solid var(--vscode-panel-border);
+        font-size: 13px;
+        cursor: pointer;
+      }
+      input {
+        accent-color: var(--accent);
+      }
       dt {
         text-align: right;
       }
@@ -83,13 +115,31 @@ export class DevtoolsShortcuts extends Element {
         font-size: 13px;
         color: var(--vscode-foreground);
       }
-      dd.dim {
-        opacity: 0.45;
-      }
-    `
+    `,
+    shortcutsSkin
   ]
 
+  // Closed before it is taken out, since only that gives the focus back to where it was.
+  protected willUpdate(changed: PropertyValues<this>): void {
+    if (changed.has('open') && !this.open) {
+      this.shadowRoot?.querySelector('dialog')?.close()
+    }
+  }
+
+  updated(): void {
+    const dialog = this.shadowRoot?.querySelector('dialog')
+    if (dialog && !dialog.open) {
+      dialog.showModal()
+    }
+  }
+
+  #onCharacterKeys = (event: Event) =>
+    switchCharacterKeys((event.target as HTMLInputElement).checked)
+
   #close = () => this.dispatchEvent(new CustomEvent('close'))
+
+  // The app owns whether it is open; Escape closes it through the key listener.
+  #onCancel = (event: Event) => event.preventDefault()
 
   #onKeydown = (event: KeyboardEvent) => {
     if (event.key === 'Escape' && this.open) {
@@ -113,23 +163,40 @@ export class DevtoolsShortcuts extends Element {
       return nothing
     }
     return html`
-      <div class="backdrop" @click="${this.#close}">
+      <dialog
+        class="backdrop"
+        aria-label="Keyboard shortcuts"
+        @click="${this.#close}"
+        @cancel="${this.#onCancel}"
+      >
         <div class="panel" @click="${(e: Event) => e.stopPropagation()}">
           <header>
-            Keyboard shortcuts <span class="x" @click="${this.#close}">✕</span>
+            Keyboard shortcuts
+            <button class="x" aria-label="Close" @click="${this.#close}">
+              ✕
+            </button>
           </header>
           <dl>
-            ${SHORTCUTS.map(
-              ([key, desc, playerOnly]) => html`
+            ${SHORTCUTS.filter(
+              ([, , only]) =>
+                !only || only === (this.playerMode ? 'player' : 'live')
+            ).map(
+              ([key, desc]) => html`
                 <dt><kbd>${key}</kbd></dt>
-                <dd class="${playerOnly && !this.playerMode ? 'dim' : ''}">
-                  ${desc}
-                </dd>
+                <dd>${desc}</dd>
               `
             )}
           </dl>
+          <label>
+            <input
+              type="checkbox"
+              .checked="${characterKeysOn()}"
+              @change="${this.#onCharacterKeys}"
+            />
+            Use single letters and signs as shortcuts
+          </label>
         </div>
-      </div>
+      </dialog>
     `
   }
 }

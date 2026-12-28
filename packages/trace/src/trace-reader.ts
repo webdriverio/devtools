@@ -463,10 +463,11 @@ export function openTraceArchive(source: ZipSource): Promise<TraceArchive> {
 /** Eager entries inflated at once; a zip holds few, so this only bounds a hostile one. */
 const EAGER_READ_CONCURRENCY = 8
 
-/** Reads the entries the payload is built from, and nothing else, refusing a zip that declares more than a reader inflates at once. */
+/** Reads the entries the payload is built from, and nothing else, refusing a zip that declares more than a reader inflates at once; `onRead` hears the share of their bytes read so far. */
 export async function readTraceEntries(
   archive: TraceArchive,
-  maxBytes = ZIP_MAX_INFLATED_BYTES
+  maxBytes = ZIP_MAX_INFLATED_BYTES,
+  onRead?: (share: number) => void
 ): Promise<TraceEntries> {
   const eager = [...archive.names].filter(isEagerEntry)
   const declared = eager.reduce(
@@ -481,10 +482,16 @@ export async function readTraceEntries(
     )
   }
   const entries: TraceZipEntries = {}
+  let bytes = 0
+  const readEntry = async (name: string) => {
+    entries[name] = await archive.read(name)
+    bytes += archive.sizeOf(name) ?? 0
+    onRead?.(declared ? bytes / declared : 1)
+  }
   for (let at = 0; at < eager.length; at += EAGER_READ_CONCURRENCY) {
-    const batch = eager.slice(at, at + EAGER_READ_CONCURRENCY)
-    const read = await Promise.all(batch.map((name) => archive.read(name)))
-    batch.forEach((name, i) => (entries[name] = read[i]!))
+    await Promise.all(
+      eager.slice(at, at + EAGER_READ_CONCURRENCY).map(readEntry)
+    )
   }
   return { names: archive.names, entries }
 }

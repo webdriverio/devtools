@@ -239,7 +239,8 @@ export class WarmReruns implements WarmRerunHandler {
 
   async run(
     { specFile, args, env }: WarmRerunRequest,
-    onEarlyExit: (reason: string) => void
+    onEarlyExit: (reason: string) => void,
+    onEnd?: (exit: string) => void
   ): Promise<boolean> {
     let slot = this.#slots.get(specFile)
     if (slot?.worker.isBusy) {
@@ -251,9 +252,9 @@ export class WarmReruns implements WarmRerunHandler {
     }
     const runArgs = { ...args, watch: true }
     if (slot) {
-      await this.#attach(specFile, slot, runArgs, env, onEarlyExit)
+      await this.#attach(specFile, slot, runArgs, env, onEarlyExit, onEnd)
     } else {
-      await this.#start(specFile, runArgs, env, onEarlyExit)
+      await this.#start(specFile, runArgs, env, onEarlyExit, onEnd)
     }
     // Taken even when a stop came while it started: a stopped rerun must not be spawned cold either.
     return true
@@ -265,7 +266,8 @@ export class WarmReruns implements WarmRerunHandler {
     slot: Slot,
     runArgs: Record<string, unknown>,
     env: Record<string, string>,
-    onEarlyExit: (reason: string) => void
+    onEarlyExit: (reason: string) => void,
+    onEnd?: (exit: string) => void
   ): Promise<void> {
     slot.reruns++
     // Read from the worker's own config when it forks, which every rerun does (the runner replaced the shared config
@@ -277,7 +279,7 @@ export class WarmReruns implements WarmRerunHandler {
       [RUNNER_ENV.WARM_RERUN]: '1',
       [RUNNER_ENV.KEPT_SESSION]: '1'
     }
-    this.#watchRun(specFile, slot.worker, onEarlyExit)
+    this.#watchRun(specFile, slot.worker, onEarlyExit, onEnd)
     await slot.worker.postMessage('run', {
       ...runArgs,
       ...attachArgs(slot.worker)
@@ -289,7 +291,8 @@ export class WarmReruns implements WarmRerunHandler {
     specFile: string,
     runArgs: Record<string, unknown>,
     env: Record<string, string>,
-    onEarlyExit: (reason: string) => void
+    onEarlyExit: (reason: string) => void,
+    onEnd?: (exit: string) => void
   ): Promise<void> {
     const stops = this.#stops
     this.#config.runnerEnv = {
@@ -323,7 +326,7 @@ export class WarmReruns implements WarmRerunHandler {
       return
     }
     this.#slots.set(specFile, { worker, reruns: 1 })
-    this.#watchRun(specFile, worker, onEarlyExit)
+    this.#watchRun(specFile, worker, onEarlyExit, onEnd)
   }
 
   /**
@@ -333,7 +336,8 @@ export class WarmReruns implements WarmRerunHandler {
   #watchRun(
     specFile: string,
     worker: RunnerWorker,
-    onEarlyExit: (reason: string) => void
+    onEarlyExit: (reason: string) => void,
+    onEnd?: (exit: string) => void
   ): void {
     let started = false
     let cleaned = false
@@ -354,7 +358,10 @@ export class WarmReruns implements WarmRerunHandler {
         onEarlyExit(
           `Rerun exited before its browser session started (exit code ${String(exitCode)})`
         )
-      } else if (!cleaned) {
+        return
+      }
+      onEnd?.(`exit code ${String(exitCode)}`)
+      if (!cleaned) {
         // Killed, crashed or failed in its end-of-run hook: the session may still hold what the run set up, such as a network intercept.
         log.warn(
           `rerun of ${specFile} ended before cleaning up its browser session, so the next rerun starts a fresh one`

@@ -88,6 +88,8 @@ export class DataManagerController implements ReactiveController {
   playerArchiveContextProvider: ContextProvider<typeof playerArchiveContext>
 
   #playerMode = false
+  /** The page does not know yet what it will show: a served trace, or a live run. */
+  connecting = !HOSTED_PLAYER
   readonly #playerLoads: PlayerTraceLoads
   /** Opens the zips `show-trace` lists; without it, a served run is never probed. */
   onServedRun?: (sources: TraceSource[]) => void
@@ -237,7 +239,9 @@ export class DataManagerController implements ReactiveController {
     if (!served) {
       return this.#connectWebSocket()
     }
+    this.connecting = false
     this.#playerMode = true
+    this.#host.requestUpdate()
     if ('payload' in served) {
       const { data, archive } = openLegacyTrace(served.payload)
       return this.loadPlayerData(data, archive)
@@ -282,12 +286,15 @@ export class DataManagerController implements ReactiveController {
     const ws = (this.#ws = new WebSocket(wsUrl))
 
     ws.addEventListener('open', () => {
+      this.connecting = false
       this.hasConnectionProvider.setValue(true)
       ws.addEventListener('message', this.#handleSocketMessage.bind(this))
       return this.#host.requestUpdate()
     })
 
     ws.addEventListener('error', () => {
+      this.connecting = false
+      this.#host.requestUpdate()
       const cached = readCachedTrace()
       if (cached) {
         this.loadTraceFile(cached)

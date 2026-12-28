@@ -207,6 +207,61 @@ describe('TraceRunController', () => {
     expect(run.selectedId).toBe(1)
   })
 
+  it('awaits its first trace until that one is shown, not until every zip is read', async () => {
+    const seen: boolean[] = []
+    const run = new TraceRunController(
+      { requestUpdate: () => seen.push(run.awaitingFirst) } as never,
+      () => {
+        seen.push(run.awaitingFirst)
+      },
+      async () => ({
+        data: payload(TRACE_OUTCOME.PASSED, 1),
+        archive: { open: vi.fn(), read: vi.fn(), close: () => {} }
+      })
+    )
+    expect(run.awaitingFirst).toBe(false)
+
+    await run.open([source('a'), source('b')])
+
+    expect(seen.slice(0, -1).every(Boolean)).toBe(true)
+    expect(run.awaitingFirst).toBe(false)
+  })
+
+  // Regression: the pane showed a trace opening once the failure was dismissed, and a failure while the next run loaded.
+  it('awaits nothing after its first trace failed to open, until another is opened', async () => {
+    let reads = 0
+    const opened = {
+      data: payload(TRACE_OUTCOME.PASSED, 1),
+      archive: { open: vi.fn(), read: vi.fn(), close: () => {} }
+    }
+    const run = new TraceRunController(
+      { requestUpdate: () => {} } as never,
+      () => {},
+      async () => {
+        if (++reads === 3) {
+          throw new Error('moved')
+        }
+        return opened
+      }
+    )
+    await run.open([source('a'), source('b')])
+    expect(run.error).toContain('moved')
+    run.dismissError()
+    expect(run.awaitingFirst).toBe(false)
+
+    const again = run.open([source('c')])
+    expect(run.awaitingFirst).toBe(true)
+    await again
+    expect(run.selectedId).toBe(0)
+  })
+
+  it('awaits nothing when no zip could be read', async () => {
+    const { run } = setup({})
+    await run.open([source('a'), source('b')])
+
+    expect(run.awaitingFirst).toBe(false)
+  })
+
   it('drops a pick still opening once something else is opened', async () => {
     const { run, shown } = setup({
       'a/trace.zip': payload(TRACE_OUTCOME.PASSED, 1),
@@ -385,7 +440,7 @@ describe('orderTraceRun', () => {
     path: `${id}`,
     label: `${id}`,
     status: 'ready',
-    summary: { outcome, startTime }
+    summary: { outcome, startTime, duration: 0 }
   })
 
   it('puts failures first, then unreadable zips, unknown and passed, each in run order', () => {
