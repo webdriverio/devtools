@@ -59,6 +59,7 @@ import {
   type PreservedAttempt,
   type RunnerRequestBody,
   type SocketMessage,
+  type TestStoppedWsPayload,
   dashboardSocketSource,
   playerCsp
 } from '@wdio/devtools-shared'
@@ -108,6 +109,8 @@ const videoRegistry = new Map<string, string>()
 const MESSAGE_BUFFER_LIMIT = 10000
 const messageBuffer: string[] = []
 const testedSites = new TestedSites()
+/** What the last rerun was of; undefined when it was of every test. */
+let rerunUid: string | undefined
 let workerConnections = 0
 
 export function broadcastToClients(message: string) {
@@ -261,8 +264,9 @@ async function handleTestRun(
   }
   // Tracked before the run starts, so a rerun that ends quickly still records its outcome.
   baselineStore.trackRerun(body.uid, rerunKind(body))
+  rerunUid = body.runAll ? undefined : body.uid
   testRunner.rerun = baselineStore.owners.start(
-    body.runAll ? undefined : body.uid,
+    rerunUid,
     baselineStore.activeRun().nodes
   )
   try {
@@ -271,6 +275,7 @@ async function handleTestRun(
     return reply.send({ ok: true })
   } catch (error) {
     baselineStore.untrackRerun()
+    baselineStore.owners.release()
     log.error(`Failed to start test run: ${(error as Error).message}`)
     return reply.code(500).send({ error: (error as Error).message })
   }
@@ -288,8 +293,10 @@ function registerTestRoutes(
   )
 
   s.post(TESTS_API.stop, async (_request, reply) => {
+    // It stops the rerun alone, beside which the run it came from may go on.
+    const uid = testRunner.rerunning ? rerunUid : undefined
     testRunner.stop()
-    broadcastTestStopped()
+    broadcastTestStopped({ uid })
     reply.send({ ok: true })
   })
 
@@ -302,16 +309,20 @@ function registerTestRoutes(
     return reply.send({ ok: true })
   })
 
-  testRunner.onEarlyExit((reason) => broadcastTestStopped(reason))
+  testRunner.onEarlyExit((reason) =>
+    broadcastTestStopped({ reason, uid: rerunUid })
+  )
 }
 
-function broadcastTestStopped(reason?: string): void {
+function broadcastTestStopped(
+  why: Pick<TestStoppedWsPayload, 'reason' | 'uid'>
+): void {
   const message: SocketMessage<'testStopped'> = {
     scope: WS_SCOPE.testStopped,
     data: {
       stopped: true,
       timestamp: Date.now(),
-      ...(reason ? { reason } : {})
+      ...why
     }
   }
   broadcastToClients(JSON.stringify(message))
@@ -468,7 +479,7 @@ function registerClientWebSocket(s: FastifyInstance): void {
   )
 }
 
-/** The rerun a worker belongs to. One that does not say is the rerun's when a rerun's worker is awaited. */
+/** The rerun a worker belongs to. One that does not say counts as the latest's, so none of its reports are taken for old ones. */
 function rerunOf(sent: string | undefined): {
   rerun: number
   isRerunChild: boolean
@@ -480,7 +491,7 @@ function rerunOf(sent: string | undefined): {
   const isRerunChild = testRunner.consumeRerunChildFlag()
   return said
     ? { rerun: said, isRerunChild: true }
-    : { rerun: isRerunChild ? baselineStore.owners.latest : 0, isRerunChild }
+    : { rerun: baselineStore.owners.latest, isRerunChild }
 }
 
 function registerWorkerWebSocket(s: FastifyInstance): void {
@@ -546,6 +557,7 @@ function registerWorkerWebSocket(s: FastifyInstance): void {
         createWorkerMessageHandler({
           worker: ++workerConnections,
           own: (scope, data) => baselineStore.owners.own(scope, data, rerun),
+          isLatest: () => rerun >= baselineStore.owners.latest,
           baselineStore,
           testRunner,
           videoRegistry,

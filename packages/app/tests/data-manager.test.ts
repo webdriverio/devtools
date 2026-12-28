@@ -1070,10 +1070,17 @@ describe('DataManagerController', () => {
         )
       )
       deliver('commands', [
-        command({ testUid: 't-1' }),
-        command({ testUid: 't-2' })
+        command({ testUid: 't-1', startTime: 100, timestamp: 200 }),
+        command({ testUid: 't-2', startTime: 300, timestamp: 400 })
       ])
-      deliver('consoleLogs', [{ type: 'log', args: ['from t-2'] }])
+      deliver('mutations', [
+        { type: 'childList', url: '/one', timestamp: 150 },
+        { type: 'childList', url: '/two', timestamp: 350 }
+      ])
+      deliver('consoleLogs', [
+        { type: 'log', args: ['from t-1'], timestamp: 160 },
+        { type: 'log', args: ['from t-2'], timestamp: 360 }
+      ])
 
       deliver(WS_SCOPE.clearExecutionData, {
         uid: 't-1',
@@ -1094,7 +1101,12 @@ describe('DataManagerController', () => {
       expect(
         manager.commandsContextProvider.value?.map((c) => c.testUid)
       ).toEqual(['t-2'])
-      expect(manager.consoleLogsContextProvider.value).toHaveLength(1)
+      expect(manager.mutationsContextProvider.value).toMatchObject([
+        { url: '/two' }
+      ])
+      expect(manager.consoleLogsContextProvider.value).toMatchObject([
+        { args: ['from t-2'] }
+      ])
     })
 
     it('marks the rerun test as pending so its row spins', async () => {

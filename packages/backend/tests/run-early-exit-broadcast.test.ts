@@ -84,7 +84,8 @@ describe('a run that exits before reporting', () => {
     const stopped = await frameFor(frames, WS_SCOPE.testStopped)
     expect(stopped.data).toMatchObject({
       stopped: true,
-      reason: 'Run exited before reporting (exit code 3)'
+      reason: 'Run exited before reporting (exit code 3)',
+      uid: 'examples/test_login.py::test_one'
     })
   })
 
