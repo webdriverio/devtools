@@ -28,6 +28,8 @@ export class DevtoolsTabs extends Element {
   #pendingTab: { label: string; key?: string } | undefined
   /** A tab the run itself asked for before the strip was built. */
   #unaskedTab?: string
+  /** The viewer opened the tab that is open, rather than the run or a link. */
+  #asked = false
   #tabList: string[] = []
   readonly pillGlide = new PillGlide(
     this,
@@ -38,7 +40,7 @@ export class DevtoolsTabs extends Element {
   // Programmatic tab open (e.g. clicking an element overlay box jumps to A11y).
   // Guarded by activateTab, so only the tabs instance that owns the label reacts.
   #onOpenTab = (e: Event) => {
-    const { label, linked, whenMounted, key, unasked } =
+    const { label, linked, whenMounted, key, unasked, insteadOf } =
       (
         e as CustomEvent<{
           label?: string
@@ -46,9 +48,12 @@ export class DevtoolsTabs extends Element {
           whenMounted?: boolean
           key?: string
           unasked?: boolean
+          insteadOf?: string
         }>
       ).detail ?? {}
-    if (label && unasked) {
+    if (label && insteadOf) {
+      this.#openInstead(label, insteadOf)
+    } else if (label && unasked) {
       this.#openUnasked(label)
     } else if (label && linked) {
       this.#openLinkedTab(label)
@@ -248,6 +253,7 @@ export class DevtoolsTabs extends Element {
     }
     this.#pendingTab = undefined
     this.#openTab(activeTab, tabId)
+    this.#asked = true
 
     /**
      * cache tab id in local storage; what failed is shown by the run that
@@ -291,6 +297,19 @@ export class DevtoolsTabs extends Element {
     }
   }
 
+  /** Takes the place of `open`, unless the viewer opened that themselves. */
+  #openInstead(label: string, open: string) {
+    if (this.#asked || this.#activeTab !== open) {
+      return
+    }
+    this.#openUnasked(label)
+    if (this.linked && this.#activeTab === label) {
+      window.dispatchEvent(
+        new CustomEvent<string>(DOCK_TAB_CHANGE_EVENT, { detail: label })
+      )
+    }
+  }
+
   /** Nothing failed any more in what is shown: an empty list of errors makes way for the source. */
   #leaveErrors() {
     if (this.#activeTab === ERRORS_TAB) {
@@ -300,6 +319,7 @@ export class DevtoolsTabs extends Element {
 
   #openTab(tab: Element, label: string) {
     this.#activeTab = label
+    this.#asked = false
     this.tabs.forEach((el) => el.removeAttribute('active'))
     tab.setAttribute('active', '')
     this.dispatchEvent(new CustomEvent<string>('tab-open', { detail: label }))

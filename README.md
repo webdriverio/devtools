@@ -605,7 +605,7 @@ A runnable example per adapter lives under [examples/](examples/) — `pnpm demo
 These are emulator-specific issues; on a physical phone with USB debugging only steps 1, 4, 6 (and the Chromedriver pin if Chrome on the device is old) apply.
 
 ### 🔍︎ TestLens
-- **Source tab**: Click a test to open its source. Command clicks follow the source line in the background; open the Source tab to see it. Available when the source and its location were captured.
+- **Source tab**: Click a test to open its source. A clicked action moves it to the line that ran it, and brings it back in front of an Errors tab that opened by itself; a tab you opened stays open. Available when the source and its location were captured.
 - **Open in editor**: The Source tab links the file and line into VS Code (`vscode://file/...`)
 - **Quick Navigation**: Jump between test code and execution results seamlessly
 

@@ -5,7 +5,7 @@ import time
 import unittest
 from unittest import mock
 
-from selenium_devtools._contract import ENV_RUN_ID, WORKER_QUERY_RUN_ID
+from selenium_devtools._contract import ENV_RERUN, ENV_RUN_ID, WORKER_QUERY_RUN_ID
 from selenium_devtools.transport import WSClient, _masked
 
 
@@ -101,7 +101,11 @@ class TestTheHandshakeCarriesRunIdentity(unittest.TestCase):
     def test_the_request_line_carries_the_run_id(self):
         request = self._handshake()
 
-        self.assertIn("GET /worker?runId=run-under-test HTTP/1.1", request)
+        self.assertIn("GET /worker?runId=run-under-test&rerun=0 HTTP/1.1", request)
+
+    def test_a_reruns_worker_says_which_rerun_it_is(self):
+        with mock.patch.dict(os.environ, {ENV_RERUN: "3"}):
+            self.assertIn("&rerun=3 HTTP/1.1", self._handshake())
 
     def test_the_query_name_comes_from_the_shared_contract(self):
         # Hard-coding 'runId' here would let the adapter and the backend drift
