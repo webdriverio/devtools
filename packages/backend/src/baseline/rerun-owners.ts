@@ -47,6 +47,16 @@ export class RerunOwners {
     return rerun
   }
 
+  /** Gives the last rerun's tests back: it could not be started. */
+  release(): void {
+    this.#all = this.#all === this.#latest ? 0 : this.#all
+    for (const [uid, rerun] of this.#owner) {
+      if (rerun === this.#latest) {
+        this.#owner.delete(uid)
+      }
+    }
+  }
+
   /** What a worker of `rerun` may still report of a message; undefined when a later rerun has taken all of it over. */
   own(scope: string | undefined, data: unknown, rerun: number): unknown {
     if (rerun >= this.#latest || !data || typeof data !== 'object') {
@@ -75,11 +85,31 @@ export class RerunOwners {
     }
   }
 
+  /** A test the older worker is first to name goes with the suite it is in. */
+  #takeWithin(entry: Entry, rerun: number): void {
+    for (const child of [entry.tests, entry.suites].flat() as Entry[]) {
+      if (typeof child?.uid === 'string') {
+        this.#owner.set(
+          child.uid,
+          Math.max(rerun, this.#owner.get(child.uid) ?? 0)
+        )
+        this.#takeWithin(child, rerun)
+      }
+    }
+  }
+
   #ownSuites(data: object, taken: (uid: unknown) => boolean): unknown {
     const entries = (list: unknown): unknown =>
       Array.isArray(list)
         ? list
-            .filter((entry?: Entry) => !taken(entry?.uid))
+            .filter((entry?: Entry) => {
+              if (!taken(entry?.uid)) {
+                return true
+              }
+              const owner = this.#owner.get(entry?.uid as string) ?? 0
+              this.#takeWithin(entry!, Math.max(this.#all, owner))
+              return false
+            })
             .map((entry?: Entry) =>
               entry?.suites || entry?.tests
                 ? {

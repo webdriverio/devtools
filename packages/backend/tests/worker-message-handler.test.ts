@@ -34,6 +34,23 @@ function makeCtx(overrides: Partial<WorkerMessageContext> = {}) {
 
 const buf = (obj: unknown) => Buffer.from(JSON.stringify(obj))
 
+it('takes only the last rerun’s suites as its report', () => {
+  let latest = false
+  const { ctx, testRunner } = makeCtx({
+    isLatest: () => latest,
+    baselineStore: {
+      recordEvent: vi.fn(),
+      activeRun: freshRun
+    } as unknown as WorkerMessageContext['baselineStore']
+  })
+  const handle = createWorkerMessageHandler(ctx)
+  handle(buf({ scope: 'suites', data: [] }))
+  expect(testRunner.noteReport).not.toHaveBeenCalled()
+  latest = true
+  handle(buf({ scope: 'suites', data: [] }))
+  expect(testRunner.noteReport).toHaveBeenCalledOnce()
+})
+
 describe('createWorkerMessageHandler — clearCommands', () => {
   it('with a testUid: broadcasts clearExecutionData scoped to that uid; does NOT reset the baseline accumulator', () => {
     const { ctx, broadcastToClients, baselineStore } = makeCtx()

@@ -28,6 +28,15 @@ describe('LiveFollow', () => {
     })
   })
 
+  it('keeps following when a rerun takes its old rows out of the list, and rebuilds there', () => {
+    const [old, a, b, c] = [{}, {}, {}, {}]
+    const follow = watching([old, a, b])
+    follow.next([old, a, b], frame)
+    const left = [a, b, c]
+    follow.observe(left, true)
+    expect(follow.next(left, frame)).toMatchObject({ rebuild: true, to: 2 })
+  })
+
   it('leaves a list it first saw whole at its first capture', () => {
     const follow = new LiveFollow()
     follow.observe(['doc', 'a'], true)
