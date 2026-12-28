@@ -94,10 +94,6 @@ export function publishSharedDashboard(
   fs.renameSync(written, file)
 }
 
-export function forgetSharedDashboard(file: string): void {
-  fs.rmSync(file, { force: true })
-}
-
 /** Asked rather than told by the port being taken: another process can hold it for a moment, to see whether it is free. */
 const answers = (port: number, hostname: string): Promise<boolean> =>
   fetch(`http://${hostname}:${port}/`, {
