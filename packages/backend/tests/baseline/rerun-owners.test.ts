@@ -87,6 +87,15 @@ describe('RerunOwners', () => {
     ])
   })
 
+  it('gives them back to the rerun that had them, not to the first run', () => {
+    const owners = new RerunOwners()
+    const first = owners.start('a', NODES)
+    owners.start('a', NODES)
+    owners.release()
+    expect(owners.own('commands', [{ testUid: 'a' }], 0)).toBeUndefined()
+    expect(owners.own('commands', [{ testUid: 'a' }], first)).toHaveLength(1)
+  })
+
   it('takes every test when all are rerun, until a run of its own starts', () => {
     const owners = new RerunOwners()
     owners.start(undefined, NODES)
