@@ -23,16 +23,19 @@ describe('what a failed read of the page logs', () => {
 
   // Regression: a click that opens a page printed an error in the test's output.
   it('is no error when the page was replaced meanwhile', async () => {
-    await new SessionCapturer().captureTrace(
+    await new SessionCapturer({ captureOutput: false }).captureTrace(
       failingWith(
         'WebDriver Bidi command "script.callFunction" failed with error: unknown error - Cannot find context with specified id'
       )
     )
     expect(log.error).not.toHaveBeenCalled()
+    expect(log.info).toHaveBeenCalledWith('The page changed while it was read')
   })
 
   it('is an error for anything else', async () => {
-    await new SessionCapturer().captureTrace(failingWith('disconnected'))
+    await new SessionCapturer({ captureOutput: false }).captureTrace(
+      failingWith('disconnected')
+    )
     expect(log.error).toHaveBeenCalledWith(
       'Failed to capture trace: disconnected'
     )
