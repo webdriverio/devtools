@@ -553,6 +553,9 @@ describe('failedCommands', () => {
     // A parallel test's row between the two.
     const between = at('findElement', 20.5, 'b')
     expect(failedCommands([lookup, between, click])).toEqual([between, click])
+    // A run that records its order starts the lookup after the click.
+    const late = at('findElement', 22)
+    expect(failedCommands([late, click])).toEqual([click])
   })
 
   it('tells the waits of parallel workers apart, which number their rows alike', () => {
