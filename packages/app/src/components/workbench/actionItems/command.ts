@@ -5,6 +5,11 @@ import type { CommandLog } from '@wdio/devtools-shared'
 
 import { ActionItem } from './item.js'
 import type { RowToggleDetail } from '../action-tree.js'
+import {
+  ERRORS_TAB,
+  OPEN_DOCK_TAB_EVENT,
+  SOURCE_TAB
+} from '../../../controller/constants.js'
 import { actionIcon } from './action-icon.js'
 import { rowLabel } from './target.js'
 import '~icons/mdi/chevron-right.js'
@@ -85,6 +90,14 @@ export class CommandItem extends ActionItem {
         detail: { command: this.entry }
       })
     )
+    // The line it ran on is shown there; errors that opened by themselves would hide it.
+    if (this.entry.callSource) {
+      window.dispatchEvent(
+        new CustomEvent(OPEN_DOCK_TAB_EVENT, {
+          detail: { label: SOURCE_TAB, insteadOf: ERRORS_TAB, unasked: true }
+        })
+      )
+    }
   }
 
   #toggle() {
