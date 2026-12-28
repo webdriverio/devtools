@@ -13,7 +13,7 @@ import {
   type NetworkRequest
 } from '@wdio/devtools-shared'
 import { traceActionDetail } from './action-detail.js'
-import { actionByCallId, actionStatus } from './actions.js'
+import { actionByCallId, actionStatus, mirroredRow } from './actions.js'
 import { budgetOf, queryBudgetOf } from './budget.js'
 import { consoleText } from './console-text.js'
 import {
@@ -126,12 +126,17 @@ function failedRowOf(
     (each): each is FailedStep =>
       each.callId === callId && each.error !== undefined
   )
-  if (step) {
+  const { commands } = data.trace
+  const retried = retriedRows(commands)
+  const isFailed = (row: CommandLog) =>
+    actionStatus(row, retried) === ACTION_STATUS.FAILED
+  // The row a step stands for knows its element and its page, which the step does not.
+  const mirrored = step && mirroredRow(data.groups, callId, commands)
+  if (step && (mirrored === undefined || !isFailed(commands[mirrored]!))) {
     return { command: failedStepRow(step) }
   }
   const { index, command } = actionByCallId(data, callId)
-  const status = actionStatus(command, retriedRows(data.trace.commands))
-  return status === ACTION_STATUS.FAILED ? { command, index } : undefined
+  return isFailed(command) ? { command, index } : undefined
 }
 
 /** Why a failed action, or a step that ended with its own error, most likely failed, by what the trace recorded around it: strongest first, the weakest left out until the list fits `maxChars`, and empty when nothing explains it or the action did not fail. */
