@@ -8,8 +8,7 @@ import { dashboardProfile, openDashboard } from './helpers/dashboardLauncher.js'
 import {
   joinSharedDashboard,
   publishSharedDashboard,
-  runnerPid,
-  forgetSharedDashboard
+  runnerPid
 } from './helpers/sharedDashboard.js'
 import { getDriverOriginals } from './driverPatcher.js'
 import {
@@ -310,9 +309,7 @@ class SeleniumDevToolsPlugin {
         }
       } catch (err) {
         log.error(`Failed to start backend: ${errorMessage(err)}`)
-        if (shared) {
-          forgetSharedDashboard(shared)
-        }
+        // The shared file stays: its backend removes it on exit, and by now another worker may have claimed that name.
       }
     })()
     return this.#backendStartPromise
