@@ -11,6 +11,7 @@ import {
   resetSignatureCounters
 } from '@wdio/devtools-core'
 import { FEATURE_FILE_RE } from '@wdio/devtools-shared'
+import { browserMessageOf } from './command-error.js'
 import {
   mapTestToSource,
   setCurrentSpecFile,
@@ -317,7 +318,7 @@ export class TestReporter extends WebdriverIOReporter {
     if (rawErr) {
       testStats.error = {
         ...rawErr,
-        message: rawErr.message,
+        message: browserMessageOf(rawErr.message ?? ''),
         name: rawErr.name,
         stack: rawErr.stack,
         expected: rawErr.expected,
