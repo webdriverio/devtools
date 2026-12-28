@@ -27,6 +27,10 @@ export interface WorkerMessageContext {
   clientCount: () => number
   /** The connection's number, which tells parallel workers' rows apart. */
   worker?: number
+  /** What this worker may still report of a message, once a rerun took some of its tests over; undefined for none of it. */
+  own?: (scope: string | undefined, data: unknown) => unknown
+  /** Whether this worker is of the last rerun, whose reports alone say that one ran a test. */
+  isLatest?: () => boolean
   /** Told the paths of source files and of the files its tests are in, as the run records them. */
   onSources?: (files: string[]) => void
   /** Told what the run records of its pages, each entry with the page's `url` when it names one. */
@@ -116,8 +120,17 @@ export function createWorkerMessageHandler(
       `received ${message.length} byte message from worker to ${count} client${count > 1 ? 's' : ''}`
     )
     let rerunEnded: PreservedAttempt | undefined
+    let text = message.toString()
     try {
-      const parsed = JSON.parse(message.toString())
+      const parsed = JSON.parse(text)
+      const own = ctx.own ? ctx.own(parsed.scope, parsed.data) : parsed.data
+      if (own !== parsed.data) {
+        if (own === undefined) {
+          return
+        }
+        parsed.data = own
+        text = JSON.stringify(parsed)
+      }
       if (tryHandleControlMessage(parsed, ctx)) {
         return
       }
@@ -139,7 +152,9 @@ export function createWorkerMessageHandler(
         ctx.worker
       )
       if (parsed.scope === 'suites') {
-        ctx.testRunner.noteReport()
+        if (ctx.isLatest?.() ?? true) {
+          ctx.testRunner.noteReport()
+        }
         ctx.onSources?.(testFilesOf(ctx.baselineStore.activeRun().nodes))
       }
       if (parsed.scope === 'sources') {
@@ -155,7 +170,7 @@ export function createWorkerMessageHandler(
     } catch {
       // Not JSON or parsing failed — forward as-is.
     }
-    ctx.broadcastToClients(withWorker(message.toString(), ctx.worker))
+    ctx.broadcastToClients(withWorker(text, ctx.worker))
     // After the frame that ended the rerun, so a dashboard has the test's state when Compare reads the outcome.
     if (rerunEnded) {
       ctx.broadcastToClients(baselineSavedMessage(rerunEnded))

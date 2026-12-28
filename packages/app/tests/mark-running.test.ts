@@ -150,6 +150,29 @@ describe('markRunningAsStopped', () => {
     expect(t1?.end).toBeInstanceOf(Date)
   })
 
+  it('stops a rerun’s own tests only, when told which', () => {
+    const running = { state: 'running', end: null }
+    const out = markRunningAsStopped(
+      chunks(
+        suite('root', {
+          ...running,
+          tests: [test('rerun', running), test('beside', running)]
+        }),
+        suite('other', { ...running, tests: [test('elsewhere', running)] })
+      ),
+      'Run exited before reporting (exit code 1)',
+      new Set(['rerun'])
+    )
+    expect(out[0].root.tests?.map((t) => t.state)).toEqual([
+      'failed',
+      'running'
+    ])
+    expect(out[0].root.state).toBe('running')
+    const [, other] = out.flatMap((chunk) => Object.values(chunk))
+    expect(other?.state).toBe('running')
+    expect(other?.tests?.[0]?.error).toBeUndefined()
+  })
+
   it('leaves already-terminal tests untouched', () => {
     const input = chunks(
       suite('root', {

@@ -1056,6 +1056,59 @@ describe('DataManagerController', () => {
       expect(publishedUids(manager)).toEqual(['login-suite'])
     })
 
+    it('clears only the rerun’s own actions while other tests still run', async () => {
+      const { manager, deliver } = await boot()
+      deliver(
+        'suites',
+        suitesFrame(
+          suite('login-suite', {
+            tests: [
+              test('t-1'),
+              test('t-2', { state: 'running', end: undefined })
+            ]
+          })
+        )
+      )
+      deliver('commands', [
+        command({ testUid: 't-1', startTime: 100, timestamp: 200 }),
+        command({ testUid: 't-2', startTime: 300, timestamp: 400 })
+      ])
+      deliver('mutations', [
+        { type: 'childList', url: '/one', timestamp: 150 },
+        { type: 'childList', url: '/two', timestamp: 350 }
+      ])
+      deliver('consoleLogs', [
+        { type: 'log', args: ['from t-1'], timestamp: 160 },
+        { type: 'log', args: ['from t-2'], timestamp: 360 }
+      ])
+
+      deliver(WS_SCOPE.clearExecutionData, {
+        uid: 't-1',
+        entryType: 'test',
+        runStart: true
+      })
+      // The rerun's suite starts anew, which is no other run either.
+      deliver(
+        'suites',
+        suitesFrame(
+          suite('login-suite', {
+            start: new Date(RUN_START + 60_000),
+            tests: [test('t-1', { state: 'running', end: undefined })]
+          })
+        )
+      )
+
+      expect(
+        manager.commandsContextProvider.value?.map((c) => c.testUid)
+      ).toEqual(['t-2'])
+      expect(manager.mutationsContextProvider.value).toMatchObject([
+        { url: '/two' }
+      ])
+      expect(manager.consoleLogsContextProvider.value).toMatchObject([
+        { args: ['from t-2'] }
+      ])
+    })
+
     it('marks the rerun test as pending so its row spins', async () => {
       const { manager, deliver } = await boot()
       deliver(
