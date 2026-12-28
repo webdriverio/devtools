@@ -9,7 +9,11 @@ import {
 } from '@wdio/devtools-shared'
 
 import { start } from '../src/index.js'
-import { collectTraceZips, traceRunFiles } from '../src/trace-files.js'
+import {
+  collectTraceZips,
+  commonFolder,
+  traceRunFiles
+} from '../src/trace-files.js'
 import * as utils from '../src/utils.js'
 
 vi.mock('../src/utils.js', () => ({
@@ -34,6 +38,22 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await fs.rm(root, { recursive: true, force: true })
+})
+
+describe('commonFolder', () => {
+  it('is the deepest folder that holds every file', () => {
+    expect(commonFolder(['/ci/run/a/trace.zip', '/ci/run/b/c/trace.zip'])).toBe(
+      path.normalize('/ci/run')
+    )
+    expect(commonFolder(['/ci/run/ab/t.zip', '/ci/run/a/t.zip'])).toBe(
+      path.normalize('/ci/run')
+    )
+    expect(commonFolder(['/one/t.zip', '/two/t.zip'])).toBe(path.sep)
+  })
+
+  it('is the folder of a file on its own', () => {
+    expect(commonFolder(['/ci/run/trace.zip'])).toBe('/ci/run')
+  })
 })
 
 describe('collectTraceZips', () => {

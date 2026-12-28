@@ -254,6 +254,12 @@ export const FEATURES = [
     cells: allCovered('packages/trace-query/tests/trace-summary-cli.test.ts')
   },
   {
+    id: 'html-report',
+    name: 'Traces and player in one HTML file (`show-trace --html`)',
+    tables: ['readme-trace', 'cross-framework'],
+    cells: allCovered('packages/backend/tests/trace-report.test.ts')
+  },
+  {
     id: 'input-masking',
     name: 'Typed passwords and credential headers masked and redacted (`maskInputs`, `maskSelectors`, `secrets`)',
     tables: ['readme-trace', 'cross-framework'],

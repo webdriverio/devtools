@@ -297,6 +297,7 @@ The Python adapter (`selenium-devtools-py`) writes the same archive through the 
 | Transcript + Copy-for-LLM (trace player) | ✓ | ✓ | ✓ | ✓ |
 | Trace queries for coding agents (`@wdio/mcp` trace tools, `@wdio/devtools-trace-query`) | ✓ | ✓ | ✓ | ✓ |
 | Failed-test summary for CI without an AI (`wdio-trace-summary`) | ✓ | ✓ | ✓ | ✓ |
+| Traces and player in one HTML file (`show-trace --html`) | ✓ | ✓ | ✓ | ✓ |
 | Typed passwords and credential headers masked and redacted (`maskInputs`, `maskSelectors`, `secrets`) | ✓ | ✓ | ✓ | ✓ |
 | Unpacked trace output (`traceFormat: 'ndjson-directory'`) | ✓ | ✓ | ✓ | ✕ ²⁰ |
 | Artifacts manifest for CI and reporters (`emitArtifactsManifest`) | ✓ | ✓ | ◐ ²¹ | ✕ ²² |
@@ -413,6 +414,8 @@ The `show-trace` bin is exposed by each JavaScript adapter (`@wdio/devtools-serv
 pnpm show-trace test-results/                        # every zip under the folder
 pnpm show-trace a/trace.zip b/trace.zip              # several zips
 ```
+
+**One HTML file to attach.** `show-trace test-results/ --html report.html` writes the player and the traces into a single file that opens in any browser from disk, with no server and no installation, so a CI job can attach it or a colleague can open it from a chat. It holds what the traces hold, typed text and page content included, so share it as you would the traces. The file is about 1.2 MB plus one and a third times the size of the traces.
 
 Each zip is read once, as the list fills in, and kept for when it is picked. Anything in the folder that is not a `.zip` (screenshots, videos, the artifacts manifest) is skipped; a zip that cannot be opened stays in the list with the reason, and the rest open normally. A zip records no test state, so the outcome is read from the trace itself: **failed** when an action or step in it failed, **passed** when it holds actions and none failed, **unknown** when it holds none. An assertion that records no row (Nightwatch's `expect` API, or an `expect` a spec imports from `@jest/globals` instead of using jest's global one) can fail a test whose trace still reads as passed. One zip opens exactly as before, with no list.
 

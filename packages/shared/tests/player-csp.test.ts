@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest'
 import {
   dashboardSocketSource,
   hostedPlayerCsp,
-  playerCsp
+  playerCsp,
+  reportCsp
 } from '../src/player-csp.js'
 
 const directive = (policy: string, name: string) =>
@@ -60,4 +61,19 @@ describe('dashboardSocketSource', () => {
       expect(dashboardSocketSource(host)).toEqual([])
     }
   )
+})
+
+describe('reportCsp', () => {
+  const policy = reportCsp('sha256-abc=')
+
+  it('runs only the script it names and connects nowhere', () => {
+    expect(directive(policy, 'script-src')).toBe("'sha256-abc='")
+    expect(directive(policy, 'connect-src')).toBe("'none'")
+    expect(directive(policy, 'default-src')).toBe("'none'")
+  })
+
+  it('leaves out frame-ancestors, which a page cannot set for itself', () => {
+    expect(directive(policy, 'frame-ancestors')).toBeUndefined()
+    expect(directive(policy, 'object-src')).toBe("'none'")
+  })
 })
