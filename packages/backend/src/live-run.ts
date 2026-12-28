@@ -147,7 +147,7 @@ export function testRun(
     )
   )
   return {
-    ...sliceRun(run, commands, window, nodes),
+    ...sliceRun(run, commands, window, nodes, subtree),
     startedAt: window.start
   }
 }
