@@ -671,9 +671,7 @@ async function listenOnFreePort(
   registerTestRoutes(server, host, port)
   registerBaselineRoutes(server)
   const workerConnected = () =>
-    [workerSocket, parentWorkerSocket].some(
-      (socket) => socket?.readyState === WebSocket.OPEN
-    )
+    [...workers].some((socket) => socket.readyState === WebSocket.OPEN)
   // The live routes act on the run for an AI, so they exist only when the run turned MCP on.
   const announce =
     opts.mcp &&
