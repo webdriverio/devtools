@@ -38,12 +38,16 @@ function setDriverOriginalsForTest(originals: Record<string, unknown>) {
 
 afterEach(() => setDriverOriginalsForTest({}))
 
-async function metadataFor(detectedRunner: string | null) {
+async function metadataFor(
+  detectedRunner: string | null,
+  launchCommand: string | undefined = 'npx mocha'
+) {
   const { metadata } = await buildDriverMetadata({
     driver: driverStub(),
     driverReadyTs: Date.now(),
     observePage: true,
-    detectedRunner
+    detectedRunner,
+    launchCommand
   })
   return metadata as {
     runner?: string
@@ -82,6 +86,19 @@ describe('buildDriverMetadata', () => {
       canRunTests: true,
       canRunAll: true
     })
+  })
+
+  it('offers no rerun when no command to start one is known', async () => {
+    const { metadata } = await buildDriverMetadata({
+      driver: driverStub(),
+      driverReadyTs: Date.now(),
+      observePage: true,
+      detectedRunner: 'jest'
+    })
+    expect(
+      (metadata as { options?: { runCapabilities?: unknown } }).options
+        ?.runCapabilities
+    ).toEqual({ canRunSuites: false, canRunTests: false, canRunAll: false })
   })
 
   it('returns no metadata when the driver cannot be queried', async () => {
