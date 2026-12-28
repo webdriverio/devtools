@@ -45,7 +45,11 @@ import {
   runDetailOf,
   runRequestOf
 } from './run-detail.js'
-import { runPayload, TESTS_API } from '@wdio/devtools-shared'
+import {
+  RUN_OVERTAKEN_STATUS,
+  runPayload,
+  TESTS_API
+} from '@wdio/devtools-shared'
 import {
   BASELINE_RERUN_EVENT,
   notifyApp,
@@ -229,7 +233,7 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
 
   async #handleTestRun(event: Event) {
     event.stopPropagation()
-    const { liveIfNothingToReplay, save, ...detail } = (
+    const { liveIfNothingToReplay, save, afterRun, ...detail } = (
       event as CustomEvent<TestRunRequest>
     ).detail
     if (this.#isRunDisabledDetail(detail)) {
@@ -252,12 +256,13 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
 
     const refusal = await postToRunner(TESTS_API.run, {
       ...runRequestOf(this.metadata, detail),
-      save
+      save,
+      afterRun
     })
     if (liveIfNothingToReplay && isNothingToReplay(refusal)) {
       notifyApp(`${refusal.reason} This rerun reaches the live server instead.`)
       this.#rerunAgainstBaseline(detail, false, false, save)
-    } else if (refusal) {
+    } else if (refusal && refusal.status !== RUN_OVERTAKEN_STATUS) {
       notifyRefusal(refusal)
     }
   }

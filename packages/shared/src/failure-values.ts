@@ -18,8 +18,8 @@ export function failureMessage(command: CommandLog): string {
 const NAMED_ELEMENT = /element with selector "([^"\n]+)"|\$\(`([^`\n]+)`\) /
 /** The lookup WebdriverIO refused for matching several elements: `$("li")`, printed as JSON. */
 const REFUSED_LOOKUP = /^strict mode violation: `\$\(("[^\n]+")\)`/m
-/** A matcher's arguments hold what it expected, never the element. */
-const MATCHER = /^(expect\.|to[A-Z])/
+/** Commands whose arguments name no element: a matcher's hold what it expected, a protocol call's the driver's own id. */
+const NO_LOCATOR = /^(expect\.|to[A-Z]|element[A-Z])/
 
 /** The lookup a WebDriver error quotes: `{"method":"link text","selector":"Log out"}`. */
 const QUOTED_LOOKUP =
@@ -55,7 +55,7 @@ export function failedLocator(command: CommandLog): string | undefined {
     refusedLookup(message) ??
     command.selector ??
     quotedLookup(message) ??
-    (typeof first === 'string' && !MATCHER.test(command.command)
+    (typeof first === 'string' && !NO_LOCATOR.test(command.command)
       ? first
       : undefined)
   )

@@ -233,6 +233,31 @@ it('marks a response whose cookies the recording masked', () => {
   expect(served.map((each) => each.cookiesWithheld)).toEqual([true, undefined])
 })
 
+describe('a call whose connection broke after its status arrived', () => {
+  const broken = attempt([
+    driver('broken', 100, {
+      destination: '',
+      status: 200,
+      error: 'net::ERR_CONNECTION_RESET',
+      responseBody: 'half'
+    }),
+    driver('left', 110, {
+      destination: '',
+      status: 200,
+      error: 'net::ERR_ABORTED',
+      responseBody: undefined
+    })
+  ])
+
+  it('fails again and is given no answer', () => {
+    expect(replayRequests(broken).map(({ failed }) => failed)).toEqual([
+      true,
+      undefined
+    ])
+    expect(replayResponses(broken)).toEqual([])
+  })
+})
+
 describe('replayRequests', () => {
   it('marks a page the server answered with what a replay cannot give back, but no frame of it', () => {
     const page = {
