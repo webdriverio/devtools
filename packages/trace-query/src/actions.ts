@@ -53,7 +53,7 @@ export function orderedActions(data: TracePlayerData): OrderedAction[] {
 }
 
 /** The row a runner step stands for when it wraps that one row alone and is titled as it is, as a writer that records a browser call apart from its runner step names the step; undefined for any other step. */
-function mirroredRow(
+export function mirroredRow(
   children: readonly TraceActionChild[] | undefined,
   callId: string,
   commands: readonly CommandLog[]
