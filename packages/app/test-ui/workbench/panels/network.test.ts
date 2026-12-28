@@ -792,6 +792,55 @@ describe('wdio-devtools-network', () => {
     })
   })
 
+  describe('taking a request elsewhere', () => {
+    const labels = (panel: DevtoolsNetwork) =>
+      texts(panel, `${DETAIL} wdio-devtools-copy-button`)
+
+    it('offers the request as a command and as code, and its answer', async () => {
+      const panel = await mountNetwork([loginNetwork.api])
+      rows(panel)[0].click()
+      await settle(panel)
+
+      expect(labels(panel)).toEqual(['cURL', 'fetch', 'Response'])
+      expect(shadow(panel, '.copy-note')).toBeNull()
+    })
+
+    it('says when what was sent is missing from the copy', async () => {
+      const panel = await mountNetwork([
+        { ...loginNetwork.api, requestBody: undefined }
+      ])
+      rows(panel)[0].click()
+      await settle(panel)
+
+      expect(text(shadow(panel, '.copy-note'))).toContain('was not recorded')
+    })
+
+    it('saves the listed requests as a HAR file', async () => {
+      const panel = await mountNetwork(loginNetwork.requests)
+      await search(panel, 'session')
+      const saved: Blob[] = []
+      const { createObjectURL } = URL
+      URL.createObjectURL = (blob) => {
+        saved.push(blob as Blob)
+        return 'blob:none'
+      }
+      // The link is never in the page, so a test that let it click would leave the page.
+      const { click: follow } = HTMLAnchorElement.prototype
+      HTMLAnchorElement.prototype.click = () => {}
+      try {
+        shadow(panel, '.har-download')!.click()
+        await new Promise((resolve) => setTimeout(resolve))
+      } finally {
+        URL.createObjectURL = createObjectURL
+        HTMLAnchorElement.prototype.click = follow
+      }
+      const har = JSON.parse(await saved[0].text())
+
+      expect(har.log.entries).toHaveLength(1)
+      expect(har.log.entries[0].request.url).toBe(loginNetwork.api.url)
+    })
+  })
+
   describe('a link to one request', () => {
     const ask = (id: string) =>
       window.dispatchEvent(

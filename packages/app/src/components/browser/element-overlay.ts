@@ -7,6 +7,10 @@ import { isXPathLocator } from '@wdio/devtools-shared'
 
 const OVERLAY_CLASS = '__wdio-el-overlay__'
 export const MUTATION_SELECTOR = '__mutation-highlight__'
+const TRIED_CLASS = '__wdio-tried-selector__'
+const AIM_CLASS = '__wdio-pick-aim__'
+/** Anything the player draws over a replayed page, which is not part of that page. */
+export const PLAYER_MARK_SELECTOR = `.${OVERLAY_CLASS}, .${TRIED_CLASS}, .${AIM_CLASS}, .${MUTATION_SELECTOR}`
 
 export interface OverlayHandlers {
   /** Click a box — copy its locator + jump to the A11y row (selector + name). */
@@ -172,6 +176,75 @@ function drawBox(
   placeBox(box, doc, rect)
   doc.body.appendChild(box)
   return box
+}
+
+/** Most boxes drawn for one tried selector; `div` on a large page matches thousands. */
+const MAX_TRIED_BOXES = 200
+
+/** Stops the boxes on a page from following what they mark. */
+const followed = new WeakMap<Document, () => void>()
+
+/** Numbers what a tried selector matches; the first, which a single-element lookup returns, stands out. */
+export function drawTriedMatches(
+  doc: Document,
+  elements: readonly Element[]
+): void {
+  clearTriedMatches(doc)
+  if (!doc.body) {
+    return
+  }
+  // All measured before the first is drawn, or each box would lay the page out again.
+  const marked = elements.slice(0, MAX_TRIED_BOXES)
+  const measure = () => marked.map((el) => el.getBoundingClientRect())
+  const boxes = measure().map((rect, at) =>
+    drawBox(doc, rect, {
+      className: TRIED_CLASS,
+      label: String(at + 1),
+      colour: at === 0 ? '#46c96a' : '#f2b84b',
+      style: `pointer-events:none;background:${at === 0 ? 'rgba(70,201,106,0.2)' : 'rgba(242,184,75,0.12)'};`
+    })
+  )
+  // A scrolling part of the page moves its contents, not the boxes drawn over them.
+  const follow = () =>
+    measure().forEach((rect, at) => placeBox(boxes[at]!, doc, rect))
+  doc.addEventListener('scroll', follow, { capture: true, passive: true })
+  followed.set(doc, () => doc.removeEventListener('scroll', follow, true))
+}
+
+export function clearTriedMatches(doc: Document | null | undefined): void {
+  if (doc) {
+    followed.get(doc)?.()
+    followed.delete(doc)
+  }
+  doc?.querySelectorAll(`.${TRIED_CLASS}`).forEach((node) => node.remove())
+}
+
+/** One box that follows the pointer from element to element while picking. */
+export function drawPickAim(
+  doc: Document,
+  target: Element,
+  label: string
+): void {
+  const rect = target.getBoundingClientRect()
+  const box = doc.querySelector<HTMLElement>(`.${AIM_CLASS}`)
+  if (box?.firstElementChild) {
+    box.firstElementChild.textContent = label
+    placeBox(box, doc, rect)
+    return
+  }
+  const still = doc.defaultView?.matchMedia(
+    '(prefers-reduced-motion: reduce)'
+  ).matches
+  drawBox(doc, rect, {
+    className: AIM_CLASS,
+    label,
+    colour: '#ff8a4c',
+    style: `pointer-events:none;border-radius:3px;background:rgba(255,138,76,0.18);${still ? '' : 'transition:top .14s ease-out,left .14s ease-out,width .14s ease-out,height .14s ease-out;'}`
+  })
+}
+
+export function clearPickAim(doc: Document | null | undefined): void {
+  doc?.querySelectorAll(`.${AIM_CLASS}`).forEach((node) => node.remove())
 }
 
 /**

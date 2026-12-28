@@ -1,3 +1,4 @@
+import { SEARCH_KEY_LABEL } from '@/controller/keyboard.js'
 import '@components/shortcuts-overlay.js'
 import type { DevtoolsShortcuts } from '@components/shortcuts-overlay.js'
 
@@ -22,6 +23,7 @@ const PLAYER = [
   [', / .', 'Slower / faster'],
   ['F', 'Go to the failure'],
   ['P', 'Show or hide the panels'],
+  [SEARCH_KEY_LABEL, 'Search this run'],
   ['?', 'Toggle this help']
 ]
 const LIVE = [
@@ -33,6 +35,7 @@ const LIVE = [
   ['F', 'Go to the failure'],
   ['P', 'Show or hide the panels'],
   ['T', 'Find a test'],
+  [SEARCH_KEY_LABEL, 'Search this run'],
   ['?', 'Toggle this help']
 ]
 

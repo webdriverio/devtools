@@ -449,6 +449,21 @@ export const overlayLabelTrace: TraceScenario = {
   mutations: [loginDocument]
 }
 
+/** The login page with its form far below the fold. */
+export const tallPageTrace: TraceScenario & { submit: CommandLog } = {
+  commands: [findUsername, submit],
+  mutations: [
+    loginDocument,
+    mutation({
+      target: REF.form,
+      attributeName: 'style',
+      attributeValue: 'margin-top: 4000px',
+      timestamp: RUN_START + 10
+    })
+  ],
+  submit
+}
+
 const navigate = commandLog({
   command: 'url',
   args: [LOGIN_URL],

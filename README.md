@@ -57,7 +57,10 @@ Want a portable artifact instead of a live UI (CI / agent diffing)? Switch to **
 | Metadata tab (session, capabilities, device) | ✓ | ✓ | ✓ | ✓ |
 | Performance timings on navigation rows | ✓ | ✓ | ✓ | ✓ |
 | Likely cause beside a failed command, from what the run recorded (no AI) | ✓ | ✓ | ✓ | ✓ |
+| Search over actions, tests, requests and console (`Cmd`/`Ctrl` + `K`) | ✓ | ✓ | ✓ | ✓ |
 | The page between the tests and the panels, with playback under it, live and in the trace player | ✓ | ✓ | ✓ | ✓ |
+| Selector tester on the replayed page | ✓ | ✓ | ✓ | ✓ |
+| Copy a request as cURL or `fetch`, download requests as HAR | ✓ | ✓ | ✓ | ✓ |
 | Failed command in the Errors tab, with the browser's message | ✓ | ✓ | ✓ | ✓ |
 | Errors tab opens by itself when a test fails | ✓ | ✓ | ✓ | ✓ |
 | Run, Rerun and Run all from the dashboard | ◐ ³ | ◐ ³ | ◐ ³ | ✓ |
@@ -125,12 +128,15 @@ Want a portable artifact instead of a live UI (CI / agent diffing)? Switch to **
 ### 🧐 Debugging Capabilities
 - **Failures come to you**: The first test that fails in a run or rerun opens the Errors tab. Later failures in the same run leave the view where you put it
 - **Why it failed**: Beside each failed command, the Errors tab names the likely cause from what the run recorded around it, with no AI and nothing sent anywhere: a locator that matched nothing, with the elements the page did have; one that matched several where the step needs one; an element another one covered, or that was hidden, disabled or replaced; a request that failed or had not answered; an error the page threw; a value read while the page still said "Loading"; or a page that never loaded. Each cause links to its proof (the request, the console line, the element on the replayed page). A failed request or a page error counts as a cause only when the recording ties it to the failed step; one that merely happened during the test is listed as recorded nearby. When nothing recorded explains the failure, it says what differed and names no cause
+- **Search (`Cmd`/`Ctrl` + `K`)**: One box over the run's actions, tests, requests, console lines, views and open traces; picking a result selects it where it lives
+- **Selector tester**: **Pick**, beside the address above the page, gives the selector of any element you click, in a live run and in a trace: pointing at the page shows the selector each element would get, and a click takes it. The box it opens also takes a selector you type, and shows how many elements it matches and which. It is written the way the run's own framework writes them, and always matches that one element. It reads the same forms as WebdriverIO's `$`: CSS, XPath, `aria/`, `=text`, `*=text` and `tag=text`. The replay holds no shadow roots, so an element inside one is not found
 - **Command Logging**: Detailed capture of all WebDriver commands with arguments and results
 - **Screenshot Capture**: Automatic screenshots after each command for visual debugging. In live mode they are taken over WebDriver BiDi beside the test rather than between its commands, so they do not slow it down; only a page load waits for its picture. An action followed at once by another, before the browser could take one, has none of its own
 - **Source Code Mapping**: View the exact line of code that triggered each command
 - **Console Logs**: Capture and display application console output with timestamps and log levels
 - **Network Logs**: Monitor and inspect HTTP requests/responses including headers, payloads, timing, and status codes. Where the driver exposes no BiDi (Safari, Appium), the page's own Resource Timing still lists every request with its timing and size. A request still waiting for its answer when the test ends, such as a slow API the test timed out on, is listed with no status, in the dashboard and in the trace; where only Resource Timing fills the tab, a request appears once it finishes
 - **Error Tracking**: Full error messages and stack traces for failed tests
+- **Network export**: Copy a request as cURL or `fetch`, or download the listed requests as a HAR file. A trace stores no request bodies, and the copied command says so where one was sent
 - **Keyboard**: The list of tests, actions or traces is one stop for `Tab`; `↑` and `↓` move between its rows, `→` and `←` open and close one, and `Enter` picks it. `?` lists the shortcuts of the view you are in
 
 ### 🎛️ The dashboard

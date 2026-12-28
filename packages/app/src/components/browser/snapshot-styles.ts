@@ -100,6 +100,14 @@ export const snapshotStyles = css`
     width: 16px;
     height: 16px;
   }
+  .page-tool.pick {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    width: auto;
+    padding: 0 10px;
+    font-size: 12px;
+  }
 
   .frame-dot {
     border-radius: 50%;

@@ -1,7 +1,8 @@
 // Shared request-detail block (General + request/response headers + bodies).
 // Reused by the live Network panel (DevtoolsNetwork) and the trace-player's
 // network drawer (TraceTimeline). The returned markup relies on `networkStyles`
-// being present in the host component's shadow root.
+// being present in the host component's shadow root, and on the host importing
+// the copy button.
 
 import {
   isTransportFailure,
@@ -20,6 +21,8 @@ import {
   NO_VALUE,
   REPLAYED_ROW
 } from '../../../utils/network-constants.js'
+
+import { asCurl, asFetch, lacksBody } from './copy-request.js'
 
 const ZERO_BYTES = '0B'
 
@@ -126,6 +129,39 @@ function generalSection(req: NetworkRequest) {
   `
 }
 
+/** The request as something to run again outside the test, and its answer as text. */
+function copyBar(req: NetworkRequest) {
+  return html`<div class="copy-bar">
+    <wdio-devtools-copy-button
+      label="Copy as cURL"
+      .source="${() => asCurl(req)}"
+      >cURL</wdio-devtools-copy-button
+    >
+    <wdio-devtools-copy-button
+      label="Copy as fetch"
+      .source="${() => asFetch(req)}"
+      >fetch</wdio-devtools-copy-button
+    >
+    ${
+      req.responseBody
+        ? html`<wdio-devtools-copy-button
+            label="Copy the response body"
+            .source="${() => formatBody(req.responseBody!)}"
+            >Response</wdio-devtools-copy-button
+          >`
+        : nothing
+    }
+    ${
+      lacksBody(req)
+        ? html`<span class="copy-note"
+            >The request body was not recorded, so add it before you send
+            this.</span
+          >`
+        : nothing
+    }
+  </div>`
+}
+
 /** Render the full request detail; `readingBody` while its response is still read from the trace. `networkStyles` must be in the host's styles. */
 export function renderNetworkRequestDetail(
   req: NetworkRequest,
@@ -133,7 +169,7 @@ export function renderNetworkRequestDetail(
 ): TemplateResult {
   return html`
     <div class="request-detail">
-      ${generalSection(req)}
+      ${copyBar(req)} ${generalSection(req)}
       ${headersSection('Request Headers', req.requestHeaders)}
       ${bodySection('Request Body', req.requestBody)}
       ${headersSection('Response Headers', req.responseHeaders)}

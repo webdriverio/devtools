@@ -1,6 +1,6 @@
 import './tailwind.css'
 import { css, html, nothing, type TemplateResult } from 'lit'
-import { customElement, state } from 'lit/decorators.js'
+import { customElement, query, state } from 'lit/decorators.js'
 import { failedCommands, TraceType } from '@wdio/devtools-shared'
 
 import { Element } from '@core/element'
@@ -12,6 +12,7 @@ import { TraceRunController } from './controller/trace-run.js'
 import { KeyboardController } from './controller/keyboard.js'
 import {
   HOSTED_PLAYER,
+  OPEN_SEARCH_EVENT,
   SHOW_SHORTCUTS_EVENT,
   TRACE_RUN_SELECT_EVENT
 } from './controller/constants.js'
@@ -20,6 +21,8 @@ import {
   onThemeChange,
   prefersDarkMode
 } from './controller/theme.js'
+import { searchViews } from './components/search/search-views.js'
+import type { DevtoolsSearch } from './components/search/search-palette.js'
 import { crossfade } from './utils/crossfade.js'
 import { FULL_BAR_MS } from './components/progress-button.js'
 import { POPOUT_QUERY } from './components/workbench/compare/constants.js'
@@ -33,6 +36,7 @@ import './components/trace-run-list.js'
 import './components/placeholder.js'
 import './components/workbench/compare.js'
 import './components/shortcuts-overlay.js'
+import './components/search/search-palette.js'
 import './components/app-notice.js'
 
 // Bootstrap the dark-mode class on <body> before the first render so popout
@@ -98,10 +102,14 @@ export class WebdriverIODevtoolsApplication extends Element {
       isPlayer: () => this.dataManager.playerMode,
       toggleHelp: () => {
         this.showShortcuts = !this.showShortcuts
-      }
+      },
+      toggleSearch: this.#toggleSearch
     })
   }
 
+  @query('wdio-devtools-search') search?: DevtoolsSearch
+
+  #toggleSearch = () => this.search?.toggle()
   #showShortcuts = () => (this.showShortcuts = true)
 
   // Popout mode: when opened via the Compare tab's "↗ Pop out" button the
@@ -140,6 +148,7 @@ export class WebdriverIODevtoolsApplication extends Element {
     // previously selected test's baseline after clicking a different test.
     this.addEventListener('app-test-select', this.#onTestSelect)
     this.addEventListener(TRACE_RUN_SELECT_EVENT, this.#onTraceRunSelect)
+    window.addEventListener(OPEN_SEARCH_EVENT, this.#toggleSearch)
     window.addEventListener(SHOW_SHORTCUTS_EVENT, this.#showShortcuts)
     if (HOSTED_PLAYER) {
       document.title = 'WebdriverIO Trace Viewer'
@@ -176,6 +185,7 @@ export class WebdriverIODevtoolsApplication extends Element {
     super.disconnectedCallback()
     this.removeEventListener('app-test-select', this.#onTestSelect)
     this.removeEventListener(TRACE_RUN_SELECT_EVENT, this.#onTraceRunSelect)
+    window.removeEventListener(OPEN_SEARCH_EVENT, this.#toggleSearch)
     window.removeEventListener(SHOW_SHORTCUTS_EVENT, this.#showShortcuts)
   }
 
@@ -196,9 +206,11 @@ export class WebdriverIODevtoolsApplication extends Element {
     return html`
       <wdio-devtools-header
         role="banner"
+        .searchable="${this.dataManager.hasConnection}"
         .opening="${this.#overRun ? this.#traceOpen?.progress : undefined}"
       ></wdio-devtools-header>
       ${this.#mainContent()}
+      ${this.dataManager.hasConnection ? this.#searchBox() : nothing}
       <wdio-devtools-shortcuts
         .open="${this.showShortcuts}"
         .playerMode="${this.dataManager.playerMode}"
@@ -212,6 +224,14 @@ export class WebdriverIODevtoolsApplication extends Element {
     if (!this.#overRun && !this.#traceOpen?.linked) {
       await new Promise((resolve) => setTimeout(resolve, FULL_BAR_MS))
     }
+  }
+
+  #searchBox() {
+    const { playerMode } = this.dataManager
+    return html`<wdio-devtools-search
+      .views="${searchViews(playerMode)}"
+      .traces="${this.#traceRun.entries}"
+    ></wdio-devtools-search>`
   }
 
   #clearExecutionData({

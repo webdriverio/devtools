@@ -31,6 +31,8 @@ import {
   suiteContext,
   type PlayerArchive
 } from '../../controller/context.js'
+import { TRY_SELECTOR_EVENT } from '../../controller/constants.js'
+import { showCommand } from '../search/open-target.js'
 import type { SuiteStatsFragment } from '../../controller/types.js'
 import {
   collectErrors,
@@ -302,6 +304,13 @@ export class DevtoolsErrors extends Element {
     return clues
   }
 
+  #tryLocator(failed: CommandLog, selector: string) {
+    showCommand(failed)
+    window.dispatchEvent(
+      new CustomEvent(TRY_SELECTOR_EVENT, { detail: selector })
+    )
+  }
+
   #evidenceFor(failed: CommandLog): FailureEvidence {
     const requests = this.networkRequests ?? []
     const wanted = new Set(requestsWorthReading(requests, failed))
@@ -340,6 +349,11 @@ export class DevtoolsErrors extends Element {
           clues.length
             ? html`<wdio-devtools-failure-cause
                 .clues="${clues}"
+                .tryLocator="${
+                  command && this.mutations?.length
+                    ? (selector: string) => this.#tryLocator(command, selector)
+                    : undefined
+                }"
               ></wdio-devtools-failure-cause>`
             : nothing
         }

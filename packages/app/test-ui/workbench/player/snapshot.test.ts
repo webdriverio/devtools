@@ -29,6 +29,8 @@ import type { SimplifiedVNode } from '@wdio/devtools-script/types'
 import { REF_ATTR } from '../../../../script/src/utils.js'
 import { mutationForCommand } from '@components/browser/mutation-at-command.js'
 import '@components/browser/snapshot.js'
+import type { DevtoolsSelectorTester } from '@components/browser/selector-tester.js'
+import { TRY_SELECTOR_EVENT } from '@/controller/constants.js'
 
 import { commandLog, mutation } from '../../support/builders.js'
 import { mountWithContext, settle } from '../../support/mount.js'
@@ -63,6 +65,7 @@ import {
   metadataForViewport,
   orphanTrace,
   overlayLabelTrace,
+  tallPageTrace,
   PORTRAIT_CAPTURE,
   portraitTrace,
   preCaptureTrace,
@@ -91,6 +94,7 @@ const SCREENCAST = 'wdio-devtools-screencast-player'
 const VIEW_BUTTON = '.view-toggle button'
 /** One option per recording the player holds — rendered from the second on. */
 const RECORDING_OPTION = '.video-select option'
+const SELECTOR_BAR = 'wdio-devtools-selector-tester'
 const OVERLAY_TOGGLE = 'button[title^="Outline the elements"]'
 /** Boxes `element-overlay` draws inside the replayed page. */
 const OVERLAY_BOX = '.__wdio-el-overlay__'
@@ -1272,6 +1276,81 @@ describe('wdio-devtools-browser', () => {
      * stops this passing with the whole fallback deleted (it would then name
      * every box `''`).
      */
+    it('tries a selector it is sent, again after another was typed', async () => {
+      const el = await mountBrowser(overlayLabelTrace)
+      await replayedPage(el)
+      const send = async () => {
+        window.dispatchEvent(
+          new CustomEvent(TRY_SELECTOR_EVENT, { detail: '#submit' })
+        )
+        await settle(el)
+        const bar = shadow<DevtoolsSelectorTester>(el, SELECTOR_BAR)!
+        await settle(bar)
+        return bar
+      }
+
+      const bar = await send()
+      expect(text(shadow(bar, 'output'))).toBe('1 match')
+      bar.selector = '#gone'
+      await settle(bar)
+
+      expect((await send()).selector).toBe('#submit')
+      expect(text(shadow(bar, 'output'))).toBe('1 match')
+    })
+
+    it('scrolls to a match on the page of the step selected with it', async () => {
+      const el = await mountBrowser(tallPageTrace)
+      await replayedPage(el)
+
+      await replayAfter(el, () => {
+        selectCommand(tallPageTrace.submit)
+        window.dispatchEvent(
+          new CustomEvent(TRY_SELECTOR_EVENT, { detail: '#submit' })
+        )
+      })
+
+      await waitUntil(() => {
+        const doc = replayDoc(el)
+        const box = doc?.querySelector('#submit')?.getBoundingClientRect()
+        const height = doc?.defaultView?.innerHeight ?? 0
+        return box !== undefined && box.top > 0 && box.bottom <= height
+      }, 'the match to be scrolled into view')
+    })
+
+    it('takes the focus when the bar is opened, not when it is mounted again, and gives it back', async () => {
+      const el = await mountBrowser(overlayLabelTrace)
+      await replayedPage(el)
+      const tool = shadow<HTMLButtonElement>(el, '.page-tool')!
+      const bar = () => shadow<DevtoolsSelectorTester>(el, SELECTOR_BAR)
+      tool.click()
+      await waitUntil(
+        () => el.shadowRoot?.activeElement === bar(),
+        'the opened bar to take the focus'
+      )
+
+      const outside = document.body.appendChild(document.createElement('input'))
+      outside.focus()
+      recordingArrives()
+      await waitUntil(() => !bar(), 'the recording to replace the page')
+      selectCommand(overlayLabelTrace.commands[1])
+      await waitUntil(() => Boolean(bar()), 'the bar to come back')
+      await settle(bar()!)
+      expect(document.activeElement).toBe(outside)
+      outside.remove()
+
+      shadow<HTMLInputElement>(bar()!, 'input')!.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'Escape',
+          bubbles: true,
+          composed: true
+        })
+      )
+      await waitUntil(
+        () => el.shadowRoot?.activeElement === tool,
+        'its tool button to have the focus again'
+      )
+    })
+
     it("names each box by the element's accessible name", async () => {
       const el = await mountBrowser(overlayLabelTrace)
       await replayedPage(el)
@@ -1329,6 +1408,36 @@ describe('wdio-devtools-browser', () => {
       await settle(el)
 
       expect(note()).toBe('The test used nothing that is on this page')
+    })
+
+    it('picks from the page in one click, on the button that says Pick', async () => {
+      const el = await mountBrowser(loginTrace)
+      const doc = await replayedPage(el)
+      const tool = shadow<HTMLButtonElement>(el, '.page-tool.pick')!
+      expect(text(tool)).toBe('Pick')
+
+      tool.click()
+      await waitUntil(
+        () => tool.getAttribute('aria-pressed') === 'true',
+        'picking to start'
+      )
+      const target = doc.querySelector('#username')!
+      const { x, y } = target.getBoundingClientRect()
+      target.dispatchEvent(
+        new MouseEvent('click', {
+          bubbles: true,
+          cancelable: true,
+          clientX: x + 2,
+          clientY: y + 2
+        })
+      )
+      await waitUntil(
+        () => tool.getAttribute('aria-pressed') === 'false',
+        'picking to end'
+      )
+
+      const bar = shadow<DevtoolsSelectorTester>(el, SELECTOR_BAR)!
+      expect(bar.selector).toBe('#username')
     })
 
     it('clears the boxes when the overlay is switched off again', async () => {
@@ -1514,6 +1623,22 @@ describe('wdio-devtools-browser', () => {
       expect(shadowAll(el, SCREENCAST)).toHaveLength(1)
     })
 
+    it('shows the page to pick from when a recording is on screen', async () => {
+      const el = await withRecording()
+      await replayedPage(el)
+      recordingArrives()
+      await settle(el)
+      const tool = shadow<HTMLButtonElement>(el, '.page-tool.pick')!
+
+      tool.click()
+
+      await waitUntil(
+        () => tool.getAttribute('aria-pressed') === 'true',
+        'picking to start'
+      )
+      expect(shadowAll(el, SCREENCAST)).toHaveLength(0)
+    })
+
     it('offers no view toggle before a recording arrives', async () => {
       const el = await mountBrowser(loginTrace)
       await settle(el)
@@ -1530,6 +1655,28 @@ describe('wdio-devtools-browser', () => {
       await settle(el)
 
       expect(shadowAll(el, RECORDING_OPTION)).toHaveLength(2)
+    })
+
+    it('keeps the selector that was typed while the recording is looked at', async () => {
+      const el = await mountBrowser({
+        ...loginTrace,
+        recordings: [{ sessionId: VIDEO_SESSION_ID, ...RECORDING }]
+      })
+      await replayedPage(el)
+      shadow<HTMLButtonElement>(el, '.page-tool')!.click()
+      await settle(el)
+      const bar = () => shadow<DevtoolsSelectorTester>(el, SELECTOR_BAR)!
+      const input = shadow<HTMLInputElement>(bar(), 'input')!
+      input.value = '#username'
+      input.dispatchEvent(new Event('input'))
+      await settle(el)
+
+      shadowAll(el, VIEW_BUTTON)[1].click()
+      await settle(el)
+      expect(bar()).toBe(null)
+      shadowAll(el, VIEW_BUTTON)[0].click()
+      await settle(el)
+      expect(bar().selector).toBe('#username')
     })
 
     // Regression: the player kept them itself, so closing it lost the run's recordings, and a rerun added to the last run's.
@@ -1931,6 +2078,7 @@ describe('wdio-devtools-browser', () => {
           expect(text(shadow(el, '.phone-bar.bottom .address'))).toBe(
             'the-internet.herokuapp.com'
           )
+          expect(shadowAll(el, '.page-tool')).toHaveLength(2)
 
           // The page fills the screen between the bars, at its own shape.
           const phone = shadow(el, '.phone')!.getBoundingClientRect()

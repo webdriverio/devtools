@@ -56,4 +56,22 @@ export class StoredResponseBodies {
     const entry = this.#archive?.responseBodies[request.id]
     return entry !== undefined && this.#reading.has(entry)
   }
+
+  /** `requests` with every stored body, for a file that must hold them all. */
+  async withBodies(
+    requests: readonly NetworkRequest[],
+    archive: PlayerArchive | undefined
+  ): Promise<NetworkRequest[]> {
+    const whole: NetworkRequest[] = []
+    for (const request of requests) {
+      const entry = archive?.responseBodies[request.id]
+      const responseBody =
+        request.responseBody ??
+        (archive && entry ? await archive.entries.text(entry) : undefined)
+      whole.push(
+        responseBody === undefined ? request : { ...request, responseBody }
+      )
+    }
+    return whole
+  }
 }

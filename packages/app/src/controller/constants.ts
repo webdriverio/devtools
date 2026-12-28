@@ -19,11 +19,16 @@ export const DOCK_TABS_READY_EVENT = 'app-dock-tabs-ready'
 export const DOCK_TAB_CHANGE_EVENT = 'app-dock-tab-change'
 /** Opens a dock tab; `linked` matches the label without case and leaves the remembered tab alone, `whenMounted` opens a tab not shown yet once it is, and `key` opens only the tab rendered for it (its `data-key`). A collapsed dock opens with it. */
 export const OPEN_DOCK_TAB_EVENT = 'open-dock-tab'
+/** Opens the search over the run on screen. */
+export const OPEN_SEARCH_EVENT = 'app-open-search'
+export const SWITCH_THEME_EVENT = 'app-switch-theme'
 export const SHOW_SHORTCUTS_EVENT = 'app-show-shortcuts'
 /** Opens a request's detail in the Network tab; the event's detail is the request's id. */
 export const SELECT_REQUEST_EVENT = 'select-network-request'
 /** Scrolls the Console tab to a line and marks it; the event's detail is its timestamp. */
 export const REVEAL_LOG_EVENT = 'reveal-console-line'
+/** Opens the selector bar over the replayed page; the event's detail is the selector to try. */
+export const TRY_SELECTOR_EVENT = 'app-try-selector'
 /** The dock tab that compares a preserved run with its rerun. */
 export const COMPARE_TAB = 'Compare'
 /** The dock tab that says what failed, opened by the run itself. */
