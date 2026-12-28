@@ -290,6 +290,49 @@ describe('collectErrors', () => {
     })
   })
 
+  // Regression: an earlier attempt's rows named the attempt a retry failed in.
+  it('takes the attempt of a retried test from what that attempt ran', () => {
+    const errorOf = (timestamp: number) =>
+      collectErrors(
+        [command({ testUid: 't1', attempt: 0, timestamp })],
+        suiteMap({
+          uid: 's1',
+          state: 'failed',
+          tests: [
+            failedTest({
+              retries: 1,
+              error: { name: 'Error', message: 'boom' },
+              start: new Date(3000),
+              end: new Date(5000)
+            })
+          ]
+        })
+      )[0]!
+    expect(errorOf(1000)).toMatchObject({ asRow: { attempt: 1 }, since: 3000 })
+    expect(errorOf(4000)).toMatchObject({ asRow: { attempt: 0 }, since: 3000 })
+  })
+
+  // Regression: the values the panel splits off a message were lost to its cause.
+  it("keeps the values in a test's own error for what explains it", () => {
+    const message =
+      'Expect title to be equal\n\nExpected: "Secure Area"\nReceived: "Login"'
+    const [error] = collectErrors(
+      [],
+      suiteMap({
+        uid: 's1',
+        state: 'failed',
+        tests: [
+          failedTest({
+            error: { name: 'Error', message: `\u001b[31m${message}\u001b[39m` },
+            end: new Date(5000)
+          })
+        ]
+      })
+    )
+    expect(error!.asRow!.error!.message).toBe(message)
+    expect(failureClues(error!.asRow!, NOTHING_RECORDED)).not.toEqual([])
+  })
+
   it("lists a trace's test that failed with its own error, with what explains it", () => {
     const message = 'Cannot locate option with text: Option 9'
     const groups = [

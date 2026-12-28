@@ -658,6 +658,59 @@ describe('wdio-devtools-errors', () => {
     })
   })
 
+  // Regression: a request an earlier attempt sent was named as the retry's cause.
+  it("explains a retried test's own error by its last attempt only", async () => {
+    const causeWith = async (requestAfter: number) => {
+      const at = RUN_START + requestAfter
+      const panel = await mountWithContext<DevtoolsErrors>(PANEL, [
+        {
+          context: commandContext,
+          value: [10, 210].map((after) =>
+            commandLog({
+              command: 'click',
+              testUid: 'test-1',
+              timestamp: RUN_START + after
+            })
+          )
+        },
+        {
+          context: networkRequestContext,
+          value: [
+            networkRequest({
+              id: 'orders',
+              url: 'https://shop.test/orders',
+              method: 'POST',
+              status: 500,
+              timestamp: at,
+              startTime: at,
+              endTime: at + 20
+            })
+          ]
+        },
+        {
+          context: suiteContext,
+          value: suiteRegistry(
+            suiteFragment('suite-1', {
+              tests: [
+                testFragment('test-1', {
+                  retries: 1,
+                  error: testError('boom'),
+                  start: new Date(RUN_START + 200),
+                  end: new Date(RUN_START + 300)
+                })
+              ]
+            })
+          )
+        }
+      ])
+      await settle(panel)
+      expect(shadowAll(panel, ENTRY)).toHaveLength(1)
+      return shadow(panel, 'wdio-devtools-failure-cause')
+    }
+    expect(await causeWith(50)).toBeNull()
+    expect(await causeWith(250)).not.toBeNull()
+  })
+
   // Regression: another worker's failed request was named as this failure's cause.
   describe('in a parallel run', () => {
     const sentBy = <T extends object>(worker: number, row: T): T => {

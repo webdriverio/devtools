@@ -38,6 +38,8 @@ export interface CollectedError {
   command?: CommandLog
   /** The own error of a failed test, or of a trace's failed step, in the shape of a row, so that what was recorded around it can explain it too. */
   asRow?: CommandLog
+  /** When the attempt `asRow` failed in began, for a test: what an earlier attempt recorded does not explain it. */
+  since?: number
   /** Assertion expected value, rendered as a labelled row when present. */
   expected?: string
   /** Assertion received/actual value, rendered as a labelled row when present. */
@@ -313,20 +315,36 @@ function isAssertionEcho(
   )
 }
 
-/** `last` is the test's last row: only it says which attempt its rows name, if any, and which scenario a Cucumber step ran in. */
+/** A failed test's own error among its rows. The last one it ran in this attempt says which attempt its rows name, if any, and which scenario a Cucumber step ran in. */
 function testRow(
-  uid: string,
+  { uid, start, end, retries }: TestStatsFragment,
   message: string,
-  end: Date | string,
-  last: CommandLog | undefined
-): CommandLog {
+  commands: readonly CommandLog[]
+): Pick<CollectedError, 'asRow' | 'since'> {
+  if (!end) {
+    return {}
+  }
+  const since = start ? new Date(start).getTime() : undefined
+  const last = [...commands]
+    .reverse()
+    .find(
+      (row) =>
+        (row.testUid === uid || row.stepUid === uid) &&
+        row.timestamp >= (since ?? 0)
+    )
+  const attempt = last ? last.attempt : retries
+  const testUid = last?.testUid ?? uid
   return {
-    command: '',
-    args: [],
-    testUid: last?.testUid ?? uid,
-    ...(last?.attempt === undefined ? {} : { attempt: last.attempt }),
-    error: { name: 'Error', message },
-    timestamp: new Date(end).getTime()
+    asRow: {
+      command: '',
+      args: [],
+      testUid,
+      ...(attempt === undefined ? {} : { attempt }),
+      error: { name: 'Error', message: stripAnsi(message) },
+      timestamp: new Date(end).getTime()
+    },
+    // A step is explained by the steps before it as well.
+    ...(since === undefined || testUid !== uid ? {} : { since })
   }
 }
 
@@ -367,7 +385,8 @@ export function collectErrors(
   )
 
   const fromTests = collectFailedTests(suites).flatMap((test) => {
-    const read = readError(test.error ?? test.errors?.[0])
+    const error = test.error ?? test.errors?.[0]
+    const read = readError(error)
     if (!read) {
       return []
     }
@@ -377,9 +396,6 @@ export function collectErrors(
     if (fromCommands.some((command) => isAssertionEcho(command, read))) {
       return []
     }
-    const last = [...(commands ?? [])]
-      .reverse()
-      .find((row) => row.testUid === test.uid || row.stepUid === test.uid)
     return [
       {
         title: test.fullTitle || test.title || test.uid,
@@ -388,9 +404,7 @@ export function collectErrors(
         callSource: test.callSource,
         expected: read.expected,
         actual: read.actual,
-        ...(test.end
-          ? { asRow: testRow(test.uid, read.message, test.end, last) }
-          : {})
+        ...testRow(test, error?.message ?? read.message, commands ?? [])
       }
     ]
   })
