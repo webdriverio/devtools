@@ -231,6 +231,76 @@ describe('baselineStore', () => {
     })
   })
 
+  // Regression: a test titled by a template has no known source lines, so its commands counted for every test that ran beside it.
+  describe("a parallel worker's commands with no test's source lines", () => {
+    const test = (uid: string, start: number, end?: number) => ({
+      uid,
+      title: uid,
+      start,
+      end
+    })
+    const report = (
+      worker: number,
+      uid: string,
+      tests: ReturnType<typeof test>[],
+      commands: { command: string; timestamp: number; testUid?: string }[]
+    ) => {
+      const rows = commands.map((c) => ({
+        args: [],
+        callSource: `/${uid}.js:7`,
+        ...c
+      }))
+      noteWorker(rows, worker)
+      baselineStore.recordEvent(
+        'suites',
+        [{ [uid]: { uid, title: uid, tests, suites: [] } }],
+        worker
+      )
+      baselineStore.recordEvent('commands', rows, worker)
+    }
+    const commandsOf = (uid: string, scope: 'test' | 'suite' = 'test') =>
+      baselineStore.snapshot(uid, scope)!.commands.map((c) => c.command)
+
+    beforeEach(() => {
+      report(
+        1,
+        'login',
+        [test('logs in', 100, 300)],
+        [
+          { command: 'l1', timestamp: 120, testUid: 'logs in' },
+          { command: 'l2', timestamp: 180 }
+        ]
+      )
+      report(
+        2,
+        'dropdown',
+        [test('picks 1', 110, 200), test('picks 2', 200)],
+        [
+          { command: 'd1', timestamp: 130, testUid: 'picks 1' },
+          { command: 'd2', timestamp: 140 },
+          { command: 'd3', timestamp: 210, testUid: 'picks 2' }
+        ]
+      )
+    })
+
+    it('stay with the test they are tagged with, or with their worker', () => {
+      expect(commandsOf('logs in')).toEqual(['l1', 'l2'])
+      expect(commandsOf('picks 1')).toEqual(['d1', 'd2'])
+      expect(commandsOf('picks 2')).toEqual(['d3'])
+      expect(commandsOf('dropdown', 'suite')).toEqual(['d1', 'd2', 'd3'])
+    })
+
+    it('go by the time window when their tag is of a test that had ended', () => {
+      report(
+        2,
+        'dropdown',
+        [test('picks 1', 110, 200), test('picks 2', 200, 400)],
+        [{ command: 'd4', timestamp: 350, testUid: 'picks 1' }]
+      )
+      expect(commandsOf('picks 2')).toEqual(['d3', 'd4'])
+    })
+  })
+
   it('applies replaceCommand so late-attached fields (e.g. screenshots) survive into the snapshot', () => {
     baselineStore.recordEvent('commands', [
       { timestamp: 250, command: 'getText', args: ['#flash'] }

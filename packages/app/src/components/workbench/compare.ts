@@ -6,6 +6,7 @@ import { consume } from '@lit/context'
 import '~icons/mdi/open-in-new.js'
 
 import {
+  besideWorkersOf,
   networkRequestOverlaps,
   replaysInOrder,
   type CommandLog,
@@ -35,6 +36,7 @@ import { renderMarker } from './compare/markers.js'
 import { renderRerunBar } from './compare/rerun-controls.js'
 import { compareStyles } from './compare/styles.js'
 import {
+  liveCommandsFor,
   liveStepsForUid,
   liveWindowFor,
   findStepFor,
@@ -159,19 +161,11 @@ export class DevtoolsCompare extends Element {
     )
   }
 
-  /** Scope the global live command stream to commands within the selected
-   *  test's step time windows (mirrors the backend's snapshot filter). */
   #liveCommandsForSelectedUid(): CommandLog[] {
-    const all = this.liveCommands || []
-    const window = liveWindowFor(this.#liveStepsForSelectedUid())
-    if (!window) {
-      return all
-    }
-    return all.filter(
-      (c) =>
-        c.timestamp !== null &&
-        c.timestamp >= window.start &&
-        c.timestamp <= window.end
+    return liveCommandsFor(
+      this.selectedTestUid,
+      this.liveCommands ?? [],
+      this.liveSuites
     )
   }
 
@@ -180,7 +174,9 @@ export class DevtoolsCompare extends Element {
   }
 
   #liveRequestsForSelectedUid(): NetworkRequest[] {
-    const all = this.liveRequests || []
+    const all = (this.liveRequests ?? []).filter(
+      besideWorkersOf(this.#liveCommandsForSelectedUid())
+    )
     const window = liveWindowFor(this.#liveStepsForSelectedUid())
     return window ? all.filter((r) => networkRequestOverlaps(r, window)) : all
   }

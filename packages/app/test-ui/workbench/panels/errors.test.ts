@@ -1,9 +1,16 @@
-import type { CommandLog } from '@wdio/devtools-shared'
+import { noteWorker, type CommandLog } from '@wdio/devtools-shared'
 
-import { commandContext, suiteContext } from '@/controller/context.js'
+import {
+  commandContext,
+  consoleLogContext,
+  networkRequestContext,
+  suiteContext
+} from '@/controller/context.js'
 import type { SuiteStatsFragment } from '@/controller/types.js'
 import '@components/workbench/errors.js'
+import type { DevtoolsCopyButton } from '@components/copy-button.js'
 import type { DevtoolsErrors } from '@components/workbench/errors.js'
+import type { DevtoolsFailureCause } from '@components/workbench/errors/failure-cause.js'
 import { collectErrors } from '@components/workbench/errors/collect.js'
 
 import { actionText } from '@components/workbench/actionItems/target.js'
@@ -25,7 +32,9 @@ import {
   SPEC_FILE,
   STACK_FRAMES,
   capturedError,
+  consoleLog,
   loginErrors,
+  networkRequest,
   suiteFragment,
   suiteRegistry,
   testError,
@@ -646,6 +655,88 @@ describe('wdio-devtools-errors', () => {
       expect(entry?.getAttribute('role')).toBeNull()
       expect(entry?.getAttribute('tabindex')).toBeNull()
       expect(shadowAll(panel, `${ENTRY} button`)).toHaveLength(1)
+    })
+  })
+
+  // Regression: another worker's failed request was named as this failure's cause.
+  describe('in a parallel run', () => {
+    const sentBy = <T extends object>(worker: number, row: T): T => {
+      noteWorker([row], worker)
+      return row
+    }
+    const failedRequest = (worker: number, path: string) =>
+      sentBy(
+        worker,
+        networkRequest({
+          id: path,
+          url: `https://shop.test${path}`,
+          method: 'POST',
+          status: 500,
+          timestamp: RUN_START + 50,
+          startTime: RUN_START + 50,
+          endTime: RUN_START + 80
+        })
+      )
+    const step = (worker: number, title: string, after: number) =>
+      sentBy(
+        worker,
+        commandLog({
+          command: 'click',
+          title,
+          testUid: `test-${worker}`,
+          timestamp: RUN_START + after
+        })
+      )
+
+    it("explains a failure by its own worker's rows only", async () => {
+      const failed = sentBy(
+        1,
+        failingCommand('element not found', {
+          testUid: 'test-1',
+          timestamp: RUN_START + 100
+        })
+      )
+      const panel = await mountWithContext<DevtoolsErrors>(PANEL, [
+        {
+          context: commandContext,
+          value: [step(1, 'open cart', 10), step(2, 'log in', 20), failed]
+        },
+        {
+          context: networkRequestContext,
+          value: [failedRequest(1, '/orders'), failedRequest(2, '/session')]
+        },
+        {
+          context: consoleLogContext,
+          value: [
+            sentBy(
+              2,
+              consoleLog({
+                type: 'error',
+                args: ['session is undefined'],
+                source: 'browser',
+                timestamp: RUN_START + 60
+              })
+            )
+          ]
+        },
+        { context: suiteContext, value: [] }
+      ])
+      await settle(panel)
+
+      const cause = shadow<DevtoolsFailureCause>(
+        panel,
+        'wdio-devtools-failure-cause'
+      )
+      const headlines = cause!.clues.map((clue) => clue.headline).join('\n')
+      expect(headlines).toContain('/orders')
+      expect(headlines).not.toContain('session')
+
+      const prompt = shadow<DevtoolsCopyButton>(
+        panel,
+        'wdio-devtools-copy-button'
+      )!.source!()
+      expect(prompt).toContain('open cart')
+      expect(prompt).not.toContain('log in')
     })
   })
 
