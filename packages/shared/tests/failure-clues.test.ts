@@ -44,6 +44,18 @@ describe('failureClues', () => {
     expect(clue.headline).toBe('GET /static/app.js failed: net::ERR_ABORTED')
   })
 
+  it("never calls an element by the driver's own id for it", () => {
+    const [clue] = cluesFor({
+      ...failing('element not interactable'),
+      command: 'elementClick',
+      args: ['f.6CB2.d.55F6.e.78'],
+      selector: undefined
+    })
+    expect(clue.headline).toBe(
+      'the element is in the page but hidden or without a size'
+    )
+  })
+
   it('names the element that took the click', () => {
     const [clue] = cluesFor(
       failing(
@@ -59,6 +71,10 @@ describe('failureClues', () => {
   it.each([
     ['stale element reference: gone', FAILURE_CLUE.STALE_ELEMENT],
     ['element not interactable', FAILURE_CLUE.HIDDEN_ELEMENT],
+    [
+      'Element <div id="finish"> did not become interactable',
+      FAILURE_CLUE.HIDDEN_ELEMENT
+    ],
     ['invalid session id', FAILURE_CLUE.BROWSER_GONE],
     [
       'unknown error: net::ERR_CONNECTION_REFUSED',

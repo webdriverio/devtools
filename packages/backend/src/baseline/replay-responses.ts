@@ -85,6 +85,10 @@ function loadsPage(row: DriverRow): boolean {
   )
 }
 
+/** Whether the connection failed, which it can after the status arrived; a call the page itself dropped did not. */
+const brokeOff = (row: DriverRow): boolean =>
+  Boolean(row.error) && !ABORTED.test(row.error ?? '')
+
 /** Statuses that carry no body, so a row recorded without one still has its whole response. */
 const NO_CONTENT_STATUSES = new Set([204, 205, 304])
 
@@ -138,7 +142,7 @@ export function replayResponses(
     const occurrence = seen.get(key) ?? 0
     seen.set(key, occurrence + 1)
     const body = servedBody(row)
-    if (body === undefined || !row.status) {
+    if (body === undefined || !row.status || brokeOff(row)) {
       return []
     }
     return [
@@ -168,12 +172,14 @@ const isUnkeptPage = (row: DriverRow): boolean =>
   Boolean(row.status) &&
   servedBody(row) === undefined
 
+/** What became of a call the recorded run got no whole answer to. */
 function unansweredOrFailed(
   row: DriverRow
 ): Pick<RecordedRequest, 'unanswered' | 'failed'> {
-  return row.error && !ABORTED.test(row.error)
-    ? { failed: true }
-    : { unanswered: true }
+  if (brokeOff(row)) {
+    return { failed: true }
+  }
+  return row.status ? {} : { unanswered: true }
 }
 
 /** Every request the preserved run made, in start order: the ones before its first test are marked, since a replay
@@ -196,7 +202,7 @@ export function replayRequests(
         ...(loadsPage(row) ? { pageLoad: true as const } : {}),
         ...(isUnkeptPage(row) ? { unkept: true as const } : {}),
         ...(call ? { call: true as const } : {}),
-        ...(call && !row.status ? unansweredOrFailed(row) : {})
+        ...(call ? unansweredOrFailed(row) : {})
       }
     })
 }
