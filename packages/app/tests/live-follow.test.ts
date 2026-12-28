@@ -149,4 +149,19 @@ describe('LiveFollow', () => {
     })
     expect(follow.next([b, c], frame)).toMatchObject({ rebuild: true, to: 1 })
   })
+
+  // Regression: until the watched worker's page was recorded, another worker's was shown under its test's name.
+  it('shows no other page while the watched worker has recorded none', () => {
+    const a = { timestamp: 1 }
+    noteWorker([a], 1)
+    const follow = watching([a])
+    follow.page([a], 0, 1)
+    follow.next([a], frame)
+    expect(follow.page([a], 1, 2)).toEqual({ own: [], waiting: false })
+    expect(follow.next([], frame)).toBeUndefined()
+    const b = { timestamp: 2 }
+    noteWorker([b], 2)
+    expect(follow.page([a, b], 2, 2)).toEqual({ own: [b], waiting: false })
+    expect(follow.next([b], frame)).toMatchObject({ rebuild: true })
+  })
 })
