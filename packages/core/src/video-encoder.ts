@@ -83,12 +83,7 @@ async function writeFramesAndManifest(
 
 function classifyFfmpegError(err: Error): Error {
   const msg = err.message || ''
-  if (
-    msg.includes('Cannot find ffmpeg') ||
-    msg.includes('ENOENT') ||
-    msg.includes('spawn') ||
-    msg.includes('not found')
-  ) {
+  if (msg.includes('Cannot find ffmpeg') || msg.includes('ENOENT')) {
     return new Error(
       'VideoEncoder: ffmpeg binary not found on PATH. ' +
         'Install ffmpeg: https://ffmpeg.org/download.html'
@@ -97,10 +92,14 @@ function classifyFfmpegError(err: Error): Error {
   return new Error(`VideoEncoder: ffmpeg error — ${msg}`)
 }
 
+// No CFR option spans versions: -fps_mode only exists from 5.1, and 9.0 removed
+// -vsync. The fps filter does, but loses the frame it holds when a window
+// resize changes the frame size.
 function runFfmpeg(
   ffmpeg: FfmpegFactory,
   manifestPath: string,
-  outputPath: string
+  outputPath: string,
+  cfrOption: '-fps_mode' | '-vsync' = '-fps_mode'
 ): Promise<void> {
   return new Promise<void>((resolve, reject) => {
     ffmpeg()
@@ -112,7 +111,7 @@ function runFfmpeg(
         '1M',
         '-pix_fmt',
         'yuv420p',
-        '-vsync',
+        cfrOption,
         'cfr',
         '-r',
         '10',
@@ -132,7 +131,13 @@ function runFfmpeg(
       ])
       .output(outputPath)
       .on('end', () => resolve())
-      .on('error', (err: Error) => reject(classifyFfmpegError(err)))
+      .on('error', (err: Error) => {
+        if (err.message?.includes("Unrecognized option 'fps_mode'")) {
+          resolve(runFfmpeg(ffmpeg, manifestPath, outputPath, '-vsync'))
+        } else {
+          reject(classifyFfmpegError(err))
+        }
+      })
       .run()
   })
 }

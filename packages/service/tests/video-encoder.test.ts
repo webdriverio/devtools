@@ -111,6 +111,12 @@ describe('encodeToVideo', () => {
     expect(mockFfmpegInstance.videoCodec).toHaveBeenCalledWith('libvpx')
     expect(mockFfmpegInstance.output).toHaveBeenCalledWith('/out/video.webm')
 
+    // ffmpeg 9.0 removed -vsync
+    expect(mockFfmpegInstance.run).toHaveBeenCalledTimes(1)
+    const outputOptions = mockFfmpegInstance.outputOptions.mock.calls[0][0]
+    expect(outputOptions.join(' ')).toContain('-fps_mode cfr -r 10')
+    expect(outputOptions).not.toContain('-vsync')
+
     // Temp dir cleaned up
     expect(fs.rm).toHaveBeenCalledWith('/tmp/devtools-screencast-abc123', {
       recursive: true,
@@ -135,5 +141,56 @@ describe('encodeToVideo', () => {
       recursive: true,
       force: true
     })
+  })
+
+  it.each([
+    "ffmpeg exited with code 8: Unrecognized option 'vsync'.\n" +
+      'Error splitting the argument list: Option not found',
+    'spawn ffmpeg EACCES'
+  ])(
+    'should report the real reason when ffmpeg is installed: %s',
+    async (reason) => {
+      mockFfmpegInstance.run.mockImplementation(function (
+        this: typeof mockFfmpegInstance
+      ) {
+        ;(this as any)._errorHandler?.(new Error(reason))
+      })
+
+      await expect(
+        encodeToVideo(makeFrames([1000]), '/out/video.webm')
+      ).rejects.toThrow(`VideoEncoder: ffmpeg error — ${reason}`)
+    }
+  )
+
+  it('should retry with -vsync on an ffmpeg older than -fps_mode', async () => {
+    mockFfmpegInstance.run.mockImplementationOnce(function (
+      this: typeof mockFfmpegInstance
+    ) {
+      ;(this as any)._errorHandler?.(
+        new Error(
+          "ffmpeg exited with code 1: Unrecognized option 'fps_mode'.\n" +
+            'Error splitting the argument list: Option not found'
+        )
+      )
+    })
+
+    await encodeToVideo(makeFrames([1000]), '/out/video.webm')
+
+    expect(mockFfmpegInstance.run).toHaveBeenCalledTimes(2)
+    const retryOptions = mockFfmpegInstance.outputOptions.mock.calls[1][0]
+    expect(retryOptions.join(' ')).toContain('-vsync cfr -r 10')
+    expect(retryOptions).not.toContain('-fps_mode')
+  })
+
+  it('should say ffmpeg is missing when it cannot be spawned', async () => {
+    mockFfmpegInstance.run.mockImplementation(function (
+      this: typeof mockFfmpegInstance
+    ) {
+      ;(this as any)._errorHandler?.(new Error('spawn ffmpeg ENOENT'))
+    })
+
+    await expect(
+      encodeToVideo(makeFrames([1000]), '/out/video.webm')
+    ).rejects.toThrow('ffmpeg binary not found')
   })
 })

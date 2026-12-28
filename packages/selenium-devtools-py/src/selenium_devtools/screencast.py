@@ -333,17 +333,35 @@ def _encode_webm(frames: List[ScreencastFrame], output_path: str, ffmpeg: str) -
         with open(manifest_path, "w") as fh:
             fh.write("\n".join(manifest_lines))
 
-        subprocess.run(
-            [
-                ffmpeg, "-y",
-                "-f", "concat", "-safe", "0", "-i", manifest_path,
-                "-c:v", "libvpx", "-b:v", "1M", "-pix_fmt", "yuv420p",
-                "-vsync", "cfr", "-r", "10",
-                "-g", "1", "-keyint_min", "1", "-auto-alt-ref", "0",
-                output_path,
-            ],
-            check=True,
-            capture_output=True,
-        )
+        def run(cfr_option: str) -> None:
+            subprocess.run(
+                [
+                    ffmpeg, "-y",
+                    "-f", "concat", "-safe", "0", "-i", manifest_path,
+                    "-c:v", "libvpx", "-b:v", "1M", "-pix_fmt", "yuv420p",
+                    cfr_option, "cfr", "-r", "10",
+                    "-g", "1", "-keyint_min", "1", "-auto-alt-ref", "0",
+                    output_path,
+                ],
+                check=True,
+                capture_output=True,
+            )
+
+        # No CFR option spans versions: -fps_mode only exists from 5.1, and 9.0
+        # removed -vsync. The fps filter does, but loses the frame it holds when
+        # a window resize changes the frame size.
+        try:
+            run("-fps_mode")
+        except subprocess.CalledProcessError as exc:
+            if b"Unrecognized option 'fps_mode'" not in exc.stderr:
+                raise
+            run("-vsync")
+    except subprocess.CalledProcessError as exc:
+        # The error's own text is only the command line; ffmpeg ends its stderr
+        # with the reason.
+        reason = exc.stderr.decode(errors="replace").strip().splitlines()[-3:]
+        raise RuntimeError(
+            f"ffmpeg exited with code {exc.returncode}: " + "\n".join(reason)
+        ) from exc
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)
