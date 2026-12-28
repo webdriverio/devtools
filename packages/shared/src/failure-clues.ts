@@ -93,8 +93,11 @@ export function repeatedFailures(
     const lookup = chainedLookup(lastOf.get(attempt), row)
     if (lookup) {
       repeated.add(lookup)
+      // Paired once: a later lookup that fails alike failed on its own.
+      lastOf.delete(attempt)
+    } else {
+      lastOf.set(attempt, row)
     }
-    lastOf.set(attempt, row)
   }
   return repeated
 }
