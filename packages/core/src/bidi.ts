@@ -21,16 +21,19 @@ export { arrayHeadersToObject }
 /** Generic sinks the BiDi handlers push into; {@link buildBidiSinks} wires them to a capturer. */
 export interface BidiHandlerSinks {
   pushConsoleLog: (entry: ConsoleLog) => void
+  /** Runs before a console-API entry is pushed, with its browser time; an uncaught exception, which the page's collector never lists, does not run it. */
+  noteConsoleEntry?: (timestamp: number) => void
   pushNetworkRequest: (entry: NetworkRequest) => void
   replaceNetworkRequest: (id: string, entry: NetworkRequest) => void
 }
 
-/** The capturer state BiDi events land in; `bidiNetworkObserved` is the evidence latch that gates the page's own rows. */
+/** The capturer state BiDi events land in; `bidiConsoleSince` and `bidiNetworkObserved` are the evidence latches that gate the page's own console and rows. */
 export interface BidiSinkTarget {
   consoleLogs: ConsoleLog[]
   /** Upserts by id, so a row the page's patch also reported keeps that row's bodies. */
   recordNetworkRequests(reqs: NetworkRequest[]): void
   sendUpstream(event: string, data: unknown): void
+  bidiConsoleSince?: number
   bidiNetworkObserved: boolean
   /** The requests a replayed rerun answered from the recording; their rows are marked `replayed`. */
   replayedRequests?: ReplayedRequests
@@ -40,16 +43,15 @@ export interface BidiSinkTarget {
 const marked = (target: BidiSinkTarget, id: string, entry: NetworkRequest) =>
   target.replayedRequests?.mark(id, entry) ?? entry
 
-/** Route BiDi events into the target's arrays and upstream; `onConsoleEntry` runs before each console entry is kept. */
-export function buildBidiSinks(
-  target: BidiSinkTarget,
-  onConsoleEntry?: () => void
-): BidiHandlerSinks {
+/** Route BiDi events into the target's arrays and upstream. */
+export function buildBidiSinks(target: BidiSinkTarget): BidiHandlerSinks {
   return {
     pushConsoleLog: (entry) => {
-      onConsoleEntry?.()
       target.consoleLogs.push(entry)
       target.sendUpstream('consoleLogs', [entry])
+    },
+    noteConsoleEntry: (timestamp) => {
+      target.bidiConsoleSince ??= timestamp
     },
     pushNetworkRequest: (entry) => {
       target.bidiNetworkObserved = true
@@ -106,6 +108,44 @@ interface NetworkInspector {
   }
 }
 
+/** A BiDi `script.RemoteValue` as the plain value the page logged, sendable as JSON: a bigint as a string, and a value BiDi does not serialize (a node, a function, a repeat of an object already listed) as its type in brackets. */
+export function fromRemoteValue(remote: unknown): unknown {
+  const { type, value } = (remote ?? {}) as { type?: string; value?: unknown }
+  switch (type) {
+    case 'undefined':
+      return undefined
+    case 'null':
+      return null
+    case 'number':
+      return Number(value)
+    case 'bigint':
+      return `${String(value)}n`
+    case 'string':
+    case 'boolean':
+    case 'date':
+      return value
+    case 'regexp': {
+      const { pattern, flags = '' } = value as {
+        pattern: string
+        flags?: string
+      }
+      return `/${pattern}/${flags}`
+    }
+  }
+  if (!Array.isArray(value)) {
+    return `[${type ?? 'unknown'}]`
+  }
+  if (type === 'array' || type === 'set') {
+    return value.map(fromRemoteValue)
+  }
+  return Object.fromEntries(
+    (value as [unknown, unknown][]).map(([key, item]) => [
+      typeof key === 'string' ? key : String(fromRemoteValue(key)),
+      fromRemoteValue(item)
+    ])
+  )
+}
+
 export function handleBidiConsoleEntry(
   rawEntry: unknown,
   sinks: BidiHandlerSinks,
@@ -117,14 +157,22 @@ export function handleBidiConsoleEntry(
     text?: string
     message?: string
     timestamp?: number
+    /** selenium-webdriver's `ConsoleLogEntry` name for the browser's time. */
+    timeStamp?: number
+    args?: unknown[]
   }
   try {
     const level = (entry?.level ?? entry?.type ?? 'info').toString()
     const text = entry?.text ?? entry?.message ?? ''
+    const timestamp = Number(entry?.timestamp ?? entry?.timeStamp) || Date.now()
+    sinks.noteConsoleEntry?.(timestamp)
     sinks.pushConsoleLog({
-      timestamp: Number(entry?.timestamp) || Date.now(),
+      timestamp,
       type: chromeLogLevelToLogLevel(level) as LogLevel,
-      args: [text],
+      // BiDi's text flattens an object to "Object(2)"; its args keep the values.
+      args: Array.isArray(entry?.args)
+        ? entry.args.map(fromRemoteValue)
+        : [text],
       source: LOG_SOURCES.BROWSER as LogSource
     })
   } catch (err) {

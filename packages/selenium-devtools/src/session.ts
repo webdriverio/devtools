@@ -39,9 +39,8 @@ export class SessionCapturer extends SessionCapturerBase {
 
   // True once BiDi inspectors are attached — script-trace path skips streams.
   bidiActive = false
-  /** Whether BiDi has delivered at least one event of each stream. A
-   *  subscription that delivers nothing is not a source. */
-  bidiConsoleObserved = false
+  /** Whether BiDi has delivered at least one network event. A subscription
+   *  that delivers nothing is not a source. */
   bidiNetworkObserved = false
 
   /** True once the collector is registered as a document-start BiDi preload.
@@ -391,7 +390,6 @@ export class SessionCapturer extends SessionCapturerBase {
       // BiDi shim accepts the subscription and then sends nothing, and there
       // the page's own streams are the only capture.
       this.processTracePayload(traceData as Record<string, unknown>, {
-        skipConsoleLogs: this.bidiConsoleObserved,
         driverServesNetwork: this.bidiNetworkObserved
       })
     } catch (err) {
