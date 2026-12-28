@@ -414,7 +414,7 @@ const MESSAGE_RULES: readonly MessageRule[] = [
     })
   },
   {
-    test: /not interactable|ElementNotInteractable|ElementNotVisible/i,
+    test: /not (become )?interactable|ElementNotInteractable|ElementNotVisible/i,
     clue: (scene) => ({
       kind: FAILURE_CLUE.HIDDEN_ELEMENT,
       weight: 76,
