@@ -115,17 +115,29 @@ export function liveRunStatus(
   }
 }
 
+/** Whether any test of the subtree still runs: a suite counts as failed from its first failed test on. */
+const isUnfinished = (
+  node: TimeWindowNode,
+  subtree: readonly TimeWindowNode[],
+  nodes: ActiveRun['nodes']
+): boolean =>
+  deriveState(node, nodes) === 'running' ||
+  subtree.some(({ kind, state }) => kind === 'test' && state === 'running')
+
 /** The part of the run that belongs to one test, step or suite, timed from its start like a preserved run; undefined for a uid that has not finished. */
 export function testRun(
   run: Readonly<ActiveRun>,
   uid: string
 ): ActiveRun | undefined {
   const node = run.nodes.get(uid)
-  // An adapter may stamp a running test's end with its start, which would slice it short.
-  if (!node || deriveState(node, run.nodes) === 'running') {
+  if (!node) {
     return undefined
   }
   const subtree = subtreeOf(node, run.nodes)
+  // An adapter may stamp a running test's end with its start, which would slice it short.
+  if (isUnfinished(node, subtree, run.nodes)) {
+    return undefined
+  }
   const starts = subtree.flatMap(({ start }) => start ?? [])
   const ends = subtree.flatMap(({ end }) => end ?? [])
   if (!starts.length || !ends.length) {
