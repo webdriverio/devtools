@@ -139,11 +139,11 @@ def _worker_query(routes_ts: str) -> dict[str, str]:
     return dict(re.findall(r"(\w+):\s*'([^']+)'", m.group(1)))
 
 
-def _run_id_env(runner_ts: str) -> str:
-    """The env var carrying run identity between a launcher and its workers."""
-    m = re.search(r"RUN_ID:\s*'([^']+)'", runner_ts)
+def _runner_env(runner_ts: str, key: str) -> str:
+    """An env var the backend and a run's processes tell each other apart by."""
+    m = re.search(rf"\b{key}:\s*'([^']+)'", runner_ts)
     if not m:
-        raise SystemExit("could not find `RUNNER_ENV.RUN_ID` in shared/runner.ts")
+        raise SystemExit(f"could not find `RUNNER_ENV.{key}` in shared/runner.ts")
     return m.group(1)
 
 
@@ -438,7 +438,8 @@ def main() -> int:
         (shared / "src" / "types.ts").read_text()
     )
     runner_ts = (shared / "src" / "runner.ts").read_text()
-    run_id_env = _run_id_env(runner_ts)
+    run_id_env = _runner_env(runner_ts, "RUN_ID")
+    rerun_env = _runner_env(runner_ts, "RERUN")
     rerun_slot = _rerun_slot(runner_ts)
     runner_cwd_env = _runner_cwd_env(runner_ts)
     reuse_env = _reuse_env(runner_ts)
@@ -536,6 +537,8 @@ def main() -> int:
         "",
         f'WORKER_QUERY_RUN_ID = "{worker_query["runId"]}"',
         f'ENV_RUN_ID = "{run_id_env}"',
+        f'WORKER_QUERY_RERUN = "{worker_query["rerun"]}"',
+        f'ENV_RERUN = "{rerun_env}"',
         "",
         f'RERUN_SLOT_TEST_ID = "{rerun_slot["testId"]}"',
         f'ENV_RUNNER_CWD = "{runner_cwd_env}"',

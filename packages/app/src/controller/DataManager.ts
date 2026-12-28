@@ -41,6 +41,7 @@ import { openLegacyTrace } from './legacy-trace.js'
 import { probeServedTraces } from './trace-serve.js'
 import type { TraceSource } from '../utils/trace-sources.js'
 import { RUN_ALL_UID } from '../components/sidebar/constants.js'
+import { rerunScope, rowsBeside } from './rerun-rows.js'
 import { rerunState } from './rerunState.js'
 import type { SuiteStatsFragment, SocketMessage } from './types.js'
 import {
@@ -192,7 +193,7 @@ export class DataManagerController implements ReactiveController {
     )
 
     if (!isChildOfActiveRerun) {
-      this.#resetExecutionData()
+      this.#clearRowsOf(uid)
     }
 
     // When the backend sends clearExecutionData with no uid (e.g. a full Nightwatch
@@ -221,6 +222,22 @@ export class DataManagerController implements ReactiveController {
     if (uid) {
       this.#markTestAsRunning(uid, entryType)
     }
+  }
+
+  /** A rerun started while other tests still run clears its own actions only. */
+  #clearRowsOf(uid: string | undefined) {
+    const scope =
+      uid && uid !== RUN_ALL_UID
+        ? rerunScope(this.suitesContextProvider.value || [], uid)
+        : undefined
+    if (!scope?.othersRunning) {
+      this.#resetExecutionData()
+      return
+    }
+    this.commandsContextProvider.setValue(
+      rowsBeside(this.commandsContextProvider.value || [], scope.own)
+    )
+    this.#host.requestUpdate()
   }
 
   #markTestAsRunning(uid: string, entryType?: 'suite' | 'test') {
@@ -441,7 +458,15 @@ export class DataManagerController implements ReactiveController {
       this.suitesContextProvider.value || []
     )
     this.#lastSeenRunTimestamp = newLastSeenTimestamp
-    return shouldReset
+    // The press cleared for a rerun already; its suite starting is no other run.
+    const rerun = this.#activeRerunTestUid
+    return (
+      shouldReset &&
+      !(
+        rerun &&
+        rerunScope(this.suitesContextProvider.value || [], rerun).running
+      )
+    )
   }
 
   #resetExecutionData() {

@@ -260,6 +260,10 @@ async function handleTestRun(
   }
   // Tracked before the run starts, so a rerun that ends quickly still records its outcome.
   baselineStore.trackRerun(body.uid, rerunKind(body))
+  testRunner.rerun = baselineStore.owners.start(
+    body.runAll ? undefined : body.uid,
+    baselineStore.activeRun().nodes
+  )
   try {
     await testRunner.run({ ...body, devtoolsHost: host, devtoolsPort: port })
     markRerunKind(body)
@@ -462,6 +466,21 @@ function registerClientWebSocket(s: FastifyInstance): void {
   )
 }
 
+/** The rerun a worker belongs to. One that does not say is the rerun's when a rerun's worker is awaited. */
+function rerunOf(sent: string | undefined): {
+  rerun: number
+  isRerunChild: boolean
+} {
+  const said = Number(sent)
+  if (sent !== undefined && !said) {
+    return { rerun: 0, isRerunChild: false }
+  }
+  const isRerunChild = testRunner.consumeRerunChildFlag()
+  return said
+    ? { rerun: said, isRerunChild: true }
+    : { rerun: isRerunChild ? baselineStore.owners.latest : 0, isRerunChild }
+}
+
 function registerWorkerWebSocket(s: FastifyInstance): void {
   s.get(
     WS_PATHS.worker,
@@ -472,8 +491,10 @@ function registerWorkerWebSocket(s: FastifyInstance): void {
       // baselineStore.activeRun — keep it across reruns so Preserve & Rerun on
       // a different failed test still finds data; #updateNode handles window
       // expansion across reruns of the same test.
-      const isRerunChild = testRunner.consumeRerunChildFlag()
-      const query = req.query as { reconnect?: string; runId?: string }
+      const query = req.query as Partial<
+        Record<keyof typeof WORKER_WS_QUERY, string>
+      >
+      const { rerun, isRerunChild } = rerunOf(query.rerun)
       // A mid-run session-change reconnect (e.g. after `browser.end()`) reopens
       // this socket; keep the accumulated run state so earlier tests' commands
       // survive for Preserve & Rerun instead of being wiped.
@@ -515,6 +536,7 @@ function registerWorkerWebSocket(s: FastifyInstance): void {
         'message',
         createWorkerMessageHandler({
           worker: ++workerConnections,
+          own: (scope, data) => baselineStore.owners.own(scope, data, rerun),
           baselineStore,
           testRunner,
           videoRegistry,

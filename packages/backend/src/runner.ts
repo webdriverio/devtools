@@ -70,6 +70,8 @@ function runAllSelection(): RunAllSelection {
 }
 
 class TestRunner {
+  /** The rerun being started, for its workers to say which one they are. */
+  rerun = 0
   #child?: ChildProcess
   #lastPayload?: RunnerRequestBody
   #registeredConfigFile?: string
@@ -163,6 +165,7 @@ class TestRunner {
     } else {
       delete childEnv[REUSE_ENV.LAUNCH_COMMAND]
     }
+    childEnv[RUNNER_ENV.RERUN] = String(this.rerun)
     if (payload.replayFrom) {
       childEnv[REUSE_ENV.REPLAY_FROM] = payload.replayFrom
     } else {

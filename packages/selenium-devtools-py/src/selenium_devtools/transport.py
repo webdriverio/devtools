@@ -18,7 +18,7 @@ import threading
 from typing import Callable, Optional
 from urllib.parse import quote
 
-from ._contract import WORKER_QUERY_RUN_ID
+from ._contract import ENV_RERUN, WORKER_QUERY_RERUN, WORKER_QUERY_RUN_ID
 from .constants import CONNECT_TIMEOUT_S, WORKER_PATH
 from .run_id import resolve_run_id
 from .secret_redaction import redact
@@ -68,7 +68,11 @@ class WSClient:
         """
         if self.path != WORKER_PATH:
             return self.path
-        return f"{self.path}?{WORKER_QUERY_RUN_ID}={quote(resolve_run_id())}"
+        rerun = quote(os.environ.get(ENV_RERUN, "0"))
+        return (
+            f"{self.path}?{WORKER_QUERY_RUN_ID}={quote(resolve_run_id())}"
+            f"&{WORKER_QUERY_RERUN}={rerun}"
+        )
 
     def connect(self, timeout: float = CONNECT_TIMEOUT_S) -> None:
         sock = socket.create_connection((self.host, self.port), timeout=timeout)
