@@ -150,20 +150,40 @@ async function workerPageTexts(
   }
 }
 
+/** The run as it is now: a row that arrives later is in none of its lists. */
+function copyOf(run: Readonly<ActiveRun>): ActiveRun {
+  return {
+    ...run,
+    commands: [...run.commands],
+    consoleLogs: [...run.consoleLogs],
+    networkRequests: [...run.networkRequests],
+    mutations: [...run.mutations],
+    sources: { ...run.sources },
+    nodes: new Map(run.nodes),
+    traceLogs: [...run.traceLogs],
+    screencastFrames: [...run.screencastFrames],
+    pageResources: [...run.pageResources],
+    resourceReReads: [...run.resourceReReads],
+    orderEvents: [...run.orderEvents]
+  }
+}
+
 /**
- * `run` with the page text of its rows, replayed from the start of `whole`, the
+ * `live` with the page text of its rows, replayed from the start of `whole`, the
  * run it is a part of: a test may continue on a page an earlier one opened.
  * Building a text walks the page, so a whole run asks for those of its failures
  * only, and a large page gives some rows none (`MAX_WALKED_ELEMENTS`).
  */
 export async function withPageTexts(
-  run: Readonly<ActiveRun>,
+  live: Readonly<ActiveRun>,
   whole: Readonly<Stream>,
   of: 'every row' | 'failures'
 ): Promise<Readonly<ActiveRun>> {
-  if (run.actionSnapshots.length || !whole.mutations.length) {
-    return run
+  if (live.actionSnapshots.length || !whole.mutations.length) {
+    return live
   }
+  // Copied before the first pause, since a live run goes on during it.
+  const run = copyOf(live)
   // The rows the trace will show: a lookup is one when its test failed on it.
   const actionOf = actionResolver(
     inOrder(run.commands),
@@ -174,7 +194,6 @@ export async function withPageTexts(
     of === 'failures' ? rows.filter((row) => row.error) : rows
   )
   const texts = new Map<CommandLog, string>()
-  // Copied before the first pause, since a live run goes on during it.
   const streams = [...new Set([...wanted].map(workerOf))].map((worker) => {
     const own = besideWorkersOf(
       [...wanted].filter((row) => workerOf(row) === worker)

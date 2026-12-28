@@ -117,6 +117,21 @@ describe('withPageTexts', () => {
     ])
   })
 
+  // Regression: a command that arrived during a pause went into the trace without its picture.
+  it('leaves out what arrives while it reads the pages', async () => {
+    const going = run({
+      commands: [row('url', 100)],
+      mutations: [page('Login', 101)]
+    })
+    const pending = withPageTexts(going, going, 'every row')
+    going.commands.push(row('click', 200))
+    going.mutations.push(page('Cart', 203))
+    const read = await pending
+    expect(read.commands.map(({ command }) => command)).toEqual(['url'])
+    expect(read.mutations).toHaveLength(1)
+    expect(headings(read)).toEqual(['url: Login'])
+  })
+
   it('leaves a run alone that sent its own snapshots or no page', async () => {
     const own = run({
       ...whole,
