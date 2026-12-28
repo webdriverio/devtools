@@ -58,11 +58,8 @@ export function imageEntryFor(
 ): ImageEntry | undefined {
   const claimed = snapshotSourceOf(data, callId)
   if (claimed?.entry) {
-    return {
-      entry: claimed.entry,
-      timestamp: claimed.timestamp,
-      ownerCallId: claimed.ownerCallId
-    }
+    const { timestamp: taken, ownerCallId } = claimed.picture ?? claimed
+    return { entry: claimed.entry, timestamp: taken, ownerCallId }
   }
   const frame = latestAtOrBefore(frames, timestamp)
   return frame && { entry: frame.entry, timestamp: frame.timestamp }

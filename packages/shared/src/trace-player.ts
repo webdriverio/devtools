@@ -85,6 +85,8 @@ export interface TraceSnapshotSource {
   ownerCallId: string
   /** The zip entry holding the capture's screenshot; absent when the zip names none for it, as a foreign trace's DOM snapshot does. */
   entry?: string
+  /** When the screenshot was taken, and for which action, where it is an earlier capture's: this one only holds the page's text. */
+  picture?: { timestamp: number; ownerCallId?: string }
 }
 
 /** A structural step reconstructed from a trace.zip — a runner hook, step

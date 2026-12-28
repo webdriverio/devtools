@@ -684,6 +684,16 @@ describe('a written trace stores each screenshot once', () => {
     )
     expect(first).toBeDefined()
     expect(second).toBe(first)
+    // Regression: the older picture read as the failed command's own.
+    expect(trace.commands.map((c) => snapshotSources?.[c.callId!])).toEqual([
+      { timestamp: 1000, ownerCallId: 'call@1', entry: first },
+      {
+        timestamp: 1200,
+        ownerCallId: 'call@2',
+        entry: first,
+        picture: { timestamp: 1000, ownerCallId: 'call@1' }
+      }
+    ])
   })
 
   it('still reads a zip written when every screenshot was named .jpeg', async () => {
