@@ -41,6 +41,7 @@ import {
   commandsForNode,
   previousAttemptCommands
 } from './baseline/command-attribution.js'
+import { RerunOwners } from './baseline/rerun-owners.js'
 import { RerunTracker, withReplayKind } from './baseline/rerun-outcome.js'
 import { SuiteParts } from './baseline/suite-parts.js'
 
@@ -57,6 +58,8 @@ function appendArray<T>(target: T[], data: unknown): void {
 }
 
 class BaselineStore {
+  /** Which rerun this run's tests now belong to. */
+  readonly owners = new RerunOwners()
   #activeRun: ActiveRun = freshRun()
   /** Each worker's last metadata: parallel ones can run different browsers. */
   #metadataOf = new Map<number | undefined, Metadata>()
@@ -70,6 +73,7 @@ class BaselineStore {
     this.#activeRun = freshRun()
     this.#metadataOf.clear()
     this.#suiteParts.clear()
+    this.owners.clear()
   }
 
   /** Returns the baseline whose rerun outcome this event recorded, for the dashboards to be told. */

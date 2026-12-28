@@ -12,7 +12,7 @@ export const WS_PATHS = {
 } as const
 
 /**
- * Query params on the worker upgrade. Both answer the same question for the
+ * Query params on the worker upgrade. The first two answer one question for the
  * backend — does this socket continue the current run, or start a new one? —
  * which decides whether accumulated run state is kept or wiped. A run opens
  * one worker socket per spec file, so treating every connect as a new run
@@ -24,7 +24,10 @@ export const WORKER_WS_QUERY = {
   reconnect: 'reconnect',
   /** Identity of the run this worker belongs to; shared by every worker the
    *  same run forks. */
-  runId: 'runId'
+  runId: 'runId',
+  /** The number of the dashboard rerun this worker belongs to, `0` for a run
+   *  the dashboard did not start. Absent from an adapter too old to send it. */
+  rerun: 'rerun'
 } as const
 
 /**
