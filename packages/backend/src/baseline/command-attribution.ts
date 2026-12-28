@@ -12,7 +12,7 @@
  * Pure functions over the accumulator's node map + command list, so the
  * attribution can be unit-tested without the store.
  */
-import { workerOf } from '@wdio/devtools-shared'
+import { besideWorkersOf, workerOf } from '@wdio/devtools-shared'
 
 import type { CommandLogLike, TimeWindowNode } from './types.js'
 
@@ -102,19 +102,29 @@ function allTestRanges(nodes: NodeMap): SourceRange[] {
   )
 }
 
-/** The cases of a parametrized test share their source lines, so only the tag tells whose a command is. A tag of a case that had already ended is a stale one. */
+/** The test outside `tests` a command is tagged with. A tag of a test that had already ended is a stale one. */
+function otherTestOf(
+  command: CommandLogLike,
+  tests: TimeWindowNode[],
+  nodes: NodeMap
+): TimeWindowNode | undefined {
+  const tagged =
+    command.testUid === undefined ? undefined : nodes.get(command.testUid)
+  if (tagged?.kind !== 'test' || tests.includes(tagged)) {
+    return undefined
+  }
+  const stale = tagged.end !== undefined && command.timestamp > tagged.end
+  return stale ? undefined : tagged
+}
+
+/** The cases of a parametrized test share their source lines, so only the tag tells whose a command is. */
 function isAnotherCases(
   command: CommandLogLike,
   tests: TimeWindowNode[],
   nodes: NodeMap
 ): boolean {
-  const tagged =
-    command.testUid === undefined ? undefined : nodes.get(command.testUid)
-  if (tagged?.kind !== 'test' || !tagged.callSource || tests.includes(tagged)) {
-    return false
-  }
-  const stale = tagged.end !== undefined && command.timestamp > tagged.end
-  return !stale && tests.some((test) => test.callSource === tagged.callSource)
+  const source = otherTestOf(command, tests, nodes)?.callSource
+  return Boolean(source) && tests.some((test) => test.callSource === source)
 }
 
 function inRanges(
@@ -160,8 +170,9 @@ function effectiveLocations(
  *   - (effective) call site inside this test's source range → include, unless
  *     it is tagged as another case of the same parametrized test;
  *   - call site inside a *different* test's range → exclude;
- *   - still no call site (nothing before it had one) → include when it falls in
- *     the node's time window.
+ *   - in no known test's range (no call site, a page object, a test titled by a
+ *     template) → include when it falls in the node's time window, unless it is
+ *     tagged as another test or came from another parallel worker.
  */
 export function commandsForNode(
   node: TimeWindowNode,
@@ -173,6 +184,10 @@ export function commandsForNode(
   const nodeRanges = rangesOf(tests, nodes)
   const allRanges = allTestRanges(nodes)
   const locations = effectiveLocations(commands)
+  const uids = new Set(tests.map((test) => test.uid))
+  const besideOwn = besideWorkersOf(
+    commands.filter((c) => c.testUid !== undefined && uids.has(c.testUid))
+  )
   const inWindow = (t: number | undefined) =>
     nodeWindow !== undefined &&
     t !== undefined &&
@@ -186,7 +201,9 @@ export function commandsForNode(
     if (inRanges(loc, allRanges)) {
       return false
     }
-    return inWindow(c.timestamp)
+    return (
+      inWindow(c.timestamp) && besideOwn(c) && !otherTestOf(c, tests, nodes)
+    )
   })
 }
 

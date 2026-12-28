@@ -1,7 +1,9 @@
-import type {
-  CommandLog,
-  PreservedAttempt,
-  PreservedStep
+import {
+  indexRows,
+  ownerResolver,
+  type CommandLog,
+  type PreservedAttempt,
+  type PreservedStep
 } from '@wdio/devtools-shared'
 import type {
   SuiteStatsFragment,
@@ -13,6 +15,7 @@ import {
   safeJson
 } from './compareUtils.js'
 import type { CompareSide } from './types.js'
+import { getTestEntry } from '../../sidebar/test-entry-state.js'
 
 /**
  * Walk the live suite tree to find the subtree rooted at `selectedTestUid`
@@ -151,6 +154,34 @@ export function liveWindowFor(
   }
   // An unreported start is unknown, not unbounded: keep filtering by the end.
   return { start: Number.isFinite(start) ? start : 0, end }
+}
+
+/** The latest run's commands of the test or suite `uid`, placed as the tree places them: a check can be recorded just after its test's end, and parallel tests share their time. One the tree cannot place goes by the time window. Every command when the tree does not hold it. */
+export function liveCommandsFor(
+  uid: string | undefined,
+  commands: readonly CommandLog[],
+  suites: Record<string, SuiteStatsFragment>[] | undefined
+): CommandLog[] {
+  const window = liveWindowFor(liveStepsForUid(uid, suites))
+  const index = indexRows(
+    (suites ?? [])
+      .flatMap((chunk) => Object.values(chunk))
+      .filter((suite) => !suite.parent)
+      .map((root) => getTestEntry(root, () => true))
+  )
+  const at = uid === undefined ? undefined : index.at.get(uid)
+  if (!window || at === undefined) {
+    return [...commands]
+  }
+  const own = new Set(
+    index.rows.slice(at, index.rows[at].subtreeEnd).map((row) => row.uid)
+  )
+  const ownerOf = ownerResolver(index, [...commands])
+  return commands.filter((command) => {
+    const owner = ownerOf(command)
+    const isOwn = owner ? own.has(owner) : command.timestamp <= window.end
+    return isOwn && command.timestamp >= window.start
+  })
 }
 
 /**
