@@ -157,12 +157,16 @@ describe('SearchIndex', () => {
     expect(group.items[0].target).toEqual({ type: 'command', command: click })
   })
 
-  it('lists eight of a kind and counts the rest', () => {
-    const [group] = index({
+  it('lists eight of a kind and counts the rest, and more of them when asked', () => {
+    const items = index({
       requests: Array.from({ length: 11 }, (_, i) => request(`/item/${i}`))
-    }).find('/item')
-
+    })
+    const [group] = items.find('/item')
     expect(group.items).toHaveLength(8)
     expect(group.more).toBe(3)
+
+    const [opened] = items.find('/item', new Map([[group.kind, 1]]))
+    expect(opened.items).toHaveLength(11)
+    expect(opened.more).toBe(0)
   })
 })
