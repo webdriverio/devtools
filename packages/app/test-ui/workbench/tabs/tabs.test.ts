@@ -344,6 +344,7 @@ describe('wdio-devtools-tabs', () => {
 
       for (const chosen of ['Errors', 'Console']) {
         tabButton(el, chosen).click()
+        await send({ label: chosen, unasked: true })
         await send(clicked)
         expect(activePanels(el)).toEqual([chosen])
       }

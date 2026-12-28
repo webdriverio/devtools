@@ -290,6 +290,7 @@ export class DevtoolsTabs extends Element {
       this.#unaskedTab = label
     } else if (
       tab &&
+      this.#activeTab !== label &&
       this.#activeTab !== COMPARE_TAB &&
       this.#pendingTab?.label !== COMPARE_TAB
     ) {
