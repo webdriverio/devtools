@@ -9,6 +9,7 @@ import {
   networkRequestOverlaps,
   WS_SCOPE,
   besideWorkersOf,
+  noteWorker,
   replaceCommandIndex,
   type ActionSnapshot,
   type Metadata
@@ -357,7 +358,7 @@ class BaselineStore {
         ? this.#suiteParts.add(uid, worker, childUids, isNewRun)
         : []
 
-    this.#activeRun.nodes.set(uid, {
+    const node: TimeWindowNode = {
       uid,
       kind,
       ...nodeLabels(n, existing),
@@ -374,7 +375,10 @@ class BaselineStore {
               this.#metadataOf.get(worker) ?? this.#activeRun.metadata
             ) ?? existing?.browserName),
       childUids: [...new Set(parts.flat())]
-    })
+    }
+    // A test that ran no command is told from the other workers' by this alone.
+    noteWorker([node], worker)
+    this.#activeRun.nodes.set(uid, node)
   }
 
   #windowFor(uid: string): { start: number; end: number } | undefined {
@@ -503,7 +507,7 @@ class BaselineStore {
     }
     const inWindow = (t: number | undefined) =>
       t !== undefined && t >= window.start && t <= window.end
-    const own = besideWorkersOf(commands)
+    const own = besideWorkersOf(commands.length ? commands : [node])
     const steps: PreservedStep[] = []
     this.#collectStepsRecursive(node, steps)
     return {
