@@ -5,6 +5,7 @@ import {
   failureClues,
   driverMessage,
   failureValues,
+  repeatedFailures,
   type CommandLog,
   type FailureEvidence
 } from '../src/index.js'
@@ -76,6 +77,10 @@ describe('failureClues', () => {
       FAILURE_CLUE.HIDDEN_ELEMENT
     ],
     ['invalid session id', FAILURE_CLUE.BROWSER_GONE],
+    [
+      'Timed out while waiting for element <#save> to be visible for 3000 milliseconds. - expected "visible" but got: "not visible" (3048ms)',
+      FAILURE_CLUE.MISSING_ELEMENT
+    ],
     [
       'unknown error: net::ERR_CONNECTION_REFUSED',
       FAILURE_CLUE.NAVIGATION_FAILED
@@ -495,6 +500,16 @@ describe('failureValues', () => {
     })
   })
 
+  it('takes the words of a wait that gave up for a value only in a wait', () => {
+    const said = 'expected "visible" but got: "not visible" (12ms)'
+    expect(
+      values(`Timed out while waiting for element <#a> to be visible - ${said}`)
+    ).toEqual({ expected: 'visible' })
+    expect(
+      values('Testing if x - expected "Saved" but got: "Not found" (12ms)')
+    ).toEqual({ expected: 'Saved', actual: 'Not found' })
+  })
+
   it("leaves out Nightwatch's wording for a value it never read", () => {
     expect(
       values(
@@ -513,6 +528,20 @@ describe('failedCommands', () => {
       early,
       late
     ])
+  })
+
+  it('tells the waits of parallel workers apart, which number their rows alike', () => {
+    const row = (testUid: string, selector: string, parentId?: number) =>
+      failing('no such element', {
+        id: parentId === undefined ? 1 : 2,
+        parentId,
+        selector,
+        testUid
+      })
+    const poll = row('a', '#late', 1)
+    expect([
+      ...repeatedFailures([row('a', '#late'), poll, row('b', '#other')])
+    ]).toEqual([poll])
   })
 })
 

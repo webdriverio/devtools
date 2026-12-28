@@ -9,6 +9,7 @@ from typing import Any, Callable, Dict, Iterable, Optional, Tuple
 
 from . import element_locators
 from .constants import ELEMENT_WAIT_COMMANDS, EXPECTED_CONDITIONS_MODULE, LOGGER_NAME
+from .frames import ROW_MESSAGE
 from .types import CommandLog
 from .utils import call_source, now_ms, to_jsonable
 
@@ -359,18 +360,19 @@ def _conclude(
     if row is None:
         return
     try:
-        error = exc
         if exc is not None and hasattr(exc, "msg") and not exc.msg:
             # selenium raises an empty TimeoutException unless the caller passes
-            # a message, which would leave the row's error blank.
-            error = type(exc)(
-                f"Timed out after {getattr(wait, '_timeout', None)}s waiting for {row['args'][0]}"
+            # a message, which would leave the error blank.
+            setattr(
+                exc,
+                ROW_MESSAGE,
+                f"Timed out after {getattr(wait, '_timeout', None)}s waiting for {row['args'][0]}",
             )
         scope.row = capturer.capture_command(
             command=row["command"],
             args=row["args"],
             result=result,
-            error=error,
+            error=exc,
             start_time=row["startTime"],
             call_source=row.get("callSource"),
             selector=row.get("selector"),

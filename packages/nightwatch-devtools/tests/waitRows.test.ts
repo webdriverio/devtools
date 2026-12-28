@@ -13,6 +13,7 @@ vi.mock('../src/helpers/utils.js', async (importOriginal) => ({
 
 import { BrowserProxy } from '../src/helpers/browserProxy.js'
 import type { TestManager } from '../src/helpers/testManager.js'
+import { tellWaitAsItsTest } from '../src/helpers/waitRows.js'
 import { SessionCapturer } from '../src/session.js'
 
 type Callback = (result: unknown) => void
@@ -340,4 +341,49 @@ describe('Nightwatch wait rows', () => {
     const [wait] = byCommand(streamed, 'waitUntil')
     expect(call.entry!.sequence!).toBeGreaterThan(wait.sequence!)
   })
+})
+
+describe('tellWaitAsItsTest', () => {
+  const said =
+    'Timed out while waiting for element <#late> to be present for 3000 milliseconds. - expected "visible" but got: "not found" (3043ms)'
+  const rowOf = (selector: string, command = 'waitForElementVisible') => ({
+    command,
+    args: [selector],
+    selector,
+    testUid: 't',
+    timestamp: 5,
+    error: { name: 'Error', message: 'Unable to locate element' }
+  })
+  const told = (row: ReturnType<typeof rowOf>, message = said) => {
+    const sendReplaceCommand = vi.fn()
+    tellWaitAsItsTest({ commandsLog: [row], sendReplaceCommand }, 't', {
+      name: 'NightwatchAssertError',
+      message
+    })
+    return { message: row.error.message, sent: sendReplaceCommand.mock.calls }
+  }
+
+  // Regression: the row said other words than the test, so the failure was listed twice.
+  it('gives the failed wait the words of the test', () => {
+    const row = rowOf('#late')
+    expect(told(row)).toEqual({ message: said, sent: [[5, row]] })
+  })
+
+  it('leaves a wait another failure of its test speaks of, or that never ran', () => {
+    const assertion =
+      'Testing if element <#late> is visible in 1000ms - expected "is visible" but got: "not visible" (1005ms)'
+    expect(told(rowOf('#late'), assertion).sent).toEqual([])
+    const unrun = {
+      ...rowOf('#late'),
+      error: { name: 'NotRunError', message: 'did not run' }
+    }
+    expect(told(unrun).message).toBe('did not run')
+  })
+
+  it.each([rowOf('#other'), rowOf('#late', 'click')])(
+    'leaves any other failed row',
+    (row) => {
+      expect(told(row).sent).toEqual([])
+    }
+  )
 })

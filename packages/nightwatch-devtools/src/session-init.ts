@@ -22,6 +22,7 @@ import {
   webdriverExecute,
   webdriverGet
 } from './helpers/webdriverHttp.js'
+import { tellWaitAsItsTest } from './helpers/waitRows.js'
 import { observesPage, startsBackend } from '@wdio/devtools-shared'
 import {
   errorMessage,
@@ -119,7 +120,10 @@ function initReporterChain(ctx: SessionInitCtx): void {
   )
   ctx.testManager = new TestManager(
     ctx.testReporter,
-    (uid, state) => ctx.recordOutcome(uid, state),
+    (uid, state, error) => {
+      tellWaitAsItsTest(ctx.sessionCapturer, uid, error)
+      ctx.recordOutcome(uid, state)
+    },
     (uid, specFile) => ctx.recordAttempt(uid, specFile),
     (suite, title) => ctx.adoptTest(suite, title)
   )

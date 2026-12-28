@@ -7,6 +7,7 @@
 
 import {
   diffedTexts,
+  repeatedFailures,
   retriedRows,
   STACK_FRAME,
   type CommandLog
@@ -250,10 +251,13 @@ export function commandErrors(
   commands: CommandLog[] | undefined
 ): CollectedError[] {
   // A poll a passing wait retried past is no failure of the run.
-  const retried = retriedRows(commands ?? [])
+  const leftOut = new Set([
+    ...retriedRows(commands ?? []),
+    ...repeatedFailures(commands ?? [])
+  ])
   return (commands ?? [])
     .flatMap((command) => {
-      const read = retried.has(command) ? undefined : readError(command.error)
+      const read = leftOut.has(command) ? undefined : readError(command.error)
       if (!read) {
         return []
       }

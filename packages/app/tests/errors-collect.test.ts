@@ -584,5 +584,17 @@ describe('collectErrors', () => {
     expect(
       collectErrors([timedOut, poll(1)], []).map((e) => e.message)
     ).toEqual(['no such element', 'timed out'])
+
+    // One for that element says itself what was not found.
+    const selector = '#late'
+    expect(
+      collectErrors(
+        [
+          { ...timedOut, selector },
+          { ...poll(1), selector }
+        ],
+        []
+      ).map((e) => e.message)
+    ).toEqual(['timed out'])
   })
 })

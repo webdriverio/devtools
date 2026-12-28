@@ -1,12 +1,43 @@
 // A wait's row, and which open wait issued a command: Nightwatch's queue hides that, so the condition runs in an AsyncLocalStorage scope.
 
 import { AsyncLocalStorage } from 'node:async_hooks'
-import { commandFailure, mapCommandToAction } from '@wdio/devtools-shared'
+import {
+  commandFailure,
+  isWaitCommand,
+  mapCommandToAction,
+  type ReporterError
+} from '@wdio/devtools-shared'
 import { commandRowSelector } from './assertTarget.js'
 import type { SessionCapturer } from '../session.js'
 import type { OpenWait, PendingCommand } from '../types.js'
 
 const NOT_RUN_ERROR = 'NotRunError'
+
+/** Give the wait a test failed on the error Nightwatch gives the test: its callback is handed only the last lookup's, so one failure read as two. */
+export function tellWaitAsItsTest(
+  capturer: Pick<SessionCapturer, 'commandsLog' | 'sendReplaceCommand'>,
+  testUid: string,
+  error: ReporterError | undefined
+): void {
+  const failed = capturer.commandsLog.findLast(
+    (row) =>
+      row.testUid === testUid &&
+      row.error &&
+      row.error.name !== NOT_RUN_ERROR &&
+      !row.parentId
+  )
+  const target = failed?.selector
+  if (
+    error?.message &&
+    target &&
+    isWaitCommand(failed.command) &&
+    error.message.includes(`waiting for element <${target}>`)
+  ) {
+    const { name = 'Error', message, stack } = error
+    failed.error = { name, message, ...(stack ? { stack } : {}) }
+    capturer.sendReplaceCommand(failed.timestamp, failed)
+  }
+}
 
 export class WaitRows {
   readonly #scope = new AsyncLocalStorage<OpenWait>()
