@@ -157,9 +157,6 @@ export const STEP_FN_NAMES = [
   'defineStep'
 ] as const
 
-/** Chrome's answer to a call into a document that was replaced while it ran. */
-export const PAGE_REPLACED_ERROR = 'Cannot find context with specified id'
-
 /**
  * File/type recognizers
  */

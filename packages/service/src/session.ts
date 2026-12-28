@@ -5,7 +5,7 @@ import { parse } from 'stack-trace'
 import { SevereServiceError } from 'webdriverio'
 import type { WebDriverCommands } from '@wdio/protocols'
 
-import { PAGE_REPLACED_ERROR, PAGE_TRANSITION_COMMANDS } from './constants.js'
+import { PAGE_TRANSITION_COMMANDS } from './constants.js'
 import {
   decorateSelector,
   forgetElementSelectors,
@@ -59,6 +59,9 @@ import type { CommandNesting } from './command-stack.js'
 import { WaitRows } from './wait-rows.js'
 
 const log = logger('@wdio/devtools-service:SessionCapturer')
+
+/** Chrome's answer to a call into a document that was replaced while it ran. */
+const PAGE_REPLACED_ERROR = 'Cannot find context with specified id'
 
 export class SessionCapturer extends SessionCapturerBase {
   // No `onUpstreamDrop` override here on purpose. `patchConsole` forwards
