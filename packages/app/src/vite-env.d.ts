@@ -34,6 +34,9 @@ interface GlobalEventHandlersEventMap {
     import('./components/sidebar/types').TestRunDetail
   >
   'app-logs': CustomEvent<string>
+  'app-file-saved': CustomEvent<
+    import('@wdio/devtools-shared').FileSavedWsPayload
+  >
   'app-trace-open': CustomEvent<
     readonly import('./utils/trace-sources').TraceSource[]
   >

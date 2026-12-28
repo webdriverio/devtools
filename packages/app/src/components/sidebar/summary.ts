@@ -5,6 +5,7 @@ import { consume } from '@lit/context'
 import type { TestStatus } from '@wdio/devtools-shared'
 import { suiteContext } from '../../controller/context.js'
 import type { SuiteStatsFragment } from '../../controller/types.js'
+import { showTabStatus } from '../../controller/tab-status.js'
 import { RUN_CARD_STYLES, renderRunCard } from '../run-card.js'
 import { TestState } from './types.js'
 import {
@@ -81,6 +82,7 @@ export class DevtoolsSidebarSummary extends Element {
   render() {
     const summary = computeSuiteSummary(this.suites)
     const status = deriveRunStatus(summary)
+    showTabStatus(status, summary)
     if (summary.total === 0) {
       return nothing
     }

@@ -33,6 +33,7 @@ import {
   getCapabilityWarning,
   getRunAllDisabledReason,
   getRunDisabledReason,
+  isRunAll,
   isRunDisabled,
   isRunDisabledDetail
 } from './runnerCapabilities.js'
@@ -44,7 +45,11 @@ import {
   runDetailOf,
   runRequestOf
 } from './run-detail.js'
-import { runPayload, TESTS_API } from '@wdio/devtools-shared'
+import {
+  RUN_OVERTAKEN_STATUS,
+  runPayload,
+  TESTS_API
+} from '@wdio/devtools-shared'
 import {
   BASELINE_RERUN_EVENT,
   notifyApp,
@@ -57,6 +62,7 @@ import {
   postToRunner
 } from '../../controller/runner-api.js'
 
+import '~icons/mdi/file-refresh-outline.js'
 import '~icons/mdi/play.js'
 import '~icons/mdi/stop.js'
 import '~icons/mdi/collapse-all.js'
@@ -71,6 +77,7 @@ import {
   renderPinnedEntries,
   PINNED_ENTRY_STYLES
 } from './pinned-entries.js'
+import { RerunOnSave, rerunOnSaveStyles } from './rerun-on-save.js'
 import { PinnedRows } from '../pinned-rows-controller.js'
 import { RowFocus } from '../row-focus.js'
 import { STATE_ICON_STYLES } from './state-icon.js'
@@ -101,6 +108,7 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
     ...Element.styles,
     STATE_ICON_STYLES,
     PINNED_ENTRY_STYLES,
+    rerunOnSaveStyles,
     css`
       :host {
         --skeleton-ground: var(--vscode-sideBar-background);
@@ -161,6 +169,12 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
 
   #treeActions = new TreeActions()
 
+  #onSave = new RerunOnSave(this, {
+    entries: () => this.#allEntries(),
+    launch: (detail) =>
+      this.#handleTestRun(new CustomEvent('app-test-run', { detail }))
+  })
+
   connectedCallback(): void {
     super.connectedCallback()
     window.addEventListener('app-test-filter', this.#filterListener)
@@ -218,18 +232,21 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
     this.requestUpdate()
   }
 
-  async #handleTestRun(event: Event) {
+  /** False when a stop or another run came before a run that waited its turn. */
+  async #handleTestRun(event: Event): Promise<boolean> {
     event.stopPropagation()
-    const { liveIfNothingToReplay, ...detail } = (
+    const { liveIfNothingToReplay, save, afterRun, ...detail } = (
       event as CustomEvent<TestRunRequest>
     ).detail
     if (this.#isRunDisabledDetail(detail)) {
       this.#surfaceCapabilityWarning(detail)
-      return
+      return true
     }
+    this.#onSave.launched(isRunAll(detail) ? undefined : detail)
 
-    // Clear execution data before triggering rerun. A replay can still be refused, so its clear is the backend's, sent once it starts.
-    if (!detail.replayFrom) {
+    // Clear execution data before triggering rerun. A replay can still be refused and a save can already have its rerun,
+    // from another dashboard, so their clear is the backend's, sent once the run starts.
+    if (!detail.replayFrom && save === undefined) {
       this.dispatchEvent(
         new CustomEvent('clear-execution-data', {
           detail: { uid: detail.uid, entryType: detail.entryType },
@@ -239,20 +256,23 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
       )
     }
 
-    const refusal = await postToRunner(
-      TESTS_API.run,
-      runRequestOf(this.metadata, detail)
-    )
+    const refusal = await postToRunner(TESTS_API.run, {
+      ...runRequestOf(this.metadata, detail),
+      save,
+      afterRun
+    })
     if (liveIfNothingToReplay && isNothingToReplay(refusal)) {
       notifyApp(`${refusal.reason} This rerun reaches the live server instead.`)
-      this.#rerunAgainstBaseline(detail, false)
-    } else if (refusal) {
+      this.#rerunAgainstBaseline(detail, false, false, save)
+    } else if (refusal && refusal.status !== RUN_OVERTAKEN_STATUS) {
       notifyRefusal(refusal)
     }
+    return refusal?.status !== RUN_OVERTAKEN_STATUS
   }
 
   async #handleTestStop(event: Event) {
     event.stopPropagation()
+    this.#onSave.stopped()
     await this.#postToRunnerOrNotify(TESTS_API.stop, {})
   }
 
@@ -315,18 +335,24 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
   #rerunAgainstBaseline(
     detail: TestRunDetail,
     replay: boolean,
-    liveIfNothingToReplay = false
+    liveIfNothingToReplay = false,
+    save?: number
   ): void {
     // Set either way: the live fallback is handed the refused replay's detail.
     const replayFrom = replay ? detail.uid : undefined
+    this.#requestRun({
+      ...detail,
+      preserveBaseline: true,
+      replayFrom,
+      liveIfNothingToReplay: replay && liveIfNothingToReplay,
+      save
+    })
+  }
+
+  #requestRun(detail: TestRunRequest): void {
     this.dispatchEvent(
       new CustomEvent<TestRunRequest>('app-test-run', {
-        detail: {
-          ...detail,
-          preserveBaseline: true,
-          replayFrom,
-          liveIfNothingToReplay: replay && liveIfNothingToReplay
-        },
+        detail,
         bubbles: true,
         composed: true
       })
@@ -351,6 +377,7 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
       return
     }
 
+    this.#onSave.launched()
     // Clear execution data and mark all tests as running
     this.dispatchEvent(
       new CustomEvent('clear-execution-data', {
@@ -367,6 +394,7 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
   }
 
   #stopActiveRun() {
+    this.#onSave.stopped()
     // Backend ignores the body for /api/tests/stop — sending {} keeps the
     // typed helper happy without changing behavior.
     void this.#postToRunnerOrNotify(TESTS_API.stop, {})
@@ -484,6 +512,7 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
         >
           <icon-mdi-stop class="group-hover:text-chartsRed"></icon-mdi-stop>
         </button>
+        ${this.#onSave.renderToggle()}
         <button
           class="p-1 rounded hover:bg-toolbarHoverBackground group"
           title="${this.allowCollapseAll ? 'Collapse all' : 'Expand all'}"

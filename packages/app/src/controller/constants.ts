@@ -53,6 +53,9 @@ export const STUDIO_PANELS_KEY = 'studioPanels'
 /** The panels beside the Studio's page start this wide, or this share of the window. */
 export const STUDIO_INSPECTOR_WIDTH = 400
 export const STUDIO_INSPECTOR_SHARE = 0.27
+export const RERUN_ON_SAVE_KEY = 'rerunOnSave'
+/** On `window` when the backend sees a source file of the run saved. */
+export const FILE_SAVED_EVENT = 'app-file-saved'
 export const LOG_ICONS: Record<string, string> = {
   log: '›',
   info: 'ⓘ',

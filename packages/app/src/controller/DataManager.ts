@@ -32,7 +32,7 @@ import {
   type Recording
 } from './context.js'
 import { BASELINE_WS_SCOPE, WS_SCOPE } from '@wdio/devtools-shared'
-import { HOSTED_PLAYER } from './constants.js'
+import { FILE_SAVED_EVENT, HOSTED_PLAYER } from './constants.js'
 import { cacheTrace, readCachedTrace } from './trace-cache.js'
 import { archivedResources } from '../components/browser/archived-resources.js'
 import { readTraceArchive, type TraceArchiveClient } from './trace-archive.js'
@@ -363,6 +363,14 @@ export class DataManagerController implements ReactiveController {
       const { oldTimestamp, command } =
         data as SocketMessage<'replaceCommand'>['data']
       this.#handleReplaceCommand(oldTimestamp, command)
+      return true
+    }
+    if (scope === WS_SCOPE.fileSaved) {
+      window.dispatchEvent(
+        new CustomEvent(FILE_SAVED_EVENT, {
+          detail: data as WsPayloadFor<'fileSaved'>
+        })
+      )
       return true
     }
     if (scope === BASELINE_WS_SCOPE.saved) {

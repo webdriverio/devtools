@@ -63,4 +63,8 @@ export type { TestStatus } from '@wdio/devtools-shared'
 export interface TestRunRequest extends TestRunDetail {
   /** Rerun live, with a notice, instead of refusing such a replay. */
   liveIfNothingToReplay?: boolean
+  /** The save it is for. */
+  save?: number
+  /** Start once the worker of the run before has finished, rather than stop it. */
+  afterRun?: boolean
 }

@@ -388,6 +388,12 @@ export const FEATURES = [
     }
   },
   {
+    id: 'rerun-on-save',
+    name: 'Rerun when a test file is saved',
+    tables: ['readme-dashboard', 'cross-framework'],
+    cells: allCovered('packages/backend/tests/save-watcher.test.ts')
+  },
+  {
     id: 'preserve-rerun',
     name: 'Preserve & Rerun (compare a failed run with its rerun)',
     tables: ['readme-dashboard', 'cross-framework'],

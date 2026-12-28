@@ -96,6 +96,25 @@ describe('a run start announces itself as one', () => {
     })
   })
 
+  // Regression: with the dashboard open twice, each one's rerun stopped the other's.
+  it('starts one run for a save, however many dashboards ask for it', async () => {
+    const { server: app } = await bootWithClient()
+    const { testRunner } = await import('../src/runner.js')
+    const run = vi.spyOn(testRunner, 'run').mockResolvedValue()
+    run.mockClear()
+    const ask = (save: number) =>
+      app.inject({
+        method: 'POST',
+        url: '/api/tests/run',
+        payload: { uid: 'saved', entryType: 'test', save }
+      })
+    expect((await ask(1)).statusCode).toBe(200)
+    expect((await ask(1)).statusCode).toBe(200)
+    expect(run).toHaveBeenCalledTimes(1)
+    await ask(2)
+    expect(run).toHaveBeenCalledTimes(2)
+  })
+
   it('starts nothing for a waiting rerun that was overtaken', async () => {
     const { server: app, frames } = await bootWithClient()
     const { testRunner } = await import('../src/runner.js')
