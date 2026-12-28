@@ -1,5 +1,6 @@
 import { statusKind, type NetworkRequest } from '@wdio/devtools-shared'
 
+import { SELECT_REQUEST_EVENT } from '@/controller/constants.js'
 import { networkRequestContext } from '@/controller/context.js'
 import {
   contentType,
@@ -788,6 +789,32 @@ describe('wdio-devtools-network', () => {
       expect(text(shadow(panel, FILTER_EMPTY))).toBe(
         'No requests match your filter'
       )
+    })
+  })
+
+  describe('a link to one request', () => {
+    const ask = (id: string) =>
+      window.dispatchEvent(
+        new CustomEvent(SELECT_REQUEST_EVENT, { detail: id })
+      )
+
+    it('selects the request and drops the filter that hid it', async () => {
+      const panel = await mountNetwork(loginNetwork.requests)
+      await search(panel, 'jquery')
+      ask(loginNetwork.api.id)
+      await settle(panel)
+
+      expect(rows(panel)).toHaveLength(loginNetwork.requests.length)
+      expect(text(shadow(panel, `${ROW}.selected ${NAME}`))).toBe('session')
+      expect(shadowAll(panel, DETAIL)).toHaveLength(1)
+    })
+
+    it('keeps the selection when the request is not in this trace', async () => {
+      const panel = await mountNetwork(loginNetwork.requests)
+      ask('from-another-trace')
+      await settle(panel)
+
+      expect(shadowAll(panel, DETAIL)).toHaveLength(0)
     })
   })
 

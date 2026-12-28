@@ -22,7 +22,11 @@ export interface TraceLinkOptions {
   isPlayer: () => boolean
   /** Several traces are open as a run; the hash names no run entry, so it carries no action then. */
   isRun: () => boolean
+  /** Whether the trace shown holds a failure, whose cause the Errors tab then opens with. */
+  hasFailure: () => boolean
 }
+
+const FAILURE_TAB = 'errors'
 
 const seekAction = (callId: string): boolean =>
   window.dispatchEvent(
@@ -40,6 +44,8 @@ export class TraceLinkController implements ReactiveController {
   /** The page address's link, not yet applied; applied once, to the first trace shown. */
   #pending: TraceLink
   #shownTrace = false
+  /** The address chose the tab of the trace just opened. */
+  #tabLinked = false
 
   constructor(host: ReactiveControllerHost, options: TraceLinkOptions) {
     this.#options = options
@@ -63,11 +69,21 @@ export class TraceLinkController implements ReactiveController {
 
   /** The viewer opened a trace by hand: once the address names another trace, its link and `?trace=` no longer apply. */
   forget() {
+    this.#tabLinked = false
     if (!this.#shownTrace && !hasTraceParam()) {
       return
     }
     this.#pending = {}
     clearTraceAddress()
+  }
+
+  /** Another trace was opened in the dock already on screen, which announces itself only once. */
+  tracePicked() {
+    const linked = this.#tabLinked
+    this.#tabLinked = false
+    if (!linked && this.#options.hasFailure()) {
+      openLinkedTab(FAILURE_TAB)
+    }
   }
 
   // A live command has no callId, so the live dashboard's address is never touched.
@@ -97,7 +113,10 @@ export class TraceLinkController implements ReactiveController {
   }
 
   #onDockReady = (): void => {
-    const { tab } = this.#pending
+    const tab =
+      this.#pending.tab ??
+      (this.#options.hasFailure() ? FAILURE_TAB : undefined)
+    this.#tabLinked = this.#pending.tab !== undefined
     this.#pending.tab = undefined
     if (tab && this.#options.isPlayer()) {
       openLinkedTab(tab)

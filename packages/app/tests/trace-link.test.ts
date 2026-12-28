@@ -143,10 +143,13 @@ function requests() {
   }
 }
 
-function setup(options: { isPlayer?: boolean; isRun?: boolean } = {}) {
+function setup(
+  options: { isPlayer?: boolean; isRun?: boolean; hasFailure?: boolean } = {}
+) {
   const controller = new TraceLinkController(new StubHost(), {
     isPlayer: () => options.isPlayer ?? true,
-    isRun: () => options.isRun ?? false
+    isRun: () => options.isRun ?? false,
+    hasFailure: () => options.hasFailure ?? false
   })
   controller.hostConnected()
   return controller
@@ -157,6 +160,55 @@ const dockReady = () =>
   window.dispatchEvent(new CustomEvent(DOCK_TABS_READY_EVENT))
 
 describe('TraceLinkController', () => {
+  it('opens a failed trace on the Errors tab, unless the address names a tab', () => {
+    const watched = requests()
+    const failed = setup({ hasFailure: true })
+    dockReady()
+    failed.hostDisconnected()
+
+    window.location.hash = '#tab=network'
+    const linked = setup({ hasFailure: true })
+    dockReady()
+    linked.hostDisconnected()
+
+    window.location.hash = ''
+    const passed = setup()
+    dockReady()
+    passed.hostDisconnected()
+    watched.stop()
+    expect(watched.tabs).toEqual([
+      { label: 'errors', linked: true },
+      { label: 'network', linked: true }
+    ])
+  })
+
+  it('keeps the tab the address names for the trace it opens, and not for the next', () => {
+    history.replaceState(null, '', '/#tab=network')
+    const watched = requests()
+    const controller = setup({ hasFailure: true })
+    dockReady()
+    controller.tracePicked()
+    expect(watched.tabs).toEqual([{ label: 'network', linked: true }])
+
+    controller.tracePicked()
+    controller.hostDisconnected()
+    watched.stop()
+    expect(watched.tabs.slice(1)).toEqual([{ label: 'errors', linked: true }])
+  })
+
+  it('opens a failed trace picked later on the Errors tab, and leaves the tab for a passed one', () => {
+    const watched = requests()
+    const failed = setup({ hasFailure: true })
+    failed.tracePicked()
+    failed.hostDisconnected()
+    const passed = setup()
+    passed.tracePicked()
+    passed.hostDisconnected()
+    watched.stop()
+
+    expect(watched.tabs).toEqual([{ label: 'errors', linked: true }])
+  })
+
   it('writes the shown action into the address in player mode', () => {
     const controller = setup()
 

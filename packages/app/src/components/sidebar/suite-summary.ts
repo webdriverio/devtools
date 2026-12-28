@@ -20,10 +20,19 @@ export type RunStatus = GroupOutcome
  */
 export { deriveOutcome as deriveRunStatus } from '../../utils/test-outcome.js'
 
+// A rerun empties its suite until the first test reports, and a spec that fails to load reports none: the suite then stands for them.
+const standsForItsTests = (suite: SuiteStatsFragment): boolean =>
+  !suite.tests?.length &&
+  !suite.suites?.length &&
+  (suite.state === 'running' || suite.state === 'failed')
+
 function collectTests(
   suite: SuiteStatsFragment,
-  tests: TestStatsFragment[]
+  tests: (TestStatsFragment | SuiteStatsFragment)[]
 ): void {
+  if (standsForItsTests(suite)) {
+    tests.push(suite)
+  }
   for (const test of suite.tests ?? []) {
     if (test) {
       tests.push(test)
@@ -54,7 +63,7 @@ export function computeSuiteSummary(
   const unique = Array.from(
     new Map(roots.map((suite) => [suite.uid, suite])).values()
   )
-  const tests: TestStatsFragment[] = []
+  const tests: (TestStatsFragment | SuiteStatsFragment)[] = []
   for (const suite of unique) {
     collectTests(suite, tests)
   }

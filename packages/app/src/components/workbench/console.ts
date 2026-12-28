@@ -15,7 +15,11 @@ import {
   framesContext
 } from '../../controller/context.js'
 import { runStart } from '../../utils/elapsed.js'
-import { LOG_ICONS, CONSOLE_SOURCE_BADGE } from '../../controller/constants.js'
+import {
+  LOG_ICONS,
+  CONSOLE_SOURCE_BADGE,
+  REVEAL_LOG_EVENT
+} from '../../controller/constants.js'
 import {
   filterConsoleLogs,
   formatConsoleArgs,
@@ -112,6 +116,10 @@ export class DevtoolsConsoleLogs extends Element {
         color: var(--vscode-charts-blue);
       }
 
+      .log-entry.revealed {
+        outline: 2px solid var(--accent);
+        outline-offset: -2px;
+      }
       .log-badge {
         justify-self: start;
         font-size: 9.5px;
@@ -189,6 +197,26 @@ export class DevtoolsConsoleLogs extends Element {
 
   @state()
   private activeLevel: ConsoleLevelFilter = 'all'
+
+  #onReveal = async (event: Event) => {
+    this.revealedAt = (event as CustomEvent<number>).detail
+    this.searchText = ''
+    this.activeLevel = 'all'
+    await this.updateComplete
+    this.shadowRoot
+      ?.querySelector('.log-entry.revealed')
+      ?.scrollIntoView({ block: 'center' })
+  }
+
+  connectedCallback(): void {
+    super.connectedCallback()
+    window.addEventListener(REVEAL_LOG_EVENT, this.#onReveal)
+  }
+
+  disconnectedCallback(): void {
+    super.disconnectedCallback()
+    window.removeEventListener(REVEAL_LOG_EVENT, this.#onReveal)
+  }
 
   #formatElapsedTime(timestamp: number, start: number): string {
     // Browser and terminal logs are stamped by different clocks, so an entry

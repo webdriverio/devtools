@@ -6,6 +6,9 @@ export const errorsSkin = css`
     padding: 16px;
     gap: 12px;
   }
+  :host .error-entry:has(wdio-devtools-failure-cause) {
+    gap: 12px;
+  }
   :host .error-facts {
     position: relative;
     gap: 10px;
@@ -192,6 +195,70 @@ export const metadataSkin = css`
   }
   :host .mrow .v {
     font-size: 11.5px;
+  }
+`
+
+export const causeSkin = css`
+  :host section {
+    border-radius: 10px;
+    background: var(--float);
+    box-shadow: var(--rest);
+  }
+  :host .first {
+    gap: 6px;
+    padding: 13px 14px 14px;
+  }
+  :host h3 {
+    font-size: 12px;
+    font-weight: 500;
+  }
+  :host .headline {
+    font-size: 14px;
+    font-weight: 550;
+    line-height: 1.45;
+    letter-spacing: -0.008em;
+  }
+  :host .suggestions {
+    display: block;
+    width: 100%;
+    margin-top: 4px;
+  }
+  :host .suggestions ul {
+    gap: 0;
+    margin-top: 6px;
+    border-radius: 8px;
+    box-shadow: inset 0 0 0 1px var(--hairline);
+  }
+  /* What it is, over how to find it. */
+  :host .suggestions li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 2px 6px;
+    padding: 8px 8px 8px 12px;
+  }
+  :host .suggestions li + li {
+    border-top: 1px solid var(--hairline);
+  }
+  :host .suggestions li > span {
+    grid-column: 1;
+    font-weight: 500;
+  }
+  :host .suggestions code {
+    grid-area: 2 / 1;
+    justify-self: start;
+    padding: 0;
+    background: none;
+  }
+  :host .suggestions li > :nth-child(n + 3) {
+    grid-row: 1 / span 2;
+    align-self: center;
+  }
+  :host .proof {
+    font-weight: 500;
+    color: var(--vscode-charts-blue);
+  }
+  :host h4 {
+    font-weight: 500;
   }
 `
 

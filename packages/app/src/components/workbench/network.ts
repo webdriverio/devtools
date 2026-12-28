@@ -39,6 +39,7 @@ import {
   renderNetworkRequestDetail
 } from './network/request-detail.js'
 import { StoredResponseBodies } from './network/stored-bodies.js'
+import { SELECT_REQUEST_EVENT } from '../../controller/constants.js'
 
 import '../placeholder.js'
 import { networkSkin, toolbarSkin } from '../studio/skins/tables.js'
@@ -68,6 +69,19 @@ export class DevtoolsNetwork extends Element {
 
   private _tabObserver?: MutationObserver
 
+  // A filter could hide the asked-for row, so it goes.
+  #onSelectRequest = async (event: Event) => {
+    const id = (event as CustomEvent<string>).detail
+    const request = this.networkRequests.find((req) => req.id === id)
+    if (!request) {
+      return
+    }
+    this.filterType = 'All'
+    this.searchQuery = ''
+    this.selectedRequest = request
+    await this.#revealSelected()
+  }
+
   /** The request's own pane takes room from the list. */
   async #revealSelected() {
     await this.updateComplete
@@ -78,6 +92,7 @@ export class DevtoolsNetwork extends Element {
 
   connectedCallback() {
     super.connectedCallback()
+    window.addEventListener(SELECT_REQUEST_EVENT, this.#onSelectRequest)
     // Watch for visibility changes via active attribute
     const parentTab = this.closest('wdio-devtools-tab')
     if (parentTab) {
@@ -101,6 +116,7 @@ export class DevtoolsNetwork extends Element {
 
   disconnectedCallback() {
     super.disconnectedCallback()
+    window.removeEventListener(SELECT_REQUEST_EVENT, this.#onSelectRequest)
     // Clean up observer
     if (this._tabObserver) {
       this._tabObserver.disconnect()

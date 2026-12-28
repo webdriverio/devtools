@@ -1,5 +1,6 @@
 import type { ConsoleLog } from '@wdio/devtools-shared'
 
+import { REVEAL_LOG_EVENT } from '@/controller/constants.js'
 import { consoleLogContext } from '@/controller/context.js'
 import '@components/workbench/console.js'
 import type { DevtoolsConsoleLogs } from '@components/workbench/console.js'
@@ -366,6 +367,24 @@ describe('wdio-devtools-console-logs', () => {
       await search(panel, '33m')
 
       expect(shadowAll(panel, ENTRY)).toHaveLength(0)
+    })
+  })
+
+  describe('a link to one line', () => {
+    it('marks the line and drops the filter that hid it', async () => {
+      const panel = await mountConsole(loginConsole.logs)
+      await search(panel, 'navigating')
+      window.dispatchEvent(
+        new CustomEvent(REVEAL_LOG_EVENT, {
+          detail: loginConsole.pageError.timestamp
+        })
+      )
+      await settle(panel)
+
+      expect(shadowAll(panel, ENTRY)).toHaveLength(loginConsole.logs.length)
+      expect(texts(panel, `${ENTRY}.revealed ${MESSAGE}`)).toEqual([
+        MESSAGE_LITERALS[3]
+      ])
     })
   })
 

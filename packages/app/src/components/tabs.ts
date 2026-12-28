@@ -6,9 +6,12 @@ import { onKeyboardFocus } from '../controller/keyboard.js'
 import { PillGlide } from './pill-glide.js'
 import { NARROW_PX, tabRailStyles } from './studio/tab-rail-styles.js'
 import {
+  COMPARE_TAB,
   DOCK_TAB_CHANGE_EVENT,
   DOCK_TABS_READY_EVENT,
-  OPEN_DOCK_TAB_EVENT
+  ERRORS_TAB,
+  OPEN_DOCK_TAB_EVENT,
+  SOURCE_TAB
 } from '../controller/constants.js'
 
 /** Badge colour variant; `danger` tints the count red (e.g. the Errors tab). */
@@ -23,6 +26,10 @@ export class DevtoolsTabs extends Element {
   #activeTab: string | undefined
   /** A tab asked for before it was shown (Compare appears once its baseline arrives), opened when it is; `key` names whose tab it must be. */
   #pendingTab: { label: string; key?: string } | undefined
+  /** A tab the run itself asked for before the strip was built. */
+  #unaskedTab?: string
+  /** The viewer opened the tab that is open, rather than the run or a link. */
+  #asked = false
   #tabList: string[] = []
   readonly pillGlide = new PillGlide(
     this,
@@ -33,16 +40,22 @@ export class DevtoolsTabs extends Element {
   // Programmatic tab open (e.g. clicking an element overlay box jumps to A11y).
   // Guarded by activateTab, so only the tabs instance that owns the label reacts.
   #onOpenTab = (e: Event) => {
-    const { label, linked, whenMounted, key } =
+    const { label, linked, whenMounted, key, unasked, insteadOf } =
       (
         e as CustomEvent<{
           label?: string
           linked?: boolean
           whenMounted?: boolean
           key?: string
+          unasked?: boolean
+          insteadOf?: string
         }>
       ).detail ?? {}
-    if (label && linked) {
+    if (label && insteadOf) {
+      this.#openInstead(label, insteadOf)
+    } else if (label && unasked) {
+      this.#openUnasked(label)
+    } else if (label && linked) {
       this.#openLinkedTab(label)
     } else if (label && !this.activateTab(label, key) && whenMounted) {
       this.#pendingTab = { label, key }
@@ -240,11 +253,13 @@ export class DevtoolsTabs extends Element {
     }
     this.#pendingTab = undefined
     this.#openTab(activeTab, tabId)
+    this.#asked = true
 
     /**
-     * cache tab id in local storage
+     * cache tab id in local storage; what failed is shown by the run that
+     * failed, so the next one does not open on an empty list of errors
      */
-    if (this.cacheId) {
+    if (this.cacheId && tabId !== ERRORS_TAB) {
       localStorage.setItem(this.cacheId, tabId)
     }
     if (this.linked && this.#ready) {
@@ -268,8 +283,44 @@ export class DevtoolsTabs extends Element {
     }
   }
 
+  // Not remembered either, and never over a comparison, which the viewer asked for.
+  #openUnasked(label: string) {
+    const tab = this.tabs.find((el) => el.getAttribute('label') === label)
+    if (!this.#ready) {
+      this.#unaskedTab = label
+    } else if (
+      tab &&
+      this.#activeTab !== label &&
+      this.#activeTab !== COMPARE_TAB &&
+      this.#pendingTab?.label !== COMPARE_TAB
+    ) {
+      this.#openTab(tab, label)
+    }
+  }
+
+  /** Takes the place of `open`, unless the viewer opened that themselves. */
+  #openInstead(label: string, open: string) {
+    if (this.#asked || this.#activeTab !== open) {
+      return
+    }
+    this.#openUnasked(label)
+    if (this.linked && this.#activeTab === label) {
+      window.dispatchEvent(
+        new CustomEvent<string>(DOCK_TAB_CHANGE_EVENT, { detail: label })
+      )
+    }
+  }
+
+  /** Nothing failed any more in what is shown: an empty list of errors makes way for the source. */
+  #leaveErrors() {
+    if (this.#activeTab === ERRORS_TAB) {
+      this.#openUnasked(SOURCE_TAB)
+    }
+  }
+
   #openTab(tab: Element, label: string) {
     this.#activeTab = label
+    this.#asked = false
     this.tabs.forEach((el) => el.removeAttribute('active'))
     tab.setAttribute('active', '')
     this.dispatchEvent(new CustomEvent<string>('tab-open', { detail: label }))
@@ -323,10 +374,13 @@ export class DevtoolsTabs extends Element {
        * which leaves the tab opened above in place
        */
       const remembered = this.cacheId && localStorage.getItem(this.cacheId)
-      if (remembered) {
+      if (remembered && remembered !== ERRORS_TAB) {
         this.activateTab(remembered)
       }
       this.#ready = true
+      if (this.#unaskedTab) {
+        this.#openUnasked(this.#unaskedTab)
+      }
       if (this.linked) {
         window.dispatchEvent(new CustomEvent(DOCK_TABS_READY_EVENT))
       }
@@ -335,7 +389,11 @@ export class DevtoolsTabs extends Element {
     })
   }
 
-  #onBadgeChange = () => {
+  #onBadgeChange = (event: Event) => {
+    const tab = event.target as DevtoolsTab
+    if (tab.getAttribute('label') === ERRORS_TAB && !tab.badge) {
+      this.#leaveErrors()
+    }
     this.requestUpdate()
   }
 

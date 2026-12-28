@@ -4,12 +4,14 @@ import { keyed } from 'lit/directives/keyed.js'
 
 import {
   COMPARE_TAB,
+  ERRORS_TAB,
   OPEN_DOCK_TAB_EVENT,
   STUDIO_INSPECTOR_SHARE,
   STUDIO_INSPECTOR_WIDTH,
   STUDIO_PANELS_KEY
 } from '../../controller/constants.js'
 import { emit, KBD } from '../../controller/keyboard.js'
+import { FailureWatch } from '../../controller/failure-watch.js'
 import { Direction, DragController } from '../../utils/DragController.js'
 import { StudioKeyboard } from './studio-keys.js'
 import { StoryView } from './story-view.js'
@@ -63,6 +65,7 @@ export class DevtoolsStudio extends StoryView {
   /** The panel on show. */
   @state() private panel = ''
 
+  readonly #failures = new FailureWatch()
   readonly #small = window.matchMedia(`(width < ${SMALL_PX}px)`)
   #treeSize = 0
   /** How wide a phone wants the stage; none for a desktop page, which wants all there is. */
@@ -221,6 +224,14 @@ export class DevtoolsStudio extends StoryView {
       this.renderRoot
         .querySelector<HTMLElement>('.act:not(.quiet), .open-panels')
         ?.focus()
+    }
+    // An opened trace shows its failure through its link controller.
+    if (
+      changed.has('suites') &&
+      !this.playerMode &&
+      this.#failures.isFirstFailure(this.suites)
+    ) {
+      emit(OPEN_DOCK_TAB_EVENT, { label: ERRORS_TAB, unasked: true })
     }
   }
 

@@ -150,9 +150,9 @@ function coveredIn(titles: Set<string>, title: string): boolean {
   )
 }
 
-function readZip(run: SummaryRun, opened: OpenedTrace): ReadZip {
+async function readZip(run: SummaryRun, opened: OpenedTrace): Promise<ReadZip> {
   const label = labelOf(opened, run.cwd)
-  const failed = recordedFailuresOf(opened.handle, label, run.maxChars)
+  const failed = await recordedFailuresOf(opened.handle, label, run.maxChars)
   run.report.failedTests.push(...failed)
   if (failed.length === 0 && label.test?.state !== 'failed') {
     run.report.passedTraces.push(label.trace)
@@ -177,7 +177,7 @@ async function summarizeZip(
     { allowedRoots: [root] },
     input.target
   )
-  const zip = known ?? readZip(run, opened)
+  const zip = known ?? (await readZip(run, opened))
   run.zips.set(zipPath, zip)
   const { redactor } = traceStateOf(opened.handle)
   for (const { test } of inputs) {

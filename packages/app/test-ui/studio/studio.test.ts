@@ -17,6 +17,9 @@ import {
 } from './fixtures.js'
 
 const running = registryOf([passing, going], 'running')
+const TABS = 'wdio-devtools-tabs'
+const tabs = (studio: DevtoolsStudio) =>
+  shadow<HTMLElement & { activeTab?: string }>(studio, TABS)!
 const inspector = (studio: DevtoolsStudio) =>
   shadow<HTMLElement>(studio, '.inspector')!
 
@@ -29,6 +32,11 @@ describe('wdio-devtools-studio', () => {
 
     expect(chip(studio)).toBe('failed')
     expect(current(studio)).toContain('click')
+    await browser.waitUntil(
+      () =>
+        text(shadow(tabs(studio), '[role="tab"][aria-selected="true"]')) ===
+        'Errors 1'
+    )
   })
 
   it('goes from test to test by its buttons and by the arrow keys', async () => {

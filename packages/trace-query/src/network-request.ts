@@ -168,7 +168,8 @@ async function storedBody(
   }
 }
 
-async function bodyText(
+/** A request's response body, or why there is none to read. */
+export async function bodyText(
   state: TraceState,
   request: NetworkRequest
 ): Promise<string | { unavailable: string }> {

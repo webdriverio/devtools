@@ -153,6 +153,40 @@ describe('wdio-devtools-trace-timeline', () => {
 
       expect(await shown).toBe(byTimestamp(commands)[0])
     })
+
+    it('shows the action that failed, with the clock moved to it', async () => {
+      const failed: CommandLog = {
+        ...typeUsername,
+        error: { name: 'Error', message: 'no such element' }
+      }
+      const shown = nextShownCommand()
+      const el = await mountTimeline(
+        commands.map((command) =>
+          command === typeUsername ? failed : command
+        ),
+        frames
+      )
+      await settle(el)
+
+      expect(await shown).toBe(failed)
+      expect(playhead(el)).toBeCloseTo((failed.timestamp - START) / DURATION)
+    })
+
+    it('opens the next trace of a run on its own failure', async () => {
+      const el = await mountTimeline(commands, frames)
+      await settle(el)
+      const failed: CommandLog = {
+        ...readFlash,
+        error: { name: 'Error', message: 'no such element' }
+      }
+      const shown = nextShownCommand()
+      el.archive = playerArchive(FRAME_IMAGES)
+      el.commands = commands.map((command) =>
+        command === readFlash ? failed : command
+      )
+
+      expect(await shown).toBe(failed)
+    })
   })
 
   describe('filmstrip', () => {
