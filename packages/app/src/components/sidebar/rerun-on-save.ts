@@ -161,8 +161,8 @@ function isRunning(roots: readonly TestEntry[]): boolean {
 
 interface RerunOnSaveOptions {
   entries: () => TestEntry[]
-  /** Settles once the run has started, or was refused. */
-  launch: (request: TestRunRequest) => Promise<void>
+  /** Settles once the run has started or was refused; false when a stop or another run came first. */
+  launch: (request: TestRunRequest) => Promise<boolean>
 }
 
 /** The explorer's Rerun on save: its setting, and the run each save of a source file starts. */
@@ -240,6 +240,11 @@ export class RerunOnSave implements ReactiveController {
     this.#last = detail
   }
 
+  /** A stop is meant for the runs that wait, too. */
+  stopped(): void {
+    this.#dropHeld()
+  }
+
   #dropHeld(): void {
     clearTimeout(this.#quiet)
     this.#quiet = undefined
@@ -273,7 +278,9 @@ export class RerunOnSave implements ReactiveController {
     if (next) {
       this.#held = rest
       this.#starting = true
-      await this.#rerun(next, true)
+      if (!(await this.#rerun(next, true))) {
+        this.#dropHeld()
+      }
       this.#starting = false
       // One that started no run brings no update for the next to wait on.
       this.#host.requestUpdate()
@@ -335,14 +342,14 @@ export class RerunOnSave implements ReactiveController {
   async #rerun(
     { file, save }: FileSavedWsPayload,
     afterRun?: true
-  ): Promise<void> {
+  ): Promise<boolean> {
     const request = runForSave(file, this.#options.entries(), this.#last, [
       ...this.#renamed
     ])
     if (request) {
-      await this.#options.launch({ ...request, save, afterRun })
-    } else {
-      notifyApp(NOTHING_TO_RERUN)
+      return this.#options.launch({ ...request, save, afterRun })
     }
+    notifyApp(NOTHING_TO_RERUN)
+    return true
   }
 }
