@@ -222,10 +222,14 @@ export function failureValues(command: CommandLog): FailureValues {
     labelledValues(message) ??
     nightwatchValues(message) ??
     pytestValues(message)
-  if (printed) {
-    return printed
-  }
   const collapsed = collapsedAssertResult(command.result)
+  if (printed) {
+    // Of a text it looked for a part in, Nightwatch's message says only that it is not there; a result taken from the message says no more.
+    const read = 'actual' in printed ? undefined : collapsed?.actual
+    return typeof read === 'string' && !message.includes(read)
+      ? { ...printed, actual: read }
+      : printed
+  }
   if (
     collapsed &&
     (collapsed.expected !== undefined || collapsed.actual !== undefined)

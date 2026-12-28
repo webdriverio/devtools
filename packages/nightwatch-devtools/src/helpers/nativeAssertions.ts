@@ -384,7 +384,9 @@ function collapsedAssertResult(
   }
   const actual = outcome.passed
     ? undefined
-    : parseActualFromMessage(outcome.message)
+    : typeof call.read === 'string'
+      ? call.read
+      : parseActualFromMessage(outcome.message)
   if (actual !== undefined) {
     result.actual = actual
   }
