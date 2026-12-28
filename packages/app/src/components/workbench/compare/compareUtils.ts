@@ -134,6 +134,13 @@ export function extractExpectedFromStepText(
 /** The key of an element's id in what a WebDriver command sends and receives. */
 const ELEMENT_KEY = 'element-6066-11e4-a52e-4f735466cecf'
 
+/** selenium-python's printed form of an element handed to a script. */
+const PRINTED_ELEMENT =
+  /^<[\w.]{1,80}WebElement \(session="[^"]*", element="[^"]*"\)>$/
+
+const isPrintedElement = (value: unknown): boolean =>
+  typeof value === 'string' && PRINTED_ELEMENT.test(value)
+
 /** What a step was called with, apart from the ids of the elements it was called on, which are new in every session. */
 function stableArgs({ command, args }: CommandLog): string {
   // Selenium's own element commands, such as `clickElement`, name theirs `id`.
@@ -141,7 +148,9 @@ function stableArgs({ command, args }: CommandLog): string {
     key === ELEMENT_KEY || (key === 'id' && /element/i.test(command))
   try {
     return JSON.stringify(args, (key, value) =>
-      isId(key) ? 'element' : sortedReplacer(key, value)
+      isId(key) || isPrintedElement(value)
+        ? 'element'
+        : sortedReplacer(key, value)
     )
   } catch {
     return String(args)
