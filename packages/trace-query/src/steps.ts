@@ -1,7 +1,8 @@
 import {
+  allSteps,
   commandIndicesIn,
-  effectiveFailure,
   stepOutcome,
+  stepsIn,
   TRACE_OUTCOME,
   type CommandLog,
   type TraceActionChild,
@@ -11,19 +12,7 @@ import {
 import { MAX_TITLE_CHARS } from './constants.js'
 import type { TraceState } from './open-trace.js'
 import { returnedText } from './returned-text.js'
-import type { FailedStep, TestNode } from './types.js'
-
-function stepsIn(
-  children: readonly TraceActionChild[]
-): TraceActionGroupNode[] {
-  return children.flatMap((child) => ('group' in child ? [child.group] : []))
-}
-
-function allSteps(
-  children: readonly TraceActionChild[]
-): TraceActionGroupNode[] {
-  return stepsIn(children).flatMap((step) => [step, ...allSteps(step.children)])
-}
+import type { TestNode } from './types.js'
 
 /** The suites, tests and steps of the action tree, each with its outcome. */
 export function testTree(
@@ -45,26 +34,6 @@ export function testTree(
     }
   }
   return stepsIn(data.groups ?? []).map(build)
-}
-
-/** The innermost steps whose own end carried an error that no failed row under them explains, such as a failing hook. */
-export function stepsFailedOnTheirOwn(
-  data: TracePlayerData,
-  retried: ReadonlySet<CommandLog>
-): FailedStep[] {
-  const { commands } = data.trace
-  const unexplained = allSteps(data.groups ?? []).filter(
-    (step): step is FailedStep =>
-      step.error !== undefined &&
-      !commandIndicesIn(step.children).some((index) =>
-        effectiveFailure(commands[index], retried)
-      )
-  )
-  const listed = new Set<TraceActionGroupNode>(unexplained)
-  // A wrapper step and the step inside it can both carry one error; the innermost names where it happened.
-  return unexplained.filter(
-    (step) => !allSteps(step.children).some((inner) => listed.has(inner))
-  )
 }
 
 function countNodes(nodes: readonly TestNode[]): number {

@@ -287,11 +287,15 @@ export class DevtoolsErrors extends Element {
   }
 
   #clues = new Map<CommandLog, FailureClue[]>()
+  #errors: CollectedError[] = []
 
   // A live run's page changes far more often than what the clues read.
   protected willUpdate(changed: PropertyValues<this>): void {
     if (changed.size !== 1 || !changed.has('mutations')) {
       this.#clues.clear()
+      this.#errors = this.only
+        ? commandErrors([this.only])
+        : collectErrors(this.commands, this.suites, this.groups)
     }
   }
 
@@ -312,9 +316,25 @@ export class DevtoolsErrors extends Element {
     )
   }
 
+  /** The rows whose worker recorded what can explain a failure: itself, or its test's when it is an error only the test has. */
+  #rowsOf(failed: CommandLog): CommandLog[] {
+    if (failed.command) {
+      return [failed]
+    }
+    return (this.commands ?? []).filter(
+      ({ testUid, attempt }) =>
+        testUid === failed.testUid && attempt === failed.attempt
+    )
+  }
+
   #evidenceFor(failed: CommandLog): FailureEvidence {
+    const rows = this.#rowsOf(failed)
+    // A test that ran no command: nothing says which of the parallel tests' requests are its own.
+    if (!rows.length) {
+      return { commands: [], networkRequests: [], consoleLogs: [] }
+    }
     // Before the bodies are read in: a request's copy no longer tells its worker.
-    const own = besideWorkersOf([failed])
+    const own = besideWorkersOf(rows)
     const requests = (this.networkRequests ?? []).filter(own)
     const wanted = new Set(requestsWorthReading(requests, failed))
     return {
@@ -343,8 +363,9 @@ export class DevtoolsErrors extends Element {
   }
 
   #renderEntry(error: CollectedError): TemplateResult {
-    const { command } = error
-    const clues = command ? this.#cluesFor(command) : []
+    const { command, asRow } = error
+    const failed = command ?? asRow
+    const clues = failed ? this.#cluesFor(failed) : []
     return html`
       <div class="error-entry">
         <div class="error-facts">${this.#renderFacts(error, clues)}</div>
@@ -410,10 +431,7 @@ export class DevtoolsErrors extends Element {
   }
 
   render() {
-    const errors = this.only
-      ? commandErrors([this.only])
-      : collectErrors(this.commands, this.suites)
-    if (!errors.length) {
+    if (!this.#errors.length) {
       return html`
         <div class="empty-state">
           <div class="empty-state-icon">✓</div>
@@ -421,7 +439,7 @@ export class DevtoolsErrors extends Element {
         </div>
       `
     }
-    return html`${errors.map((error) => this.#renderEntry(error))}`
+    return html`${this.#errors.map((error) => this.#renderEntry(error))}`
   }
 }
 

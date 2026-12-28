@@ -432,7 +432,7 @@ const MESSAGE_RULES: readonly MessageRule[] = [
     })
   },
   {
-    test: /Option with (\w+) "([^"\n]{1,200})" not found|(?:Cannot locate option|Could not locate element) with (value|visible text|index):? ([^\n]{1,200})/,
+    test: /Option with (\w+) "([^"\n]{1,200})" not found|(?:Cannot locate option|Could not locate element) with (value|text|visible text|index):? ([^\n]{1,200}?)(?=; For documentation|\n|$)/,
     clue: (scene, match) => ({
       kind: FAILURE_CLUE.MISSING_ELEMENT,
       weight: 78,

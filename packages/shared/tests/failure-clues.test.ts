@@ -77,6 +77,7 @@ describe('failureClues', () => {
       FAILURE_CLUE.HIDDEN_ELEMENT
     ],
     ['invalid session id', FAILURE_CLUE.BROWSER_GONE],
+    ['Cannot locate option with text: Option 9', FAILURE_CLUE.MISSING_ELEMENT],
     [
       'Timed out while waiting for element <#save> to be visible for 3000 milliseconds. - expected "visible" but got: "not visible" (3048ms)',
       FAILURE_CLUE.MISSING_ELEMENT
@@ -249,6 +250,22 @@ describe('failureClues', () => {
         ])
       )
     ).toEqual(own)
+  })
+
+  it("starts the evidence of a test's own error, which is no row, at that test", () => {
+    const test = (title: string, startTime: number, endTime: number) => ({
+      group: { callId: title, title, startTime, endTime, children: [] }
+    })
+    const headlines = failureClues(failing('Assertion failed'), {
+      commands: [command('url', 100), command('click', 3000)],
+      consoleLogs: [],
+      networkRequests: [
+        request('/api/first-test', 200, { status: 500 }),
+        request('/api/own-test', 3005, { status: 500 })
+      ],
+      groups: [test('first', 0, 2500), test('saves', 2900, 6000)]
+    }).map((clue) => clue.headline)
+    expect(headlines).toEqual(['GET /api/own-test answered 500'])
   })
 
   it('reports a request still unanswered when the wait gave up', () => {
@@ -517,6 +534,18 @@ describe('failureValues', () => {
       )
     ).toEqual({ expected: 'is visible' })
   })
+})
+
+it("leaves Selenium's link to its documentation out of the option it names", () => {
+  const [clue] = cluesFor(
+    failing(
+      'Could not locate element with visible text: Option 9; For documentation on this error, please visit: https://www.selenium.dev/errors',
+      { selector: undefined }
+    )
+  )
+  expect(clue.headline).toBe(
+    'The list has no option with visible text "Option 9"'
+  )
 })
 
 describe('failedCommands', () => {

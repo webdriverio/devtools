@@ -688,6 +688,38 @@ describe('wdio-devtools-errors', () => {
         })
       )
 
+    it("explains a test's own error by its own worker's rows only", async () => {
+      const own = async (rows: CommandLog[]) => {
+        const panel = await mountWithContext<DevtoolsErrors>(PANEL, [
+          { context: commandContext, value: rows },
+          {
+            context: networkRequestContext,
+            value: [failedRequest(2, '/session')]
+          },
+          {
+            context: suiteContext,
+            value: suiteRegistry(
+              suiteFragment('suite-1', {
+                tests: [
+                  testFragment('test-1', {
+                    error: testError('boom'),
+                    end: new Date(RUN_START + 100)
+                  })
+                ]
+              })
+            )
+          }
+        ])
+        await settle(panel)
+        expect(shadowAll(panel, ENTRY)).toHaveLength(1)
+        return shadow(panel, 'wdio-devtools-failure-cause')
+      }
+      const other = step(2, 'log in', 20)
+      expect(await own([step(1, 'open cart', 10), other])).toBeNull()
+      // It ran no command, so nothing says which worker is its own.
+      expect(await own([other])).toBeNull()
+    })
+
     it("explains a failure by its own worker's rows only", async () => {
       const failed = sentBy(
         1,

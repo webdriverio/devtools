@@ -8,11 +8,7 @@ import {
 } from '@wdio/devtools-shared'
 import { collectErrors } from '../src/errors.js'
 import type { TraceState } from '../src/open-trace.js'
-import {
-  failedBranches,
-  stepsFailedOnTheirOwn,
-  treeWithin
-} from '../src/steps.js'
+import { failedBranches, treeWithin } from '../src/steps.js'
 import type { TestNode } from '../src/types.js'
 
 const node = (
@@ -104,7 +100,7 @@ function playerData(
   }
 }
 
-describe('stepsFailedOnTheirOwn', () => {
+describe('collectErrors', () => {
   it('lists only the innermost of nested steps carrying one error, once', () => {
     const data = playerData([
       {
@@ -115,25 +111,8 @@ describe('stepsFailedOnTheirOwn', () => {
         )
       }
     ])
-    expect(stepsFailedOnTheirOwn(data, new Set()).map((s) => s.callId)).toEqual(
-      ['hook']
-    )
     expect(collectErrors({ data } as TraceState)).toEqual([
       expect.objectContaining({ kind: 'step', callId: 'hook' })
     ])
-  })
-
-  it('leaves out a step whose failed row explains its error', () => {
-    const failed: CommandLog = {
-      command: 'click',
-      args: [],
-      timestamp: 1_500,
-      error: { name: 'Error', message: 'not found' }
-    }
-    const data = playerData(
-      [{ group: step('test', [{ commandIndex: 0 }], 'not found') }],
-      [failed]
-    )
-    expect(stepsFailedOnTheirOwn(data, new Set())).toEqual([])
   })
 })

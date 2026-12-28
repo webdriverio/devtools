@@ -5,8 +5,10 @@ import { describe, expect, it } from 'vitest'
 import { bytesZipSource } from '@wdio/devtools-trace/trace-reader'
 import { traceActions } from '../src/action-list.js'
 import { traceErrors } from '../src/errors.js'
+import { traceFailureCauses } from '../src/failure-causes.js'
 import { openTraceSource } from '../src/open-trace.js'
 import { traceSummary } from '../src/summary.js'
+import { recordedFailuresOf } from '../src/trace-summary-facts.js'
 import { traceTranscript } from '../src/transcript.js'
 import { fixtureBytes } from './traces.js'
 
@@ -54,6 +56,21 @@ describe('a trace failed by a step alone', () => {
     expect(
       traceActions(handle, { group: SECOND_TEST }).items.length
     ).toBeGreaterThan(0)
+  })
+
+  it('says why the step failed, in the summary too', async () => {
+    const handle = await openTraceSource(
+      bytesZipSource(
+        withFailedStep(SECOND_TEST, 'Cannot locate option with text: Option 9')
+      )
+    )
+    const text = 'The list has no option with text "Option 9"'
+    const [cause] = await traceFailureCauses(handle, SECOND_TEST)
+    expect(cause).toMatchObject({ likely: true, text })
+
+    const label = { trace: 'trace.zip', open: 'show-trace trace.zip' }
+    const [failed] = await recordedFailuresOf(handle, label, 8_000)
+    expect(failed?.failure?.causes?.[0]?.text).toBe(text)
   })
 
   it('lists nothing for a passing trace', async () => {

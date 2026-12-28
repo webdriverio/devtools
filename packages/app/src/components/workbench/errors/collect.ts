@@ -7,10 +7,13 @@
 
 import {
   diffedTexts,
+  failedStepRow,
   repeatedFailures,
   retriedRows,
   STACK_FRAME,
-  type CommandLog
+  stepsFailedOnTheirOwn,
+  type CommandLog,
+  type TraceActionChild
 } from '@wdio/devtools-shared'
 import type {
   SuiteStatsFragment,
@@ -33,6 +36,8 @@ export interface CollectedError {
   timestamp?: number
   /** The failed row, whose surroundings say why it failed; a failed test or suite carries none. */
   command?: CommandLog
+  /** The own error of a failed test, or of a trace's failed step, in the shape of a row, so that what was recorded around it can explain it too. */
+  asRow?: CommandLog
   /** Assertion expected value, rendered as a labelled row when present. */
   expected?: string
   /** Assertion received/actual value, rendered as a labelled row when present. */
@@ -308,6 +313,38 @@ function isAssertionEcho(
   )
 }
 
+/** `last` is the test's last row: only it says which attempt its rows name, if any, and which scenario a Cucumber step ran in. */
+function testRow(
+  uid: string,
+  message: string,
+  end: Date | string,
+  last: CommandLog | undefined
+): CommandLog {
+  return {
+    command: '',
+    args: [],
+    testUid: last?.testUid ?? uid,
+    ...(last?.attempt === undefined ? {} : { attempt: last.attempt }),
+    error: { name: 'Error', message },
+    timestamp: new Date(end).getTime()
+  }
+}
+
+/** What a trace's tests and hooks failed with themselves: a zip holds no test state, only the error its step ended with. */
+function stepErrors(
+  groups: readonly TraceActionChild[],
+  commands: readonly CommandLog[]
+): CollectedError[] {
+  return stepsFailedOnTheirOwn(groups, commands, retriedRows(commands)).flatMap(
+    (step) => {
+      const read = readError({ message: step.error })
+      return read
+        ? [{ title: step.title, ...read, asRow: failedStepRow(step) }]
+        : []
+    }
+  )
+}
+
 /**
  * Build the Errors-tab list from the live/player contexts.
  *
@@ -321,7 +358,8 @@ function isAssertionEcho(
  */
 export function collectErrors(
   commands: CommandLog[] | undefined,
-  suites: Record<string, SuiteStatsFragment>[] | undefined
+  suites: Record<string, SuiteStatsFragment>[] | undefined,
+  groups: readonly TraceActionChild[] = []
 ): CollectedError[] {
   const fromCommands = commandErrors(commands)
   const seenMessages = new Set(
@@ -339,6 +377,9 @@ export function collectErrors(
     if (fromCommands.some((command) => isAssertionEcho(command, read))) {
       return []
     }
+    const last = [...(commands ?? [])]
+      .reverse()
+      .find((row) => row.testUid === test.uid || row.stepUid === test.uid)
     return [
       {
         title: test.fullTitle || test.title || test.uid,
@@ -346,10 +387,18 @@ export function collectErrors(
         stack: read.stack,
         callSource: test.callSource,
         expected: read.expected,
-        actual: read.actual
+        actual: read.actual,
+        ...(test.end
+          ? { asRow: testRow(test.uid, read.message, test.end, last) }
+          : {})
       }
     ]
   })
 
-  return [...fromCommands, ...fromTests, ...suiteErrors(suites)]
+  return [
+    ...fromCommands,
+    ...stepErrors(groups, commands ?? []),
+    ...fromTests,
+    ...suiteErrors(suites)
+  ]
 }

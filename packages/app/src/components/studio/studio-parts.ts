@@ -182,7 +182,7 @@ export const inspector = (
         player: run.playerMode,
         consoleLines: run.logs?.length,
         requests: run.requests?.length,
-        errors: collectErrors(run.commands, run.suites).length,
+        errors: collectErrors(run.commands, run.suites, run.groups).length,
         compared: comparedTest(run.selectedTestUid, run.baselines)
       })}
       ${onWide ? widen(wide, onWide) : nothing}

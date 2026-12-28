@@ -2,7 +2,9 @@ import {
   isFailedRequest,
   repeatedFailures,
   retriedRows,
+  stepsFailedOnTheirOwn,
   type ConsoleLog,
+  type FailedStep,
   type NetworkRequest
 } from '@wdio/devtools-shared'
 import { actionTree } from './action-list.js'
@@ -19,10 +21,8 @@ import {
 import { traceStateOf, type TraceState } from './open-trace.js'
 import { traceRedactor } from './redaction.js'
 import { matchedText, returnedText } from './returned-text.js'
-import { stepsFailedOnTheirOwn } from './steps.js'
 import type {
   ActionNode,
-  FailedStep,
   OrderedAction,
   Page,
   PageRequest,
@@ -167,9 +167,11 @@ export function collectErrors(state: TraceState): TraceError[] {
           status === ACTION_STATUS.FAILED && !repeated.has(action.command)
       )
       .map((node) => actionError(state, node.action)),
-    ...stepsFailedOnTheirOwn(data, retriedRows(commands)).map((step) =>
-      stepError(state, step)
-    ),
+    ...stepsFailedOnTheirOwn(
+      data.groups ?? [],
+      commands,
+      retriedRows(commands)
+    ).map((step) => stepError(state, step)),
     // The runner's own failure output repeats the failed action or step listed above, so only the page's errors are listed.
     ...consoleLogs
       .filter(isPageError)
