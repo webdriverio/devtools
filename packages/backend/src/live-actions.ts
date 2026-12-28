@@ -31,6 +31,8 @@ import { activeRunTraceBytes, hasExportableData } from './trace-export.js'
 export interface LiveRouteDeps {
   activeRun: () => Readonly<ActiveRun>
   get: (uid: string) => PreservedAttempt | undefined
+  /** The page changes a preserved attempt's own ones go on from. */
+  pageBefore: (uid: string) => ActiveRun['mutations']
 }
 
 /** Which run a request names: the whole run, one finished test, or that test's preserved run. */
@@ -59,7 +61,11 @@ async function runFor(
   if (baseline) {
     const attempt = deps.get(uid)
     const preserved = attempt && preservedRun(attempt, run.metadata)
-    return preserved && withPageTexts(preserved, preserved, 'every row')
+    if (!preserved) {
+      return undefined
+    }
+    const mutations = [...deps.pageBefore(uid), ...preserved.mutations]
+    return withPageTexts(preserved, { ...preserved, mutations }, 'every row')
   }
   const test = testRun(run, uid)
   return test && withPageTexts(test, run, 'every row')

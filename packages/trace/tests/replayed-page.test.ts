@@ -1,5 +1,5 @@
 import type { TraceMutation } from '@wdio/devtools-shared'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import { ReplayedPage } from '../src/replayed-page.js'
 
@@ -115,6 +115,30 @@ describe('ReplayedPage', () => {
     expect(lines(page)[0]).toBe('button "Close"')
     page.apply(change({ target: '3', removedNodes: ['9'] }))
     expect(lines(page)[0]).toBe('heading[2] "Login"')
+  })
+
+  // Regression: every list a page replaced stayed in memory until the replay ended.
+  it('lets go of what was removed, and keeps what was put back', () => {
+    const set = vi.spyOn(Map.prototype, 'set')
+    const page = opened()
+    const maps = set.mock.contexts as Map<string, unknown>[]
+    const held = maps.find((map) => map.has('6'))!
+    set.mockRestore()
+    const before = held.size
+    for (const ref of ['20', '30', '40']) {
+      const list = node('ul', ref, {}, node('li', `${ref}1`, {}, 'Item'))
+      page.apply(change({ target: '3', addedNodes: [list] }))
+      page.apply(change({ target: '3', removedNodes: [ref] }))
+    }
+    expect(held.size).toBe(before)
+
+    // Put back in one record: the new element answers to the ref.
+    const moved = node('button', '6', { id: 'go' }, 'Go')
+    page.apply(
+      change({ target: '3', removedNodes: ['6'], addedNodes: [moved] })
+    )
+    page.apply(change({ target: '3', removedNodes: ['6'] }))
+    expect(page.text()).not.toContain('button')
   })
 
   it('replaces a text whether the node or its data changed', () => {
