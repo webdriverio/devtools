@@ -22,7 +22,8 @@ import { openTarget } from './open-target.js'
 import {
   SearchIndex,
   type SearchGroup,
-  type SearchItem
+  type SearchItem,
+  type SearchKind
 } from './search-items.js'
 import { searchStyles } from './search-styles.js'
 
@@ -30,6 +31,16 @@ import '~icons/mdi/magnify.js'
 import { searchSkin } from '../studio/skins/dialogs.js'
 
 const COMPONENT = 'wdio-devtools-search'
+
+/** A group's last row, which lists more of it. */
+interface MoreRow {
+  moreOf: SearchKind
+  count: number
+}
+type Row = SearchItem | MoreRow
+
+const rowsOf = ({ kind, items, more }: SearchGroup): Row[] =>
+  more ? [...items, { moreOf: kind, count: more }] : items
 
 /** One box over everything the run on screen recorded; picking a result opens it in its own panel. */
 @customElement(COMPONENT)
@@ -55,6 +66,8 @@ export class DevtoolsSearch extends Element {
 
   @state() private query = ''
   @state() private at = 0
+  /** How often more of each group was asked for. */
+  @state() private opened: ReadonlyMap<SearchKind, number> = new Map()
   @state() private index?: SearchIndex
 
   @query('dialog') dialog!: HTMLDialogElement
@@ -76,24 +89,38 @@ export class DevtoolsSearch extends Element {
       traces: this.traces,
       views: this.views
     })
-    this.query = ''
-    this.at = 0
+    this.#search('')
     this.dialog.showModal()
   }
 
   get #results(): SearchGroup[] {
-    return this.index?.find(this.query) ?? []
+    return this.index?.find(this.query, this.opened) ?? []
   }
 
-  #pick(item: SearchItem | undefined) {
+  #search(query: string) {
+    this.query = query
+    this.at = 0
+    this.opened = new Map()
+  }
+
+  #pick(item: Row | undefined) {
     if (!item) {
+      return
+    }
+    // The selection stays where it is, which is the first of those that were hidden.
+    if ('moreOf' in item) {
+      const { moreOf } = item
+      this.opened = new Map(this.opened).set(
+        moreOf,
+        (this.opened.get(moreOf) ?? 0) + 1
+      )
       return
     }
     this.dialog.close()
     openTarget(item.target, this)
   }
 
-  #onKeyDown(event: KeyboardEvent, items: readonly SearchItem[]) {
+  #onKeyDown(event: KeyboardEvent, items: readonly Row[]) {
     // The page's own shortcuts stay out of the box, all but the one that closes it.
     if (!event.metaKey && !event.ctrlKey) {
       event.stopPropagation()
@@ -141,6 +168,18 @@ export class DevtoolsSearch extends Element {
     </div>`
   }
 
+  #moreOption(row: MoreRow, index: number): TemplateResult {
+    return html`<div
+      id="option-${index}"
+      role="option"
+      aria-selected="${index === this.at}"
+      @pointermove="${() => (this.at = index)}"
+      @click="${() => this.#pick(row)}"
+    >
+      <span class="more">Show more (${row.count} hidden)</span>
+    </div>`
+  }
+
   #renderResults(groups: readonly SearchGroup[]): TemplateResult {
     let index = 0
     return html`<div
@@ -150,12 +189,14 @@ export class DevtoolsSearch extends Element {
       aria-label="Results"
     >
       ${groups.map(
-        ({ kind, items, more }) => html`
-          <div role="group" aria-label="${kind}">
-            <h3 aria-hidden="true">
-              ${kind}${more ? html`<span>${more} more</span>` : nothing}
-            </h3>
-            ${items.map((item) => this.#option(item, index++))}
+        (group) => html`
+          <div role="group" aria-label="${group.kind}">
+            <h3 aria-hidden="true">${group.kind}</h3>
+            ${rowsOf(group).map((row) =>
+              'moreOf' in row
+                ? this.#moreOption(row, index++)
+                : this.#option(row, index++)
+            )}
           </div>
         `
       )}
@@ -175,7 +216,7 @@ export class DevtoolsSearch extends Element {
 
   render() {
     const groups = this.#results
-    const items = groups.flatMap((group) => group.items)
+    const items = groups.flatMap(rowsOf)
     return html`<dialog
       aria-label="Search this run"
       @keydown="${(event: KeyboardEvent) => this.#onKeyDown(event, items)}"
@@ -194,10 +235,7 @@ export class DevtoolsSearch extends Element {
           aria-label="Search actions, tests, page text, requests and console"
           placeholder="Search actions, tests, page text, requests, console"
           .value="${this.query}"
-          @input="${(event: InputEvent) => {
-            this.query = (event.target as HTMLInputElement).value
-            this.at = 0
-          }}"
+          @input="${(event: InputEvent) => this.#search((event.target as HTMLInputElement).value)}"
         />
       </div>
       ${this.#renderResults(groups)}
