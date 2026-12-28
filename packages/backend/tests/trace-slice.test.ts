@@ -150,6 +150,18 @@ describe('sliceRunByTest', () => {
     expect(first!.run.consoleLogs).toEqual([consoleLogs[0]])
   })
 
+  // Regression: with no command to go by, every worker's rows counted as the test's own.
+  it("leaves out a parallel test's rows when the test ran no command", () => {
+    const skipped = node()
+    const theirs = { type: 'log' as const, args: ['theirs'], timestamp: 150 }
+    noteWorker([skipped], 1)
+    noteWorker([theirs], 2)
+    const [first] = sliceRunByTest(
+      run({ nodes: new Map([['t1', skipped]]), consoleLogs: [theirs] })
+    )
+    expect(first!.run.consoleLogs).toEqual([])
+  })
+
   it('ignores suites', () => {
     const sliced = sliceRunByTest(
       run({

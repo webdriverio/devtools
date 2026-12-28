@@ -41,14 +41,15 @@ function within(
   return timestamp !== undefined && timestamp >= start && timestamp <= end
 }
 
-/** A run with these commands, its other rows cut to a window and to the commands' own workers. */
+/** A run with these commands, its other rows cut to a window and to the commands' own workers, or those of `owners` when there are none. */
 export function sliceRun(
   run: Readonly<ActiveRun>,
   commands: ActiveRun['commands'],
   { start, end }: { start: number; end: number },
-  nodes: ActiveRun['nodes']
+  nodes: ActiveRun['nodes'],
+  owners: readonly TimeWindowNode[]
 ): ActiveRun {
-  const own = besideWorkersOf(commands)
+  const own = besideWorkersOf(commands.length ? commands : owners)
   const mine = (row: { timestamp: number }) =>
     own(row) && within(row.timestamp, start, end)
   return {
@@ -96,7 +97,13 @@ export function sliceRunByTest(run: Readonly<ActiveRun>): RunSlice[] {
       node,
       // Only this test, so the slice's own trace carries one group rather
       // than opening groups for tests whose rows are not in it.
-      run: sliceRun(run, commands, { start, end }, new Map([[node.uid, node]]))
+      run: sliceRun(
+        run,
+        commands,
+        { start, end },
+        new Map([[node.uid, node]]),
+        [node]
+      )
     })
   }
   return slices
