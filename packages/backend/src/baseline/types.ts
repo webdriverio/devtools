@@ -42,6 +42,8 @@ export interface TimeWindowNode {
   end?: number
   state?: NodeState
   error?: NodeError
+  /** Attempts before this one that the framework retried. */
+  retries?: number
   /** The browser of the session that ran this node, kept once it ends. */
   browserName?: string
   childUids: string[]

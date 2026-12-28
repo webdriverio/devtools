@@ -351,6 +351,12 @@ export class TestReporter extends WebdriverIOReporter {
     this.#sendUpstream()
   }
 
+  // Told at once: the backend drops the attempt before when it sees the count go up, and the steps start only later.
+  onSuiteRetry(suiteStats: SuiteStats): void {
+    super.onSuiteRetry(suiteStats)
+    this.#sendUpstream()
+  }
+
   // A failed Cucumber hook fails no step, so without a row of its own it shows nowhere.
   onHookEnd(hookStats: HookStats): void {
     super.onHookEnd(hookStats)

@@ -88,6 +88,40 @@ describe('baselineStore', () => {
     expect(snap.commands.map((c) => c.command)).toEqual(['reload-1000'])
   })
 
+  it('drops the attempt before when a Cucumber scenario is retried without ending', () => {
+    const report = (retries: number) =>
+      baselineStore.recordEvent('suites', [
+        {
+          [SUITE_UID]: {
+            uid: SUITE_UID,
+            title: 'logs in',
+            file: '/login.feature',
+            start: 200,
+            retries,
+            tests: [],
+            suites: []
+          }
+        }
+      ])
+    const click = (timestamp: number) =>
+      baselineStore.recordEvent('commands', [
+        {
+          timestamp,
+          command: 'click',
+          args: [],
+          callSource: '/page-object.ts:3',
+          testUid: SUITE_UID
+        }
+      ])
+    report(0)
+    click(210)
+    report(1)
+    click(310)
+    report(1)
+    const snap = baselineStore.snapshot(SUITE_UID, 'suite')!
+    expect(snap.commands.map((c) => c.timestamp)).toEqual([310])
+  })
+
   it("keeps a parallel worker's rows and browser out of a test's snapshot", () => {
     const send = (worker: number, scope: string, data: unknown) => {
       noteWorker(data, worker)
