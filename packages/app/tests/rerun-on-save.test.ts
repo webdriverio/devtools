@@ -245,6 +245,35 @@ describe('RerunOnSave', () => {
     expect(runs).toEqual(['all of login', 'all of login'])
   })
 
+  it('runs every spec file saved during the first run, one after the other', () => {
+    const both = (rest: Partial<TestEntry>) => {
+      tree = [
+        { ...login, children: [], ...rest },
+        { ...cart, ...rest }
+      ]
+      saves.hostUpdated()
+    }
+    both(running)
+    save(LOGIN, true)
+    save(CART, true)
+    save(LOGIN, true)
+    save(CART, true)
+    both(passed)
+    vi.advanceTimersByTime(1500)
+    expect(runs).toEqual(['login'])
+
+    both(running)
+    vi.advanceTimersByTime(5000)
+    expect(runs).toEqual(['login'])
+    both(passed)
+    vi.advanceTimersByTime(1500)
+    expect(runs).toEqual(['login', 'cart'])
+
+    both(passed)
+    vi.advanceTimersByTime(5000)
+    expect(runs).toHaveLength(2)
+  })
+
   it('starts nothing for a save that was waiting when it is switched off', () => {
     show(running)
     save(LOGIN, true)
