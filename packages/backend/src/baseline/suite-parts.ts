@@ -10,7 +10,7 @@ export class SuiteParts {
     this.#children.clear()
   }
 
-  /** Takes in one report and answers the suite's children by worker. A suite that starts again takes the place of the parts that ran the same children. */
+  /** Takes in one report and answers the suite's children by worker. A suite that starts again takes over the children it ran, and leaves the ones it did not, as a rerun of one test does. */
   add(
     suite: string,
     worker: number | undefined,
@@ -21,9 +21,10 @@ export class SuiteParts {
     this.#children.set(suite, parts)
     if (startsAgain) {
       for (const [other, uids] of [...parts]) {
-        if (uids.some((uid: string) => children.includes(uid))) {
-          parts.delete(other)
-        }
+        parts.set(
+          other,
+          uids.filter((uid: string) => !children.includes(uid))
+        )
       }
     }
     if (children.length || !parts.has(worker)) {

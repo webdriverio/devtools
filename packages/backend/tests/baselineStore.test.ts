@@ -109,6 +109,25 @@ describe('baselineStore', () => {
     })
   })
 
+  // Regression: the rerun took the whole suite over, so preserving it lost the tests it had not run.
+  it('keeps the other tests of a suite when one of them is rerun', () => {
+    const report = (worker: number, start: number, uids: string[]) => {
+      const times = { start, end: start + 50, state: 'failed' }
+      const tests = uids.map((uid) => ({ uid, title: uid, ...times }))
+      baselineStore.recordEvent(
+        'suites',
+        [{ s: { uid: 's', title: 'Suite', ...times, tests, suites: [] } }],
+        worker
+      )
+    }
+    report(1, 100, ['a', 'b'])
+    report(2, 200, ['a'])
+    expect(baselineStore.activeRun().nodes.get('s')?.childUids).toEqual([
+      'b',
+      'a'
+    ])
+  })
+
   it('attributes commands by call-site line when testUid is mis-tagged (multi-test file)', () => {
     const file = '/spec.js'
     // Two tests in one file; nightwatch's per-file hooks mis-tag both tests'

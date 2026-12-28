@@ -181,6 +181,9 @@ function drawBox(
 /** Most boxes drawn for one tried selector; `div` on a large page matches thousands. */
 const MAX_TRIED_BOXES = 200
 
+/** Stops the boxes on a page from following what they mark. */
+const followed = new WeakMap<Document, () => void>()
+
 /** Numbers what a tried selector matches; the first, which a single-element lookup returns, stands out. */
 export function drawTriedMatches(
   doc: Document,
@@ -191,10 +194,9 @@ export function drawTriedMatches(
     return
   }
   // All measured before the first is drawn, or each box would lay the page out again.
-  const rects = elements
-    .slice(0, MAX_TRIED_BOXES)
-    .map((el) => el.getBoundingClientRect())
-  rects.forEach((rect, at) =>
+  const marked = elements.slice(0, MAX_TRIED_BOXES)
+  const measure = () => marked.map((el) => el.getBoundingClientRect())
+  const boxes = measure().map((rect, at) =>
     drawBox(doc, rect, {
       className: TRIED_CLASS,
       label: String(at + 1),
@@ -202,9 +204,18 @@ export function drawTriedMatches(
       style: `pointer-events:none;background:${at === 0 ? 'rgba(70,201,106,0.2)' : 'rgba(242,184,75,0.12)'};`
     })
   )
+  // A scrolling part of the page moves its contents, not the boxes drawn over them.
+  const follow = () =>
+    measure().forEach((rect, at) => placeBox(boxes[at]!, doc, rect))
+  doc.addEventListener('scroll', follow, { capture: true, passive: true })
+  followed.set(doc, () => doc.removeEventListener('scroll', follow, true))
 }
 
 export function clearTriedMatches(doc: Document | null | undefined): void {
+  if (doc) {
+    followed.get(doc)?.()
+    followed.delete(doc)
+  }
   doc?.querySelectorAll(`.${TRIED_CLASS}`).forEach((node) => node.remove())
 }
 
