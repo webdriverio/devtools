@@ -40,6 +40,10 @@ function nodesOf(captured: unknown, depth = 0): DomNode[] {
   return [{ tag: captured.type, attributes, children: nodes }]
 }
 
+/** Whether a record is a whole new document, which a page's replay starts from. */
+export const opensPage = ({ type, target, addedNodes }: TraceMutation) =>
+  type === 'childList' && !target && addedNodes.length === 1
+
 /** One browser page as its records leave it, applied in the order they were captured. */
 export class ReplayedPage {
   #root: DomElement | undefined
@@ -47,9 +51,9 @@ export class ReplayedPage {
   #byRef = new Map<string, { element: DomElement; parent?: DomElement }>()
 
   apply(mutation: TraceMutation): void {
-    const { type, target, addedNodes } = mutation
-    if (type === 'childList' && !target && addedNodes.length === 1) {
-      this.#open(addedNodes[0], mutation.url)
+    const { type, target } = mutation
+    if (opensPage(mutation)) {
+      this.#open(mutation.addedNodes[0], mutation.url)
       return
     }
     const element = target && this.#byRef.get(target)?.element
@@ -102,6 +106,19 @@ export class ReplayedPage {
     }
   }
 
+  /** Lets go of a removed subtree; an element put back elsewhere is held by its new record. */
+  #forget(element: DomElement): void {
+    const ref = element.attributes[REF_ATTRIBUTE]
+    if (ref && this.#byRef.get(ref)?.element === element) {
+      this.#byRef.delete(ref)
+    }
+    for (const child of element.children) {
+      if (typeof child !== 'string') {
+        this.#forget(child)
+      }
+    }
+  }
+
   #setAttribute({ attributes }: DomElement, mutation: TraceMutation): void {
     const { attributeName: name, attributeValue: value } = mutation
     if (!name) {
@@ -135,6 +152,9 @@ export class ReplayedPage {
         : children.findIndex((child) => typeof child === 'string')
       if (at !== -1) {
         children.splice(at, 1)
+        if (removed) {
+          this.#forget(removed.element)
+        }
       }
     }
     const next = mutation.nextSibling && this.#byRef.get(mutation.nextSibling)
