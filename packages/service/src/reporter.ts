@@ -141,6 +141,11 @@ export class TestReporter extends WebdriverIOReporter {
     this.#onSpecFileAttempt(specFileAttemptOf(runnerStats))
   }
 
+  /** The row of the Cucumber scenario that is running, as the dashboard knows it. */
+  get scenarioUid(): string | undefined {
+    return this.#currentScenarioUid
+  }
+
   onSuiteStart(suiteStats: SuiteStats): void {
     super.onSuiteStart(suiteStats)
 

@@ -12,7 +12,11 @@
  * Pure functions over the accumulator's node map + command list, so the
  * attribution can be unit-tested without the store.
  */
-import { besideWorkersOf, workerOf } from '@wdio/devtools-shared'
+import {
+  besideWorkersOf,
+  FEATURE_FILE_RE,
+  workerOf
+} from '@wdio/devtools-shared'
 
 import type { CommandLogLike, TimeWindowNode } from './types.js'
 
@@ -117,6 +121,29 @@ function otherTestOf(
   return stale ? undefined : tagged
 }
 
+/** The Cucumber scenario a command is tagged with. Scenarios share their step definitions' source lines, so the tag alone tells whose it is. */
+function scenarioOf(
+  command: CommandLogLike,
+  nodes: NodeMap
+): TimeWindowNode | undefined {
+  const tagged =
+    command.testUid === undefined ? undefined : nodes.get(command.testUid)
+  return tagged?.kind === 'suite' &&
+    FEATURE_FILE_RE.test(tagged.featureFile ?? tagged.file ?? '')
+    ? tagged
+    : undefined
+}
+
+function holds(node: TimeWindowNode, uid: string, nodes: NodeMap): boolean {
+  return (
+    node.uid === uid ||
+    node.childUids.some((child) => {
+      const found = nodes.get(child)
+      return found !== undefined && holds(found, uid, nodes)
+    })
+  )
+}
+
 /** The cases of a parametrized test share their source lines, so only the tag tells whose a command is. */
 function isAnotherCases(
   command: CommandLogLike,
@@ -167,6 +194,8 @@ function effectiveLocations(
 
 /**
  * Commands belonging to `node`:
+ *   - tagged as a Cucumber scenario → include when `node` holds it, or is a
+ *     step of it that was running;
  *   - (effective) call site inside this test's source range → include, unless
  *     it is tagged as another case of the same parametrized test;
  *   - call site inside a *different* test's range → exclude;
@@ -194,6 +223,13 @@ export function commandsForNode(
     t >= nodeWindow.start &&
     t <= nodeWindow.end
   return commands.filter((c, i) => {
+    const scenario = scenarioOf(c, nodes)
+    if (scenario) {
+      return (
+        holds(node, scenario.uid, nodes) ||
+        (holds(scenario, node.uid, nodes) && inWindow(c.timestamp))
+      )
+    }
     const loc = locations[i]
     if (inRanges(loc, nodeRanges)) {
       return !isAnotherCases(c, tests, nodes)
@@ -223,7 +259,8 @@ export function previousAttemptCommands(
         c.timestamp >= attempt.start &&
         c.timestamp <= attempt.end &&
         inRanges(locations[i], ranges) &&
-        !isAnotherCases(c, tests, nodes)
+        !isAnotherCases(c, tests, nodes) &&
+        holds(scenarioOf(c, nodes) ?? node, node.uid, nodes)
     )
   )
 }

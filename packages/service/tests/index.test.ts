@@ -27,6 +27,7 @@ import {
 import { specFrameBelow } from '../src/call-source.js'
 import type * as CallSource from '../src/call-source.js'
 import type * as ReusedSession from '../src/reused-session.js'
+import { cucumberScenarioUid } from '../src/test-metadata.js'
 
 // Controllable stack: `frames` defaults to a single user-spec frame (commands
 // read as top-level). A test can splice in `matcherFrame` to simulate a command
@@ -50,6 +51,7 @@ vi.mock('stack-trace', () => ({
   parse: () => stackMock.frames
 }))
 const mockSessionCapturerInstance = {
+  ensureSourceLoaded: vi.fn(),
   replayedRequests: {},
   pageResourceStore: {
     configure: vi.fn(),
@@ -716,6 +718,50 @@ describe('DevtoolsService - Internal Command Filtering', () => {
         pickle: { uri: '/features/login.feature', name: 'next' }
       })
       expect(selectorForReadValue(true)).toBeUndefined()
+    })
+  })
+
+  describe("a Cucumber scenario's commands", () => {
+    const pickle = { uri: '/features/login.feature', name: 'logs in' }
+    const tagOf = async (mode: 'live' | 'trace') => {
+      const tagged = new DevToolsHookService({ mode })
+      const config = { reporters: [] as unknown[] }
+      await tagged.beforeSession(
+        config as never,
+        { browserName: 'chrome' } as never
+      )
+      const Reporter = config.reporters[0] as new (options: object) => {
+        onSuiteStart(suite: object): void
+        scenarioUid?: string
+      }
+      const reporter = new Reporter({ logFile: '/tmp/scenario.log' })
+      reporter.onSuiteStart({
+        uid: '3',
+        type: 'scenario',
+        title: pickle.name,
+        fullTitle: pickle.name,
+        file: pickle.uri,
+        pickle: { uri: pickle.uri, location: { line: 7 } }
+      })
+      await tagged.before({} as never, [], mockBrowser)
+      vi.clearAllMocks()
+      tagged.beforeScenario({ pickle })
+      tagged.beforeCommand('setValue' as never, ['#username', 'foo'])
+      await tagged.afterCommand('setValue' as never, ['#username', 'foo'], {})
+      const [call] = mockSessionCapturerInstance.afterCommand.mock.calls
+      return { row: reporter.scenarioUid, sent: call as unknown[] }
+    }
+
+    it("name the scenario's own row on the dashboard, so parallel scenarios do not mix", async () => {
+      const { row, sent } = await tagOf('live')
+      expect(row).toBeDefined()
+      expect(sent).toContain(row)
+    })
+
+    it('keep the uid a trace has always filed them under', async () => {
+      const { row, sent } = await tagOf('trace')
+      expect(sent).not.toContain(row)
+      expect(sent).toContain(cucumberScenarioUid(pickle.uri, pickle.name))
     })
   })
 

@@ -508,6 +508,23 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     }
   }
 
+  /** Live, the reporter's own uid of the scenario's row: scenarios share their step definitions and overlap in time when run in parallel, so nothing else tells whose an action is. */
+  #scenarioUid(pickle?: {
+    uri?: string
+    name?: string
+    astNodeIds?: readonly string[]
+  }): string | undefined {
+    if (!pickle?.uri || !pickle.name) {
+      return undefined
+    }
+    const row = startsBackend(this.#options.mode)
+      ? this.#testReporters[this.#testReporters.length - 1]?.scenarioUid
+      : undefined
+    return (
+      row ?? cucumberScenarioUid(pickle.uri, pickle.name, pickle.astNodeIds)
+    )
+  }
+
   /** Cucumber hook: records feature-file boundaries and tags commands with a stable testUid. */
   beforeScenario(world?: {
     pickle?: { uri?: string; name?: string; astNodeIds?: readonly string[] }
@@ -525,14 +542,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     const scenarioName = world?.pickle?.name
     // Derived before recording the boundary so `test` granularity keys the
     // slice on the same uid the metadata map uses.
-    const uid =
-      featureFile && scenarioName
-        ? cucumberScenarioUid(
-            featureFile,
-            scenarioName,
-            world?.pickle?.astNodeIds
-          )
-        : undefined
+    const uid = this.#scenarioUid(world?.pickle)
 
     this.#slices.recordBoundary(featureFile, uid)
 
@@ -647,9 +657,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
       this.#drainPage()
     )
     await this.#closeOpenRows(result?.error, endTime)
-    const { uri, name, astNodeIds } = world?.pickle ?? {}
-    const uid =
-      uri && name ? cucumberScenarioUid(uri, name, astNodeIds) : undefined
+    const uid = this.#scenarioUid(world?.pickle)
     if (uid) {
       // WDIO's cucumber result.duration is only the nanos field of the worst step's
       // Duration (seconds dropped), not the scenario's span, so wall time stands in.
