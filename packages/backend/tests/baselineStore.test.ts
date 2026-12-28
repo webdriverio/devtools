@@ -183,6 +183,54 @@ describe('baselineStore', () => {
     expect(b.commands.map((c) => c.command)).toEqual(['b1', 'b2'])
   })
 
+  // Regression: the cases of a parametrized test share their source lines, so each one kept the others' commands.
+  describe('the cases of a parametrized test', () => {
+    const file = '/test_login.py'
+    const testCase = (uid: string, start: number, end?: number) => ({
+      uid,
+      title: uid,
+      fullTitle: uid,
+      file,
+      callSource: `${file}:5`,
+      start,
+      end
+    })
+    const run = (...tests: ReturnType<typeof testCase>[]) =>
+      baselineStore.recordEvent('suites', [
+        { [SUITE_UID]: { uid: SUITE_UID, title: 'S', file, tests, suites: [] } }
+      ])
+    const command = (name: string, timestamp: number, testUid: string) => ({
+      timestamp,
+      command: name,
+      args: [],
+      testUid,
+      callSource: `${file}:7`
+    })
+    const commandsOf = (uid: string) =>
+      baselineStore.snapshot(uid, 'test')!.commands.map((c) => c.command)
+
+    beforeEach(() => {
+      run(testCase('case[a]', 100, 200), testCase('case[b]', 110, 210))
+      baselineStore.recordEvent('commands', [
+        command('a1', 120, 'case[a]'),
+        command('b1', 125, 'case[b]'),
+        command('a2', 130, 'case[a]')
+      ])
+    })
+
+    it('each keep their own commands when they run at the same time', () => {
+      expect(commandsOf('case[a]')).toEqual(['a1', 'a2'])
+      expect(commandsOf('case[b]')).toEqual(['b1'])
+      const suiteCommands = baselineStore.snapshot(SUITE_UID, 'suite')!.commands
+      expect(suiteCommands).toHaveLength(3)
+    })
+
+    it("a second attempt of one leaves the others' commands", () => {
+      run(testCase('case[a]', 300), testCase('case[b]', 110, 210))
+      expect(commandsOf('case[b]')).toEqual(['b1'])
+    })
+  })
+
   it('applies replaceCommand so late-attached fields (e.g. screenshots) survive into the snapshot', () => {
     baselineStore.recordEvent('commands', [
       { timestamp: 250, command: 'getText', args: ['#flash'] }

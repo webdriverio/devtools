@@ -69,11 +69,9 @@ export class LiveFollow {
   ): { own: readonly T[]; waiting: boolean } {
     if (watched !== undefined) {
       const own = mutations.filter((m) => workerOf(m) === watched)
-      if (own.length) {
-        this.#through = watched === this.#worker ? this.#through : -1
-        this.#worker = watched
-        return { own, waiting: false }
-      }
+      this.#through = watched === this.#worker ? this.#through : -1
+      this.#worker = watched
+      return { own, waiting: false }
     }
     const newest = mutations[mutations.length - 1]
     const own = mutations.filter((m) => workerOf(m) === this.#worker)
