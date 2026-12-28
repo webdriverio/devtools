@@ -5,7 +5,7 @@ import { parse } from 'stack-trace'
 import { SevereServiceError } from 'webdriverio'
 import type { WebDriverCommands } from '@wdio/protocols'
 
-import { PAGE_TRANSITION_COMMANDS } from './constants.js'
+import { PAGE_REPLACED_ERROR, PAGE_TRANSITION_COMMANDS } from './constants.js'
 import {
   decorateSelector,
   forgetElementSelectors,
@@ -681,7 +681,13 @@ export class SessionCapturer extends SessionCapturerBase {
         driverServesNetwork: this.bidiNetworkObserved
       })
     } catch (err) {
-      log.error(`Failed to capture trace: ${errorMessage(err)}`)
+      const message = errorMessage(err)
+      // A click that opens a page can replace this one mid-read; the next read gets the new page.
+      if (message.includes(PAGE_REPLACED_ERROR)) {
+        log.info('The page changed while it was read')
+        return
+      }
+      log.error(`Failed to capture trace: ${message}`)
     }
   }
 
