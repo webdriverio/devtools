@@ -326,6 +326,29 @@ describe('wdio-devtools-tabs', () => {
       expect(activePanels(el)).toEqual(['Compare'])
     })
 
+    it('gives the place of errors that opened by themselves to the source of a clicked action', async () => {
+      const el = await mountTabs(DOCK)
+      const send = async (detail: object) => {
+        window.dispatchEvent(new CustomEvent(OPEN_DOCK_TAB_EVENT, { detail }))
+        await settle(el)
+      }
+      const clicked = {
+        label: 'Source',
+        insteadOf: 'Errors',
+        unasked: true
+      }
+      await send({ label: 'Errors', unasked: true })
+      expect(activePanels(el)).toEqual(['Errors'])
+      await send(clicked)
+      expect(activePanels(el)).toEqual(['Source'])
+
+      for (const chosen of ['Errors', 'Console']) {
+        tabButton(el, chosen).click()
+        await send(clicked)
+        expect(activePanels(el)).toEqual([chosen])
+      }
+    })
+
     it('waits for no tab it was asked to open without whenMounted', async () => {
       const el = await mountTabs([{ label: 'Source' }])
       openTab('Compare')
