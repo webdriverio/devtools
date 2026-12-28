@@ -7,6 +7,7 @@
 import {
   indexRows,
   ownerResolver,
+  rowFailure,
   type CommandLog,
   type TreeRow
 } from '@wdio/devtools-shared'
@@ -72,6 +73,13 @@ export function namedForRows(
     const isStep = node?.kind === 'test' && node.uid !== row.testUid
     name(row.testUid, isStep ? nodes.get(parents.get(node.uid) ?? '') : node)
     name(row.stepUid, isStep ? node : undefined)
+    const toldByRows = row.stepUid
+      ? row.stepUid !== node?.uid
+      : rowFailure(row) !== undefined
+    if (isStep && toldByRows) {
+      // Its rows tell of it under another name, so it would read as one more failure.
+      named.delete(node.uid)
+    }
   }
   return named
 }
