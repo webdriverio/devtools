@@ -180,6 +180,8 @@ export class RerunOnSave implements ReactiveController {
   #quiet?: ReturnType<typeof setTimeout>
   /** Whether a held save's run still waits to start: the backend lets only one of those that wait go. */
   #starting = false
+  /** Whether Stop was pressed here since that run was asked for: what is held now was saved after it. */
+  #stopped = false
   /** The file the run did not record whose save started it. */
   #startedBy?: string
   #wasRunning = false
@@ -242,6 +244,7 @@ export class RerunOnSave implements ReactiveController {
 
   /** A stop is meant for the runs that wait, too. */
   stopped(): void {
+    this.#stopped = true
     this.#dropHeld()
   }
 
@@ -278,7 +281,8 @@ export class RerunOnSave implements ReactiveController {
     if (next) {
       this.#held = rest
       this.#starting = true
-      if (!(await this.#rerun(next, true))) {
+      this.#stopped = false
+      if (!(await this.#rerun(next, true)) && !this.#stopped) {
         this.#dropHeld()
       }
       this.#starting = false

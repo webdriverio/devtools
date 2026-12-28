@@ -338,6 +338,34 @@ describe('RerunOnSave', () => {
     }
   )
 
+  // Regression: the refusal of the stopped run dropped what was saved after Stop.
+  it('keeps a save made after a stop while the stopped run is still refused', async () => {
+    const both = (rest: Partial<TestEntry>) => {
+      tree = [
+        { ...login, children: [], ...rest },
+        { ...cart, ...rest }
+      ]
+      saves.hostUpdated()
+    }
+    let refuse = () => {}
+    started = new Promise((resolve) => (refuse = resolve))
+    both(running)
+    save(LOGIN, true)
+    both(passed)
+    await vi.advanceTimersByTimeAsync(1500)
+    expect(runs).toEqual(['login'])
+
+    saves.stopped()
+    save(CART, true)
+    turn = false
+    refuse()
+    await vi.advanceTimersByTimeAsync(0)
+    turn = true
+    both(passed)
+    await vi.advanceTimersByTimeAsync(1500)
+    expect(runs).toEqual(['login', 'cart'])
+  })
+
   it('starts nothing for a save that was waiting when it is switched off', async () => {
     show(running)
     save(LOGIN, true)
