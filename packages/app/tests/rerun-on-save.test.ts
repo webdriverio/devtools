@@ -141,6 +141,8 @@ describe('RerunOnSave', () => {
   let saves: RerunOnSave
   /** When the backend answers a launch: once its run has started. */
   let started: Promise<void> | undefined
+  /** Whether a launch gets its turn, or a stop came first. */
+  let turn: boolean
 
   const passed = { start: 1, end: 2, state: 'passed' }
   const save = (file: string, recorded: boolean, renamed?: string[]) =>
@@ -160,12 +162,14 @@ describe('RerunOnSave', () => {
     vi.stubGlobal('fetch', async () => new Response('{}'))
     runs = []
     started = undefined
+    turn = true
     const host = { addController() {}, requestUpdate() {} }
     saves = new RerunOnSave(host as unknown as ReactiveControllerHost, {
       entries: () => tree,
       launch: async ({ uid, label }) => {
         runs.push(label ?? `all of ${uid}`)
         await started
+        return turn
       }
     })
     saves.hostConnected()
@@ -306,6 +310,33 @@ describe('RerunOnSave', () => {
     await vi.advanceTimersByTimeAsync(1500)
     expect(runs).toEqual(['login', 'cart'])
   })
+
+  // Regression: the next waiting save started another run right after Stop.
+  it.each(['pressed here', 'told by the refusal'])(
+    'starts none of the waiting saves after a stop %s',
+    async (how) => {
+      const both = (rest: Partial<TestEntry>) => {
+        tree = [
+          { ...login, children: [], ...rest },
+          { ...cart, ...rest }
+        ]
+        saves.hostUpdated()
+      }
+      both(running)
+      save(LOGIN, true)
+      save(CART, true)
+      if (how === 'pressed here') {
+        saves.stopped()
+      } else {
+        turn = false
+      }
+      both(passed)
+      await vi.advanceTimersByTimeAsync(1500)
+      both(passed)
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(runs).toEqual(how === 'pressed here' ? [] : ['login'])
+    }
+  )
 
   it('starts nothing for a save that was waiting when it is switched off', async () => {
     show(running)
