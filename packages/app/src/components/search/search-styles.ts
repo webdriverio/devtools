@@ -75,8 +75,6 @@ export const searchStyles = css`
   h3 {
     position: sticky;
     top: -6px;
-    display: flex;
-    justify-content: space-between;
     padding: 9px 10px 5px;
     font-size: 11.5px;
     font-weight: 600;
@@ -100,6 +98,9 @@ export const searchStyles = css`
     text-overflow: ellipsis;
     white-space: nowrap;
     min-width: 40%;
+  }
+  .more {
+    color: var(--vscode-descriptionForeground);
   }
   .label.failed {
     color: var(--vscode-charts-red);
