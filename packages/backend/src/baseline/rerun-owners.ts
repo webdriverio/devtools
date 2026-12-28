@@ -15,6 +15,11 @@ export class RerunOwners {
   /** Every test's, once a rerun ran them all. */
   #all = 0
   #owner = new Map<string, number>()
+  /** Who had what before the last rerun took over. */
+  #before: { all: number; owner: Map<string, number> } = {
+    all: 0,
+    owner: new Map()
+  }
 
   /** The rerun started last; 0 is a run the dashboard did not start. */
   get latest(): number {
@@ -25,6 +30,7 @@ export class RerunOwners {
   clear(): void {
     this.#all = 0
     this.#owner.clear()
+    this.#before = { all: 0, owner: new Map() }
   }
 
   /** Hands an entry and everything in it to a new rerun; without a uid, every test. */
@@ -33,6 +39,7 @@ export class RerunOwners {
     nodes: ReadonlyMap<string, TimeWindowNode>
   ): number {
     const rerun = ++this.#latest
+    this.#before = { all: this.#all, owner: new Map(this.#owner) }
     if (uid === undefined) {
       this.#all = rerun
       return rerun
@@ -47,14 +54,10 @@ export class RerunOwners {
     return rerun
   }
 
-  /** Gives the last rerun's tests back: it could not be started. */
+  /** Gives the last rerun's tests back to whoever had them: it could not be started. */
   release(): void {
-    this.#all = this.#all === this.#latest ? 0 : this.#all
-    for (const [uid, rerun] of this.#owner) {
-      if (rerun === this.#latest) {
-        this.#owner.delete(uid)
-      }
-    }
+    this.#all = this.#before.all
+    this.#owner = new Map(this.#before.owner)
   }
 
   /** What a worker of `rerun` may still report of a message; undefined when a later rerun has taken all of it over. */
