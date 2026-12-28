@@ -268,7 +268,7 @@ export class RerunOnSave implements ReactiveController {
     const [next, ...rest] = this.#held
     this.#dropHeld()
     if (next) {
-      this.#rerun(next)
+      this.#rerun(next, true)
       this.#held = rest
       // One that started no run brings no update for the next to wait on.
       this.#host.requestUpdate()
@@ -326,12 +326,12 @@ export class RerunOnSave implements ReactiveController {
     this.#waited.add(file)
   }
 
-  #rerun({ file, save }: FileSavedWsPayload): void {
+  #rerun({ file, save }: FileSavedWsPayload, afterRun?: true): void {
     const request = runForSave(file, this.#options.entries(), this.#last, [
       ...this.#renamed
     ])
     if (request) {
-      this.#options.launch({ ...request, save })
+      this.#options.launch({ ...request, save, afterRun })
     } else {
       notifyApp(NOTHING_TO_RERUN)
     }
