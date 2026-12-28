@@ -23,6 +23,7 @@ import {
   WS_SCOPE
 } from '@wdio/devtools-shared'
 import {
+  RUNNER_ENV,
   isDriverNetworkRow,
   isNativeAppSession,
   isPageCallRow,
@@ -202,6 +203,7 @@ export abstract class SessionCapturerBase implements ReleasableCapturer {
     if (hostname && port) {
       const query = new URLSearchParams({
         [WORKER_WS_QUERY.runId]: resolveRunId(),
+        [WORKER_WS_QUERY.rerun]: process.env[RUNNER_ENV.RERUN] ?? '0',
         ...(reconnect ? { [WORKER_WS_QUERY.reconnect]: '1' } : {})
       })
       this.#connection = new WorkerConnection(

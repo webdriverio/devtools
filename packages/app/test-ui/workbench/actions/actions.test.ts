@@ -5,6 +5,7 @@ import {
   commandContext,
   mutationContext
 } from '@/controller/context.js'
+import { OPEN_DOCK_TAB_EVENT } from '@/controller/constants.js'
 import { activeSpanAt } from '@components/workbench/active-entry.js'
 import {
   entryDuration,
@@ -271,6 +272,24 @@ describe('wdio-devtools-actions', () => {
       expect(active).toHaveLength(1)
       expect(tagsOf(active)).toEqual([MUTATION_ROW])
       expect(entryOf(active[0])).toEqual(loginTimeline.documentLoad)
+    })
+
+    it('asks for the source in place of errors that opened by themselves', async () => {
+      const panel = await mountPanel()
+      const asked = new Promise<unknown>((resolve) =>
+        window.addEventListener(
+          OPEN_DOCK_TAB_EVENT,
+          (event) => resolve((event as CustomEvent<unknown>).detail),
+          { once: true }
+        )
+      )
+      clickRow(shadowAll(panel, ROWS)[3])
+
+      expect(await asked).toEqual({
+        label: 'Source',
+        insteadOf: 'Errors',
+        unasked: true
+      })
     })
 
     it("announces the clicked command's call source for the source editor", async () => {
