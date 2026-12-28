@@ -556,6 +556,9 @@ describe('failedCommands', () => {
     // A run that records its order starts the lookup after the click.
     const late = at('findElement', 22)
     expect(failedCommands([late, click])).toEqual([click])
+    // A test that caught the click's error, then looked the element up by itself.
+    const again = at('findElement', 60)
+    expect(failedCommands([lookup, click, again])).toEqual([click, again])
   })
 
   it('tells the waits of parallel workers apart, which number their rows alike', () => {
