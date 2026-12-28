@@ -29,6 +29,8 @@ export interface WorkerMessageContext {
   worker?: number
   /** What this worker may still report of a message, once a rerun took some of its tests over; undefined for none of it. */
   own?: (scope: string | undefined, data: unknown) => unknown
+  /** Whether this worker is of the last rerun, whose reports alone say that one ran a test. */
+  isLatest?: () => boolean
   /** Told the paths of source files and of the files its tests are in, as the run records them. */
   onSources?: (files: string[]) => void
   /** Told what the run records of its pages, each entry with the page's `url` when it names one. */
@@ -150,7 +152,9 @@ export function createWorkerMessageHandler(
         ctx.worker
       )
       if (parsed.scope === 'suites') {
-        ctx.testRunner.noteReport()
+        if (ctx.isLatest?.() ?? true) {
+          ctx.testRunner.noteReport()
+        }
         ctx.onSources?.(testFilesOf(ctx.baselineStore.activeRun().nodes))
       }
       if (parsed.scope === 'sources') {

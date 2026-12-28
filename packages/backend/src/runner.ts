@@ -84,7 +84,7 @@ class TestRunner {
   #run = { reported: true }
   #warm?: WarmRerunHandler
   /** The rerun in progress, for one that waits for it. */
-  #rerun?: { ended: Promise<void>; end: () => void }
+  #rerun?: { ended: Promise<void>; end: () => void; going: boolean }
   /** Fires when a run ends without reporting a test: no worker connected, or its spec did not load. */
   onEarlyExit(listener: (reason: string) => void) {
     this.#onEarlyExit = listener
@@ -94,11 +94,21 @@ class TestRunner {
     this.#warm = handler
   }
 
+  /** Whether a rerun is going on. */
+  get rerunning(): boolean {
+    return this.#rerun?.going === true
+  }
+
   #rerunStarts() {
     this.#rerun?.end()
     let end = () => {}
     const ended = new Promise<void>((resolve) => (end = resolve))
-    return (this.#rerun = { ended, end })
+    const rerun = { ended, end: () => {}, going: true }
+    rerun.end = () => {
+      rerun.going = false
+      end()
+    }
+    return (this.#rerun = rerun)
   }
 
   /** Waits for the rerun in progress to end by itself; false when a stop or another run came in between. */
