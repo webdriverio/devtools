@@ -20,6 +20,8 @@ export class LiveFollow {
   /** Every run starts with a new empty list, so a different empty list is a run starting even if the last captured nothing. */
   #lastEmpty: unknown
   #through = -1
+  /** The mutation at `#through`: another one there means a rerun took its old rows out of the list. */
+  #applied: unknown
   /** The list's first mutation: a different one means a new run's list. */
   #first: unknown
   /** The document the applied state lives in: a new one (the view swapped it) is rebuilt. */
@@ -47,7 +49,7 @@ export class LiveFollow {
     }
     if (mutations[0] !== this.#first) {
       this.#first = mutations[0]
-      this.#on = this.#watching && live
+      this.#on = (this.#on || this.#watching) && live
       this.#watching = false
       this.#through = -1
       this.#target = undefined
@@ -103,12 +105,16 @@ export class LiveFollow {
       return undefined
     }
     const to = mutations.length - 1
-    const rebuild = this.#through < 0 || target !== this.#target
+    const rebuild =
+      this.#through < 0 ||
+      target !== this.#target ||
+      mutations[this.#through] !== this.#applied
     if (!rebuild && to <= this.#through) {
       return undefined
     }
     const from = this.#through + 1
     this.#through = to
+    this.#applied = mutations[to]
     this.#target = target
     return { rebuild, from, to }
   }

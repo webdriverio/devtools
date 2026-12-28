@@ -158,9 +158,9 @@ type StopError = NonNullable<TestStatsFragment['error']>
 /** A test the run never settled is cancelled by the stop; one that already
  *  reported an outcome keeps it. */
 const stopTest =
-  (error: StopError) =>
+  (error: StopError, own?: ReadonlySet<string>) =>
   (test: TestStatsFragment): TestStatsFragment =>
-    test && isInFlight(test)
+    test && isInFlight(test) && (!own || own.has(test.uid))
       ? { ...test, end: new Date(), state: TEST_STATE.FAILED, error }
       : test
 
@@ -174,11 +174,21 @@ const stopTest =
 function stopSuite(
   s: SuiteStatsFragment,
   error: StopError,
-  failedByStopAlone: WeakSet<SuiteStatsFragment>
+  failedByStopAlone: WeakSet<SuiteStatsFragment>,
+  own?: ReadonlySet<string>
 ): SuiteStatsFragment {
-  const updatedTests = s.tests?.map(stopTest(error)) || []
+  const updatedTests = s.tests?.map(stopTest(error, own)) || []
   const updatedNestedSuites =
-    s.suites?.map((child) => stopSuite(child, error, failedByStopAlone)) || []
+    s.suites?.map((child) => stopSuite(child, error, failedByStopAlone, own)) ||
+    []
+  if (
+    own &&
+    !own.has(s.uid) &&
+    updatedTests.every((test, at) => test === s.tests?.[at]) &&
+    updatedNestedSuites.every((child, at) => child === s.suites?.[at])
+  ) {
+    return s
+  }
 
   const childStates = tallyOutcomes([...updatedTests, ...updatedNestedSuites])
   const stillRunning = hasInFlight(childStates)
@@ -238,7 +248,9 @@ function carryReason(
  */
 export function markRunningAsStopped(
   suites: SuiteChunks,
-  reason = 'Test execution stopped'
+  reason = 'Test execution stopped',
+  /** The uids of the entry whose rerun stopped; the tests beside it go on. */
+  own?: ReadonlySet<string>
 ): SuiteChunks {
   const error: StopError = { message: reason, name: 'TestStoppedError' }
   const failedByStopAlone = new WeakSet<SuiteStatsFragment>()
@@ -248,7 +260,7 @@ export function markRunningAsStopped(
       ([uid, suite]) => {
         updatedChunk[uid] = suite
           ? carryReason(
-              stopSuite(suite, error, failedByStopAlone),
+              stopSuite(suite, error, failedByStopAlone, own),
               error,
               failedByStopAlone
             )

@@ -543,6 +543,7 @@ class _TestStoppedWsPayloadRequired(TypedDict):
 
 class TestStoppedWsPayload(_TestStoppedWsPayloadRequired, total=False):
     reason: str
+    uid: str
 
 
 class _TraceExportRequestRequired(TypedDict):

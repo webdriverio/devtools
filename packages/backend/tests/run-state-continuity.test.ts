@@ -391,6 +391,23 @@ describe('run state across worker connects', () => {
         expect(
           seen.slice(before).filter((m) => m.scope === 'commands')
         ).toEqual([])
+
+        // The rerun's next worker, and one of its own reopening, are no older.
+        for (const reconnect of [false, true]) {
+          const next = await connectWorker(port, {
+            runId,
+            reconnect,
+            ...(says ? { rerun: testRunner.rerun } : {})
+          })
+          const start = reconnect ? 9000 : 7000
+          send(next, 'suites', specEvents({ ...FAILING_SPEC, start }).suites)
+          await vi.waitFor(() =>
+            expect(
+              baselineStore.activeRun().nodes.get(FAILING_SPEC.testUid)?.start
+            ).toBe(start)
+          )
+          await closeWorker(next)
+        }
         await closeWorker(first)
         await closeWorker(rerun)
       } finally {

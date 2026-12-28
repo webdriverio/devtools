@@ -143,6 +143,19 @@ describe('actionsByEntry', () => {
     expect(byUid.get('t1')!.mutations).toEqual([])
   })
 
+  it('leaves a page that loads after its click with the test that clicked, not with the next one', () => {
+    const page = load(150)
+    const { byUid } = actionsByEntry(
+      [
+        cmd('click', 100, { testUid: 't1', startTime: 90 }),
+        cmd('url', 300, { testUid: 't2', startTime: 200 })
+      ],
+      [page],
+      uids
+    )
+    expect(byUid.get('t1')!.mutations).toEqual([page])
+  })
+
   it('leaves document loads unassigned when no command exists', () => {
     const page = load(10)
     const { unassigned } = actionsByEntry([], [page], uids)

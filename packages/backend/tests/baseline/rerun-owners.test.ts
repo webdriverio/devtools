@@ -65,6 +65,28 @@ describe('RerunOwners', () => {
     ])
   })
 
+  it('takes a test the older worker is first to name inside a taken suite', () => {
+    const owners = new RerunOwners()
+    owners.start('login', NODES)
+    owners.own(
+      'suites',
+      [{ login: { uid: 'login', tests: [{ uid: 'new' }] } }],
+      0
+    )
+    expect(owners.own('commands', [{ testUid: 'new' }], 0)).toBeUndefined()
+  })
+
+  it('gives the tests of a rerun that could not start back, and only those', () => {
+    const owners = new RerunOwners()
+    owners.start('other', NODES)
+    owners.start('a', NODES)
+    owners.release()
+    expect(owners.own('commands', COMMANDS, 0)).toEqual([
+      COMMANDS[0],
+      COMMANDS[2]
+    ])
+  })
+
   it('takes every test when all are rerun, until a run of its own starts', () => {
     const owners = new RerunOwners()
     owners.start(undefined, NODES)
