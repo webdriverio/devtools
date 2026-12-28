@@ -55,14 +55,21 @@ export function clueHeading(kind: FailureClueKind, likely: boolean): string {
     : 'Recorded nearby'
 }
 
-/** Whether `next` acted on the element this lookup did not find, as in `findElement(x).click()`: it fails with the same error. */
-const failedInNext = (lookup: CommandLog, next?: CommandLog): boolean =>
-  lookup.command === 'findElement' &&
-  next !== undefined &&
-  next.command !== 'findElement' &&
-  next.error?.message === lookup.error?.message
+/** The lookup of two failures of one test that follow each other, when the other acted on what it did not find, as in `findElement(x).click()`: both fail with one error. In either order, as a run that records its order starts the lookup later. */
+function chainedLookup(
+  first: CommandLog | undefined,
+  second: CommandLog
+): CommandLog | undefined {
+  if (first?.error?.message !== second.error?.message) {
+    return undefined
+  }
+  const lookups = [first, second].filter(
+    (row) => row?.command === 'findElement'
+  )
+  return lookups.length === 1 ? lookups[0] : undefined
+}
 
-/** Failed rows whose failure another row tells: a lookup inside a failed wait for the same element, and one the next command was chained to. */
+/** Failed rows whose failure another row tells: a lookup inside a failed wait for the same element, and one another command was chained to. */
 export function repeatedFailures(
   commands: readonly CommandLog[]
 ): Set<CommandLog> {
@@ -72,19 +79,24 @@ export function repeatedFailures(
   // Parallel workers number their rows alike, and their tests' rows interleave.
   const key = ({ testUid }: CommandLog, id?: number) => `${id} ${testUid}`
   const targets = new Map(failed.map((row) => [key(row, row.id), row.selector]))
-  const nextInTest = ({ testUid, attempt }: CommandLog, at: number) =>
-    failed.find(
-      (row, i) => i > at && row.testUid === testUid && row.attempt === attempt
-    )
-  return new Set(
-    failed.filter(
-      (row, at) =>
-        (row.parentId !== undefined &&
-          row.selector !== undefined &&
-          targets.get(key(row, row.parentId)) === row.selector) ||
-        failedInNext(row, nextInTest(row, at))
-    )
-  )
+  const lastOf = new Map<string, CommandLog>()
+  const repeated = new Set<CommandLog>()
+  for (const row of failed) {
+    if (
+      row.parentId !== undefined &&
+      row.selector !== undefined &&
+      targets.get(key(row, row.parentId)) === row.selector
+    ) {
+      repeated.add(row)
+    }
+    const attempt = key(row, row.attempt)
+    const lookup = chainedLookup(lastOf.get(attempt), row)
+    if (lookup) {
+      repeated.add(lookup)
+    }
+    lastOf.set(attempt, row)
+  }
+  return repeated
 }
 
 /** The rows a test shows as failed: not the polls a passing wait retried past, nor the ones a failed wait holds, nor any whose failure another tells. */
