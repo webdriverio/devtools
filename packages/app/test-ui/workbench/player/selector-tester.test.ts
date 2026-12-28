@@ -119,6 +119,23 @@ describe('the selector bar', () => {
     expect(page.querySelectorAll(BOX).length).toBe(1)
   })
 
+  it('keeps its boxes on what they mark when a part of the page scrolls', async () => {
+    page.body.innerHTML =
+      '<div id="list" style="height:100px;overflow:auto"><p style="height:300px"></p><a href="/a">Home</a><p style="height:300px"></p></div>'
+    await open({ selector: 'a' })
+    const list = page.querySelector('#list')!
+    const topOf = (selector: string) =>
+      page.querySelector(selector)!.getBoundingClientRect().top
+    const before = topOf('a')
+    const scrolled = new Promise((resolve) =>
+      list.addEventListener('scroll', resolve, { once: true })
+    )
+    list.scrollTop += 40
+    await scrolled
+    expect(topOf('a')).toBeCloseTo(before - 40)
+    expect(topOf(BOX)).toBeCloseTo(topOf('a'))
+  })
+
   it('does not count the boxes it draws', async () => {
     const el = await open({ selector: 'div' })
     const before = verdict(el)
