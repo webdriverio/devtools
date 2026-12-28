@@ -120,6 +120,8 @@ describe('rerun on save', () => {
     await quiet()
 
     expect(runs()).toEqual([mixedStateRun.suite.uid])
+    // The worker may still be encoding its video, and a plain rerun would stop it.
+    expect(posts[posts.length - 1].body.afterRun).toBe(true)
   })
 
   it('runs once more for a file the run writes itself, not for ever', async () => {

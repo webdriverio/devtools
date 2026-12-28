@@ -65,4 +65,6 @@ export interface TestRunRequest extends TestRunDetail {
   liveIfNothingToReplay?: boolean
   /** The save it is for. */
   save?: number
+  /** Start once the worker of the run before has finished, rather than stop it. */
+  afterRun?: boolean
 }
