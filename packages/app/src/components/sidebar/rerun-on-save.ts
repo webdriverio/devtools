@@ -170,8 +170,8 @@ export class RerunOnSave implements ReactiveController {
   #host: ReactiveControllerHost
   #options: RerunOnSaveOptions
   #last?: TestRunDetail
-  /** A save waiting for the run in progress to end. */
-  #held?: FileSavedWsPayload
+  /** Saves waiting for the run in progress to end, oldest first: each spec file's, and the last of any other file. */
+  #held: FileSavedWsPayload[] = []
   /** The files saved during a run, up to a save that found none going on: seen again, a file is most likely written by each run. */
   #waited = new Set<string>()
   /** Old names stay in the tree after the rerun that found the new ones, so a uid put here stays. */
@@ -240,7 +240,7 @@ export class RerunOnSave implements ReactiveController {
   #dropHeld(): void {
     clearTimeout(this.#quiet)
     this.#quiet = undefined
-    this.#held = undefined
+    this.#held = []
   }
 
   async #askForSaves(): Promise<void> {
@@ -259,16 +259,19 @@ export class RerunOnSave implements ReactiveController {
     if (running) {
       clearTimeout(this.#quiet)
       this.#quiet = undefined
-    } else if (this.#held) {
+    } else if (this.#held.length) {
       this.#quiet ??= setTimeout(() => this.#runHeld(), QUIET_MS)
     }
   }
 
   #runHeld(): void {
-    const held = this.#held
+    const [next, ...rest] = this.#held
     this.#dropHeld()
-    if (held) {
-      this.#rerun(held)
+    if (next) {
+      this.#rerun(next)
+      this.#held = rest
+      // One that started no run brings no update for the next to wait on.
+      this.#host.requestUpdate()
     }
   }
 
@@ -281,7 +284,11 @@ export class RerunOnSave implements ReactiveController {
     const { file, recorded } = saved
     // The first run is left to finish. A file the run did not record may be one the run itself writes beside its
     // sources, so it waits too, and starts no other run when the next one saves it again.
-    if ((!this.#last || !recorded) && isRunning(this.#options.entries())) {
+    // Behind a waiting one it waits as well: the backend skips a save older than the last it ran.
+    if (
+      this.#held.length ||
+      ((!this.#last || !recorded) && isRunning(this.#options.entries()))
+    ) {
       this.#hold(saved)
       return
     }
@@ -300,11 +307,20 @@ export class RerunOnSave implements ReactiveController {
 
   #hold(saved: FileSavedWsPayload): void {
     const { file } = saved
+    const roots = this.#options.entries()
+    const isSpec = (path: string) =>
+      roots.some((root) => sameFile(rootSpecFile(root), path))
     const isNew =
-      !this.#waited.has(file) && this.#waited.size < MAX_WAITED_FILES
-    if (isNew || this.#held?.file === file) {
-      this.#held = saved
-    } else if (!this.#held) {
+      saved.recorded ||
+      (!this.#waited.has(file) && this.#waited.size < MAX_WAITED_FILES)
+    if (isNew || this.#held.some((held) => held.file === file)) {
+      this.#held = [
+        ...this.#held.filter(
+          (held) => held.file !== file && (isSpec(held.file) || isSpec(file))
+        ),
+        saved
+      ]
+    } else if (!this.#held.length) {
       notifyApp(startedNoOther(file, 'during the run another save had started'))
     }
     this.#waited.add(file)
