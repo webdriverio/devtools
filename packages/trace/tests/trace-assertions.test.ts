@@ -30,7 +30,10 @@ describe('mapAssertCommand', () => {
   it.each([
     ['expect.not.toBe', 'toBe'],
     ['expect.resolves.toBe', 'toBe'],
-    ['expect.rejects.not.toThrow', 'toThrow']
+    ['expect.rejects.not.toThrow', 'toThrow'],
+    // Regression: Nightwatch's negated assertions were left out of the trace.
+    ['assert.not.visible', 'visible'],
+    ['verify.not.selected', 'selected']
   ])(
     'maps %s, called through its modifiers, to Assert.%s',
     (command, method) => {
@@ -48,7 +51,7 @@ describe('mapAssertCommand', () => {
     expect(mapAssertCommand('assertequal')).toBeNull()
     expect(mapAssertCommand('assert.')).toBeNull()
     expect(mapAssertCommand('assert.deep.equal')).toBeNull()
-    expect(mapAssertCommand('assert.not.equal')).toBeNull()
+    expect(mapAssertCommand('assert.not.deep.equal')).toBeNull()
     expect(mapAssertCommand('expect.not.resolves.toBe')).toBeNull()
   })
 
@@ -57,6 +60,14 @@ describe('mapAssertCommand', () => {
     expect(formatActionTitle(action, ['Loading'], {}, 'expect.not.toBe')).toBe(
       'expect.not.toBe("Loading")'
     )
+    expect(
+      formatActionTitle(
+        mapAssertCommand('assert.not.visible')!,
+        ['#banner'],
+        {},
+        'assert.not.visible'
+      )
+    ).toBe('assert.not.visible("#banner")')
   })
 })
 
