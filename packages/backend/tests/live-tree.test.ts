@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import type { CommandLog } from '@wdio/devtools-shared'
+import { rowlessFailures } from '@wdio/devtools-trace/group-failures'
 
 import { baselineStore } from '../src/baselineStore.js'
 import { freshRun } from '../src/baseline/utils.js'
 import type { ActiveRun, TimeWindowNode } from '../src/baseline/types.js'
 import { liveRunStatus, testRun } from '../src/live-run.js'
+import { namedForRows, rowNodes } from '../src/live-tree.js'
 import { testMetadataFromNodes } from '../src/trace-export.js'
 
 const T0 = 1_800_000_000_000
@@ -79,6 +81,15 @@ describe.each([
     failed.nodes.get('then')!.state = 'failed'
     const [first] = liveRunStatus(failed, () => false, false).tests
     expect(first).toMatchObject({ uid: 'then', error: 'no such element' })
+  })
+
+  it('lists a failed step once in the trace of the whole run', () => {
+    const failed = cucumberRun(id, steps)
+    failed.nodes.get('then')!.state = 'failed'
+    const nodes = namedForRows(failed, rowNodes(failed))
+    expect(
+      rowlessFailures(failed.commands, testMetadataFromNodes(nodes))
+    ).toEqual([])
   })
 
   it('waits for a scenario that is still running', () => {
