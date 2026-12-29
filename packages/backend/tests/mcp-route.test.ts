@@ -186,11 +186,33 @@ describe('the dashboard over MCP', () => {
       preserveBaseline: true,
       framework: 'mocha'
     })
+    const early = (await client!.callTool({
+      name: 'live_compare',
+      arguments: { uid: FAILED }
+    })) as CallToolResult
+    expect(early.isError).toBe(true)
+    expect(JSON.stringify(early.content)).toContain('has not reported yet')
+    baselineStore.recordEvent('suites', [
+      {
+        'spec.ts': {
+          uid: 'spec.ts',
+          tests: [test(FAILED, 'logs in', T0 + 9000, 'passed')]
+        }
+      }
+    ])
+    baselineStore.recordEvent('commands', [
+      {
+        command: 'click',
+        args: ['#login'],
+        timestamp: T0 + 9200,
+        testUid: FAILED
+      }
+    ])
     const compared = await call<{ outcome: { a: string; b: string } }>(
       'live_compare',
       { uid: FAILED }
     )
-    expect(compared.outcome).toEqual({ a: 'failed', b: 'failed' })
+    expect(compared.outcome).toEqual({ a: 'failed', b: 'passed' })
     await call('live_stop')
     expect(stopped).toHaveBeenCalled()
   })

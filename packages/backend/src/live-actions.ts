@@ -29,6 +29,8 @@ import { activeRunTraceBytes, hasExportableData } from './trace-export.js'
 export interface LiveRouteDeps {
   activeRun: () => Readonly<ActiveRun>
   get: (uid: string) => PreservedAttempt | undefined
+  /** Whether a rerun of this test was launched and has not reported it yet. */
+  waitsForRerun: (uid: string) => boolean
 }
 
 /** Which run a request names: the whole run, one finished test, or that test's preserved run. */
@@ -65,6 +67,15 @@ export async function liveTraceBytes(
   query: LiveRunQuery,
   deps: LiveRouteDeps
 ): Promise<LiveOutcome<Buffer>> {
+  if (query.uid && !query.baseline && deps.waitsForRerun(query.uid)) {
+    return {
+      code: 409,
+      body: {
+        error:
+          'This test is being rerun and has not reported yet: wait until live_status shows it finished'
+      }
+    }
+  }
   const run = runFor(query, deps)
   if (!run) {
     return {

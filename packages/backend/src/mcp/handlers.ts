@@ -95,7 +95,8 @@ function status(deps: DashboardToolDeps, args: Args): CallToolResult {
   const run = liveRunStatus(
     deps.activeRun(),
     (uid) => deps.get(uid) !== undefined,
-    deps.workerConnected()
+    deps.workerConnected(),
+    (uid) => deps.waitsForRerun(uid)
   )
   const tests = args.state
     ? run.tests.filter((test) => test.state === args.state)

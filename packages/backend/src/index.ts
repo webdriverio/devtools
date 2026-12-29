@@ -254,6 +254,7 @@ function registerTestRoutes(
   })
 
   testRunner.onEarlyExit((reason) => broadcastTestStopped(reason))
+  testRunner.onExit(() => baselineStore.pendingRerun.end())
 }
 
 function broadcastTestStopped(reason?: string): void {
@@ -266,6 +267,7 @@ function broadcastTestStopped(reason?: string): void {
     }
   }
   broadcastToClients(JSON.stringify(message))
+  baselineStore.pendingRerun.end()
 }
 
 async function handleBaselinePreserve(
@@ -429,6 +431,7 @@ function registerWorkerWebSocket(s: FastifyInstance): void {
       // a different failed test still finds data; #updateNode handles window
       // expansion across reruns of the same test.
       const isRerunChild = testRunner.consumeRerunChildFlag()
+      const rerun = baselineStore.pendingRerun.current
       const query = req.query as { reconnect?: string; runId?: string }
       // A mid-run session-change reconnect (e.g. after `browser.end()`) reopens
       // this socket; keep the accumulated run state so earlier tests' commands
@@ -458,6 +461,10 @@ function registerWorkerWebSocket(s: FastifyInstance): void {
         }
         if (parentWorkerSocket === socket) {
           parentWorkerSocket = undefined
+        }
+        // A rerun in a kept session has no process of its own whose exit says it is over.
+        if (isRerunChild && !testRunner.spawned) {
+          baselineStore.pendingRerun.end(rerun)
         }
       })
       if (clients.size > 0) {

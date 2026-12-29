@@ -39,7 +39,7 @@ export const DASHBOARD_TOOLS: readonly DashboardToolDefinition[] = [
   {
     name: 'live_status',
     description:
-      'The run on the DevTools dashboard: each test so far with its state (failed first), error and parent suite, the counts, and whether a test process is still connected. Start here.',
+      'The run on the DevTools dashboard: each test so far with its state (failed first), error and parent suite, the counts, and whether a test process is still connected. After live_rerun a test is pending until its new attempt reports. Start here.',
     inputSchema: {
       state: z.enum(STATES).optional().describe('Only tests in this state'),
       cursor,
