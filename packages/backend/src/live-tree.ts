@@ -45,17 +45,6 @@ export function rowNodes({
   return (row) => nodes.get(ownerOf(row) ?? '')
 }
 
-/** A node with every suite, test and step below it. */
-export function subtreeOf(
-  node: TimeWindowNode,
-  nodes: ActiveRun['nodes']
-): TimeWindowNode[] {
-  return [
-    node,
-    ...childrenOf(node, nodes).flatMap((child) => subtreeOf(child, nodes))
-  ]
-}
-
 /** `nodes` with a test for each id the rows group by and the tree does not list as one, so a trace names a scenario and its steps by their titles. */
 export function namedForRows(
   { commands, nodes }: Readonly<Tree>,

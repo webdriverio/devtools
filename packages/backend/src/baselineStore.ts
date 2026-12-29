@@ -29,6 +29,7 @@ import type {
 import {
   browserNameOf,
   deriveState,
+  subtreeOf,
   freshRun,
   lastRowError,
   nodeLabels,
@@ -507,7 +508,10 @@ class BaselineStore {
     }
     const inWindow = (t: number | undefined) =>
       t !== undefined && t >= window.start && t <= window.end
-    const own = besideWorkersOf(commands.length ? commands : [node])
+    const own = besideWorkersOf(
+      commands,
+      subtreeOf(node, this.#activeRun.nodes)
+    )
     const steps: PreservedStep[] = []
     this.#collectStepsRecursive(node, steps)
     return {

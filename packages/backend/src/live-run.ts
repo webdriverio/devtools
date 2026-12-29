@@ -22,8 +22,8 @@ import {
 } from '@wdio/devtools-shared'
 
 import type { ActiveRun, TimeWindowNode } from './baseline/types.js'
-import { deriveState, freshRun } from './baseline/utils.js'
-import { namedForRows, parentsOf, rowNodes, subtreeOf } from './live-tree.js'
+import { deriveState, freshRun, subtreeOf } from './baseline/utils.js'
+import { namedForRows, parentsOf, rowNodes } from './live-tree.js'
 import { sliceRun } from './trace-slice.js'
 
 const STATE_ORDER: Record<TestStatus, number> = {
