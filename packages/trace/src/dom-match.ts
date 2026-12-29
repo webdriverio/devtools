@@ -70,28 +70,37 @@ class NotRecorded extends Error {}
 const optionValue = ({ textOf }: DomIndex, option: DomElement): string =>
   option.attributes.value ?? collapsedText(textOf(option))
 
-/** Whether an option is the one its select shows: the value the collector records on the select as it changes, else as the page was written. */
-function isChosen(index: DomIndex, option: DomElement): boolean {
-  let select = index.parentOf.get(option)
-  if (select?.tag === 'optgroup') {
-    select = index.parentOf.get(select)
-  }
-  const chosen = select?.attributes.value
-  if (!select || chosen === undefined) {
-    return option.attributes.selected !== undefined
-  }
-  const isValue = (each: DomElement) => optionValue(index, each) === chosen
-  // One value is recorded: it names the first of several chosen options, and either of two with the same value.
-  if (
-    select.attributes.multiple !== undefined ||
-    findAll(({ tag }) => tag === 'option', select.children).filter(isValue)
-      .length > 1
-  ) {
+/** The option a select shows as chosen, by the one value the collector records on it as it changes. That names the first of several chosen options, and either of two with the same value. */
+function chosenOption(index: DomIndex, select: DomElement, value: string) {
+  const [first, second] = findAll(
+    (each) => each.tag === 'option' && optionValue(index, each) === value,
+    select.children
+  )
+  if (second || select.attributes.multiple !== undefined) {
     throw new NotRecorded(
       'The recording does not say which options of a list on this page were selected, so :checked cannot be tried on it'
     )
   }
-  return isValue(option)
+  return first
+}
+
+/** Whether an option is the one its select shows: the recorded choice, else as the page was written. Each select is searched once. */
+function chosenTest(index: DomIndex): (option: DomElement) => boolean {
+  const chosenIn = new Map<DomElement, DomElement | undefined>()
+  return (option) => {
+    let select = index.parentOf.get(option)
+    if (select?.tag === 'optgroup') {
+      select = index.parentOf.get(select)
+    }
+    const value = select?.attributes.value
+    if (!select || value === undefined) {
+      return option.attributes.selected !== undefined
+    }
+    if (!chosenIn.has(select)) {
+      chosenIn.set(select, chosenOption(index, select, value))
+    }
+    return chosenIn.get(select) === option
+  }
 }
 
 /** What a browser means by these; css-select takes them wider, or misses a disabled fieldset. */
@@ -99,7 +108,7 @@ const pseudosFor = (index: DomIndex) => ({
   'any-link': ':is(a, area)[href]',
   checked:
     ':is(input:is([type="checkbox" i], [type="radio" i])[checked], option:chosen)',
-  chosen: (option: DomElement) => isChosen(index, option),
+  chosen: chosenTest(index),
   disabled: `:is(:is(${FIELDS})[disabled], optgroup[disabled] > option, fieldset[disabled] :is(button, input, select, textarea, fieldset):not(fieldset[disabled] > legend:first-of-type *))`,
   enabled: `:is(${FIELDS}):not(:disabled)`
 })

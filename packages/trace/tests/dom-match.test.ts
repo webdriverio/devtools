@@ -195,6 +195,27 @@ describe('matchDom', () => {
     expect(matchDom(index, 'option')).toMatchObject({ elements: options })
   })
 
+  // Regression: each option searched the whole list again.
+  it('reads the options of a long list once for :checked', () => {
+    let reads = 0
+    const options = Array.from({ length: 500 }, (_, at) =>
+      el('option', {
+        get value() {
+          reads++
+          return `v${at}`
+        }
+      })
+    )
+    const index = indexDom(
+      el('html', {}, el('body', {}, el('select', { value: 'v7' }, ...options)))
+    )
+    reads = 0
+    expect(matchDom(index, 'option:checked')).toEqual({
+      elements: [options[7]]
+    })
+    expect(reads).toBeLessThan(5 * options.length)
+  })
+
   it('keeps a formula out of reach of a plain name in XPath, but not the HTML in it', () => {
     const index = indexDom(
       el(
