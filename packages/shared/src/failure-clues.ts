@@ -141,15 +141,21 @@ function groupsAbove(
   return undefined
 }
 
-/** The groups open at a moment, outermost first: where a failure that is no row of the tree belongs. */
-function groupsOpenAt(
+/** A step and the ones around it, outermost first: where a failure that is no row of the tree belongs. */
+function groupsDownTo(
   children: readonly TraceActionChild[],
-  at: number
-): TraceActionGroupNode[] {
-  const open = stepsIn(children).find(
-    ({ startTime, endTime }) => startTime <= at && at <= endTime
-  )
-  return open ? [open, ...groupsOpenAt(open.children, at)] : []
+  callId?: string
+): TraceActionGroupNode[] | undefined {
+  for (const step of stepsIn(children)) {
+    if (step.callId === callId) {
+      return [step]
+    }
+    const below = groupsDownTo(step.children, callId)
+    if (below) {
+      return [step, ...below]
+    }
+  }
+  return undefined
 }
 
 /** When the failed row's test began, by the trace's action tree: its innermost group that is not one step of a scenario. */
@@ -160,7 +166,7 @@ function testStart(
   const above =
     groups &&
     (groupsAbove(groups, commands.indexOf(failed)) ??
-      groupsOpenAt(groups, failed.timestamp))
+      groupsDownTo(groups, failed.stepUid))
   return above?.reverse().find((group) => !isGherkinStep(group.title))
     ?.startTime
 }

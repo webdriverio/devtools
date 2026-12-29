@@ -38,12 +38,16 @@ function setDriverOriginalsForTest(originals: Record<string, unknown>) {
 
 afterEach(() => setDriverOriginalsForTest({}))
 
-async function metadataFor(detectedRunner: string | null) {
+async function metadataFor(
+  detectedRunner: string | null,
+  rerunTemplate: string | undefined = 'npx mocha --grep "{{testName}}"'
+) {
   const { metadata } = await buildDriverMetadata({
     driver: driverStub(),
     driverReadyTs: Date.now(),
     observePage: true,
-    detectedRunner
+    detectedRunner,
+    rerunTemplate
   })
   return metadata as {
     runner?: string
@@ -82,6 +86,34 @@ describe('buildDriverMetadata', () => {
       canRunTests: true,
       canRunAll: true
     })
+  })
+
+  it('offers no rerun when no command to start one is known', async () => {
+    const { metadata } = await buildDriverMetadata({
+      driver: driverStub(),
+      driverReadyTs: Date.now(),
+      observePage: true,
+      detectedRunner: 'jest'
+    })
+    expect(
+      (metadata as { options?: { runCapabilities?: unknown } }).options
+        ?.runCapabilities
+    ).toEqual({ canRunSuites: false, canRunTests: false, canRunAll: false })
+  })
+
+  // Regression: without a command that picks a test, its rerun button started the whole suite.
+  it('offers only a rerun of everything when just the launch command is known', async () => {
+    const { metadata } = await buildDriverMetadata({
+      driver: driverStub(),
+      driverReadyTs: Date.now(),
+      observePage: true,
+      detectedRunner: 'jest',
+      launchCommand: 'npm run e2e'
+    })
+    expect(
+      (metadata as { options?: { runCapabilities?: unknown } }).options
+        ?.runCapabilities
+    ).toEqual({ canRunSuites: false, canRunTests: false, canRunAll: true })
   })
 
   it('returns no metadata when the driver cannot be queried', async () => {

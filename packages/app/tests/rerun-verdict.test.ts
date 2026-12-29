@@ -182,6 +182,18 @@ describe("rerunVerdict after a replay's report", () => {
     ).toContain(
       'The cookies 1 response set are masked in the recording, so the browser did not get them (first: POST https://a.test/login).'
     )
+    // Also when it left the recording: a call the server refused may have failed for want of them.
+    expect(
+      rerunVerdict(
+        {
+          replayed: {
+            ...failed,
+            report: { ...report, unserved: ['GET https://a.test/me'] }
+          }
+        },
+        'passed'
+      )
+    ).toMatch(/^Replay left the recording: .* The cookies 1 response set /)
     const cookiesTold = (message: string, baseline: string) =>
       rerunVerdict(
         { replayed: { ...failed, report, message } },

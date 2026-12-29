@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   FAILURE_CLUE,
   failedCommands,
+  failedStepRow,
   failureClues,
   driverMessage,
   failureValues,
@@ -256,16 +257,24 @@ describe('failureClues', () => {
     const test = (title: string, startTime: number, endTime: number) => ({
       group: { callId: title, title, startTime, endTime, children: [] }
     })
-    const headlines = failureClues(failing('Assertion failed'), {
-      commands: [command('url', 100), command('click', 3000)],
-      consoleLogs: [],
-      networkRequests: [
-        request('/api/first-test', 200, { status: 500 }),
-        request('/api/own-test', 3005, { status: 500 })
-      ],
-      groups: [test('first', 0, 2500), test('saves', 2900, 6000)]
-    }).map((clue) => clue.headline)
-    expect(headlines).toEqual(['GET /api/own-test answered 500'])
+    const headlines = (saves: ReturnType<typeof test>) =>
+      failureClues(
+        failedStepRow({ ...saves.group, error: 'Assertion failed' }),
+        {
+          commands: [command('url', 100), command('click', 3000)],
+          consoleLogs: [],
+          networkRequests: [
+            request('/api/first-test', 200, { status: 500 }),
+            request('/api/own-test', 3005, { status: 500 })
+          ],
+          groups: [test('first', 0, 2900), saves]
+        }
+      ).map((clue) => clue.headline)
+    expect(headlines(test('saves', 2900, 6000))).toEqual([
+      'GET /api/own-test answered 500'
+    ])
+    // Regression: one that failed before any command, at the moment the first test ended, was taken for that test.
+    expect(headlines(test('saves', 2900, 2900))).toEqual([])
   })
 
   it('reports a request still unanswered when the wait gave up', () => {

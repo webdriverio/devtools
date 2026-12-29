@@ -95,6 +95,21 @@ describe('withPageTexts', () => {
     ])
   })
 
+  // Regression: a later test's page changes were shown as the page of an earlier test's last action.
+  it('stops at the end of the test, when a later one changes the page without a command', async () => {
+    const last = { ...check, testUid: 't' }
+    const node = { uid: 't', kind: 'test' as const, childUids: [], end: 310 }
+    const later = {
+      ...whole,
+      commands: [login, click, last],
+      mutations: [...whole.mutations, page('Later', 900)]
+    }
+    const test = run({ commands: [last], nodes: new Map([['t', node]]) })
+    expect(headings(await withPageTexts(test, later, 'every row'))).toEqual([
+      'getText: Secure'
+    ])
+  })
+
   it('reads the pages of the failures only when asked for those', async () => {
     expect(headings(await withPageTexts(whole, whole, 'failures'))).toEqual([
       'url: undefined',

@@ -107,4 +107,24 @@ describe('MutationReplay', () => {
     )
     expect(page.querySelector('p')?.textContent).toBe(css)
   })
+
+  // Regression: the comment's empty text went in place of the text the page removed.
+  it('replaces the text beside a comment', async () => {
+    const page = document.implementation.createHTMLDocument('replay')
+    page.body.innerHTML = '<button data-wdio-ref="1"></button>'
+    const button = page.querySelector('button')!
+    button.append('', 'Save')
+    const replay = new MutationReplay({
+      document: () => page,
+      pageUrl: () => 'https://site.test/',
+      rendered: () => {}
+    })
+    const removedNodes = [null] as unknown as string[]
+
+    await replay.apply(
+      record({ target: '1', removedNodes, addedNodes: ['Saved'] })
+    )
+
+    expect(button.textContent).toBe('Saved')
+  })
 })

@@ -141,6 +141,8 @@ describe('RerunOnSave', () => {
   let saves: RerunOnSave
   /** When the backend answers a launch: once its run has started. */
   let started: Promise<void> | undefined
+  /** Whether a launch gets its turn, or a stop came first. */
+  let turn: boolean
 
   const passed = { start: 1, end: 2, state: 'passed' }
   const save = (file: string, recorded: boolean, renamed?: string[]) =>
@@ -160,12 +162,14 @@ describe('RerunOnSave', () => {
     vi.stubGlobal('fetch', async () => new Response('{}'))
     runs = []
     started = undefined
+    turn = true
     const host = { addController() {}, requestUpdate() {} }
     saves = new RerunOnSave(host as unknown as ReactiveControllerHost, {
       entries: () => tree,
       launch: async ({ uid, label }) => {
         runs.push(label ?? `all of ${uid}`)
         await started
+        return turn
       }
     })
     saves.hostConnected()
@@ -302,6 +306,61 @@ describe('RerunOnSave', () => {
 
     start()
     await vi.advanceTimersByTimeAsync(0)
+    both(passed)
+    await vi.advanceTimersByTimeAsync(1500)
+    expect(runs).toEqual(['login', 'cart'])
+  })
+
+  // Regression: the next waiting save started another run right after Stop.
+  it.each(['pressed here', 'told by the refusal'])(
+    'starts none of the waiting saves after a stop %s',
+    async (how) => {
+      const both = (rest: Partial<TestEntry>) => {
+        tree = [
+          { ...login, children: [], ...rest },
+          { ...cart, ...rest }
+        ]
+        saves.hostUpdated()
+      }
+      both(running)
+      save(LOGIN, true)
+      save(CART, true)
+      if (how === 'pressed here') {
+        saves.stopped()
+      } else {
+        turn = false
+      }
+      both(passed)
+      await vi.advanceTimersByTimeAsync(1500)
+      both(passed)
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(runs).toEqual(how === 'pressed here' ? [] : ['login'])
+    }
+  )
+
+  // Regression: the refusal of the stopped run dropped what was saved after Stop.
+  it('keeps a save made after a stop while the stopped run is still refused', async () => {
+    const both = (rest: Partial<TestEntry>) => {
+      tree = [
+        { ...login, children: [], ...rest },
+        { ...cart, ...rest }
+      ]
+      saves.hostUpdated()
+    }
+    let refuse = () => {}
+    started = new Promise((resolve) => (refuse = resolve))
+    both(running)
+    save(LOGIN, true)
+    both(passed)
+    await vi.advanceTimersByTimeAsync(1500)
+    expect(runs).toEqual(['login'])
+
+    saves.stopped()
+    save(CART, true)
+    turn = false
+    refuse()
+    await vi.advanceTimersByTimeAsync(0)
+    turn = true
     both(passed)
     await vi.advanceTimersByTimeAsync(1500)
     expect(runs).toEqual(['login', 'cart'])
