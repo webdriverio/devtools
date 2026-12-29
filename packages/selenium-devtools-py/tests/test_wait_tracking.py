@@ -12,6 +12,7 @@ from selenium.webdriver.support.wait import WebDriverWait
 
 from selenium_devtools import instrumentation, wait_tracking
 from selenium_devtools.capturer import SessionCapturer
+from selenium_devtools.frames import serialized_error
 
 from wire_contract import RecordingTransport
 
@@ -89,7 +90,7 @@ class TestWaitRows(unittest.TestCase):
     def test_a_timed_out_element_wait_is_one_failed_row_on_its_selector(self):
         driver = PollingDriver()
         locator = (By.CSS_SELECTOR, "#missing")
-        with self.assertRaises(TimeoutException):
+        with self.assertRaises(TimeoutException) as raised:
             WebDriverWait(driver, 0.2, poll_frequency=0.05).until(
                 EC.presence_of_element_located(locator)
             )
@@ -101,6 +102,8 @@ class TestWaitRows(unittest.TestCase):
             wait["args"], ["presence_of_element_located(('css selector', '#missing'))", 0.2]
         )
         self.assertEqual(wait["error"]["name"], "TimeoutException")
+        # The test's own copy: other words would list the failure twice.
+        self.assertEqual(serialized_error(raised.exception), wait["error"])
         self.assertIn("presence_of_element_located", wait["error"]["message"])
         self.assertTrue(wait["callSource"].startswith(__file__), wait["callSource"])
         self.assertGreater(wait["timestamp"], wait["startTime"])

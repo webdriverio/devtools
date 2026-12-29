@@ -54,6 +54,24 @@ export function clueHeading(kind: FailureClueKind, likely: boolean): string {
     : 'Recorded nearby'
 }
 
+/** Failed rows whose failure another row tells: a lookup inside a failed wait for the same element. */
+export function repeatedFailures(
+  commands: readonly CommandLog[]
+): Set<CommandLog> {
+  const failed = commands.filter(({ error }) => error)
+  // Parallel workers number their rows alike.
+  const key = ({ testUid }: CommandLog, id?: number) => `${id} ${testUid}`
+  const targets = new Map(failed.map((row) => [key(row, row.id), row.selector]))
+  return new Set(
+    failed.filter(
+      (row) =>
+        row.parentId !== undefined &&
+        row.selector !== undefined &&
+        targets.get(key(row, row.parentId)) === row.selector
+    )
+  )
+}
+
 /** The rows a test shows as failed: not the polls a passing wait retried past, nor the ones a failed wait holds. */
 export function failedCommands(commands: readonly CommandLog[]): CommandLog[] {
   const retried = retriedRows(commands)

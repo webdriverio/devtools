@@ -28,7 +28,7 @@ export const isPageChange = (command: CommandLog) =>
   )
 
 export const MISSING =
-  /element wasn't found|no such element|NoSuchElement|Unable to locate element|to be present for|still not (displayed|existing)|timed out waiting for|timed out after [\d.]+ ?s waiting for (?:visibility|presence|element)|waiting for element to be located|waiting until element is visible|could not be located|error while locating the element|Received: "not (displayed|existing)"/i
+  /element wasn't found|no such element|NoSuchElement|Unable to locate element|to be (present|visible) for|still not (displayed|existing)|timed out waiting for|timed out after [\d.]+ ?s waiting for (?:visibility|presence|element)|waiting for element to be located|waiting until element is visible|could not be located|error while locating the element|Received: "not (displayed|existing)"/i
 
 export const startOf = (command: CommandLog) =>
   command.startTime ?? command.timestamp

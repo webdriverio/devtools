@@ -59,11 +59,17 @@ def metadata(
     return entry
 
 
+#: What a wait's row says of an error that came without words, so that its test says the same.
+ROW_MESSAGE = "_devtools_message"
+
+
 def serialized_error(error: BaseException) -> SerializedError:
     name = type(error).__name__
     # A WebDriverException's str() adds "Message: " and the driver's
     # stacktrace; `msg` is the browser's own text, which the JS adapters send.
-    msg = getattr(error, "msg", None) if hasattr(error, "stacktrace") else None
+    msg = getattr(error, ROW_MESSAGE, None) or (
+        getattr(error, "msg", None) if hasattr(error, "stacktrace") else None
+    )
     try:
         # Joined, so that it is a plain str: xdist sends no subclass of it.
         message = "".join(str(msg or error))

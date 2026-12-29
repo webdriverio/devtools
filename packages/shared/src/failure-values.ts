@@ -99,6 +99,9 @@ function printedValue(text: string): unknown {
 
 /** Nightwatch's own wording for a value it never read. */
 const NOT_A_VALUE = /^(does(n't| not) |error while |element could not|is not )/i
+/** What a wait that gave up says of its element; elsewhere the same words are text the page showed. */
+const WAITED_IN_VAIN =
+  /waiting for element [^\n]{0,2000}" but got: "not (found|visible)"/i
 
 /** The closing quote a printed string has on a later line. */
 function openQuote(text: string): string | undefined {
@@ -184,7 +187,8 @@ export function nightwatchSays(
     return undefined
   }
   const [, expected, actual] = match
-  return { expected, ...(NOT_A_VALUE.test(actual) ? {} : { actual }) }
+  const isValue = !NOT_A_VALUE.test(actual) && !WAITED_IN_VAIN.test(message)
+  return { expected, ...(isValue ? { actual } : {}) }
 }
 
 function nightwatchValues(message: string): FailureValues | undefined {

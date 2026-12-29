@@ -25,7 +25,11 @@ export class TestManager {
   constructor(
     private testReporter: TestReporter,
     /** Stamps a test's resolved terminal state onto the retry ledger. */
-    private recordOutcome?: (uid: string, state: TestStats['state']) => void,
+    private recordOutcome?: (
+      uid: string,
+      state: TestStats['state'],
+      error?: TestStats['error']
+    ) => void,
     /** Opens an attempt for a test starting on its first command; `specFile` enables spec-scoped retention. */
     private recordAttempt?: (uid: string, specFile?: string) => number,
     /** Takes in the test of a first command: its title may not be spelled out in the source. */
@@ -59,7 +63,7 @@ export class TestManager {
 
     if (state !== TEST_STATE.RUNNING) {
       this.testReporter.onTestEnd(test)
-      this.recordOutcome?.(test.uid, state)
+      this.recordOutcome?.(test.uid, state, test.error)
     }
   }
 
