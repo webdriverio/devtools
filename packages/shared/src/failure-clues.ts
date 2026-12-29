@@ -54,17 +54,22 @@ export function clueHeading(kind: FailureClueKind, likely: boolean): string {
     : 'Recorded nearby'
 }
 
-/** The lookup of two failures of one test that follow each other, when the other acted on what it did not find, as in `findElement(x).click()`: both fail with one error. In either order, as a run that records its order starts the lookup later. */
+/** A trace's times are rounded to the millisecond. */
+const CHAIN_GAP_MS = 1
+
+/** The lookup of two failures of one test that follow each other, when the other acted on what it did not find, as in `findElement(x).click()`: both fail with one error. In either order, as a run that records its order starts the lookup later. They run together, and a trace, which names no test on its rows, writes them end to end: a later row failed on its own. */
 function chainedLookup(
   first: CommandLog | undefined,
   second: CommandLog
 ): CommandLog | undefined {
-  if (first?.error?.message !== second.error?.message) {
+  if (
+    !first ||
+    first.error?.message !== second.error?.message ||
+    startOf(second) > first.timestamp + CHAIN_GAP_MS
+  ) {
     return undefined
   }
-  const lookups = [first, second].filter(
-    (row) => row?.command === 'findElement'
-  )
+  const lookups = [first, second].filter((row) => row.command === 'findElement')
   return lookups.length === 1 ? lookups[0] : undefined
 }
 
