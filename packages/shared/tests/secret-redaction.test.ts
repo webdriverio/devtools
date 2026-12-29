@@ -168,6 +168,38 @@ describe('createSecretRedactor', () => {
     expect(performance.now() - started).toBeLessThan(1000)
   })
 
+  // Regression: the copy held every screenshot of a session trace that is kept on disk.
+  it('copies an accessor as one, redacting its text when it is read', () => {
+    const redactor = createSecretRedactor(['hunter2pass'])!
+    const reads: string[] = []
+    const row = {
+      url: 'https://x/?p=hunter2pass',
+      get screenshot() {
+        reads.push('screenshot')
+        return 'aGVsbG8='
+      },
+      get snapshotText() {
+        reads.push('snapshotText')
+        return 'typed hunter2pass'
+      },
+      get pageSource() {
+        reads.push('pageSource')
+        return '<html/>'
+      }
+    }
+    const out = redactor.redact(row)
+    expect(reads).toEqual(['snapshotText', 'pageSource'])
+    for (const key of ['screenshot', 'snapshotText', 'pageSource']) {
+      expect(Object.getOwnPropertyDescriptor(out, key)?.get).toBeDefined()
+    }
+    expect({ ...out }).toEqual({
+      url: `https://x/?p=${MASKED_VALUE}`,
+      screenshot: 'aGVsbG8=',
+      snapshotText: `typed ${MASKED_VALUE}`,
+      pageSource: '<html/>'
+    })
+  })
+
   it('survives a cycle', () => {
     const value: Record<string, unknown> = { text: SECRET }
     value.self = value

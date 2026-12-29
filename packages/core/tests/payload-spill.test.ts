@@ -6,6 +6,7 @@ import v8 from 'node:v8'
 import vm from 'node:vm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  configureSecretRedaction,
   finalizeTraceExport,
   MIN_SPILL_LENGTH,
   PayloadSpill,
@@ -154,6 +155,33 @@ describe('PayloadSpill', () => {
     const keptFiles = writtenFiles(path.join(tmp, 'kept'))
     expect(Object.keys(keptFiles).length).toBeGreaterThan(5)
     expect(writtenFiles(path.join(tmp, 'spilled'))).toEqual(keptFiles)
+  })
+
+  it('writes the same trace with a secret in every snapshot', async () => {
+    const secret = 'hunter2pass'
+    const runs = { kept: makeRun(), spilled: makeRun() }
+    for (const { snapshots } of Object.values(runs)) {
+      for (const snap of snapshots) {
+        snap.url = `https://x/?p=${secret}`
+        snap.snapshotText += secret
+      }
+    }
+    spillFor(runs.spilled, path.join(tmp, 'spilled')).spillNow()
+    configureSecretRedaction({ secrets: [secret] })
+    try {
+      await finalizeTraceExport(context(runs.kept, path.join(tmp, 'kept')))
+      await finalizeTraceExport(
+        context(runs.spilled, path.join(tmp, 'spilled'))
+      )
+    } finally {
+      configureSecretRedaction({})
+    }
+    const files = writtenFiles(path.join(tmp, 'spilled'))
+    expect(files).toEqual(writtenFiles(path.join(tmp, 'kept')))
+    const text = Object.values(files).map((file) =>
+      Buffer.from(file, 'base64').toString()
+    )
+    expect(text.filter((file) => file.includes(secret))).toEqual([])
   })
 
   it('reads back the exact string each field held, non-ASCII included', () => {

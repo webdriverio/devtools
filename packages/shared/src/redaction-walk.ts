@@ -132,11 +132,12 @@ function redactStringEntry(
   if (w.credentials && key === 'value' && isCookieObject(record)) {
     return MASKED_VALUE
   }
-  // Base64 bodies named by their key; rewriting a chance match would corrupt them.
-  if (key === 'screenshot' || (key === 'data' && 'mimeType' in record)) {
-    return item
-  }
-  return w.text(item)
+  return isImageField(record, key) ? item : w.text(item)
+}
+
+/** Base64 bodies named by their key; rewriting a chance match would corrupt them. */
+function isImageField(record: Record<string, unknown>, key: string): boolean {
+  return key === 'screenshot' || (key === 'data' && 'mimeType' in record)
 }
 
 function redactObject(value: object, w: Walk, key: string | undefined): object {
@@ -168,7 +169,37 @@ function redactObject(value: object, w: Walk, key: string | undefined): object {
   return redactInstance(value, proto, (item) => walk(item, w))
 }
 
-/** The record itself unless an entry changed; only then is a shallow copy made. */
+/** Whether reading an entry runs code: a session trace keeps its large captures on disk behind such an entry. */
+function isAccessor(record: object, key: string): boolean {
+  return Object.getOwnPropertyDescriptor(record, key)?.get !== undefined
+}
+
+function defineAccessor(target: object, key: string, get: () => unknown): void {
+  Object.defineProperty(target, key, {
+    enumerable: true,
+    configurable: true,
+    get
+  })
+}
+
+/** A shallow copy that leaves accessors unread: copying what they return would load every capture of a session at once. */
+function copyRecord(
+  record: Record<string, unknown>,
+  proto: object | null
+): Record<string, unknown> {
+  const copy: Record<string, unknown> =
+    proto === null ? Object.create(null) : {}
+  for (const key of Object.keys(record)) {
+    if (isAccessor(record, key)) {
+      defineAccessor(copy, key, () => record[key])
+    } else {
+      copy[key] = record[key]
+    }
+  }
+  return copy
+}
+
+/** The record itself unless an entry changed; only then is a shallow copy made. An accessor stays one, redacted each time it is read. */
 function redactRecord(
   record: Record<string, unknown>,
   w: Walk,
@@ -176,20 +207,27 @@ function redactRecord(
   proto: object | null
 ): Record<string, unknown> {
   const isHeaders = w.credentials && HEADER_KEYS.includes(parentKey ?? '')
+  const redactEntry = (key: string, item: unknown): unknown =>
+    isHeaders && isCredentialHeader(key)
+      ? redactCredential(item)
+      : typeof item === 'string'
+        ? redactStringEntry(record, key, item, w)
+        : walk(item, w, key)
   let out: Record<string, unknown> | undefined
   for (const key of Object.keys(record)) {
+    const lazy = isAccessor(record, key)
+    if (lazy && isImageField(record, key)) {
+      continue
+    }
     const item = record[key]
-    const redacted =
-      isHeaders && isCredentialHeader(key)
-        ? redactCredential(item)
-        : typeof item === 'string'
-          ? redactStringEntry(record, key, item, w)
-          : walk(item, w, key)
-    if (redacted !== item) {
-      out ??= Object.assign(
-        proto === null ? Object.create(null) : {},
-        record
-      ) as Record<string, unknown>
+    const redacted = redactEntry(key, item)
+    if (redacted === item) {
+      continue
+    }
+    out ??= copyRecord(record, proto)
+    if (lazy) {
+      defineAccessor(out, key, () => redactEntry(key, record[key]))
+    } else {
       out[key] = redacted
     }
   }
