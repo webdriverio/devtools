@@ -589,7 +589,9 @@ class BaselineStore {
     )
     // Each worker's own last document: the tests of a suite may run on several.
     const opened = new Map(
-      before.flatMap((m, i) => (opensPage(m) ? [[workerOf(m), i] as const] : []))
+      before.flatMap((m, i) =>
+        opensPage(m) ? [[workerOf(m), i] as const] : []
+      )
     )
     return before.filter((m, i) => i >= (opened.get(workerOf(m)) ?? Infinity))
   }
