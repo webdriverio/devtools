@@ -59,6 +59,11 @@ export function toMs(value: unknown): number | undefined {
   return undefined
 }
 
+/** A test the run only announced, at one moment. It has no earlier attempt: commands already here are its own, sent by a parallel worker before the process that owns the tree said it began. */
+export function waitsToRun({ state, start, end }: TimeWindowNode): boolean {
+  return state === 'pending' && start === end
+}
+
 export function pickMin(
   a: number | undefined,
   b: number | undefined
