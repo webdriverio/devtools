@@ -171,7 +171,8 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
 
   #onSave = new RerunOnSave(this, {
     entries: () => this.#allEntries(),
-    launch: (request) => this.#requestRun(request)
+    launch: (detail) =>
+      this.#handleTestRun(new CustomEvent('app-test-run', { detail }))
   })
 
   connectedCallback(): void {
@@ -231,14 +232,15 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
     this.requestUpdate()
   }
 
-  async #handleTestRun(event: Event) {
+  /** False when a stop or another run came before a run that waited its turn. */
+  async #handleTestRun(event: Event): Promise<boolean> {
     event.stopPropagation()
     const { liveIfNothingToReplay, save, afterRun, ...detail } = (
       event as CustomEvent<TestRunRequest>
     ).detail
     if (this.#isRunDisabledDetail(detail)) {
       this.#surfaceCapabilityWarning(detail)
-      return
+      return true
     }
     this.#onSave.launched(isRunAll(detail) ? undefined : detail)
 
@@ -265,10 +267,12 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
     } else if (refusal && refusal.status !== RUN_OVERTAKEN_STATUS) {
       notifyRefusal(refusal)
     }
+    return refusal?.status !== RUN_OVERTAKEN_STATUS
   }
 
   async #handleTestStop(event: Event) {
     event.stopPropagation()
+    this.#onSave.stopped()
     await this.#postToRunnerOrNotify(TESTS_API.stop, {})
   }
 
@@ -390,6 +394,7 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
   }
 
   #stopActiveRun() {
+    this.#onSave.stopped()
     // Backend ignores the body for /api/tests/stop — sending {} keeps the
     // typed helper happy without changing behavior.
     void this.#postToRunnerOrNotify(TESTS_API.stop, {})

@@ -8,6 +8,7 @@ import {
   indexRows,
   ownerResolver,
   rowFailure,
+  workerOf,
   type CommandLog,
   type TreeRow
 } from '@wdio/devtools-shared'
@@ -38,22 +39,12 @@ export function rowNodes({
     uid: node.uid,
     start: node.start,
     end: node.end,
+    worker: workerOf(node),
     children: childrenOf(node, nodes).map(treeRow)
   })
   const roots = [...nodes.values()].filter(({ uid }) => !parents.has(uid))
   const ownerOf = ownerResolver(indexRows(roots.map(treeRow)), [...commands])
   return (row) => nodes.get(ownerOf(row) ?? '')
-}
-
-/** A node with every suite, test and step below it. */
-export function subtreeOf(
-  node: TimeWindowNode,
-  nodes: ActiveRun['nodes']
-): TimeWindowNode[] {
-  return [
-    node,
-    ...childrenOf(node, nodes).flatMap((child) => subtreeOf(child, nodes))
-  ]
 }
 
 /** `nodes` with a test for each id the rows group by and the tree does not list as one, so a trace names a scenario and its steps by their titles. */

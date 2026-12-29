@@ -1,4 +1,5 @@
 import scrollbarStyles from '../../core/scrollbars.css?inline'
+import { removedTextIndex } from '@wdio/devtools-shared'
 import { render } from 'preact'
 import type { SimplifiedVNode } from '@wdio/devtools-script/types'
 // Type-only: the collector owns the characterData wire shape (parent ref + child index), so the replay reads it from
@@ -307,14 +308,19 @@ export class MutationReplay {
   }
 
   /** Drop what a childList mutation removed. An element is found by its ref; a
-   *  removed TEXT node has none — `getRef` yields null for it — so each null
-   *  entry drops one text child, in the order the collector reported them. */
+   *  removed text or comment has none, so each drops one text child, in the
+   *  order the collector reported them. */
   #removeChildren(el: HTMLElement, mutation: TraceMutation) {
     const texts = textChildren(el)
-    let next = 0
     mutation.removedNodes.forEach((ref) => {
       if (!ref) {
-        texts[next++]?.remove()
+        const at = removedTextIndex(
+          texts.map((text) => text.data),
+          ref
+        )
+        if (at !== -1) {
+          texts.splice(at, 1)[0].remove()
+        }
         return
       }
       this.query(ref, el)?.remove()

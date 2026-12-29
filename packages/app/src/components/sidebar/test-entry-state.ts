@@ -120,6 +120,7 @@ export function getTestEntry(
     featureLine: entry.featureLine,
     start: msOf(entry.start),
     end: msOf(entry.end),
+    worker: entry.worker,
     children: []
   }
 }

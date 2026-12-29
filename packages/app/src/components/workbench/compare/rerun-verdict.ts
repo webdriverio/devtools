@@ -79,10 +79,11 @@ function cookiesNote(report: ReplayReport, failedAnew: boolean): string {
 /** Whether a replay followed its recording, from its own report: the first thing Compare says after one. A request it
  *  blocked was never in the recording, so a replay that blocked some still followed it, and says what it blocked. */
 function replayFidelity(report: ReplayReport, failedAnew: boolean): string {
+  const cookies = cookiesNote(report, failedAnew)
   if (!replayFollowed(report)) {
-    return `Replay left the recording: ${whereLeft(report)}. Its pass or fail is not a reading of this baseline.`
+    return `Replay left the recording: ${whereLeft(report)}. Its pass or fail is not a reading of this baseline.${cookies}`
   }
-  const notes = `${blockedNote(report)}${cookiesNote(report, failedAnew)}`
+  const notes = `${blockedNote(report)}${cookies}`
   const ordered = report.ordered
   if (ordered) {
     const checked = ordered.checked ? ', the page matched at every check' : ''

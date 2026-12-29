@@ -105,6 +105,21 @@ describe('ReplayedPage', () => {
     ])
   })
 
+  // Regression: the comment's empty text went in place of the text the page removed.
+  it('replaces the text beside a comment', () => {
+    const page = opened()
+    const save = node('button', '9', { id: 'save' }, '', 'Save')
+    page.apply(change({ target: '3', nextSibling: '4', addedNodes: [save] }))
+    page.apply(
+      change({
+        target: '9',
+        removedNodes: [null] as unknown as string[],
+        addedNodes: ['Saved']
+      })
+    )
+    expect(lines(page)[0]).toBe('button "Saved"')
+  })
+
   it('adds nodes where they were added, and removes them by ref', () => {
     const page = opened()
     // The collector wraps an added element in a node without a type.

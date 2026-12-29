@@ -10,7 +10,7 @@ function suite(opts: {
   start: number
   end?: number
   state?: 'passed' | 'failed' | 'pending' | 'running'
-  childState?: 'passed' | 'failed'
+  childState?: 'passed' | 'failed' | 'pending' | 'running'
   childError?: { message: string }
 }) {
   return [
@@ -142,6 +142,69 @@ describe('baselineStore', () => {
     expect(snap.browserName).toBe('chrome')
   })
 
+  // Regression: the history was cut at the last document of any worker, so the page of the others was lost.
+  it("keeps the page each worker's test went on from in a preserved suite", () => {
+    const send = (worker: number, scope: string, data: unknown) => {
+      noteWorker(data, worker)
+      baselineStore.recordEvent(scope, data, worker)
+    }
+    const opens = (worker: number, url: string, timestamp: number) =>
+      send(worker, 'mutations', [
+        { type: 'childList', url, timestamp, addedNodes: [{ type: 'html' }] }
+      ])
+    opens(1, '/left-1', 100)
+    opens(1, '/one', 110)
+    opens(2, '/two', 120)
+    opens(3, '/of-another-suite', 130)
+    for (const worker of [1, 2]) {
+      const uid = `test ${worker}`
+      const times = { start: 200, end: 300 }
+      const tests = [{ uid, title: uid, ...times }]
+      send(worker, 'suites', [
+        { s: { uid: 's', title: 'Feature', ...times, tests, suites: [] } }
+      ])
+      send(worker, 'commands', [
+        { timestamp: 250, command: 'click', args: [], testUid: uid }
+      ])
+    }
+
+    baselineStore.preserve('s', 'suite')
+    expect(baselineStore.pageBefore('s').map(({ url }) => url)).toEqual([
+      '/one',
+      '/two'
+    ])
+  })
+
+  // Regression: only the workers whose tests ran a command counted, so this test's error log was lost.
+  it("keeps the rows of a suite's test that ran no command on another worker", () => {
+    const send = (worker: number, scope: string, data: unknown) => {
+      noteWorker(data, worker)
+      baselineStore.recordEvent(scope, data, worker)
+    }
+    const report = (worker: number, uid: string) => {
+      const times = { start: 200, end: 300, state: 'failed' as const }
+      const tests = [{ uid, title: uid, ...times }]
+      send(worker, 'suites', [
+        { s: { uid: 's', title: 'Feature', ...times, tests, suites: [] } }
+      ])
+    }
+    const log = (worker: number, text: string) =>
+      send(worker, 'consoleLogs', [
+        { type: 'error', args: [text], timestamp: 250 }
+      ])
+    report(1, 'clicks')
+    send(1, 'commands', [
+      { timestamp: 220, command: 'click', args: [], testUid: 'clicks' },
+      { timestamp: 280, command: 'click', args: [], testUid: 'clicks' }
+    ])
+    report(2, 'fails in its setup')
+    log(2, 'no database')
+    log(3, 'of another suite')
+
+    const snap = baselineStore.snapshot('s', 'suite')!
+    expect(snap.consoleLogs).toMatchObject([{ args: ['no database'] }])
+  })
+
   it('keeps the tests each parallel worker reports of one suite', () => {
     const report = (
       worker: number,
@@ -171,6 +234,25 @@ describe('baselineStore', () => {
       childUids: ['second'],
       state: 'passed'
     })
+  })
+
+  // Regression: the rerun took the whole suite over, so preserving it lost the tests it had not run.
+  it('keeps the other tests of a suite when one of them is rerun', () => {
+    const report = (worker: number, start: number, uids: string[]) => {
+      const times = { start, end: start + 50, state: 'failed' }
+      const tests = uids.map((uid) => ({ uid, title: uid, ...times }))
+      baselineStore.recordEvent(
+        'suites',
+        [{ s: { uid: 's', title: 'Suite', ...times, tests, suites: [] } }],
+        worker
+      )
+    }
+    report(1, 100, ['a', 'b'])
+    report(2, 200, ['a'])
+    expect(baselineStore.activeRun().nodes.get('s')?.childUids).toEqual([
+      'b',
+      'a'
+    ])
   })
 
   it('attributes commands by call-site line when testUid is mis-tagged (multi-test file)', () => {
@@ -439,6 +521,29 @@ describe('baselineStore', () => {
 
     const snap = baselineStore.snapshot(TEST_UID, 'test')!
     expect(snap.commands.map((c) => c.timestamp)).toEqual([510, 520])
+  })
+
+  // Regression: a pytest-xdist worker's commands and the controller's "running" travel on two sockets.
+  it('keeps the commands that arrive before word that their waiting test began', () => {
+    const tree = (start: number, state: 'pending' | 'running') =>
+      suite({
+        start,
+        end: state === 'pending' ? start : undefined,
+        childState: state
+      })
+    baselineStore.recordEvent('suites', tree(100, 'pending'))
+    baselineStore.recordEvent('commands', [
+      { timestamp: 505, command: 'get', args: [], testUid: TEST_UID }
+    ])
+    baselineStore.recordEvent('suites', tree(500, 'running'))
+    const rows = () =>
+      baselineStore.snapshot(TEST_UID, 'test')!.commands.map((c) => c.timestamp)
+    expect(rows()).toEqual([505])
+
+    // A rerun announces the test again, which does leave the first attempt.
+    baselineStore.recordEvent('suites', suite({ start: 500, end: 600 }))
+    baselineStore.recordEvent('suites', tree(900, 'pending'))
+    expect(rows()).toEqual([])
   })
 
   it('replaces (not unions) the time window when a new run is detected', () => {

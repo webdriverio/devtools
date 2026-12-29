@@ -161,7 +161,8 @@ function isRunning(roots: readonly TestEntry[]): boolean {
 
 interface RerunOnSaveOptions {
   entries: () => TestEntry[]
-  launch: (request: TestRunRequest) => void
+  /** Settles once the run has started or was refused; false when a stop or another run came first. */
+  launch: (request: TestRunRequest) => Promise<boolean>
 }
 
 /** The explorer's Rerun on save: its setting, and the run each save of a source file starts. */
@@ -177,6 +178,10 @@ export class RerunOnSave implements ReactiveController {
   /** Old names stay in the tree after the rerun that found the new ones, so a uid put here stays. */
   #renamed = new Set<string>()
   #quiet?: ReturnType<typeof setTimeout>
+  /** Whether a held save's run still waits to start: the backend lets only one of those that wait go. */
+  #starting = false
+  /** Whether Stop was pressed here since that run was asked for: what is held now was saved after it. */
+  #stopped = false
   /** The file the run did not record whose save started it. */
   #startedBy?: string
   #wasRunning = false
@@ -237,6 +242,12 @@ export class RerunOnSave implements ReactiveController {
     this.#last = detail
   }
 
+  /** A stop is meant for the runs that wait, too. */
+  stopped(): void {
+    this.#stopped = true
+    this.#dropHeld()
+  }
+
   #dropHeld(): void {
     clearTimeout(this.#quiet)
     this.#quiet = undefined
@@ -259,17 +270,22 @@ export class RerunOnSave implements ReactiveController {
     if (running) {
       clearTimeout(this.#quiet)
       this.#quiet = undefined
-    } else if (this.#held.length) {
-      this.#quiet ??= setTimeout(() => this.#runHeld(), QUIET_MS)
+    } else if (this.#held.length && !this.#starting) {
+      this.#quiet ??= setTimeout(() => void this.#runHeld(), QUIET_MS)
     }
   }
 
-  #runHeld(): void {
+  async #runHeld(): Promise<void> {
     const [next, ...rest] = this.#held
     this.#dropHeld()
     if (next) {
-      this.#rerun(next, true)
       this.#held = rest
+      this.#starting = true
+      this.#stopped = false
+      if (!(await this.#rerun(next, true)) && !this.#stopped) {
+        this.#dropHeld()
+      }
+      this.#starting = false
       // One that started no run brings no update for the next to wait on.
       this.#host.requestUpdate()
     }
@@ -287,6 +303,7 @@ export class RerunOnSave implements ReactiveController {
     // Behind a waiting one it waits as well: the backend skips a save older than the last it ran.
     if (
       this.#held.length ||
+      this.#starting ||
       ((!this.#last || !recorded) && isRunning(this.#options.entries()))
     ) {
       this.#hold(saved)
@@ -301,7 +318,7 @@ export class RerunOnSave implements ReactiveController {
       return
     }
     this.#waited.clear()
-    this.#rerun(saved)
+    void this.#rerun(saved)
     this.#startedBy = recorded ? undefined : file
   }
 
@@ -326,14 +343,17 @@ export class RerunOnSave implements ReactiveController {
     this.#waited.add(file)
   }
 
-  #rerun({ file, save }: FileSavedWsPayload, afterRun?: true): void {
+  async #rerun(
+    { file, save }: FileSavedWsPayload,
+    afterRun?: true
+  ): Promise<boolean> {
     const request = runForSave(file, this.#options.entries(), this.#last, [
       ...this.#renamed
     ])
     if (request) {
-      this.#options.launch({ ...request, save, afterRun })
-    } else {
-      notifyApp(NOTHING_TO_RERUN)
+      return this.#options.launch({ ...request, save, afterRun })
     }
+    notifyApp(NOTHING_TO_RERUN)
+    return true
   }
 }

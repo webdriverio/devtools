@@ -139,6 +139,10 @@ describe('RerunOnSave', () => {
   let tree: TestEntry[]
   let runs: string[]
   let saves: RerunOnSave
+  /** When the backend answers a launch: once its run has started. */
+  let started: Promise<void> | undefined
+  /** Whether a launch gets its turn, or a stop came first. */
+  let turn: boolean
 
   const passed = { start: 1, end: 2, state: 'passed' }
   const save = (file: string, recorded: boolean, renamed?: string[]) =>
@@ -157,10 +161,16 @@ describe('RerunOnSave', () => {
     localStorage.setItem(RERUN_ON_SAVE_KEY, 'true')
     vi.stubGlobal('fetch', async () => new Response('{}'))
     runs = []
+    started = undefined
+    turn = true
     const host = { addController() {}, requestUpdate() {} }
     saves = new RerunOnSave(host as unknown as ReactiveControllerHost, {
       entries: () => tree,
-      launch: ({ uid, label }) => runs.push(label ?? `all of ${uid}`)
+      launch: async ({ uid, label }) => {
+        runs.push(label ?? `all of ${uid}`)
+        await started
+        return turn
+      }
     })
     saves.hostConnected()
   })
@@ -172,13 +182,13 @@ describe('RerunOnSave', () => {
     vi.unstubAllGlobals()
   })
 
-  it('starts no endless rerun when each run writes a file as it ends', () => {
+  it('starts no endless rerun when each run writes a file as it ends', async () => {
     show(passed)
     save(HELPER, false)
     for (let round = 0; round < runs.length && round < 6; round++) {
       show(running)
       show(passed)
-      vi.advanceTimersByTime(150)
+      await vi.advanceTimersByTimeAsync(150)
       save(HELPER, false)
     }
     expect(runs).toHaveLength(1)
@@ -187,52 +197,52 @@ describe('RerunOnSave', () => {
     expect(runs).toHaveLength(2)
   })
 
-  it('waits for the first run to end, not for a gap between two of its tests', () => {
+  it('waits for the first run to end, not for a gap between two of its tests', async () => {
     show(running)
     save(LOGIN, true)
     show({ start: 1, state: 'passed' })
-    vi.advanceTimersByTime(5000)
+    await vi.advanceTimersByTimeAsync(5000)
     expect(runs).toEqual([])
 
     show(passed)
     show(running)
-    vi.advanceTimersByTime(5000)
+    await vi.advanceTimersByTimeAsync(5000)
     expect(runs).toEqual([])
 
     show(passed)
-    vi.advanceTimersByTime(5000)
+    await vi.advanceTimersByTimeAsync(5000)
     expect(runs).toEqual(['login'])
   })
 
-  it('runs once more for a helper saved while the run of an earlier save goes on', () => {
-    const settled = () => {
+  it('runs once more for a helper saved while the run of an earlier save goes on', async () => {
+    const settled = async () => {
       show(passed)
-      vi.advanceTimersByTime(1500)
+      await vi.advanceTimersByTimeAsync(1500)
     }
     show(running)
     save(HELPER, false)
-    settled()
+    await settled()
     expect(runs).toHaveLength(1)
 
     show(running)
     save(HELPER, false)
     save('/repo/test/cart.page.ts', false)
-    settled()
+    await settled()
     expect(runs).toHaveLength(2)
 
     show(running)
     save(HELPER, false)
     save('/repo/test/cart.page.ts', false)
-    settled()
+    await settled()
     expect(runs).toHaveLength(2)
   })
 
-  it('stops after a few runs that each write a new file', () => {
+  it('stops after a few runs that each write a new file', async () => {
     show(running)
     for (let round = 0; round < 20; round++) {
       save(`/repo/test/user-${round}.ts`, false)
       show(passed)
-      vi.advanceTimersByTime(1500)
+      await vi.advanceTimersByTimeAsync(1500)
       show(running)
     }
     expect(runs).toHaveLength(5)
@@ -245,7 +255,7 @@ describe('RerunOnSave', () => {
     expect(runs).toEqual(['all of login', 'all of login'])
   })
 
-  it('runs every spec file saved during the first run, one after the other', () => {
+  it('runs every spec file saved during the first run, one after the other', async () => {
     const both = (rest: Partial<TestEntry>) => {
       tree = [
         { ...login, children: [], ...rest },
@@ -259,27 +269,109 @@ describe('RerunOnSave', () => {
     save(LOGIN, true)
     save(CART, true)
     both(passed)
-    vi.advanceTimersByTime(1500)
+    await vi.advanceTimersByTimeAsync(1500)
     expect(runs).toEqual(['login'])
 
     both(running)
-    vi.advanceTimersByTime(5000)
+    await vi.advanceTimersByTimeAsync(5000)
     expect(runs).toEqual(['login'])
     both(passed)
-    vi.advanceTimersByTime(1500)
+    await vi.advanceTimersByTimeAsync(1500)
     expect(runs).toEqual(['login', 'cart'])
 
     both(passed)
-    vi.advanceTimersByTime(5000)
+    await vi.advanceTimersByTimeAsync(5000)
     expect(runs).toHaveLength(2)
   })
 
-  it('starts nothing for a save that was waiting when it is switched off', () => {
+  // Regression: both waited for the end of one run, and only one of those that wait goes.
+  it('sends the next saved spec only once the run before it has started', async () => {
+    const both = (rest: Partial<TestEntry>) => {
+      tree = [
+        { ...login, children: [], ...rest },
+        { ...cart, ...rest }
+      ]
+      saves.hostUpdated()
+    }
+    let start = () => {}
+    started = new Promise((resolve) => (start = resolve))
+    both(running)
+    save(LOGIN, true)
+    save(CART, true)
+    both(passed)
+    await vi.advanceTimersByTimeAsync(1500)
+    both(passed)
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(runs).toEqual(['login'])
+
+    start()
+    await vi.advanceTimersByTimeAsync(0)
+    both(passed)
+    await vi.advanceTimersByTimeAsync(1500)
+    expect(runs).toEqual(['login', 'cart'])
+  })
+
+  // Regression: the next waiting save started another run right after Stop.
+  it.each(['pressed here', 'told by the refusal'])(
+    'starts none of the waiting saves after a stop %s',
+    async (how) => {
+      const both = (rest: Partial<TestEntry>) => {
+        tree = [
+          { ...login, children: [], ...rest },
+          { ...cart, ...rest }
+        ]
+        saves.hostUpdated()
+      }
+      both(running)
+      save(LOGIN, true)
+      save(CART, true)
+      if (how === 'pressed here') {
+        saves.stopped()
+      } else {
+        turn = false
+      }
+      both(passed)
+      await vi.advanceTimersByTimeAsync(1500)
+      both(passed)
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(runs).toEqual(how === 'pressed here' ? [] : ['login'])
+    }
+  )
+
+  // Regression: the refusal of the stopped run dropped what was saved after Stop.
+  it('keeps a save made after a stop while the stopped run is still refused', async () => {
+    const both = (rest: Partial<TestEntry>) => {
+      tree = [
+        { ...login, children: [], ...rest },
+        { ...cart, ...rest }
+      ]
+      saves.hostUpdated()
+    }
+    let refuse = () => {}
+    started = new Promise((resolve) => (refuse = resolve))
+    both(running)
+    save(LOGIN, true)
+    both(passed)
+    await vi.advanceTimersByTimeAsync(1500)
+    expect(runs).toEqual(['login'])
+
+    saves.stopped()
+    save(CART, true)
+    turn = false
+    refuse()
+    await vi.advanceTimersByTimeAsync(0)
+    turn = true
+    both(passed)
+    await vi.advanceTimersByTimeAsync(1500)
+    expect(runs).toEqual(['login', 'cart'])
+  })
+
+  it('starts nothing for a save that was waiting when it is switched off', async () => {
     show(running)
     save(LOGIN, true)
     saves.toggle()
     show(passed)
-    vi.advanceTimersByTime(5000)
+    await vi.advanceTimersByTimeAsync(5000)
     expect(runs).toEqual([])
   })
 })
