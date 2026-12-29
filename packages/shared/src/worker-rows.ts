@@ -24,11 +24,13 @@ export function workerOf(row: object | undefined): number | undefined {
   return row && senders.get(row)
 }
 
-/** Whether a row came from one of the workers behind `rows`. A row of no known worker belongs to any, and no rows name no worker. */
+/** Whether a row came from one of the workers behind `rows`, or behind the `tests` they belong to, for a test may have no row. A row of no known worker belongs to any, and no rows name no worker. */
 export function besideWorkersOf(
-  rows: readonly (object | undefined)[]
+  rows: readonly (object | undefined)[],
+  tests: readonly object[] = []
 ): (row: object) => boolean {
-  const workers = new Set(rows.map(workerOf))
+  const known = tests.map(workerOf).filter((worker) => worker !== undefined)
+  const workers = new Set([...rows.map(workerOf), ...known])
   return (row) => {
     const worker = workerOf(row)
     return (

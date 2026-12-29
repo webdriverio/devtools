@@ -82,6 +82,17 @@ export function canonicalizeUids<
   })
 }
 
+/** Names who sent each test: a field, since a merge makes new rows of these. */
+export function noteTestWorkers(
+  suites: readonly SuiteStatsFragment[],
+  worker: number | undefined
+): void {
+  for (const suite of suites) {
+    suite?.tests?.forEach((test) => test && (test.worker = worker))
+    noteTestWorkers(suite?.suites ?? [], worker)
+  }
+}
+
 export function mergeTests(
   prev: TestStatsFragment[] = [],
   next: TestStatsFragment[] = [],

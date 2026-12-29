@@ -9,7 +9,9 @@ import {
   networkRequestOverlaps,
   WS_SCOPE,
   besideWorkersOf,
+  noteWorker,
   replaceCommandIndex,
+  workerOf,
   type ActionSnapshot,
   type Metadata
 } from '@wdio/devtools-shared'
@@ -28,6 +30,7 @@ import type {
 import {
   browserNameOf,
   deriveState,
+  subtreeOf,
   freshRun,
   lastRowError,
   nodeLabels,
@@ -35,6 +38,7 @@ import {
   toMs,
   pickMin,
   pickMax,
+  waitsToRun,
   withValidNativeSource
 } from './baseline/utils.js'
 import {
@@ -332,7 +336,7 @@ class BaselineStore {
     // only the latest run — other tests' commands (accumulated across session
     // changes within one run) are left intact. By tag and by the previous
     // attempt's window, since an adapter's tag is not always the row's uid.
-    if (isNewRun && kind === 'test') {
+    if (isNewRun && kind === 'test' && !waitsToRun(existing)) {
       const stale = this.#previousAttemptCommands(existing)
       this.#activeRun.commands = this.#activeRun.commands.filter(
         (c) => c.testUid !== uid && !stale.has(c)
@@ -357,7 +361,7 @@ class BaselineStore {
         ? this.#suiteParts.add(uid, worker, childUids, isNewRun)
         : []
 
-    this.#activeRun.nodes.set(uid, {
+    const node: TimeWindowNode = {
       uid,
       kind,
       ...nodeLabels(n, existing),
@@ -374,7 +378,10 @@ class BaselineStore {
               this.#metadataOf.get(worker) ?? this.#activeRun.metadata
             ) ?? existing?.browserName),
       childUids: [...new Set(parts.flat())]
-    })
+    }
+    // A test that ran no command is told from the other workers' by this alone.
+    noteWorker([node], worker)
+    this.#activeRun.nodes.set(uid, node)
   }
 
   #windowFor(uid: string): { start: number; end: number } | undefined {
@@ -503,7 +510,10 @@ class BaselineStore {
     }
     const inWindow = (t: number | undefined) =>
       t !== undefined && t >= window.start && t <= window.end
-    const own = besideWorkersOf(commands)
+    const own = besideWorkersOf(
+      commands,
+      subtreeOf(node, this.#activeRun.nodes)
+    )
     const steps: PreservedStep[] = []
     this.#collectStepsRecursive(node, steps)
     return {
@@ -578,8 +588,13 @@ class BaselineStore {
     const before = this.#activeRun.mutations.filter(
       (m) => own(m) && m.timestamp < window.start
     )
-    const opened = before.map(opensPage).lastIndexOf(true)
-    return opened === -1 ? [] : before.slice(opened)
+    // Each worker's own last document: the tests of a suite may run on several.
+    const opened = new Map(
+      before.flatMap((m, i) =>
+        opensPage(m) ? [[workerOf(m), i] as const] : []
+      )
+    )
+    return before.filter((m, i) => i >= (opened.get(workerOf(m)) ?? Infinity))
   }
 
   /** The page changes from before a preserved attempt that its own ones go on from. */

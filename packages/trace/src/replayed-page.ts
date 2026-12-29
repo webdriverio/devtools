@@ -1,7 +1,7 @@
 // Rebuilds a recorded page from the collector's mutation records, without a browser. The dashboard's own replay
 // (`packages/app/src/components/browser/mutation-replay.ts`) follows the same rules on a real document.
 
-import type { TraceMutation } from '@wdio/devtools-shared'
+import { removedTextIndex, type TraceMutation } from '@wdio/devtools-shared'
 
 import { domSnapshotText } from './dom-snapshot-text.js'
 import { isPlainRecord } from './is-record.js'
@@ -140,22 +140,32 @@ export class ReplayedPage {
     }
   }
 
+  #removeChild(element: DomElement, ref: string | null): void {
+    const { children } = element
+    if (ref) {
+      const removed = this.#byRef.get(ref)
+      if (removed?.parent === element) {
+        children.splice(children.indexOf(removed.element), 1)
+        this.#forget(removed.element)
+      }
+      return
+    }
+    const texts = children.filter((child) => typeof child === 'string')
+    const nth = removedTextIndex(texts, ref)
+    let seen = -1
+    const at = children.findIndex(
+      (child) => typeof child === 'string' && ++seen === nth
+    )
+    if (at !== -1) {
+      children.splice(at, 1)
+    }
+  }
+
   #changeChildren(element: DomElement, mutation: TraceMutation): void {
     const { children } = element
-    // Removals first: a removed text has no ref, so it is the first text left, which an added one must not be.
+    // Removals first: a removed text has no ref and is looked for among those left, where an added one must not be.
     for (const ref of mutation.removedNodes) {
-      const removed = ref ? this.#byRef.get(ref) : undefined
-      const at = ref
-        ? removed?.parent === element
-          ? children.indexOf(removed.element)
-          : -1
-        : children.findIndex((child) => typeof child === 'string')
-      if (at !== -1) {
-        children.splice(at, 1)
-        if (removed) {
-          this.#forget(removed.element)
-        }
-      }
+      this.#removeChild(element, ref)
     }
     const next = mutation.nextSibling && this.#byRef.get(mutation.nextSibling)
     const before = next ? children.indexOf(next.element) : -1
