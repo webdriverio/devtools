@@ -7,10 +7,13 @@
 
 import {
   diffedTexts,
+  failedStepRow,
   repeatedFailures,
   retriedRows,
   STACK_FRAME,
-  type CommandLog
+  stepsFailedOnTheirOwn,
+  type CommandLog,
+  type TraceActionChild
 } from '@wdio/devtools-shared'
 import type {
   SuiteStatsFragment,
@@ -33,6 +36,10 @@ export interface CollectedError {
   timestamp?: number
   /** The failed row, whose surroundings say why it failed; a failed test or suite carries none. */
   command?: CommandLog
+  /** The own error of a failed test, or of a trace's failed step, in the shape of a row, so that what was recorded around it can explain it too. */
+  asRow?: CommandLog
+  /** When the attempt `asRow` failed in began, for a test: what an earlier attempt recorded does not explain it. */
+  since?: number
   /** Assertion expected value, rendered as a labelled row when present. */
   expected?: string
   /** Assertion received/actual value, rendered as a labelled row when present. */
@@ -308,6 +315,55 @@ function isAssertionEcho(
   )
 }
 
+/** A failed test's own error among its rows. The last one it ran in this attempt says which attempt its rows name, if any, and which scenario a Cucumber step ran in. */
+function testRow(
+  { uid, start, end, retries }: TestStatsFragment,
+  message: string,
+  commands: readonly CommandLog[]
+): Pick<CollectedError, 'asRow' | 'since'> {
+  if (!end) {
+    return {}
+  }
+  const since = start ? new Date(start).getTime() : undefined
+  const last = [...commands]
+    .reverse()
+    .find(
+      (row) =>
+        (row.testUid === uid || row.stepUid === uid) &&
+        row.timestamp >= (since ?? 0)
+    )
+  const attempt = last ? last.attempt : retries
+  const testUid = last?.testUid ?? uid
+  return {
+    asRow: {
+      command: '',
+      args: [],
+      testUid,
+      stepUid: uid,
+      ...(attempt === undefined ? {} : { attempt }),
+      error: { name: 'Error', message: stripAnsi(message) },
+      timestamp: new Date(end).getTime()
+    },
+    // A step is explained by the steps before it as well.
+    ...(since === undefined || testUid !== uid ? {} : { since })
+  }
+}
+
+/** What a trace's tests and hooks failed with themselves: a zip holds no test state, only the error its step ended with. */
+function stepErrors(
+  groups: readonly TraceActionChild[],
+  commands: readonly CommandLog[]
+): CollectedError[] {
+  return stepsFailedOnTheirOwn(groups, commands, retriedRows(commands)).flatMap(
+    (step) => {
+      const read = readError({ message: step.error })
+      return read
+        ? [{ title: step.title, ...read, asRow: failedStepRow(step) }]
+        : []
+    }
+  )
+}
+
 /**
  * Build the Errors-tab list from the live/player contexts.
  *
@@ -321,7 +377,8 @@ function isAssertionEcho(
  */
 export function collectErrors(
   commands: CommandLog[] | undefined,
-  suites: Record<string, SuiteStatsFragment>[] | undefined
+  suites: Record<string, SuiteStatsFragment>[] | undefined,
+  groups: readonly TraceActionChild[] = []
 ): CollectedError[] {
   const fromCommands = commandErrors(commands)
   const seenMessages = new Set(
@@ -329,7 +386,8 @@ export function collectErrors(
   )
 
   const fromTests = collectFailedTests(suites).flatMap((test) => {
-    const read = readError(test.error ?? test.errors?.[0])
+    const error = test.error ?? test.errors?.[0]
+    const read = readError(error)
     if (!read) {
       return []
     }
@@ -346,10 +404,16 @@ export function collectErrors(
         stack: read.stack,
         callSource: test.callSource,
         expected: read.expected,
-        actual: read.actual
+        actual: read.actual,
+        ...testRow(test, error?.message ?? read.message, commands ?? [])
       }
     ]
   })
 
-  return [...fromCommands, ...fromTests, ...suiteErrors(suites)]
+  return [
+    ...fromCommands,
+    ...stepErrors(groups, commands ?? []),
+    ...fromTests,
+    ...suiteErrors(suites)
+  ]
 }

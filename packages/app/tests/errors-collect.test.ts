@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import type { CommandLog } from '@wdio/devtools-shared'
+import { failureClues, type CommandLog } from '@wdio/devtools-shared'
 
 import { collectErrors } from '../src/components/workbench/errors/collect.js'
 import type {
@@ -30,6 +30,8 @@ function failedTest(overrides: Partial<TestStatsFragment>): TestStatsFragment {
   }
 }
 
+const NOTHING_RECORDED = { commands: [], networkRequests: [], consoleLogs: [] }
+
 describe('collectErrors', () => {
   it('returns an empty list when nothing failed', () => {
     expect(collectErrors([], [])).toEqual([])
@@ -44,6 +46,29 @@ describe('collectErrors', () => {
         })
       )
     ).toEqual([])
+  })
+
+  it('gives an error only the test has the shape of a row, so it can be explained', () => {
+    const [error] = collectErrors(
+      [],
+      suiteMap({
+        uid: 's1',
+        state: 'failed',
+        tests: [
+          failedTest({
+            error: {
+              name: 'Error',
+              message: 'Cannot locate option with text: Option 9'
+            },
+            end: new Date(5000)
+          })
+        ]
+      })
+    )
+    expect(error!.command).toBeUndefined()
+    expect(failureClues(error!.asRow!, NOTHING_RECORDED)[0]?.headline).toBe(
+      'The list has no option with text "Option 9"'
+    )
   })
 
   it('collects failed commands with title, message, stack and source', () => {
@@ -239,6 +264,100 @@ describe('collectErrors', () => {
       })
     )
     expect(errors).toEqual([])
+  })
+
+  it("puts a test's own error among its rows, by the attempt and scenario they name", () => {
+    const rowFor = (row: Partial<CommandLog>) =>
+      collectErrors(
+        [command(row)],
+        suiteMap({
+          uid: 's1',
+          state: 'failed',
+          tests: [
+            failedTest({
+              retries: 1,
+              error: { name: 'Error', message: 'boom' },
+              end: new Date(5000)
+            })
+          ]
+        })
+      )[0]!.asRow
+    // Not every adapter stamps its rows with the attempt.
+    expect(rowFor({ testUid: 't1' })).not.toHaveProperty('attempt')
+    expect(rowFor({ testUid: 't1', attempt: 1 })).toMatchObject({ attempt: 1 })
+    expect(rowFor({ testUid: 'scenario', stepUid: 't1' })).toMatchObject({
+      testUid: 'scenario'
+    })
+  })
+
+  // Regression: an earlier attempt's rows named the attempt a retry failed in.
+  it('takes the attempt of a retried test from what that attempt ran', () => {
+    const errorOf = (timestamp: number) =>
+      collectErrors(
+        [command({ testUid: 't1', attempt: 0, timestamp })],
+        suiteMap({
+          uid: 's1',
+          state: 'failed',
+          tests: [
+            failedTest({
+              retries: 1,
+              error: { name: 'Error', message: 'boom' },
+              start: new Date(3000),
+              end: new Date(5000)
+            })
+          ]
+        })
+      )[0]!
+    expect(errorOf(1000)).toMatchObject({ asRow: { attempt: 1 }, since: 3000 })
+    expect(errorOf(4000)).toMatchObject({ asRow: { attempt: 0 }, since: 3000 })
+  })
+
+  // Regression: the values the panel splits off a message were lost to its cause.
+  it("keeps the values in a test's own error for what explains it", () => {
+    const message =
+      'Expect title to be equal\n\nExpected: "Secure Area"\nReceived: "Login"'
+    const [error] = collectErrors(
+      [],
+      suiteMap({
+        uid: 's1',
+        state: 'failed',
+        tests: [
+          failedTest({
+            error: { name: 'Error', message: `\u001b[31m${message}\u001b[39m` },
+            end: new Date(5000)
+          })
+        ]
+      })
+    )
+    expect(error!.asRow!.error!.message).toBe(message)
+    expect(failureClues(error!.asRow!, NOTHING_RECORDED)).not.toEqual([])
+  })
+
+  it("lists a trace's test that failed with its own error, with what explains it", () => {
+    const message = 'Cannot locate option with text: Option 9'
+    const groups = [
+      {
+        group: {
+          callId: 'call@1',
+          title: 'picks an option',
+          startTime: 0,
+          endTime: 50,
+          failed: true,
+          error: message,
+          children: [{ commandIndex: 0 }]
+        }
+      }
+    ]
+    const passed = command({ command: 'getText', timestamp: 40 })
+    const [error, ...more] = collectErrors([passed], undefined, groups)
+
+    expect(more).toEqual([])
+    expect(error).toMatchObject({ title: 'picks an option', message })
+    expect(failureClues(error.asRow!, NOTHING_RECORDED)[0]?.headline).toBe(
+      'The list has no option with text "Option 9"'
+    )
+    const failed = { ...passed, error: { name: 'Error', message } }
+    expect(collectErrors([failed], undefined, groups)).toHaveLength(1)
   })
 
   it('dedupes a test failure that only echoes a command failure', () => {

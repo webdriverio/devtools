@@ -67,6 +67,26 @@ function shortSource(callSource: string): string {
   return callSource.split(/[\\/]/).slice(-3).join('/')
 }
 
+/** A live run has no action tree, so a retried test's attempt is told by its time. */
+function attemptGroup(
+  { timestamp, stepUid }: CommandLog,
+  since: number | undefined
+): TraceActionChild[] | undefined {
+  return since === undefined || stepUid === undefined
+    ? undefined
+    : [
+        {
+          group: {
+            callId: stepUid,
+            title: '',
+            startTime: since,
+            endTime: timestamp,
+            children: []
+          }
+        }
+      ]
+}
+
 @customElement(COMPONENT)
 export class DevtoolsErrors extends Element {
   /** Shows this failed action alone, instead of every failure of the run, where its name and source already stand above. */
@@ -287,20 +307,24 @@ export class DevtoolsErrors extends Element {
   }
 
   #clues = new Map<CommandLog, FailureClue[]>()
+  #errors: CollectedError[] = []
 
   // A live run's page changes far more often than what the clues read.
   protected willUpdate(changed: PropertyValues<this>): void {
     if (changed.size !== 1 || !changed.has('mutations')) {
       this.#clues.clear()
+      this.#errors = this.only
+        ? commandErrors([this.only])
+        : collectErrors(this.commands, this.suites, this.groups)
     }
   }
 
-  #cluesFor(failed: CommandLog): FailureClue[] {
+  #cluesFor(failed: CommandLog, since?: number): FailureClue[] {
     const known = this.#clues.get(failed)
     if (known) {
       return known
     }
-    const clues = failureClues(failed, this.#evidenceFor(failed))
+    const clues = failureClues(failed, this.#evidenceFor(failed, since))
     this.#clues.set(failed, clues)
     return clues
   }
@@ -312,9 +336,27 @@ export class DevtoolsErrors extends Element {
     )
   }
 
-  #evidenceFor(failed: CommandLog): FailureEvidence {
+  /** The rows whose worker recorded what can explain a failure: itself, or its test's when it is an error only the test has. */
+  #rowsOf(failed: CommandLog, since = 0): CommandLog[] {
+    if (failed.command) {
+      return [failed]
+    }
+    return (this.commands ?? []).filter(
+      ({ testUid, attempt, timestamp }) =>
+        testUid === failed.testUid &&
+        attempt === failed.attempt &&
+        timestamp >= since
+    )
+  }
+
+  #evidenceFor(failed: CommandLog, since?: number): FailureEvidence {
+    const rows = this.#rowsOf(failed, since)
+    // A test that ran no command: nothing says which of the parallel tests' requests are its own.
+    if (!rows.length) {
+      return { commands: [], networkRequests: [], consoleLogs: [] }
+    }
     // Before the bodies are read in: a request's copy no longer tells its worker.
-    const own = besideWorkersOf([failed])
+    const own = besideWorkersOf(rows)
     const requests = (this.networkRequests ?? []).filter(own)
     const wanted = new Set(requestsWorthReading(requests, failed))
     return {
@@ -325,7 +367,7 @@ export class DevtoolsErrors extends Element {
           : request
       ),
       consoleLogs: (this.consoleLogs ?? []).filter(own),
-      groups: this.groups
+      groups: this.groups ?? attemptGroup(failed, since)
     }
   }
 
@@ -343,8 +385,9 @@ export class DevtoolsErrors extends Element {
   }
 
   #renderEntry(error: CollectedError): TemplateResult {
-    const { command } = error
-    const clues = command ? this.#cluesFor(command) : []
+    const { command, asRow, since } = error
+    const failed = command ?? asRow
+    const clues = failed ? this.#cluesFor(failed, since) : []
     return html`
       <div class="error-entry">
         <div class="error-facts">${this.#renderFacts(error, clues)}</div>
@@ -410,10 +453,7 @@ export class DevtoolsErrors extends Element {
   }
 
   render() {
-    const errors = this.only
-      ? commandErrors([this.only])
-      : collectErrors(this.commands, this.suites)
-    if (!errors.length) {
+    if (!this.#errors.length) {
       return html`
         <div class="empty-state">
           <div class="empty-state-icon">✓</div>
@@ -421,7 +461,7 @@ export class DevtoolsErrors extends Element {
         </div>
       `
     }
-    return html`${errors.map((error) => this.#renderEntry(error))}`
+    return html`${this.#errors.map((error) => this.#renderEntry(error))}`
   }
 }
 

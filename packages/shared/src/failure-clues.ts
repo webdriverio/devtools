@@ -30,6 +30,7 @@ import {
   isProblemText
 } from './failure-values.js'
 import { networkRequestWindow } from './network-window.js'
+import { stepsIn } from './trace-outcome.js'
 import type { TraceActionChild, TraceActionGroupNode } from './trace-player.js'
 import type { CommandLog, NetworkRequest } from './types.js'
 
@@ -145,12 +146,32 @@ function groupsAbove(
   return undefined
 }
 
+/** A step and the ones around it, outermost first: where a failure that is no row of the tree belongs. */
+function groupsDownTo(
+  children: readonly TraceActionChild[],
+  callId?: string
+): TraceActionGroupNode[] | undefined {
+  for (const step of stepsIn(children)) {
+    if (step.callId === callId) {
+      return [step]
+    }
+    const below = groupsDownTo(step.children, callId)
+    if (below) {
+      return [step, ...below]
+    }
+  }
+  return undefined
+}
+
 /** When the failed row's test began, by the trace's action tree: its innermost group that is not one step of a scenario. */
 function testStart(
   failed: CommandLog,
   { commands, groups }: FailureEvidence
 ): number | undefined {
-  const above = groups && groupsAbove(groups, commands.indexOf(failed))
+  const above =
+    groups &&
+    (groupsAbove(groups, commands.indexOf(failed)) ??
+      groupsDownTo(groups, failed.stepUid))
   return above?.reverse().find((group) => !isGherkinStep(group.title))
     ?.startTime
 }

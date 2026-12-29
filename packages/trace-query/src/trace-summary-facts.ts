@@ -2,7 +2,7 @@ import { parseCallSource } from '@wdio/devtools-shared'
 import { MIN_QUERY_CHARS, TRACE_ERROR_KIND } from './constants.js'
 import { traceConsole } from './console.js'
 import { traceErrors } from './errors.js'
-import { traceActionWithCauses } from './failure-causes.js'
+import { traceActionWithCauses, traceFailureCauses } from './failure-causes.js'
 import { traceNetwork } from './network.js'
 import type {
   FailedTestSummary,
@@ -45,8 +45,18 @@ async function failureOf(
   const kind = error.kind === TRACE_ERROR_KIND.STEP ? 'step' : 'action'
   if (kind === 'step' || error.callId === undefined) {
     const title = error.title ?? error.message
+    const { callId, message } = error
+    const causes = callId
+      ? await traceFailureCauses(handle, callId, { maxChars })
+      : []
     return {
-      failure: { kind, callId: error.callId, title, message: error.message },
+      failure: {
+        kind,
+        callId,
+        title,
+        message,
+        ...(causes.length ? { causes } : {})
+      },
       test: title
     }
   }

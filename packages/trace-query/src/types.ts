@@ -4,7 +4,6 @@ import type {
   ImageMime,
   ImageSize,
   LocatorSuggestion,
-  TraceActionGroupNode,
   TraceOutcome
 } from '@wdio/devtools-shared'
 import type { ACTION_STATUS, TRACE_ERROR_KIND } from './constants.js'
@@ -279,9 +278,6 @@ export interface ActionNode {
   status: ActionStatus
   children: ActionNode[]
 }
-
-/** A step whose own end carried an error message. */
-export type FailedStep = TraceActionGroupNode & { error: string }
 
 /** How far one attempt at an action's detail cuts: each field's characters, and source lines on each side. */
 export interface DetailCut {

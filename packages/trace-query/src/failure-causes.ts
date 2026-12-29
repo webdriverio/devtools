@@ -1,4 +1,6 @@
 import {
+  allSteps,
+  failedStepRow,
   failureClues,
   namesACause,
   requestsWorthReading,
@@ -6,11 +8,12 @@ import {
   type CommandLog,
   type ConsoleLog,
   type FailureClue,
+  type FailedStep,
   type FailureEvidence,
   type NetworkRequest
 } from '@wdio/devtools-shared'
 import { traceActionDetail } from './action-detail.js'
-import { actionByCallId, actionStatus } from './actions.js'
+import { actionByCallId, actionStatus, mirroredRow } from './actions.js'
 import { budgetOf, queryBudgetOf } from './budget.js'
 import { consoleText } from './console-text.js'
 import {
@@ -114,7 +117,29 @@ function causeOf(state: TraceState, clue: FailureClue): FailureCause {
   }
 }
 
-/** Why a failed action most likely failed, by what the trace recorded around it: strongest first, the weakest left out until the list fits `maxChars`, and empty when nothing explains it or the action did not fail. */
+/** The failed row a callId names, a step that ended with its own error in the shape of one, and where it stands among the commands when it is one. */
+function failedRowOf(
+  { data }: TraceState,
+  callId: string
+): { command: CommandLog; index?: number } | undefined {
+  const step = allSteps(data.groups ?? []).find(
+    (each): each is FailedStep =>
+      each.callId === callId && each.error !== undefined
+  )
+  const { commands } = data.trace
+  const retried = retriedRows(commands)
+  const isFailed = (row: CommandLog) =>
+    actionStatus(row, retried) === ACTION_STATUS.FAILED
+  // The row a step stands for knows its element and its page, which the step does not.
+  const mirrored = step && mirroredRow(data.groups, callId, commands)
+  if (step && (mirrored === undefined || !isFailed(commands[mirrored]!))) {
+    return { command: failedStepRow(step) }
+  }
+  const { index, command } = actionByCallId(data, callId)
+  return isFailed(command) ? { command, index } : undefined
+}
+
+/** Why a failed action, or a step that ended with its own error, most likely failed, by what the trace recorded around it: strongest first, the weakest left out until the list fits `maxChars`, and empty when nothing explains it or the action did not fail. */
 export async function traceFailureCauses(
   handle: TraceHandle,
   callId: string,
@@ -123,11 +148,11 @@ export async function traceFailureCauses(
   const budget = budgetOf(options.maxChars)
   const state = traceStateOf(handle)
   const { trace, groups } = state.data
-  const { index, command } = actionByCallId(state.data, callId)
-  const status = actionStatus(command, retriedRows(trace.commands))
-  if (status !== ACTION_STATUS.FAILED) {
+  const failed = failedRowOf(state, callId)
+  if (!failed) {
     return []
   }
+  const { command, index } = failed
   const bodies = await bodiesFor(state, command)
   const redacted = redactedRows(state)
   const commands = trace.commands.map(redacted.command)
@@ -139,9 +164,8 @@ export async function traceFailureCauses(
     consoleLogs: trace.consoleLogs.map(redacted.log),
     ...(groups ? { groups } : {})
   }
-  const causes = failureClues(commands[index]!, evidence).map((clue) =>
-    causeOf(state, clue)
-  )
+  const row = index === undefined ? redacted.command(command) : commands[index]!
+  const causes = failureClues(row, evidence).map((clue) => causeOf(state, clue))
   while (causes.length > 0 && JSON.stringify(causes).length > budget) {
     causes.pop()
   }

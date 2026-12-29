@@ -3,6 +3,7 @@ import { retriedRows } from '../src/command-failure.js'
 import {
   commandIndicesIn,
   stepOutcome,
+  stepsFailedOnTheirOwn,
   traceOutcome,
   TRACE_OUTCOME
 } from '../src/trace-outcome.js'
@@ -149,5 +150,40 @@ describe('commandIndicesIn', () => {
       { commandIndex: 2, children: [{ commandIndex: 3 }] }
     ]
     expect(commandIndicesIn(tree)).toEqual([0, 2, 3])
+  })
+})
+
+describe('stepsFailedOnTheirOwn', () => {
+  const step = (
+    callId: string,
+    children: TraceActionChild[],
+    error: string
+  ): TraceActionChild => ({
+    group: {
+      callId,
+      title: callId,
+      startTime: 1000,
+      endTime: 4000,
+      children,
+      failed: true,
+      error
+    }
+  })
+  const idsOf = (groups: TraceActionChild[], commands: CommandLog[]) =>
+    stepsFailedOnTheirOwn(groups, commands, retriedRows(commands)).map(
+      ({ callId }) => callId
+    )
+
+  it('lists only the innermost of nested steps carrying one error, once', () => {
+    const hook = step('hook', [{ commandIndex: 0 }], 'hook failed')
+    expect(
+      idsOf([step('wrapper', [hook], 'hook failed')], [row('click', 3000)])
+    ).toEqual(['hook'])
+  })
+
+  it('leaves out a step whose failed row explains its error', () => {
+    expect(
+      idsOf([step('test', [{ commandIndex: 0 }], 'not found')], [failedClick])
+    ).toEqual([])
   })
 })
