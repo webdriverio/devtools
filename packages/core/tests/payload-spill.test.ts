@@ -177,6 +177,34 @@ describe('PayloadSpill', () => {
     ])
   })
 
+  // The files are captures before redaction, and a killed process leaves them behind.
+  it('writes nothing readable, for the user alone', () => {
+    const run = makeRun()
+    const spill = spillFor(run)
+    spill.spillNow()
+
+    for (const name of fs.readdirSync(spill.dir)) {
+      const file = path.join(spill.dir, name)
+      const content = fs.readFileSync(file)
+      expect(content.includes('A'.repeat(32))).toBe(false)
+      expect(content.includes('pppppppp')).toBe(false)
+      if (process.platform !== 'win32') {
+        expect(fs.statSync(file).mode & 0o777).toBe(0o600)
+      }
+    }
+  })
+
+  it('reads a file that was changed as missing', () => {
+    const run = makeRun()
+    const spill = spillFor(run)
+    spill.spillNow()
+    for (const name of fs.readdirSync(spill.dir)) {
+      fs.appendFileSync(path.join(spill.dir, name), 'x')
+    }
+
+    expect(run.snapshots[0]!.screenshot).toBeUndefined()
+  })
+
   it('leaves short and malformed strings in memory', () => {
     const run = makeRun()
     run.snapshots[0]!.screenshot = 'iVBORw0KGgoshort'
@@ -196,14 +224,8 @@ describe('PayloadSpill', () => {
 
     snap.screenshot = png('later')
     expect(snap.screenshot).toBe(png('later'))
-    expect(fs.readdirSync(spill.dir)).toContain(
-      fs
-        .readdirSync(spill.dir)
-        .find(
-          (name) =>
-            fs.readFileSync(path.join(spill.dir, name), 'utf8') === png('later')
-        )
-    )
+    expect(isSpilled(snap, 'screenshot')).toBe(true)
+    expect(fs.readdirSync(spill.dir)).toHaveLength(15)
     snap.screenshot = undefined
     expect(snap.screenshot).toBeUndefined()
     snap.screenshot = 'tiny'

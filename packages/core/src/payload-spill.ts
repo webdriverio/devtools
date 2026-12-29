@@ -16,7 +16,9 @@
  *
  * A file lives while a field holds it: overwriting the field, or the run
  * dropping the object, deletes it. The folder goes when the process exits, and
- * a later run removes one whose process died first.
+ * a later run removes one whose process died first. The files are encrypted
+ * with a key only this process holds: they are captures before redaction, and a
+ * killed process leaves them behind.
  *
  * No failure of the disk reaches the run: what cannot be written stays in
  * memory, and what cannot be deleted is left.
@@ -24,7 +26,13 @@
 
 /// <reference lib="es2021.weakref" />
 
-import { createHash } from 'node:crypto'
+import {
+  createCipheriv,
+  createDecipheriv,
+  createHash,
+  createHmac,
+  randomBytes
+} from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -38,6 +46,9 @@ import type { TraceExportContext } from './trace-finalizer.js'
 /** A file per value shorter than this would cost more than the string it frees. */
 export const MIN_SPILL_LENGTH = 1024
 const SPILL_INTERVAL_MS = 1000
+const CIPHER = 'aes-256-gcm'
+const IV_BYTES = 12
+const TAG_BYTES = 16
 
 /** One list of captured objects, and the string fields on them worth spilling. */
 export interface SpillTarget {
@@ -156,6 +167,7 @@ export class PayloadSpill {
   #stopped = false
   #readFailed = false
   #removeOnExit = () => this.#removeDir()
+  #key = randomBytes(32)
 
   constructor(options: PayloadSpillOptions) {
     this.#context = options.context
@@ -241,12 +253,12 @@ export class PayloadSpill {
     }
     const file = path.join(
       this.dir,
-      createHash('sha1').update(value, 'utf8').digest('hex')
+      createHmac('sha256', this.#key).update(value, 'utf8').digest('hex')
     )
     const holders = this.#holders.get(file) ?? 0
     if (holders === 0) {
       try {
-        fs.writeFileSync(file, value, 'utf8')
+        fs.writeFileSync(file, this.#encrypted(value), { mode: 0o600 })
       } catch (err) {
         // A full or unwritable disk keeps the rest of the run in memory, as before the spill.
         this.#log?.('warn', `Stopped moving captures to disk: ${String(err)}`)
@@ -256,6 +268,31 @@ export class PayloadSpill {
     }
     this.#holders.set(file, holders + 1)
     return file
+  }
+
+  #encrypted(value: string): Buffer {
+    const iv = randomBytes(IV_BYTES)
+    const cipher = createCipheriv(CIPHER, this.#key, iv)
+    return Buffer.concat([
+      iv,
+      cipher.update(value, 'utf8'),
+      cipher.final(),
+      cipher.getAuthTag()
+    ])
+  }
+
+  /** Throws on a file that is not as it was written. */
+  #decrypted(file: Buffer): string {
+    const decipher = createDecipheriv(
+      CIPHER,
+      this.#key,
+      file.subarray(0, IV_BYTES)
+    )
+    decipher.setAuthTag(file.subarray(-TAG_BYTES))
+    return Buffer.concat([
+      decipher.update(file.subarray(IV_BYTES, -TAG_BYTES)),
+      decipher.final()
+    ]).toString('utf8')
   }
 
   #release(file: string | undefined): void {
@@ -270,11 +307,14 @@ export class PayloadSpill {
 
   #read(file: string): string | undefined {
     try {
-      return fs.readFileSync(file, 'utf8')
+      return this.#decrypted(fs.readFileSync(file))
     } catch (err) {
       if (!this.#readFailed) {
         this.#readFailed = true
-        this.#log?.('warn', `A capture moved to disk is gone: ${String(err)}`)
+        this.#log?.(
+          'warn',
+          `A capture moved to disk cannot be read: ${String(err)}`
+        )
       }
       return undefined
     }
