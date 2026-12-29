@@ -339,6 +339,7 @@ function testRow(
       command: '',
       args: [],
       testUid,
+      stepUid: uid,
       ...(attempt === undefined ? {} : { attempt }),
       error: { name: 'Error', message: stripAnsi(message) },
       timestamp: new Date(end).getTime()
