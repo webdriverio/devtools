@@ -599,6 +599,23 @@ describe('failedCommands', () => {
     expect(failedCommands([lookup, click, again])).toEqual([click, again])
   })
 
+  // Regression: a trace's rows name no test, so the next test's own failed lookup was taken for the last one's.
+  it('lists a lookup that failed after another command had ended', () => {
+    const at = (command: string, startTime: number, timestamp: number) => ({
+      ...failing('invalid session id', { command, startTime, timestamp }),
+      testUid: undefined
+    })
+    const click = at('click', 0, 10)
+    const next = at('findElement', 30, 35)
+    expect(failedCommands([click, next])).toEqual([click, next])
+    // As a trace writes a chained pair: end to end.
+    const [lookup, chained] = [
+      at('findElement', 100, 160),
+      at('click', 160, 161)
+    ]
+    expect(failedCommands([lookup, chained])).toEqual([chained])
+  })
+
   it('tells the waits of parallel workers apart, which number their rows alike', () => {
     const row = (testUid: string, selector: string, parentId?: number) =>
       failing('no such element', {
