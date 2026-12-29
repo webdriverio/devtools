@@ -78,6 +78,36 @@ describe('baselineStore', () => {
     expect(snap.browserName).toBe('chrome')
   })
 
+  // Regression: only the workers whose tests ran a command counted, so this test's error log was lost.
+  it("keeps the rows of a suite's test that ran no command on another worker", () => {
+    const send = (worker: number, scope: string, data: unknown) => {
+      noteWorker(data, worker)
+      baselineStore.recordEvent(scope, data, worker)
+    }
+    const report = (worker: number, uid: string) => {
+      const times = { start: 200, end: 300, state: 'failed' as const }
+      const tests = [{ uid, title: uid, ...times }]
+      send(worker, 'suites', [
+        { s: { uid: 's', title: 'Feature', ...times, tests, suites: [] } }
+      ])
+    }
+    const log = (worker: number, text: string) =>
+      send(worker, 'consoleLogs', [
+        { type: 'error', args: [text], timestamp: 250 }
+      ])
+    report(1, 'clicks')
+    send(1, 'commands', [
+      { timestamp: 220, command: 'click', args: [], testUid: 'clicks' },
+      { timestamp: 280, command: 'click', args: [], testUid: 'clicks' }
+    ])
+    report(2, 'fails in its setup')
+    log(2, 'no database')
+    log(3, 'of another suite')
+
+    const snap = baselineStore.snapshot('s', 'suite')!
+    expect(snap.consoleLogs).toMatchObject([{ args: ['no database'] }])
+  })
+
   it('keeps the tests each parallel worker reports of one suite', () => {
     const report = (
       worker: number,
