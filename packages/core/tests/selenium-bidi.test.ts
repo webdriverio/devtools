@@ -45,6 +45,22 @@ describe('seleniumBidiSend', () => {
     )
   })
 
+  // Regression: selenium drops a command sent to a browser that has gone and waits 30s for its answer.
+  it('refuses a command once the connection has closed', async () => {
+    const send = vi.fn()
+    const closed = await seleniumBidiSend({
+      getBidi: async () => ({
+        send,
+        subscribe: async () => {},
+        socket: { on: () => {}, readyState: 3 }
+      })
+    })
+    await expect(closed!('network.removeIntercept', {})).rejects.toThrow(
+      'network.removeIntercept: the browser session has ended'
+    )
+    expect(send).not.toHaveBeenCalled()
+  })
+
   it('offers nothing for a driver without a BiDi connection', async () => {
     expect(await seleniumBidiSend({})).toBeUndefined()
     expect(

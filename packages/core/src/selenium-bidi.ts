@@ -15,7 +15,10 @@ export type BidiSend = (
 interface SeleniumBidi {
   send(command: { method: string; params: unknown }): Promise<unknown>
   subscribe(events: string | string[]): Promise<unknown>
-  socket: { on(event: 'message', listener: (raw: unknown) => void): void }
+  socket: {
+    on(event: 'message', listener: (raw: unknown) => void): void
+    readyState?: number
+  }
 }
 
 function isSeleniumBidi(value: unknown): value is SeleniumBidi {
@@ -39,9 +42,17 @@ export async function seleniumBidi(
   return isSeleniumBidi(bidi) ? bidi : undefined
 }
 
-/** Raw BiDi commands over the connection. selenium resolves an error reply rather than rejecting it, and older versions resolve the whole reply, so both are unwrapped. */
-export function bidiSender(bidi: Pick<SeleniumBidi, 'send'>): BidiSend {
+/** `WebSocket.CLOSING`; only `CLOSED` is above it. */
+const SOCKET_CLOSING = 2
+
+/** Raw BiDi commands over the connection. A closed one is refused here: selenium drops the command and waits 30s for its answer. selenium resolves an error reply rather than rejecting it, and older versions resolve the whole reply, so both are unwrapped. */
+export function bidiSender(
+  bidi: Pick<SeleniumBidi, 'send'> & Partial<Pick<SeleniumBidi, 'socket'>>
+): BidiSend {
   return async (method, params) => {
+    if ((bidi.socket?.readyState ?? 0) >= SOCKET_CLOSING) {
+      throw new Error(`${method}: the browser session has ended`)
+    }
     const reply = (await bidi.send({ method, params })) as {
       type?: string
       error?: string
