@@ -286,6 +286,80 @@ describe('traceTestSelector', () => {
     })
   })
 
+  it('keeps a value the caller names out of reach, a name of a field included', async () => {
+    const { handle, ids } = await idsOf(
+      openWritten(
+        {
+          startTime: T0,
+          commands: [row('url', 0, 100)],
+          mutations: [
+            opened(
+              'https://shop.test/',
+              50,
+              node('i', { class: 'customer-alice', id: 'customer-alice' })
+            )
+          ]
+        },
+        { redactPatterns: { text: ['customer-alice'] } }
+      )
+    )
+    for (const selector of [
+      '[class="customer-alice"]',
+      '.customer-alice',
+      '#customer-alice'
+    ]) {
+      expect(traceTestSelector(handle, ids[0]!, selector)).toMatchObject({
+        total: 0
+      })
+    }
+  })
+
+  it('masks a value beside a long word, which reads as an image would', async () => {
+    const { handle, ids } = await idsOf(
+      openWritten({
+        startTime: T0,
+        commands: [
+          row('setValue', 0, 100, {
+            args: ['#pass', 'huntertwo'],
+            selector: '#pass'
+          })
+        ],
+        mutations: [
+          opened(
+            'https://shop.test/',
+            50,
+            node('input', { id: 'pass', type: 'password' }),
+            node('p', {}, 'x'.repeat(300), node('b', {}, 'hunter'), 'two')
+          )
+        ]
+      })
+    )
+    expect(traceTestSelector(handle, ids[0]!, 'b=hunter')).toMatchObject({
+      total: 0
+    })
+  })
+
+  it('gives no locator that is too long to give whole', async () => {
+    const { handle, ids } = await idsOf(
+      openWritten({
+        startTime: T0,
+        commands: [row('url', 0, 100)],
+        mutations: [
+          opened(
+            'https://shop.test/',
+            50,
+            node('input', { id: `b${'x'.repeat(3_000)}` })
+          )
+        ]
+      })
+    )
+    const found = traceTestSelector(handle, ids[0]!, 'input', {
+      maxChars: 1_000
+    })
+    expect(found).toMatchObject({ items: [{ tag: 'input' }], total: 1 })
+    expect('items' in found && found.items[0]).not.toHaveProperty('locator')
+  })
+
   it('refuses a page too large to mask', async () => {
     let nested: unknown = 'x'.repeat(1024 * 1024)
     for (let depth = 0; depth < 33; depth++) {

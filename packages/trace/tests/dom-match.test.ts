@@ -174,6 +174,61 @@ describe('matchDom', () => {
     expect(ids(':any-link')).toEqual(['home'])
   })
 
+  it.each([
+    [
+      'several can be selected',
+      { multiple: '', value: 'a' },
+      [el('option', { value: 'a' }), el('option', { value: 'b' })]
+    ],
+    [
+      'two have the selected value',
+      { value: 'a' },
+      [el('option', { value: 'a' }), el('option', { value: 'a' })]
+    ]
+  ])('refuses :checked for a list where %s', (_, attributes, options) => {
+    const index = indexDom(
+      el('html', {}, el('body', {}, el('select', attributes, ...options)))
+    )
+    expect(matchDom(index, 'option:checked')).toEqual({
+      problem: expect.stringContaining('does not say which options')
+    })
+    expect(matchDom(index, 'option')).toMatchObject({ elements: options })
+  })
+
+  it('keeps a formula out of reach of a plain name in XPath, but not the HTML in it', () => {
+    const index = indexDom(
+      el(
+        'html',
+        {},
+        el(
+          'body',
+          {},
+          el(
+            'math',
+            {},
+            el('mi', {}, 'x'),
+            el('mtext', {}, el('b', {}, 'note')),
+            el(
+              'annotation-xml',
+              { encoding: 'text/html' },
+              el('i', {}, 'html')
+            ),
+            el('annotation-xml', {}, el('u', {}, 'xml'))
+          )
+        )
+      )
+    )
+    const count = (selector: string) => {
+      const match = matchDom(index, selector)
+      return 'elements' in match ? match.elements.length : match.problem
+    }
+    expect(['//math', '//mi', '//b', '//i', '//u'].map(count)).toEqual([
+      0, 0, 1, 1, 0
+    ])
+    expect(count('//*[local-name()="mi"]')).toBe(1)
+    expect(count('mi')).toBe(1)
+  })
+
   it('reads a WebdriverIO form as CSS for a runner that has none', () => {
     expect(found('=Order two', 'selenium-webdriver')).toBe(
       'Not a valid CSS selector'

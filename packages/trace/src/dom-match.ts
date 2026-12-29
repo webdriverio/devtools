@@ -64,16 +64,34 @@ function findOne(
 
 const FIELDS = 'button, input, select, textarea, optgroup, option, fieldset'
 
+/** Thrown where the recording does not hold what a selector asks; the message is shown to the user. */
+class NotRecorded extends Error {}
+
+const optionValue = ({ textOf }: DomIndex, option: DomElement): string =>
+  option.attributes.value ?? collapsedText(textOf(option))
+
 /** Whether an option is the one its select shows: the value the collector records on the select as it changes, else as the page was written. */
-function isChosen({ parentOf, textOf }: DomIndex, option: DomElement): boolean {
-  let select = parentOf.get(option)
+function isChosen(index: DomIndex, option: DomElement): boolean {
+  let select = index.parentOf.get(option)
   if (select?.tag === 'optgroup') {
-    select = parentOf.get(select)
+    select = index.parentOf.get(select)
   }
   const chosen = select?.attributes.value
-  return chosen === undefined
-    ? option.attributes.selected !== undefined
-    : (option.attributes.value ?? collapsedText(textOf(option))) === chosen
+  if (!select || chosen === undefined) {
+    return option.attributes.selected !== undefined
+  }
+  const isValue = (each: DomElement) => optionValue(index, each) === chosen
+  // One value is recorded: it names the first of several chosen options, and either of two with the same value.
+  if (
+    select.attributes.multiple !== undefined ||
+    findAll(({ tag }) => tag === 'option', select.children).filter(isValue)
+      .length > 1
+  ) {
+    throw new NotRecorded(
+      'The recording does not say which options of a list on this page were selected, so :checked cannot be tried on it'
+    )
+  }
+  return isValue(option)
 }
 
 /** What a browser means by these; css-select takes them wider, or misses a disabled fieldset. */
@@ -137,9 +155,12 @@ export function matchDom(
     return elements
       ? { elements }
       : { problem: 'This XPath selects text or attributes, not elements' }
-  } catch {
+  } catch (err) {
     return {
-      problem: `Not a valid ${query.kind === 'xpath' ? 'XPath' : 'CSS selector'}`
+      problem:
+        err instanceof NotRecorded
+          ? err.message
+          : `Not a valid ${query.kind === 'xpath' ? 'XPath' : 'CSS selector'}`
     }
   }
 }

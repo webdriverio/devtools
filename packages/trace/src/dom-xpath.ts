@@ -7,6 +7,19 @@ import type { DomIndex } from './dom-index.js'
 import type { DomElement } from './trace-reader-types.js'
 
 const SVG_NAMESPACE = 'http://www.w3.org/2000/svg'
+const MATHML_NAMESPACE = 'http://www.w3.org/1998/Math/MathML'
+/** Elements of an `<svg>` or a `<math>` whose content is HTML again. */
+const HTML_INSIDE = new Set([
+  'foreignObject',
+  'desc',
+  'title',
+  'mi',
+  'mo',
+  'mn',
+  'ms',
+  'mtext'
+])
+const HTML_ENCODING = /^(text\/html|application\/xhtml\+xml)$/i
 const PRECEDING = 2
 const FOLLOWING = 4
 
@@ -45,12 +58,19 @@ function append(parent: XPathNode, child: XPathNode, last?: XPathNode): void {
   }
 }
 
-/** As a browser places it: XPath's plain names find no element inside an `<svg>`. */
+/** As a browser places it: XPath's plain names find no element inside an `<svg>` or a `<math>`. */
 function namespaceOf({ tag }: DomElement, parent: XPathNode): string | null {
   if (tag === 'svg') {
     return SVG_NAMESPACE
   }
-  return parent.nodeName === 'foreignObject' ? null : parent.namespaceURI
+  if (tag === 'math') {
+    return MATHML_NAMESPACE
+  }
+  const isHtmlInside =
+    HTML_INSIDE.has(parent.nodeName) ||
+    (parent.nodeName === 'annotation-xml' &&
+      HTML_ENCODING.test(parent.element?.attributes.encoding ?? ''))
+  return isHtmlInside ? null : parent.namespaceURI
 }
 
 const documents = new WeakMap<DomIndex, XPathNode>()

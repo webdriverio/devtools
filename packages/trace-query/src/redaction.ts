@@ -32,6 +32,8 @@ export interface TraceRedactor {
   ): string[] | undefined
   /** A copy of the value with credential headers, cookie values and typed passwords replaced; the value itself when nothing changed. Pattern fields are not masked by key here: `returnedValue` runs `text` over the serialized result after. */
   value<T>(value: T): T
+  /** Whether the caller's patterns, not only what the run typed or sent, mask something in the text. */
+  named(text: string): boolean
   /** Whether a header's value is masked by its name. */
   header(name: string): boolean
 }
@@ -143,7 +145,7 @@ function shares(texts: readonly string[], spans: TextSpan[]): TextSpan[][] {
 function spansOverRuns(
   texts: readonly string[],
   runs: readonly PieceRun[],
-  spansOf: (text: string) => TextSpan[]
+  spansOf: (text: string, joined: true) => TextSpan[]
 ): TextSpan[] | undefined {
   const whole = texts.join('')
   const starts = [0]
@@ -159,9 +161,12 @@ function spansOverRuns(
   ) {
     return undefined
   }
-  const spans = spansOf(whole)
+  const spans = spansOf(whole, true)
   for (const range of ranges) {
-    for (const { start, end } of spansOf(whole.slice(range.start, range.end))) {
+    for (const { start, end } of spansOf(
+      whole.slice(range.start, range.end),
+      true
+    )) {
       spans.push({ start: start + range.start, end: end + range.start })
     }
   }
@@ -188,9 +193,9 @@ export function traceRedactor(
   const defaults = createSecretRedactor([], { authHeaders: true, typed })!
   const user = patternRedactor(patterns)
   const active = typed.length > 0 || user !== undefined
-  const spansOf = (text: string) => [
-    ...defaults.spans(text),
-    ...(user?.masks(text) ?? []),
+  const spansOf = (text: string, joined?: boolean) => [
+    ...defaults.spans(text, joined),
+    ...(user?.masks(text, joined) ?? []),
     ...cutStartSpans(text, starts)
   ]
   const both = (text: string) => masked(text, spansOf(text))
@@ -211,6 +216,7 @@ export function traceRedactor(
     },
     value: <T>(value: T): T =>
       walkRedaction(value, { text, credentials: true, secrets: active }) as T,
+    named: (text) => Boolean(user?.masks(text).length),
     header: (name) => isCredentialHeader(name) || user?.header(name) === true
   }
 }

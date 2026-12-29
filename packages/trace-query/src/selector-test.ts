@@ -10,7 +10,7 @@ import type {
   DomElement,
   DomNode
 } from '@wdio/devtools-trace/trace-reader-types'
-import type { TracePlayerData } from '@wdio/devtools-shared'
+import { REDACTED_SECRET, type TracePlayerData } from '@wdio/devtools-shared'
 import { actionByCallId, orderedActions } from './actions.js'
 import { fitted, itemBudgetBeside, pageWith, queryBudgetOf } from './budget.js'
 import {
@@ -50,7 +50,7 @@ const NAMING_ATTRIBUTES = new Set(['class', 'for', 'id', 'name', 'type'])
 /** A word a developer names a field by. */
 const PLAIN_NAME = /^[a-z_-]+$/i
 
-/** An attribute's value as a result may show it. A typed password can be the word a field is named by, so a plain word that `asked`, the selector's words, holds whole stays one it can find. */
+/** An attribute's value as a result may show it. A typed password can be the word a field is named by, so a plain word that `asked`, the selector's words, holds whole stays one it can find, unless the caller's own patterns name it. */
 function maskedAttribute(
   state: TraceState,
   name: string,
@@ -67,7 +67,8 @@ function maskedAttribute(
       (word) =>
         asked.has(word) &&
         PLAIN_NAME.test(word) &&
-        matchedText(state, word) !== word
+        matchedText(state, word) !== word &&
+        !state.redactor?.named(word)
     )
   return words.includes(value) ? value : [masked, ...words].join(' ')
 }
@@ -146,13 +147,17 @@ function hitFor(
     'elements' in found &&
     found.elements.length === 1 &&
     found.elements[0] === element
+  const shown = (maxChars: number) => pageText(state, locator, maxChars)
+  // A locator cut or masked finds nothing.
+  const isWhole = (maxChars: number) =>
+    shown(maxChars) === locator && !locator.includes(REDACTED_SECRET)
   return fitted(
     (maxChars) => ({
       tag: pageText(state, element.tag, maxChars),
       ...(text
         ? { text: pageText(state, text, Math.min(MAX_TITLE_CHARS, maxChars)) }
         : {}),
-      ...(isAlone ? { locator: pageText(state, locator, maxChars) } : {})
+      ...(isAlone && isWhole(maxChars) ? { locator } : {})
     }),
     MAX_SNAPSHOT_LINE_CHARS,
     budget
