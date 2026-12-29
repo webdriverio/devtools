@@ -132,6 +132,11 @@ export interface ObservedAssertOutcome {
   settledAt: number
 }
 
+/** The part of a running Nightwatch assertion its done callback is handed. */
+export interface AssertionInstance {
+  result?: { value?: unknown } | null
+}
+
 /** One explicit `browser.assert.*` / `browser.verify.*` call, recorded at call
  *  time by NativeAssertRecorder. Its row (`entry`) is buffered, not streamed —
  *  `captureNativeAssertions` emits it at test-end once its outcome is known. */
@@ -147,6 +152,8 @@ export interface NativeAssertCall {
   /** Filled in asynchronously when the call's own promise settles; absent when
    *  the settlement carried no outcome evidence (see observedAssertOutcome). */
   observed?: ObservedAssertOutcome
+  /** What the assertion read last; its message only words it (`does not contain 'x'`). */
+  read?: unknown
 }
 
 export interface NightwatchTestCase {

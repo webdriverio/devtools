@@ -14,7 +14,26 @@ import {
 } from './nativeAssertions.js'
 import { getCallSourceFromStack } from './utils.js'
 import type { SessionCapturer } from '../session.js'
-import type { NativeAssertCall, NightwatchBrowser } from '../types.js'
+import type {
+  AssertionInstance,
+  NativeAssertCall,
+  NightwatchBrowser
+} from '../types.js'
+
+/** Assertions about a part of a text, whose failure words what they read instead of giving it. */
+const READS_A_PART = /(contains|containsText|matches)$/i
+
+/** The arguments with a done callback, Nightwatch's own way to learn an assertion's result, that keeps what it read; the test's own callback still runs. */
+function withRead(call: NativeAssertCall, args: unknown[]): unknown[] {
+  const last = args[args.length - 1]
+  const own = typeof last === 'function' ? last : undefined
+  const done = function (this: unknown, ...results: unknown[]): unknown {
+    const [, instance] = results as [unknown, AssertionInstance | undefined]
+    call.read = instance?.result?.value
+    return own ? own.apply(this, results) : results[0]
+  }
+  return [...(own ? args.slice(0, -1) : args), done]
+}
 
 export class NativeAssertRecorder {
   /**
@@ -104,7 +123,9 @@ export class NativeAssertRecorder {
                   callSource: callInfo.callSource,
                   timestamp: Date.now()
                 })
-          const result = (orig as (...a: unknown[]) => unknown)(...args)
+          const result = (orig as (...a: unknown[]) => unknown)(
+            ...(call && READS_A_PART.test(name) ? withRead(call, args) : args)
+          )
           if (call) {
             this.observe(call, result)
           }

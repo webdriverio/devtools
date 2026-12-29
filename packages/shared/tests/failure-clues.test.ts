@@ -545,6 +545,30 @@ describe('failureValues', () => {
   })
 })
 
+// Nightwatch's message for a missing part of a text says only that it is not there.
+it.each([
+  ['Welcome', 'Your password is invalid!'],
+  ['Loading complete', 'Loading'],
+  ['Saved', 'Error while saving']
+])(
+  'reads what an assertion about a part of a text found, for %s',
+  (expected, actual) => {
+    const read = (found: string) =>
+      failureValues(
+        failing(
+          `Testing if element <#flash> contains text '${expected}' in 1000ms - expected "contains text '${expected}'" but got: "does not contain '${expected}'" (1005ms)`,
+          {
+            command: 'assert.textContains',
+            result: { passed: false, expected, actual: found }
+          }
+        )
+      )
+    expect(read(actual)).toEqual({ expected, actual })
+    // The adapter takes the message's own words when it could not read the text.
+    expect(read(`does not contain '${expected}`)).toEqual({ expected })
+  }
+)
+
 it("leaves Selenium's link to its documentation out of the option it names", () => {
   const [clue] = cluesFor(
     failing(
