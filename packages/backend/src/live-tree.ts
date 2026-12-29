@@ -8,6 +8,7 @@ import {
   indexRows,
   ownerResolver,
   rowFailure,
+  workerOf,
   type CommandLog,
   type TreeRow
 } from '@wdio/devtools-shared'
@@ -38,6 +39,7 @@ export function rowNodes({
     uid: node.uid,
     start: node.start,
     end: node.end,
+    worker: workerOf(node),
     children: childrenOf(node, nodes).map(treeRow)
   })
   const roots = [...nodes.values()].filter(({ uid }) => !parents.has(uid))
