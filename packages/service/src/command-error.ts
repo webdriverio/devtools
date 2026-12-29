@@ -7,20 +7,22 @@ import type { SerializedError } from '@wdio/devtools-shared'
 const DECORATION_PREFIX = 'WebDriverError: '
 const DECORATION_MARKER = ' when running "'
 const DECORATION_TAIL = /^ when running "[^"]*" with method "[A-Z]+"/
-const DECORATION_ARGS = ' and args '
+// Cucumber hands the error's text with its stack below it.
+const DECORATION_END = /^( and args |\n)/
 
-function browserMessageOf(message: string): string | undefined {
+/** The browser's own message in webdriver's rewritten one, so one failure reads the same on its row and on its test; any other message as it is. */
+export function browserMessageOf(message: string): string {
   if (!message.startsWith(DECORATION_PREFIX)) {
-    return undefined
+    return message
   }
   const at = message.indexOf(DECORATION_MARKER, DECORATION_PREFIX.length)
   const tail = at === -1 ? undefined : DECORATION_TAIL.exec(message.slice(at))
   if (!tail) {
-    return undefined
+    return message
   }
   const rest = message.slice(at + tail[0].length)
-  if (rest !== '' && !rest.startsWith(DECORATION_ARGS)) {
-    return undefined
+  if (rest !== '' && !DECORATION_END.test(rest)) {
+    return message
   }
   return message.slice(DECORATION_PREFIX.length, at)
 }
@@ -30,9 +32,10 @@ export function serializeCommandError(
   error: Error | undefined
 ): SerializedError | undefined {
   const serialized = serializeError(error)
-  if (!serialized) {
-    return undefined
-  }
-  const message = browserMessageOf(serialized.message)
-  return message === undefined ? serialized : { ...serialized, message }
+  return (
+    serialized && {
+      ...serialized,
+      message: browserMessageOf(serialized.message)
+    }
+  )
 }

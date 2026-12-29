@@ -20,6 +20,7 @@ import {
   type CommandLog,
   type SerializedError
 } from '@wdio/devtools-shared'
+import { browserMessageOf } from './command-error.js'
 import type { SessionCapturer } from './session.js'
 import type { ServiceOptions } from './types.js'
 
@@ -141,7 +142,7 @@ export function toCommandError(error: unknown): SerializedError | undefined {
     return undefined
   }
   if (typeof error === 'string') {
-    const message = stripAnsi(error).trim()
+    const message = browserMessageOf(stripAnsi(error).trim())
     return message ? { name: 'Error', message } : undefined
   }
   if (typeof error !== 'object') {
@@ -158,7 +159,7 @@ export function toCommandError(error: unknown): SerializedError | undefined {
   }
   return {
     name: err.name || 'Error',
-    message: stripAnsi(err.message || String(error)),
+    message: browserMessageOf(stripAnsi(err.message || String(error))),
     ...(err.stack ? { stack: stripAnsi(err.stack) } : {})
   }
 }
