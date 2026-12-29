@@ -286,6 +286,23 @@ describe('traceTestSelector', () => {
     })
   })
 
+  it('refuses a page too large to mask', async () => {
+    let nested: unknown = 'x'.repeat(1024 * 1024)
+    for (let depth = 0; depth < 33; depth++) {
+      nested = node('div', {}, 'a', nested)
+    }
+    const { handle, ids } = await idsOf(
+      openWritten({
+        startTime: T0,
+        commands: [row('url', 0, 100)],
+        mutations: [opened('https://shop.test/', 50, nested)]
+      })
+    )
+    expect(traceTestSelector(handle, ids[0]!, 'div')).toMatchObject({
+      unavailable: expect.stringContaining('too large to mask')
+    })
+  })
+
   it('masks the start of a value a page cut short, beside the whole one and over several elements', async () => {
     const { handle, ids } = await idsOf(
       openWritten({

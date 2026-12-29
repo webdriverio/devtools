@@ -25,8 +25,11 @@ interface PieceRun {
 export interface TraceRedactor {
   /** The text with every typed password and recorded credential, in each form it is captured in, and what the patterns name replaced. */
   text(text: string): string
-  /** The consecutive pieces of one text, each as `text` gives it, with its share of a value that lies over several of them masked too. `runs` are pieces that are also read as a text of their own, since what stands before one can hide a value that starts it. */
-  pieces(texts: readonly string[], runs: readonly PieceRun[]): string[]
+  /** The consecutive pieces of one text, each as `text` gives it, with its share of a value that lies over several of them masked too. `runs` are pieces that are also read as a text of their own, since what stands before one can hide a value that starts it; undefined when they hold more than MAX_RUN_CHARS, too much to check. */
+  pieces(
+    texts: readonly string[],
+    runs: readonly PieceRun[]
+  ): string[] | undefined
   /** A copy of the value with credential headers, cookie values and typed passwords replaced; the value itself when nothing changed. Pattern fields are not masked by key here: `returnedValue` runs `text` over the serialized result after. */
   value<T>(value: T): T
   /** Whether a header's value is masked by its name. */
@@ -136,27 +139,28 @@ function shares(texts: readonly string[], spans: TextSpan[]): TextSpan[][] {
   })
 }
 
-/** The spans in the pieces' whole text, and in each run's, the shortest runs first while MAX_RUN_CHARS lasts: nested runs repeat each other's text. */
+/** The spans in the pieces' whole text, and in each run's; undefined when the runs, which repeat each other's text where they are nested, hold more than MAX_RUN_CHARS. */
 function spansOverRuns(
   texts: readonly string[],
   runs: readonly PieceRun[],
   spansOf: (text: string) => TextSpan[]
-): TextSpan[] {
+): TextSpan[] | undefined {
   const whole = texts.join('')
   const starts = [0]
   for (const { length } of texts) {
     starts.push(starts[starts.length - 1]! + length)
   }
+  const ranges = runs.map(({ from, to }) => ({
+    start: starts[from]!,
+    end: starts[to]!
+  }))
+  if (
+    ranges.reduce((sum, { start, end }) => sum + end - start, 0) > MAX_RUN_CHARS
+  ) {
+    return undefined
+  }
   const spans = spansOf(whole)
-  let left = MAX_RUN_CHARS
-  const ranges = runs
-    .map(({ from, to }) => ({ start: starts[from]!, end: starts[to]! }))
-    .sort((a, b) => a.end - a.start - (b.end - b.start))
   for (const range of ranges) {
-    left -= range.end - range.start
-    if (left < 0) {
-      break
-    }
     for (const { start, end } of spansOf(whole.slice(range.start, range.end))) {
       spans.push({ start: start + range.start, end: end + range.start })
     }
@@ -194,7 +198,11 @@ export function traceRedactor(
   return {
     text,
     pieces: (texts, runs) => {
-      const across = shares(texts, spansOverRuns(texts, runs, spansOf))
+      const spans = spansOverRuns(texts, runs, spansOf)
+      if (!spans) {
+        return undefined
+      }
+      const across = shares(texts, spans)
       return texts.map((piece, at) =>
         across[at]!.length
           ? masked(piece, [...across[at]!, ...spansOf(piece)])

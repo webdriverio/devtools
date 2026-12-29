@@ -72,12 +72,12 @@ function maskedAttribute(
   return words.includes(value) ? value : [masked, ...words].join(' ')
 }
 
-/** The page as a result may show it, so that a selector cannot find out a value the results mask. */
+/** The page as a result may show it, so that a selector cannot find out a value the results mask; undefined when it is too large to tell. */
 function maskedPage(
   state: TraceState,
   root: DomElement,
   selector: string
-): DomElement {
+): DomElement | undefined {
   const { redactor } = state
   if (!redactor) {
     return root
@@ -99,7 +99,11 @@ function maskedPage(
   }
   collect(root)
   // Masked as one text: an element inside a value would otherwise split it into parts nothing recognises.
-  const masked = redactor.pieces(texts, runs)[Symbol.iterator]()
+  const pieces = redactor.pieces(texts, runs)
+  if (!pieces) {
+    return undefined
+  }
+  const masked = pieces[Symbol.iterator]()
   const asked = new Set(selector.split(/[^\w-]+/))
   const shown = (element: DomElement): DomElement => ({
     tag: element.tag,
@@ -210,7 +214,13 @@ export function traceTestSelector(
       'The trace holds no recorded page at this action: none was open yet, or it is of a native app or from another tool. traceSnapshot lists the elements it does hold.'
     )
   }
-  const index = indexDom(maskedPage(state, page.root, selector))
+  const shown = maskedPage(state, page.root, selector)
+  if (!shown) {
+    return unavailable(
+      'The page is too large to mask, so no selector can be tried on it.'
+    )
+  }
+  const index = indexDom(shown)
   const match = matchDom(index, selector, state.data.trace.metadata.runner)
   if ('problem' in match) {
     return unavailable(match.problem)
