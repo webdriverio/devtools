@@ -11,6 +11,7 @@ import {
   besideWorkersOf,
   noteWorker,
   replaceCommandIndex,
+  workerOf,
   type ActionSnapshot,
   type Metadata
 } from '@wdio/devtools-shared'
@@ -586,8 +587,11 @@ class BaselineStore {
     const before = this.#activeRun.mutations.filter(
       (m) => own(m) && m.timestamp < window.start
     )
-    const opened = before.map(opensPage).lastIndexOf(true)
-    return opened === -1 ? [] : before.slice(opened)
+    // Each worker's own last document: the tests of a suite may run on several.
+    const opened = new Map(
+      before.flatMap((m, i) => (opensPage(m) ? [[workerOf(m), i] as const] : []))
+    )
+    return before.filter((m, i) => i >= (opened.get(workerOf(m)) ?? Infinity))
   }
 
   /** The page changes from before a preserved attempt that its own ones go on from. */
