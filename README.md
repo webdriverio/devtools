@@ -52,24 +52,24 @@ Want a portable artifact instead of a live UI (CI / agent diffing)? Switch to **
 | Waits show as one row with what they issued nested under it | ✓ | ✓ | ◐ ¹ | ✓ |
 | Slow commands show while they run | ✓ | ◐ ² | ◐ ² | ◐ ² |
 | Screenshot on every command row | ✓ | ✓ | ✓ | ✓ |
-| Browser console logs | ✓ | ✓ | ✓ | ✓ ³ |
+| Browser console logs | ✓ | ✓ | ✓ | ✓ |
 | Source tab opens the test line that ran the command | ✓ | ✓ | ✓ | ✓ |
 | Metadata tab (session, capabilities, device) | ✓ | ✓ | ✓ | ✓ |
 | Performance timings on navigation rows | ✓ | ✓ | ✓ | ✓ |
 | Failed command in the Errors tab, with the browser's message | ✓ | ✓ | ✓ | ✓ |
-| Run, Rerun and Run all from the dashboard | ◐ ⁴ | ◐ ⁴ | ◐ ⁴ | ✓ |
+| Run, Rerun and Run all from the dashboard | ◐ ³ | ◐ ³ | ◐ ³ | ✓ |
 | Preserve & Rerun (compare a failed run with its rerun) | ✓ | ✓ | ✓ | ✓ |
-| An AI uses the live dashboard over MCP (`mcp: true`, `npx -y -p @wdio/devtools-backend devtools-mcp`) | ✓ | ✓ | ◐ ⁵ | ✓ |
-| Reruns reuse an open browser session | ◐ ⁶ | ✕ ⁷ | ✕ ⁷ | ✕ ⁷ |
+| An AI uses the live dashboard over MCP (`mcp: true`, `npx -y -p @wdio/devtools-backend devtools-mcp`) | ✓ | ✓ | ◐ ⁴ | ✓ |
+| Reruns reuse an open browser session | ◐ ⁵ | ✕ ⁶ | ✕ ⁶ | ✕ ⁶ |
 | Replay a failed run with its recorded network responses (WebDriver BiDi) | ✓ | ✓ | ✓ | ✓ |
 | Replay keeps fetch and XHR requests the recording does not have from the server | ✓ | ✓ | ✓ | ✓ |
 | Record the order of page events and test commands (`recordOrder`) | ✓ | ✓ | ✓ | ✓ |
 | Replay network in the recorded order (`recordOrder`) | ✓ | ✓ | ✓ | ✓ |
-| Replay network says whether it followed the recording | ✓ | ✓ | ✓ | ◐ ⁸ |
-| Dashboard window opens by itself in live mode, and can be turned off | ◐ ⁹ | ✓ ¹⁰ | ◐ ¹¹ | ✓ ¹² |
-| Turn off per-command screenshots (`captureScreenshots`) | ✕ ¹³ | ✓ | ✕ ¹⁴ | ✕ ¹⁵ |
-| Force the test browser headless (`headless`) | ✕ ¹⁶ | ◐ ¹⁷ | ✕ ¹⁶ | ✕ ¹⁶ |
-| Safari kept frontmost so input lands (live mode) | ◐ ¹⁸ | ✓ ¹⁹ | ◐ ¹⁸ | ◐ ¹⁸ |
+| Replay network says whether it followed the recording | ✓ | ✓ | ✓ | ◐ ⁷ |
+| Dashboard window opens by itself in live mode, and can be turned off | ◐ ⁸ | ✓ ⁹ | ◐ ¹⁰ | ✓ ¹¹ |
+| Turn off per-command screenshots (`captureScreenshots`) | ✕ ¹² | ✓ | ✕ ¹³ | ✕ ¹⁴ |
+| Force the test browser headless (`headless`) | ✕ ¹⁵ | ◐ ¹⁶ | ✕ ¹⁵ | ✕ ¹⁵ |
+| Safari kept frontmost so input lands (live mode) | ◐ ¹⁷ | ✓ ¹⁸ | ◐ ¹⁷ | ◐ ¹⁷ |
 
 ✓ supported. ◐ partial. ✕ not supported. A number points to its note below the table. Each supported cell is backed by the cross-adapter conformance suite, a named test or a manual check, listed in [the feature list](https://github.com/webdriverio/devtools/blob/main/packages/conformance/src/features.ts).
 
@@ -77,39 +77,37 @@ Want a portable artifact instead of a live UI (CI / agent diffing)? Switch to **
 
 ² A wait shows as running from the moment it starts; a page load or click shows once it has finished.
 
-³ packages/selenium-devtools-py/tests/test_instrumentation.py
+³ Under Cucumber a Gherkin step has no CLI filter of its own, so the dashboard reruns scenarios and features, not single steps.
 
-⁴ Under Cucumber a Gherkin step has no CLI filter of its own, so the dashboard reruns scenarios and features, not single steps.
+⁴ A BDD test's assertion rows reach the backend when its spec file ends, since the plugin's hooks fire once per module, so an agent sees a failed assertion then rather than as it fails. Cucumber scenarios send theirs as each scenario ends.
 
-⁵ A BDD test's assertion rows reach the backend when its spec file ends, since the plugin's hooks fire once per module, so an agent sees a failed assertion then rather than as it fails. Cucumber scenarios send theirs as each scenario ends.
+⁵ In live mode with one capability, a rerun of a Mocha or Jasmine test or suite runs in a browser session kept open for its spec file; Run all, Cucumber and multiremote reruns start a new browser. Turn it off with `warmReruns: false`.
 
-⁶ In live mode with one capability, a rerun of a Mocha or Jasmine test or suite runs in a browser session kept open for its spec file; Run all, Cucumber and multiremote reruns start a new browser. Turn it off with `warmReruns: false`.
+⁶ Every rerun starts the test command, its driver and a new browser.
 
-⁷ Every rerun starts the test command, its driver and a new browser.
+⁷ Reports the recorded responses it served and the recorded events and commands it followed, but compares no pages with the recording: its scheduler has no page checks.
 
-⁸ Reports the recorded responses it served and the recorded events and commands it followed, but compares no pages with the recording: its scheduler has no page checks.
+⁸ The service always opens the dashboard in live mode; `devtoolsCapabilities` picks its browser but cannot skip it.
 
-⁹ The service always opens the dashboard in live mode; `devtoolsCapabilities` picks its browser but cannot skip it.
+⁹ Turn it off with `openUi: false`.
 
-¹⁰ Turn it off with `openUi: false`.
+¹⁰ Nightwatch always opens the dashboard in live mode.
 
-¹¹ Nightwatch always opens the dashboard in live mode.
+¹¹ Turn it off with `DEVTOOLS_OPEN=0`.
 
-¹² Turn it off with `DEVTOOLS_OPEN=0`.
+¹² No option: every command row takes a screenshot, except on Appium, where only native sessions in live mode do.
 
-¹³ No option: every command row takes a screenshot, except on Appium, where only native sessions in live mode do.
+¹³ No option: every command row takes a screenshot.
 
-¹⁴ No option: every command row takes a screenshot.
+¹⁴ No option: in live mode every command row takes a screenshot; in trace mode every row of a page-changing command does.
 
-¹⁵ No option: in live mode every command row takes a screenshot; in trace mode every row of a page-changing command does.
+¹⁵ No option: set headless in the browser capabilities, as for any run.
 
-¹⁶ No option: set headless in the browser capabilities, as for any run.
+¹⁶ The option adds `--headless=old` to `goog:chromeOptions` only, so other browsers stay headed; set their own headless capability.
 
-¹⁷ The option adds `--headless=old` to `goog:chromeOptions` only, so other browsers stay headed; set their own headless capability.
+¹⁷ Brings Safari to the front once after the session starts (live mode, local macOS), so a click issued after another window took the front can still land nowhere.
 
-¹⁸ Brings Safari to the front once after the session starts (live mode, local macOS), so a click issued after another window took the front can still land nowhere.
-
-¹⁹ Brings Safari to the front before each element click, type, clear and submit.
+¹⁸ Brings Safari to the front before each element click, type, clear and submit.
 
 <!-- capability-matrix:readme-dashboard:end -->
 

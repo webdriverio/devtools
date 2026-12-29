@@ -307,10 +307,7 @@ export const FEATURES = [
       'devtools-service': covered(`${WDIO}session.test.ts`),
       'selenium-devtools': covered(`${SELENIUM}session.test.ts`),
       'nightwatch-devtools': covered(`${NIGHTWATCH}session.test.ts`),
-      'selenium-devtools-py': covered(
-        `${PYTHON}test_bidi.py`,
-        `${PYTHON}test_instrumentation.py`
-      )
+      'selenium-devtools-py': covered(`${PYTHON}test_bidi.py`)
     }
   },
   {
