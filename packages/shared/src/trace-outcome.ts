@@ -81,10 +81,15 @@ export function stepsFailedOnTheirOwn(
 }
 
 /** A failed step in the shape of a row, so that what was recorded around it can explain it. */
-export function failedStepRow({ error, endTime }: FailedStep): CommandLog {
+export function failedStepRow({
+  callId,
+  error,
+  endTime
+}: FailedStep): CommandLog {
   return {
     command: '',
     args: [],
+    stepUid: callId,
     error: { name: 'Error', message: error },
     timestamp: endTime
   }
