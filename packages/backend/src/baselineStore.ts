@@ -336,8 +336,17 @@ class BaselineStore {
     // only the latest run — other tests' commands (accumulated across session
     // changes within one run) are left intact. By tag and by the previous
     // attempt's window, since an adapter's tag is not always the row's uid.
-    if (isNewRun && kind === 'test' && !waitsToRun(existing)) {
-      const stale = this.#previousAttemptCommands(existing)
+    // A Cucumber scenario is a suite whose actions are tagged with it; retried, it starts over without having ended.
+    const retries = typeof n.retries === 'number' ? n.retries : undefined
+    const isRetry =
+      kind === 'suite' &&
+      existing !== undefined &&
+      (retries ?? 0) > (existing.retries ?? 0)
+    if ((isNewRun && !waitsToRun(existing)) || isRetry) {
+      const stale =
+        kind === 'test'
+          ? this.#previousAttemptCommands(existing)
+          : new Set<CommandLogLike>()
       this.#activeRun.commands = this.#activeRun.commands.filter(
         (c) => c.testUid !== uid && !stale.has(c)
       )
@@ -370,6 +379,7 @@ class BaselineStore {
       // One worker's outcome is not the suite's; its tests say it.
       state: parts.length > 1 ? undefined : nextState,
       error: nextError,
+      retries: retries ?? existing?.retries,
       // Kept once the node ends, so a later session does not relabel it.
       browserName:
         existing?.end !== undefined && !isNewRun

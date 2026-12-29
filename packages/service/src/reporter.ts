@@ -141,6 +141,11 @@ export class TestReporter extends WebdriverIOReporter {
     this.#onSpecFileAttempt(specFileAttemptOf(runnerStats))
   }
 
+  /** The row of the Cucumber scenario that is running, as the dashboard knows it. */
+  get scenarioUid(): string | undefined {
+    return this.#currentScenarioUid
+  }
+
   onSuiteStart(suiteStats: SuiteStats): void {
     super.onSuiteStart(suiteStats)
 
@@ -343,6 +348,12 @@ export class TestReporter extends WebdriverIOReporter {
       suite.tests = suite.tests.filter((t) => t !== testStats)
     }
     this.#onRetry(testStats)
+    this.#sendUpstream()
+  }
+
+  // Told at once: the backend drops the attempt before when it sees the count go up, and the steps start only later.
+  onSuiteRetry(suiteStats: SuiteStats): void {
+    super.onSuiteRetry(suiteStats)
     this.#sendUpstream()
   }
 

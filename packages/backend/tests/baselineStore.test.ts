@@ -58,6 +58,70 @@ describe('baselineStore', () => {
     expect(baselineStore.snapshot('does-not-exist', 'test')).toBeUndefined()
   })
 
+  it("drops a Cucumber scenario's hooks with the rest of its earlier attempt", () => {
+    const attempt = (start: number) => {
+      baselineStore.recordEvent('suites', [
+        {
+          [SUITE_UID]: {
+            uid: SUITE_UID,
+            title: 'logs in',
+            file: '/login.feature',
+            start,
+            end: start + 100,
+            tests: [{ uid: TEST_UID, title: 'step', start, end: start + 50 }],
+            suites: []
+          }
+        }
+      ])
+      baselineStore.recordEvent('commands', [
+        {
+          timestamp: start + 80,
+          command: `reload-${start}`,
+          args: [],
+          testUid: SUITE_UID
+        }
+      ])
+    }
+    attempt(200)
+    attempt(1000)
+    const snap = baselineStore.snapshot(SUITE_UID, 'suite')!
+    expect(snap.commands.map((c) => c.command)).toEqual(['reload-1000'])
+  })
+
+  it('drops the attempt before when a Cucumber scenario is retried without ending', () => {
+    const report = (retries: number) =>
+      baselineStore.recordEvent('suites', [
+        {
+          [SUITE_UID]: {
+            uid: SUITE_UID,
+            title: 'logs in',
+            file: '/login.feature',
+            start: 200,
+            retries,
+            tests: [],
+            suites: []
+          }
+        }
+      ])
+    const click = (timestamp: number) =>
+      baselineStore.recordEvent('commands', [
+        {
+          timestamp,
+          command: 'click',
+          args: [],
+          callSource: '/page-object.ts:3',
+          testUid: SUITE_UID
+        }
+      ])
+    report(0)
+    click(210)
+    report(1)
+    click(310)
+    report(1)
+    const snap = baselineStore.snapshot(SUITE_UID, 'suite')!
+    expect(snap.commands.map((c) => c.timestamp)).toEqual([310])
+  })
+
   it("keeps a parallel worker's rows and browser out of a test's snapshot", () => {
     const send = (worker: number, scope: string, data: unknown) => {
       noteWorker(data, worker)

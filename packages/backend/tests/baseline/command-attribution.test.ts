@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
   lineOf,
-  commandsForNode
+  commandsForNode,
+  previousAttemptCommands
 } from '../../src/baseline/command-attribution.js'
 import type {
   CommandLogLike,
@@ -103,5 +104,61 @@ describe('commandsForNode — assertion commands inherit the preceding call site
     expect(act).toHaveLength(5)
     expect(act.some((c) => c.timestamp === 102)).toBe(false)
     expect(act.some((c) => c.timestamp === 103)).toBe(false)
+  })
+})
+
+describe('commandsForNode — Cucumber scenarios sharing their step definitions', () => {
+  const STEPS = '/repo/steps.js'
+  const scenario = (uid: string, start: number, end: number) => {
+    const step = `${uid}-step`
+    const window = { file: STEPS, start, end }
+    return [
+      {
+        ...window,
+        uid,
+        kind: 'suite',
+        file: '/repo/login.feature',
+        childUids: [step]
+      },
+      {
+        ...window,
+        uid: step,
+        kind: 'test',
+        callSource: `${STEPS}:5`,
+        childUids: []
+      }
+    ] as TimeWindowNode[]
+  }
+  const list = [...scenario('a', 0, 100), ...scenario('b', 50, 150)]
+  const nodes = new Map(list.map((n) => [n.uid, n]))
+  const tagged = (testUid: string, timestamp: number) => ({
+    ...cmd('click', `${STEPS}:6`, timestamp),
+    testUid
+  })
+  const commands = [tagged('a', 60), tagged('b', 70), tagged('b', 140)]
+
+  it.each([
+    ['a', 0, 100, [60]],
+    ['b', 50, 150, [70, 140]],
+    ['a-step', 0, 100, [60]]
+  ])(
+    'gives %s only what ran in its own scenario',
+    (uid, start, end, expected) => {
+      const own = commandsForNode(nodes.get(uid)!, nodes, commands, {
+        start,
+        end
+      })
+      expect(own.map((c) => c.timestamp)).toEqual(expected)
+    }
+  )
+
+  it("counts only a step's own scenario as its previous attempt", () => {
+    const stale = previousAttemptCommands(
+      nodes.get('a-step')!,
+      nodes,
+      commands,
+      { start: 0, end: 100 }
+    )
+    expect([...stale].map((c) => c.timestamp)).toEqual([60])
   })
 })
