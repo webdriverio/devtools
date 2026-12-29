@@ -59,6 +59,11 @@ export function toMs(value: unknown): number | undefined {
   return undefined
 }
 
+/** A test the run only announced, at one moment. It has no earlier attempt: commands already here are its own, sent by a parallel worker before the process that owns the tree said it began. */
+export function waitsToRun({ state, start, end }: TimeWindowNode): boolean {
+  return state === 'pending' && start === end
+}
+
 export function pickMin(
   a: number | undefined,
   b: number | undefined
@@ -114,6 +119,20 @@ export function browserNameOf(
   const name = (metadata?.capabilities as { browserName?: unknown } | undefined)
     ?.browserName
   return typeof name === 'string' ? name : undefined
+}
+
+/** A node with every suite, test and step below it. */
+export function subtreeOf(
+  node: TimeWindowNode,
+  nodes: ReadonlyMap<string, TimeWindowNode>
+): TimeWindowNode[] {
+  return [
+    node,
+    ...node.childUids.flatMap((uid) => {
+      const child = nodes.get(uid)
+      return child ? subtreeOf(child, nodes) : []
+    })
+  ]
 }
 
 /** Worst-case rollup so a suite snapshot doesn't show "unknown". */

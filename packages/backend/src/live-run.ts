@@ -22,8 +22,8 @@ import {
 } from '@wdio/devtools-shared'
 
 import type { ActiveRun, TimeWindowNode } from './baseline/types.js'
-import { deriveState, freshRun } from './baseline/utils.js'
-import { namedForRows, parentsOf, rowNodes, subtreeOf } from './live-tree.js'
+import { deriveState, freshRun, subtreeOf } from './baseline/utils.js'
+import { namedForRows, parentsOf, rowNodes } from './live-tree.js'
 import { sliceRun } from './trace-slice.js'
 
 const STATE_ORDER: Record<TestStatus, number> = {
@@ -115,17 +115,29 @@ export function liveRunStatus(
   }
 }
 
+/** Whether any test of the subtree still runs: a suite counts as failed from its first failed test on. */
+const isUnfinished = (
+  node: TimeWindowNode,
+  subtree: readonly TimeWindowNode[],
+  nodes: ActiveRun['nodes']
+): boolean =>
+  deriveState(node, nodes) === 'running' ||
+  subtree.some(({ kind, state }) => kind === 'test' && state === 'running')
+
 /** The part of the run that belongs to one test, step or suite, timed from its start like a preserved run; undefined for a uid that has not finished. */
 export function testRun(
   run: Readonly<ActiveRun>,
   uid: string
 ): ActiveRun | undefined {
   const node = run.nodes.get(uid)
-  // An adapter may stamp a running test's end with its start, which would slice it short.
-  if (!node || deriveState(node, run.nodes) === 'running') {
+  if (!node) {
     return undefined
   }
   const subtree = subtreeOf(node, run.nodes)
+  // An adapter may stamp a running test's end with its start, which would slice it short.
+  if (isUnfinished(node, subtree, run.nodes)) {
+    return undefined
+  }
   const starts = subtree.flatMap(({ start }) => start ?? [])
   const ends = subtree.flatMap(({ end }) => end ?? [])
   if (!starts.length || !ends.length) {
@@ -147,7 +159,7 @@ export function testRun(
     )
   )
   return {
-    ...sliceRun(run, commands, window, nodes),
+    ...sliceRun(run, commands, window, nodes, subtree),
     startedAt: window.start
   }
 }
