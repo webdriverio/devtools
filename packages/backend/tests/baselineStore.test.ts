@@ -10,7 +10,7 @@ function suite(opts: {
   start: number
   end?: number
   state?: 'passed' | 'failed' | 'pending' | 'running'
-  childState?: 'passed' | 'failed'
+  childState?: 'passed' | 'failed' | 'pending' | 'running'
   childError?: { message: string }
 }) {
   return [
@@ -457,6 +457,29 @@ describe('baselineStore', () => {
 
     const snap = baselineStore.snapshot(TEST_UID, 'test')!
     expect(snap.commands.map((c) => c.timestamp)).toEqual([510, 520])
+  })
+
+  // Regression: a pytest-xdist worker's commands and the controller's "running" travel on two sockets.
+  it('keeps the commands that arrive before word that their waiting test began', () => {
+    const tree = (start: number, state: 'pending' | 'running') =>
+      suite({
+        start,
+        end: state === 'pending' ? start : undefined,
+        childState: state
+      })
+    baselineStore.recordEvent('suites', tree(100, 'pending'))
+    baselineStore.recordEvent('commands', [
+      { timestamp: 505, command: 'get', args: [], testUid: TEST_UID }
+    ])
+    baselineStore.recordEvent('suites', tree(500, 'running'))
+    const rows = () =>
+      baselineStore.snapshot(TEST_UID, 'test')!.commands.map((c) => c.timestamp)
+    expect(rows()).toEqual([505])
+
+    // A rerun announces the test again, which does leave the first attempt.
+    baselineStore.recordEvent('suites', suite({ start: 500, end: 600 }))
+    baselineStore.recordEvent('suites', tree(900, 'pending'))
+    expect(rows()).toEqual([])
   })
 
   it('replaces (not unions) the time window when a new run is detected', () => {
