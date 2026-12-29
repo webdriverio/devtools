@@ -44,6 +44,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from . import network_replay
 from . import network_twins, page_bodies
 from .capture_calls import (
+    BIDI_CONSOLE_WAIT_S,
     BIDI_SETUP_TIMEOUT_S,
     NEVER_CANCELLED,
     Cancellation,
@@ -493,8 +494,12 @@ def bidi_enabled(driver: Any) -> bool:
 
 
 def _attach_console(
-    driver: Any, capturer: SessionCapturer, cancelled: Cancellation = NEVER_CANCELLED
+    driver: Any,
+    capturer: SessionCapturer,
+    stats: Optional[Dict[str, Any]] = None,
+    cancelled: Cancellation = NEVER_CANCELLED,
 ) -> bool:
+    delivered = threading.Event()
     try:
         script = driver.script
     except Exception as exc:  # noqa: BLE001 — any selenium/BiDi failure is a no-op
@@ -505,6 +510,7 @@ def _attach_console(
         if cancelled.is_set():
             return
         try:
+            delivered.set()
             level, args = console_kwargs(entry)
             capturer.capture_console(level, args, source="browser")
         except Exception as exc:  # noqa: BLE001
@@ -526,10 +532,26 @@ def _attach_console(
         if cancelled.is_set():
             return False
         script.add_javascript_error_handler(on_js_error)
+        if stats is not None and not cancelled.is_set():
+            stats["console"] = delivered
         return not cancelled.is_set()
     except Exception as exc:  # noqa: BLE001
         _warn(f"console/JS handlers failed to attach: {exc}")
         return False
+
+
+def console_serving(stats: Optional[Dict[str, Any]]) -> bool:
+    """Whether BiDi delivers the session's console lines, asked when the page has recorded some of its own.
+
+    An entry is handled on a thread of selenium's own, so the first can come a moment after the page's copy was read:
+    it is waited for, once. Appium's shim accepts the subscription and sends nothing."""
+    delivered = (stats or {}).get("console")
+    if delivered is None:
+        return False
+    if not stats.get("console_awaited"):
+        stats["console_awaited"] = True
+        return delivered.wait(BIDI_CONSOLE_WAIT_S)
+    return delivered.is_set()
 
 
 def network_unavailable_reason(exc: Exception) -> str:
@@ -992,7 +1014,7 @@ def attach(
         return False
     # One worker for both, so the two cannot race selenium's lazy BiDi connection setup.
     def subscribe(cancelled: Cancellation) -> bool:
-        console = not cancelled.is_set() and _attach_console(driver, capturer, cancelled)
+        console = not cancelled.is_set() and _attach_console(driver, capturer, stats, cancelled)
         network = not cancelled.is_set() and _attach_network(driver, capturer, stats, cancelled)
         return console or network
 

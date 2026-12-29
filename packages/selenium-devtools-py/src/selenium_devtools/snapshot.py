@@ -148,6 +148,12 @@ def normalize_mutations(trace_data: Any) -> List[Any]:
     return mutations if isinstance(mutations, list) else []
 
 
+def normalize_console_logs(trace_data: Any) -> List[Dict[str, Any]]:
+    """The ``consoleLogs`` rows of a ``getTraceData()`` payload: the page's patched ``console`` calls, as the collector built them."""
+    logs = trace_data.get("consoleLogs") if isinstance(trace_data, dict) else None
+    return [entry for entry in logs if isinstance(entry, dict)] if isinstance(logs, list) else []
+
+
 def normalize_network_requests(trace_data: Any) -> List[Dict[str, Any]]:
     """Extract the ``networkRequests`` list from a ``getTraceData()`` payload.
 
@@ -174,6 +180,7 @@ class TracePayload(NamedTuple):
     page_resources: List[Dict[str, Any]] = []
     resource_re_reads: List[Dict[str, Any]] = []
     order_events: List[Dict[str, Any]] = []
+    console_logs: List[Dict[str, Any]] = []
 
 
 class SnapshotCapturer:
@@ -296,6 +303,7 @@ class SnapshotCapturer:
             resources,
             re_reads,
             order_events_of(data),
+            normalize_console_logs(data),
         )
 
 

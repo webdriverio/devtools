@@ -255,7 +255,7 @@ is on `PATH`; otherwise keep it current (`brew upgrade chromedriver`).
 | Command screenshot + selector | one screenshot per command in live mode, per captured command in trace mode (below), and the locator the element handle was found by | `commands` | both |
 | Session metadata | read `session_id` + `caps` on the first ready command | `metadata` | both |
 | Test / suite tree | pytest plugin (`pytest_runtest_logreport` / `sessionfinish`) | `suites` | both |
-| Browser console + JS errors | Selenium **BiDi** (`driver.script` handlers) | `consoleLogs` | both |
+| Browser console + JS errors | Selenium **BiDi** (`driver.script` handlers); without it, the console lines the page collector records | `consoleLogs` | both |
 | Network requests | Selenium **BiDi** (`Network.add_event_handler`, observe-only, never an intercept, which would pause every request); without BiDi, the page collector's `fetch` / `XMLHttpRequest` patch and Resource Timing buffer, drained beside the mutations | `networkRequests` | both |
 | Native app network | the appium-interceptor plugin's proxy, when the session sets `appium:intercept: True` | `networkRequests` | both |
 | Assertions | pytest hooks under pytest; line tracing for a plain script | `commands` | both |
