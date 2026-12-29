@@ -238,7 +238,7 @@ export class BidiNetworkEvents {
     this.#markStarted(event)
   }
 
-  /** Gives an open call row its started answer's status, whichever of the two events came last (`startedCall`). */
+  /** Gives an open call row its started answer, whichever of the two events came last (`startedCall`). */
   #markStarted(event: unknown): void {
     const rowId = hopRowId(event)
     const row = rowId

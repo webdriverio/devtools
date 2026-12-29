@@ -114,7 +114,17 @@ describe('BidiNetworkEvents', () => {
     }
     const callStarted = {
       request: { request: 'R2' },
-      response: { status: 200, statusText: 'OK', headers: [] }
+      response: {
+        status: 200,
+        statusText: 'OK',
+        headers: [
+          {
+            name: 'content-type',
+            value: { type: 'string', value: 'application/json' }
+          }
+        ],
+        mimeType: 'application/json'
+      }
     }
 
     const early = {
@@ -137,7 +147,14 @@ describe('BidiNetworkEvents', () => {
     events.responseStarted(earlyStarted)
     events.requestSent(early)
 
-    expect(rows.get('R2')).toMatchObject({ status: 200, statusText: 'OK' })
+    // The page may never read the body, and Chrome then sends no completion.
+    expect(rows.get('R2')).toMatchObject({
+      status: 200,
+      statusText: 'OK',
+      responseHeaders: { 'content-type': 'application/json' },
+      type: 'fetch'
+    })
+    expect(rows.get('R2')?.endTime).toBeUndefined()
     expect(rows.get('R3')).toMatchObject({ status: 200, statusText: 'OK' })
     expect(rows.get('R1')?.status).toBeUndefined()
   })

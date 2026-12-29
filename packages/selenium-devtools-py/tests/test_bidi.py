@@ -787,7 +787,8 @@ class TestTheEventManagerPath(unittest.TestCase):
             })
             self._dispatch(network, "network.responseStarted", {
                 "request": {"request": request}, "timestamp": 1010,
-                "response": {"status": 200, "statusText": "OK", "headers": []},
+                "response": {"status": 200, "statusText": "OK", "mimeType": "application/json",
+                             "headers": [{"name": "content-type", "value": {"type": "string", "value": "application/json"}}]},
             })
 
         # Selenium runs each callback on its own thread, so a responseStarted can be handled before its request.
@@ -805,6 +806,10 @@ class TestTheEventManagerPath(unittest.TestCase):
             [(f["url"], f.get("status")) for f in frames],
             [("https://x/stream", None), ("https://x/stream", 200), ("https://x/app.js", None), ("https://x/events", 200)],
         )
+        # The page may never read the body, and Chrome then sends no completion.
+        self.assertEqual(frames[1]["responseHeaders"], {"content-type": "application/json"})
+        self.assertEqual(frames[1]["type"], "fetch")
+        self.assertNotIn("endTime", frames[1])
 
     def test_a_slow_download_keeps_its_answer_while_other_responses_finish(self):
         network, capturer = self._attached_capturer()
