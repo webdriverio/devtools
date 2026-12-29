@@ -13,6 +13,8 @@ export interface TestEntry {
   /** Wall-clock ms the entry started and ended; no end while it runs. */
   start?: number
   end?: number
+  /** The connection that reported a live test: parallel workers' rows share their time. */
+  worker?: number
 }
 
 import type { RunnerRequestBody } from '@wdio/devtools-shared'

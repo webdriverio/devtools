@@ -47,6 +47,7 @@ import type { SuiteStatsFragment, SocketMessage } from './types.js'
 import {
   canonicalizeUids,
   mergeSuite,
+  noteTestWorkers,
   rootSuitesOf,
   suiteMapOf
 } from './suite-merge.js'
@@ -443,6 +444,10 @@ export class DataManagerController implements ReactiveController {
         return
       }
       noteWorker(data, worker)
+      if (scope === 'suites') {
+        const payloads = [data].flat() as Record<string, SuiteStatsFragment>[]
+        noteTestWorkers(rootSuitesOf(payloads), worker)
+      }
       if (this.#handleControlScope(scope, data)) {
         this.#host.requestUpdate()
         return
