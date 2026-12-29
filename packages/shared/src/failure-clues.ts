@@ -54,31 +54,68 @@ export function clueHeading(kind: FailureClueKind, likely: boolean): string {
     : 'Recorded nearby'
 }
 
-/** Failed rows whose failure another row tells: a lookup inside a failed wait for the same element. */
+/** A trace's times are rounded to the millisecond. */
+const CHAIN_GAP_MS = 1
+
+/** The lookup of two failures of one test that follow each other, when the other acted on what it did not find, as in `findElement(x).click()`: both fail with one error. In either order, as a run that records its order starts the lookup later. They run together, and a trace, which names no test on its rows, writes them end to end: a later row failed on its own. */
+function chainedLookup(
+  first: CommandLog | undefined,
+  second: CommandLog
+): CommandLog | undefined {
+  if (
+    !first ||
+    first.error?.message !== second.error?.message ||
+    startOf(second) > first.timestamp + CHAIN_GAP_MS
+  ) {
+    return undefined
+  }
+  const lookups = [first, second].filter((row) => row.command === 'findElement')
+  return lookups.length === 1 ? lookups[0] : undefined
+}
+
+/** Failed rows whose failure another row tells: a lookup inside a failed wait for the same element, and one another command was chained to. */
 export function repeatedFailures(
   commands: readonly CommandLog[]
 ): Set<CommandLog> {
-  const failed = commands.filter(({ error }) => error)
-  // Parallel workers number their rows alike.
+  const failed = commands
+    .filter(({ error }) => error)
+    .sort((a, b) => startOf(a) - startOf(b))
+  // Parallel workers number their rows alike, and their tests' rows interleave.
   const key = ({ testUid }: CommandLog, id?: number) => `${id} ${testUid}`
   const targets = new Map(failed.map((row) => [key(row, row.id), row.selector]))
-  return new Set(
-    failed.filter(
-      (row) =>
-        row.parentId !== undefined &&
-        row.selector !== undefined &&
-        targets.get(key(row, row.parentId)) === row.selector
-    )
-  )
+  const lastOf = new Map<string, CommandLog>()
+  const repeated = new Set<CommandLog>()
+  for (const row of failed) {
+    if (
+      row.parentId !== undefined &&
+      row.selector !== undefined &&
+      targets.get(key(row, row.parentId)) === row.selector
+    ) {
+      repeated.add(row)
+    }
+    const attempt = key(row, row.attempt)
+    const lookup = chainedLookup(lastOf.get(attempt), row)
+    if (lookup) {
+      repeated.add(lookup)
+      // Paired once: a later lookup that fails alike failed on its own.
+      lastOf.delete(attempt)
+    } else {
+      lastOf.set(attempt, row)
+    }
+  }
+  return repeated
 }
 
-/** The rows a test shows as failed: not the polls a passing wait retried past, nor the ones a failed wait holds. */
+/** The rows a test shows as failed: not the polls a passing wait retried past, nor the ones a failed wait holds, nor any whose failure another tells. */
 export function failedCommands(commands: readonly CommandLog[]): CommandLog[] {
   const retried = retriedRows(commands)
+  const repeated = repeatedFailures(commands)
   return commands
     .filter(
       (command) =>
-        command.parentId === undefined && effectiveFailure(command, retried)
+        command.parentId === undefined &&
+        !repeated.has(command) &&
+        effectiveFailure(command, retried)
     )
     .sort((a, b) => startOf(a) - startOf(b))
 }

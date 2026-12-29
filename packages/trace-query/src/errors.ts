@@ -1,5 +1,6 @@
 import {
   isFailedRequest,
+  repeatedFailures,
   retriedRows,
   type ConsoleLog,
   type NetworkRequest
@@ -158,9 +159,13 @@ export function collectErrors(state: TraceState): TraceError[] {
   const { consoleLogs, networkRequests, commands } = data.trace
   const tree = actionTree(data)
   const near = lastStartedBefore(tree)
+  const repeated = repeatedFailures(commands)
   return [
     ...tree
-      .filter((node) => node.status === ACTION_STATUS.FAILED)
+      .filter(
+        ({ status, action }) =>
+          status === ACTION_STATUS.FAILED && !repeated.has(action.command)
+      )
       .map((node) => actionError(state, node.action)),
     ...stepsFailedOnTheirOwn(data, retriedRows(commands)).map((step) =>
       stepError(state, step)

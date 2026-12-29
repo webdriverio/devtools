@@ -530,6 +530,54 @@ describe('failedCommands', () => {
     ])
   })
 
+  // Selenium's `findElement(x).click()` fails both with one error.
+  it('lists a lookup and the action chained to it once', () => {
+    const at = (name: string, ms: number, testUid = 'a') =>
+      failing('no such element: #x', {
+        command: name,
+        startTime: ms,
+        timestamp: ms + 9,
+        testUid
+      })
+    const [alone, lookup, click] = [
+      at('findElement', 1),
+      at('findElement', 20),
+      at('click', 21)
+    ]
+    const other = at('findElement', 40, 'b')
+    expect(failedCommands([alone, lookup, click, other])).toEqual([
+      alone,
+      click,
+      other
+    ])
+    // A parallel test's row between the two.
+    const between = at('findElement', 20.5, 'b')
+    expect(failedCommands([lookup, between, click])).toEqual([between, click])
+    // A run that records its order starts the lookup after the click.
+    const late = at('findElement', 22)
+    expect(failedCommands([late, click])).toEqual([click])
+    // A test that caught the click's error, then looked the element up by itself.
+    const again = at('findElement', 60)
+    expect(failedCommands([lookup, click, again])).toEqual([click, again])
+  })
+
+  // Regression: a trace's rows name no test, so the next test's own failed lookup was taken for the last one's.
+  it('lists a lookup that failed after another command had ended', () => {
+    const at = (command: string, startTime: number, timestamp: number) => ({
+      ...failing('invalid session id', { command, startTime, timestamp }),
+      testUid: undefined
+    })
+    const click = at('click', 0, 10)
+    const next = at('findElement', 30, 35)
+    expect(failedCommands([click, next])).toEqual([click, next])
+    // As a trace writes a chained pair: end to end.
+    const [lookup, chained] = [
+      at('findElement', 100, 160),
+      at('click', 160, 161)
+    ]
+    expect(failedCommands([lookup, chained])).toEqual([chained])
+  })
+
   it('tells the waits of parallel workers apart, which number their rows alike', () => {
     const row = (testUid: string, selector: string, parentId?: number) =>
       failing('no such element', {

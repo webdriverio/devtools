@@ -81,6 +81,23 @@ describe('traceFailureCauses', () => {
     expect(first!.requestId).toBeDefined()
   })
 
+  it('lists a lookup and the click chained to it as one failure', async () => {
+    const error = { name: 'Error', message: 'no such element: #pay' }
+    const handle = await open({
+      commands: [
+        passing,
+        { ...failing, id: 2, command: 'findElement', error },
+        { ...failing, id: 3, startTime: START + 1001, error }
+      ]
+    })
+    expect(traceErrors(handle).items).toEqual([
+      expect.objectContaining({
+        kind: 'action',
+        title: expect.stringContaining('click')
+      })
+    ])
+  })
+
   it('has nothing to say of an action that passed', async () => {
     const handle = await open({
       networkRequests: [request('/api/orders', 100, { status: 500 })]
