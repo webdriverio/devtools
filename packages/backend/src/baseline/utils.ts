@@ -2,7 +2,9 @@ import {
   ACTION_SNAPSHOT_PAGE_SOURCE_KEY,
   failedCommands,
   isNativePlatform,
+  noteWorker,
   orderEventTime,
+  workerOf,
   type ActionSnapshot,
   type CommandLog,
   type OrderEvent,
@@ -93,13 +95,16 @@ export function withValidNativeSource(snap: ActionSnapshot): ActionSnapshot {
   if (pageSource === undefined && platform === undefined) {
     return snap
   }
-  return {
+  const valid = {
     ...rest,
     ...(typeof pageSource === 'string' && pageSource.trim()
       ? { pageSource }
       : {}),
     ...(isNativePlatform(platform) ? { platform } : {})
   }
+  // Known by the object, which this one replaces.
+  noteWorker([valid], workerOf(snap))
+  return valid
 }
 
 /** The browser a session's metadata names, if any. */
@@ -109,6 +114,20 @@ export function browserNameOf(
   const name = (metadata?.capabilities as { browserName?: unknown } | undefined)
     ?.browserName
   return typeof name === 'string' ? name : undefined
+}
+
+/** A node with every suite, test and step below it. */
+export function subtreeOf(
+  node: TimeWindowNode,
+  nodes: ReadonlyMap<string, TimeWindowNode>
+): TimeWindowNode[] {
+  return [
+    node,
+    ...node.childUids.flatMap((uid) => {
+      const child = nodes.get(uid)
+      return child ? subtreeOf(child, nodes) : []
+    })
+  ]
 }
 
 /** Worst-case rollup so a suite snapshot doesn't show "unknown". */

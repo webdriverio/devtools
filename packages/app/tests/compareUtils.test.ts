@@ -72,6 +72,20 @@ describe('compareUtils', () => {
     ).toBe('none')
   })
 
+  it("reads a script on the same element in two sessions as the same step, by selenium-python's printed element", () => {
+    const script = (id: string, body = 'isDisplayed') =>
+      cmd('w3cExecuteScript', [
+        {
+          script: body,
+          args: [
+            `<selenium.webdriver.remote.webelement.WebElement (session="${id}", element="f.${id}.e.54")>`
+          ]
+        }
+      ])
+    expect(commandsEqual(script('a1'), script('b2'))).toBe(true)
+    expect(commandsEqual(script('a1'), script('b2', 'click'))).toBe(false)
+  })
+
   it('tells two ids the test typed apart', () => {
     const typed = (id: string) => cmd('setValue', ['#order', id])
     expect(

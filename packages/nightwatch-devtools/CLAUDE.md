@@ -4,6 +4,7 @@ Nightwatch adapter (`packages/nightwatch-devtools/src`): plugin hooks, the queue
 
 ## Known debt
 
+- **`test_workers` load the plugin in every worker, and only the parent owns the dashboard.** The parent starts it and passes its address and run id down; a worker attaches and never opens a window. Workers are child processes or threads, and a reused thread keeps its module state between spec files. Cucumber's `--parallel` runs scenarios in worker threads where Nightwatch calls no global hook at all, so `helpers/cucumberHooks.cts` starts the plugin at the first scenario there and ends it in `AfterAll`.
 - **The dashboard's Chrome is closed from an `exit` handler.** Nightwatch ends the process itself on Ctrl+C, so an awaited cleanup never runs.
 - **A low filmstrip count across `browser.end()` is usually dedup, not frame loss.** Byte-identical frames are thinned by `packages/trace/src/screencast-trace.ts` `thinScreencastFrames`, so a blinking caret can collapse. Check a sha1 histogram of the emitted events before calling it loss.
   `#emitTestArtifacts` must not read `recorder?.frames ?? filmstripFrames`: once a recorder exists, that drops every frame from before a session change.

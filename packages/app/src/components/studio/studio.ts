@@ -409,7 +409,11 @@ export class DevtoolsStudio extends StoryView {
     const drag = wide ? this.#wideDrag : this.#inspectorDrag
     return html`<div class="body">
       <div class="work">
-        ${stage(this.#light(), !this.playerMode && !this.story.lanes.length)}
+        ${stage(
+          this.#light(),
+          !this.playerMode && !this.story.lanes.length,
+          this.active?.command
+        )}
         ${deck({
           playerMode: this.playerMode,
           story: this.story,

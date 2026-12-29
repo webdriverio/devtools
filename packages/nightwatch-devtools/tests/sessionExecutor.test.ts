@@ -1,3 +1,4 @@
+import { createRequire } from 'node:module'
 import { describe, it, expect, vi } from 'vitest'
 import type * as DevToolsCore from '@wdio/devtools-core'
 import {
@@ -33,6 +34,26 @@ describe('sessionExecutor', () => {
       'sess-1',
       'interceptor: startListening',
       [{}]
+    )
+  })
+
+  // Regression: every read of a `test_workers` run went to port 9515, where no driver listened.
+  it("asks Nightwatch's own HTTP client for the port when a test worker's settings name none", async () => {
+    const { cache } = createRequire(import.meta.url)
+    const file = '/app/node_modules/nightwatch/lib/http/request.js'
+    cache[file] = {
+      exports: Object.assign(class {}, { globalSettings: { port: 50434 } })
+    } as unknown as NodeJS.Module
+    try {
+      await sessionExecutor(browser('sess-1', { host: 'localhost' }))!('x', [])
+    } finally {
+      delete cache[file]
+    }
+    expect(webdriverExecute).toHaveBeenLastCalledWith(
+      expect.objectContaining({ port: 50434 }),
+      'sess-1',
+      'x',
+      []
     )
   })
 

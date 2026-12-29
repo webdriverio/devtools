@@ -82,6 +82,17 @@ export function canonicalizeUids<
   })
 }
 
+/** Names who sent each test: a field, since a merge makes new rows of these. */
+export function noteTestWorkers(
+  suites: readonly SuiteStatsFragment[],
+  worker: number | undefined
+): void {
+  for (const suite of suites) {
+    suite?.tests?.forEach((test) => test && (test.worker = worker))
+    noteTestWorkers(suite?.suites ?? [], worker)
+  }
+}
+
 export function mergeTests(
   prev: TestStatsFragment[] = [],
   next: TestStatsFragment[] = [],
@@ -99,11 +110,17 @@ export function mergeTests(
     const existing = map.get(test.uid)
     const activeTargetUid = ctx.activeRerunTestUid
 
-    // During a single-test rerun, keep all sibling tests frozen exactly as
-    // they were before the rerun started. The backend can still emit suite-
+    // During a single-test rerun, keep the settled sibling tests frozen exactly
+    // as they were before the rerun started. The backend can still emit suite-
     // wide updates for those siblings, but the UI should only change the
-    // targeted test and its parent suite state.
-    if (activeTargetUid && test.uid !== activeTargetUid && existing) {
+    // targeted test and its parent suite state. One another worker is still
+    // running takes the result that worker reports.
+    if (
+      activeTargetUid &&
+      test.uid !== activeTargetUid &&
+      existing &&
+      !(hasInFlight(tallyOutcomes([existing])) && test.state !== 'pending')
+    ) {
       map.set(test.uid, { ...existing })
       return
     }

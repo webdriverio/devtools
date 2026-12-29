@@ -23,7 +23,9 @@ const log = logger('@wdio/nightwatch-devtools:webdriverHttp')
 type LooseRec = Record<string, unknown>
 
 const getProp = (obj: unknown, key: string): unknown =>
-  obj && typeof obj === 'object' ? (obj as LooseRec)[key] : undefined
+  obj && (typeof obj === 'object' || typeof obj === 'function')
+    ? (obj as LooseRec)[key]
+    : undefined
 
 const getPath = (obj: unknown, ...path: string[]): unknown =>
   path.reduce<unknown>((acc, k) => getProp(acc, k), obj)
@@ -60,6 +62,11 @@ export function nightwatchHttpRequest(): unknown {
   return loaded && cache[loaded]?.exports
 }
 
+/** A `test_workers` process starts its driver on a random port and clears the configured one; only the HTTP client Nightwatch has loaded holds it. */
+function portInUse(): unknown {
+  return getPath(nightwatchHttpRequest(), 'globalSettings', 'port')
+}
+
 /** The driver settings as configured, with no defaults applied. */
 function configuredWebDriver(browser: NightwatchBrowser): ConfiguredWebDriver {
   const transportSettings =
@@ -88,7 +95,7 @@ function configuredWebDriver(browser: NightwatchBrowser): ConfiguredWebDriver {
   const pick = (...keys: string[]) => values(...keys).find(Boolean)
   return {
     host: pick('host', 'server_address'),
-    port: pick('port'),
+    port: pick('port') ?? portInUse(),
     pathPrefix: pick('default_path_prefix'),
     // `ssl: false` is a setting, not an absence, so it must not fall through to a later source.
     ssl: values('ssl').find((v) => v !== undefined),

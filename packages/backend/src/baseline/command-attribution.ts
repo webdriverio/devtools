@@ -12,6 +12,8 @@
  * Pure functions over the accumulator's node map + command list, so the
  * attribution can be unit-tested without the store.
  */
+import { besideWorkersOf, workerOf } from '@wdio/devtools-shared'
+
 import type { CommandLogLike, TimeWindowNode } from './types.js'
 
 type SourceRange = { file: string; start: number; end: number }
@@ -66,15 +68,15 @@ function rangeOf(
   }
 }
 
-/** Source ranges of every test node in a subtree (itself + descendants). */
-function rangesForSubtree(node: TimeWindowNode, nodes: NodeMap): SourceRange[] {
-  const ranges: SourceRange[] = []
+/** Every test node in a subtree (itself + descendants). */
+function testsInSubtree(
+  node: TimeWindowNode,
+  nodes: NodeMap
+): TimeWindowNode[] {
+  const tests: TimeWindowNode[] = []
   const visit = (n: TimeWindowNode) => {
     if (n.kind === 'test') {
-      const r = rangeOf(n, nodes)
-      if (r) {
-        ranges.push(r)
-      }
+      tests.push(n)
     }
     for (const childUid of n.childUids) {
       const child = nodes.get(childUid)
@@ -84,22 +86,45 @@ function rangesForSubtree(node: TimeWindowNode, nodes: NodeMap): SourceRange[] {
     }
   }
   visit(node)
-  return ranges
+  return tests
+}
+
+function rangesOf(tests: TimeWindowNode[], nodes: NodeMap): SourceRange[] {
+  return tests.flatMap((test) => rangeOf(test, nodes) ?? [])
 }
 
 /** Source ranges of every test node in the run — used to tell when a command
  *  belongs to *some other* test (so it must be excluded from this node). */
 function allTestRanges(nodes: NodeMap): SourceRange[] {
-  const ranges: SourceRange[] = []
-  for (const n of nodes.values()) {
-    if (n.kind === 'test') {
-      const r = rangeOf(n, nodes)
-      if (r) {
-        ranges.push(r)
-      }
-    }
+  return rangesOf(
+    [...nodes.values()].filter((n) => n.kind === 'test'),
+    nodes
+  )
+}
+
+/** The test outside `tests` a command is tagged with. A tag of a test that had already ended is a stale one. */
+function otherTestOf(
+  command: CommandLogLike,
+  tests: TimeWindowNode[],
+  nodes: NodeMap
+): TimeWindowNode | undefined {
+  const tagged =
+    command.testUid === undefined ? undefined : nodes.get(command.testUid)
+  if (tagged?.kind !== 'test' || tests.includes(tagged)) {
+    return undefined
   }
-  return ranges
+  const stale = tagged.end !== undefined && command.timestamp > tagged.end
+  return stale ? undefined : tagged
+}
+
+/** The cases of a parametrized test share their source lines, so only the tag tells whose a command is. */
+function isAnotherCases(
+  command: CommandLogLike,
+  tests: TimeWindowNode[],
+  nodes: NodeMap
+): boolean {
+  const source = otherTestOf(command, tests, nodes)?.callSource
+  return Boolean(source) && tests.some((test) => test.callSource === source)
 }
 
 function inRanges(
@@ -125,25 +150,29 @@ function inRanges(
 function effectiveLocations(
   commands: CommandLogLike[]
 ): (Location | undefined)[] {
-  let last: Location | undefined
+  // Per worker: parallel ones' commands arrive interleaved.
+  const last = new Map<number | undefined, Location>()
   return commands.map((c) => {
+    const worker = workerOf(c)
     const loc = lineOf(c.callSource)
     // `unknown:0` parses to line 0 — treat it (and any non-positive line) as
     // no call site, so it inherits the preceding command's instead.
     const resolved = loc && loc.line > 0 ? loc : undefined
     if (resolved) {
-      last = resolved
+      last.set(worker, resolved)
     }
-    return resolved ?? last
+    return resolved ?? last.get(worker)
   })
 }
 
 /**
  * Commands belonging to `node`:
- *   - (effective) call site inside this test's source range → include;
+ *   - (effective) call site inside this test's source range → include, unless
+ *     it is tagged as another case of the same parametrized test;
  *   - call site inside a *different* test's range → exclude;
- *   - still no call site (nothing before it had one) → include when it falls in
- *     the node's time window.
+ *   - in no known test's range (no call site, a page object, a test titled by a
+ *     template) → include when it falls in the node's time window, unless it is
+ *     tagged as another test or came from another parallel worker.
  */
 export function commandsForNode(
   node: TimeWindowNode,
@@ -151,9 +180,14 @@ export function commandsForNode(
   commands: CommandLogLike[],
   nodeWindow: TimeWindow | undefined
 ): CommandLogLike[] {
-  const nodeRanges = rangesForSubtree(node, nodes)
+  const tests = testsInSubtree(node, nodes)
+  const nodeRanges = rangesOf(tests, nodes)
   const allRanges = allTestRanges(nodes)
   const locations = effectiveLocations(commands)
+  const uids = new Set(tests.map((test) => test.uid))
+  const besideOwn = besideWorkersOf(
+    commands.filter((c) => c.testUid !== undefined && uids.has(c.testUid))
+  )
   const inWindow = (t: number | undefined) =>
     nodeWindow !== undefined &&
     t !== undefined &&
@@ -162,12 +196,14 @@ export function commandsForNode(
   return commands.filter((c, i) => {
     const loc = locations[i]
     if (inRanges(loc, nodeRanges)) {
-      return true
+      return !isAnotherCases(c, tests, nodes)
     }
     if (inRanges(loc, allRanges)) {
       return false
     }
-    return inWindow(c.timestamp)
+    return (
+      inWindow(c.timestamp) && besideOwn(c) && !otherTestOf(c, tests, nodes)
+    )
   })
 }
 
@@ -178,14 +214,16 @@ export function previousAttemptCommands(
   commands: CommandLogLike[],
   attempt: TimeWindow
 ): Set<CommandLogLike> {
-  const ranges = rangesForSubtree(node, nodes)
+  const tests = testsInSubtree(node, nodes)
+  const ranges = rangesOf(tests, nodes)
   const locations = effectiveLocations(commands)
   return new Set(
     commands.filter(
       (c, i) =>
         c.timestamp >= attempt.start &&
         c.timestamp <= attempt.end &&
-        inRanges(locations[i], ranges)
+        inRanges(locations[i], ranges) &&
+        !isAnotherCases(c, tests, nodes)
     )
   )
 }

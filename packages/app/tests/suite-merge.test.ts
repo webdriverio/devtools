@@ -6,6 +6,7 @@ import {
   mergeTests,
   mergeChildSuites,
   mergeSuite,
+  noteTestWorkers,
   rootSuitesOf,
   suiteMapOf,
   type MergeContext
@@ -54,6 +55,23 @@ const suite = (
     suites: [],
     ...overrides
   }) as never as SuiteStatsFragment
+
+describe('noteTestWorkers', () => {
+  it('names the worker on every test, and a merge keeps it', () => {
+    const suites = [
+      {
+        uid: 's',
+        tests: [{ uid: 'a' }],
+        suites: [{ uid: 'inner', tests: [{ uid: 'b' }] }]
+      }
+    ]
+    noteTestWorkers(suites, 2)
+    const later = { uid: 's', tests: [{ uid: 'c', worker: 3 }] }
+    const merged = mergeSuite(suites[0], later, {})
+    expect(merged.tests).toMatchObject([{ worker: 2 }, { worker: 3 }])
+    expect(merged.suites![0].tests).toMatchObject([{ worker: 2 }])
+  })
+})
 
 describe('canonicalKey', () => {
   it('builds a stable key from file + featureLine + fullTitle', () => {
@@ -118,6 +136,27 @@ describe('mergeTests', () => {
     const merged = mergeTests(prev, next, ctx())
     expect(merged[0]?.state).toBe('passed')
     expect(merged[0]?.end).toBe(2000)
+  })
+
+  // Regression: in a parallel run, a test another worker was still running stayed on its spinner for good.
+  it('takes the result of a sibling that was still running when the rerun began', () => {
+    const merged = mergeTests(
+      [
+        test('target', { state: 'running', start: 5000 }),
+        test('elsewhere', { state: 'running', start: 1000 }),
+        test('queued', { state: 'pending' })
+      ],
+      [
+        test('elsewhere', { state: 'failed', start: 1000 }),
+        test('queued', { state: 'running', start: 6000 })
+      ],
+      { activeRerunTestUid: 'target' }
+    )
+    expect(merged.map((t) => [t.uid, t.state])).toEqual([
+      ['target', 'running'],
+      ['elsewhere', 'failed'],
+      ['queued', 'running']
+    ])
   })
 
   it('freezes sibling tests during a single-test rerun', () => {

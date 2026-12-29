@@ -136,6 +136,10 @@ globals: nightwatchDevtools({
 
 In the default `mode: 'live'`, the plugin launches the DevTools dashboard in a new browser window when your tests run, streaming each test's commands, screenshots, console logs, and network activity in real time. The run stays open after your tests finish so you can review the results: close the DevTools window to end it, or press Ctrl+C, which closes it too. The window needs an installed Chrome or Chromium; without one the run prints the dashboard's address to open yourself and does not wait. See the [dashboard docs](https://webdriver.io/docs/devtools/dashboard) for a walkthrough of the UI.
 
+### Parallel workers
+
+With Nightwatch's `test_workers` (child processes or threads), and with Cucumber's `--parallel`, all spec files report into one dashboard, each command under its own test. In trace mode each worker writes its own trace.
+
 ### Preserve & Rerun (Compare)
 
 Available for Nightwatch — same dashboard UI as WebdriverIO. The "compare with rerun" flow snapshots the failing run, re-launches the test with `DEVTOOLS_RERUN_LABEL` set (the plugin filters down to just that test name on the rerun), and the dashboard shows the two runs side-by-side aligned by command.

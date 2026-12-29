@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import type { CommandLog } from '@wdio/devtools-shared'
+import { noteWorker, type CommandLog } from '@wdio/devtools-shared'
 
 import {
   actionsByEntry,
@@ -35,6 +35,17 @@ const row = (
 
 describe('actionsByEntry', () => {
   const uids = [row('t1', [row('step1')]), row('t2')]
+
+  it("lists a page load under its own worker's test when tests run in parallel", () => {
+    const first = cmd('url', 100, { testUid: 't1' })
+    const second = cmd('url', 200, { testUid: 't2' })
+    const loaded = load(90)
+    noteWorker([first], 1)
+    noteWorker([second, loaded], 2)
+    const { byUid } = actionsByEntry([first, second], [loaded], uids)
+    expect(byUid.get('t1')!.mutations).toEqual([])
+    expect(byUid.get('t2')!.mutations).toEqual([loaded])
+  })
 
   it("lists each command under its own test's row", () => {
     const { byUid, unassigned } = actionsByEntry(
@@ -130,6 +141,19 @@ describe('actionsByEntry', () => {
     )
     expect(byUid.get('t2')!.mutations).toEqual([early, late])
     expect(byUid.get('t1')!.mutations).toEqual([])
+  })
+
+  it('leaves a page that loads after its click with the test that clicked, not with the next one', () => {
+    const page = load(150)
+    const { byUid } = actionsByEntry(
+      [
+        cmd('click', 100, { testUid: 't1', startTime: 90 }),
+        cmd('url', 300, { testUid: 't2', startTime: 200 })
+      ],
+      [page],
+      uids
+    )
+    expect(byUid.get('t1')!.mutations).toEqual([page])
   })
 
   it('leaves document loads unassigned when no command exists', () => {
@@ -328,6 +352,35 @@ describe('actionsByEntry when the runner names a test another way than its row',
       'getText'
     ])
     expect([...byUid.keys()].some((uid) => uid.startsWith('b-'))).toBe(false)
+  })
+
+  // Regression: a scenario of another worker that spanned all of this one's commands took them.
+  it("keeps a worker's commands in its own scenario when another worker's one runs around it", () => {
+    const scenario = (name: string, from: number, to: number, of: number) =>
+      row(
+        `${name}-scenario`,
+        [{ ...row(`${name}-step`, [], { start: from, end: to }), worker: of }],
+        { start: from, end: to }
+      )
+    const inner = cmd('click', 400, { testUid: 'svc' })
+    const outer = cmd('url', 60, { testUid: 'svc' })
+    noteWorker([inner], 1)
+    noteWorker([outer], 2)
+    const { byUid } = actionsByEntry(
+      [outer, inner],
+      [],
+      [scenario('inner', 40, 500, 1), scenario('outer', 50, 1000, 2)]
+    )
+    expect(names(byUid.get('inner-step')!.commands)).toEqual(['click'])
+    expect(names(byUid.get('outer-step')!.commands)).toEqual(['url'])
+  })
+
+  it('places a command by time when its worker reported no test, as after a reconnect', () => {
+    const click = cmd('click', 60, { testUid: 'svc' })
+    noteWorker([click], 9)
+    const step = { ...row('step', [], { start: 0, end: 100 }), worker: 1 }
+    const { byUid } = actionsByEntry([click], [], [step])
+    expect(names(byUid.get('step')!.commands)).toEqual(['click'])
   })
 
   it('counts a row still running as open-ended', () => {

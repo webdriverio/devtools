@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest'
+import { noteWorker, workerOf } from '@wdio/devtools-shared'
 
 import { baselineStore } from '../src/baselineStore.js'
 
@@ -55,6 +56,106 @@ describe('baselineStore', () => {
     const snap = baselineStore.snapshot(TEST_UID, 'test')!
     expect(snap.commands.map((c) => c.command)).toEqual(['inside'])
     expect(baselineStore.snapshot('does-not-exist', 'test')).toBeUndefined()
+  })
+
+  it("keeps a parallel worker's rows and browser out of a test's snapshot", () => {
+    const send = (worker: number, scope: string, data: unknown) => {
+      noteWorker(data, worker)
+      baselineStore.recordEvent(scope, data, worker)
+    }
+    const metadata = (browserName: string) => ({
+      capabilities: { browserName }
+    })
+    send(1, 'metadata', metadata('chrome'))
+    send(2, 'metadata', metadata('firefox'))
+    send(1, 'suites', suite({ start: 200, end: 300 }))
+    send(1, 'commands', [{ timestamp: 250, command: 'click', args: [] }])
+    send(1, 'mutations', [{ timestamp: 251, type: 'childList', url: '/a' }])
+    send(2, 'mutations', [{ timestamp: 252, type: 'childList', url: '/b' }])
+
+    const snap = baselineStore.snapshot(TEST_UID, 'test')!
+    expect(snap.mutations).toMatchObject([{ url: '/a' }])
+    expect(snap.browserName).toBe('chrome')
+  })
+
+  // Regression: only the workers whose tests ran a command counted, so this test's error log was lost.
+  it("keeps the rows of a suite's test that ran no command on another worker", () => {
+    const send = (worker: number, scope: string, data: unknown) => {
+      noteWorker(data, worker)
+      baselineStore.recordEvent(scope, data, worker)
+    }
+    const report = (worker: number, uid: string) => {
+      const times = { start: 200, end: 300, state: 'failed' as const }
+      const tests = [{ uid, title: uid, ...times }]
+      send(worker, 'suites', [
+        { s: { uid: 's', title: 'Feature', ...times, tests, suites: [] } }
+      ])
+    }
+    const log = (worker: number, text: string) =>
+      send(worker, 'consoleLogs', [
+        { type: 'error', args: [text], timestamp: 250 }
+      ])
+    report(1, 'clicks')
+    send(1, 'commands', [
+      { timestamp: 220, command: 'click', args: [], testUid: 'clicks' },
+      { timestamp: 280, command: 'click', args: [], testUid: 'clicks' }
+    ])
+    report(2, 'fails in its setup')
+    log(2, 'no database')
+    log(3, 'of another suite')
+
+    const snap = baselineStore.snapshot('s', 'suite')!
+    expect(snap.consoleLogs).toMatchObject([{ args: ['no database'] }])
+  })
+
+  it('keeps the tests each parallel worker reports of one suite', () => {
+    const report = (
+      worker: number,
+      uid: string,
+      state: 'passed' | 'failed',
+      start: number
+    ) => {
+      const times = { start, end: start + 50, state }
+      const tests = [{ uid, title: uid, ...times }]
+      baselineStore.recordEvent(
+        'suites',
+        [{ s: { uid: 's', title: 'Feature', ...times, tests, suites: [] } }],
+        worker
+      )
+    }
+    const suiteNode = () => baselineStore.activeRun().nodes.get('s')
+    report(1, 'first', 'failed', 100)
+    // Starts once the other has ended, as a rerun does too.
+    report(2, 'second', 'passed', 200)
+    expect(suiteNode()?.childUids).toEqual(['first', 'second'])
+    expect(suiteNode()?.state).toBeUndefined()
+
+    report(3, 'first', 'passed', 300)
+    expect(suiteNode()?.childUids).toEqual(['second', 'first'])
+    report(3, 'second', 'passed', 400)
+    expect(suiteNode()).toMatchObject({
+      childUids: ['second'],
+      state: 'passed'
+    })
+  })
+
+  // Regression: the rerun took the whole suite over, so preserving it lost the tests it had not run.
+  it('keeps the other tests of a suite when one of them is rerun', () => {
+    const report = (worker: number, start: number, uids: string[]) => {
+      const times = { start, end: start + 50, state: 'failed' }
+      const tests = uids.map((uid) => ({ uid, title: uid, ...times }))
+      baselineStore.recordEvent(
+        'suites',
+        [{ s: { uid: 's', title: 'Suite', ...times, tests, suites: [] } }],
+        worker
+      )
+    }
+    report(1, 100, ['a', 'b'])
+    report(2, 200, ['a'])
+    expect(baselineStore.activeRun().nodes.get('s')?.childUids).toEqual([
+      'b',
+      'a'
+    ])
   })
 
   it('attributes commands by call-site line when testUid is mis-tagged (multi-test file)', () => {
@@ -129,6 +230,124 @@ describe('baselineStore', () => {
     expect(a.commands.map((c) => c.command)).toEqual(['a1', 'a2'])
     const b = baselineStore.snapshot('test-B', 'test')!
     expect(b.commands.map((c) => c.command)).toEqual(['b1', 'b2'])
+  })
+
+  // Regression: the cases of a parametrized test share their source lines, so each one kept the others' commands.
+  describe('the cases of a parametrized test', () => {
+    const file = '/test_login.py'
+    const testCase = (uid: string, start: number, end?: number) => ({
+      uid,
+      title: uid,
+      fullTitle: uid,
+      file,
+      callSource: `${file}:5`,
+      start,
+      end
+    })
+    const run = (...tests: ReturnType<typeof testCase>[]) =>
+      baselineStore.recordEvent('suites', [
+        { [SUITE_UID]: { uid: SUITE_UID, title: 'S', file, tests, suites: [] } }
+      ])
+    const command = (name: string, timestamp: number, testUid: string) => ({
+      timestamp,
+      command: name,
+      args: [],
+      testUid,
+      callSource: `${file}:7`
+    })
+    const commandsOf = (uid: string) =>
+      baselineStore.snapshot(uid, 'test')!.commands.map((c) => c.command)
+
+    beforeEach(() => {
+      run(testCase('case[a]', 100, 200), testCase('case[b]', 110, 210))
+      baselineStore.recordEvent('commands', [
+        command('a1', 120, 'case[a]'),
+        command('b1', 125, 'case[b]'),
+        command('a2', 130, 'case[a]')
+      ])
+    })
+
+    it('each keep their own commands when they run at the same time', () => {
+      expect(commandsOf('case[a]')).toEqual(['a1', 'a2'])
+      expect(commandsOf('case[b]')).toEqual(['b1'])
+      const suiteCommands = baselineStore.snapshot(SUITE_UID, 'suite')!.commands
+      expect(suiteCommands).toHaveLength(3)
+    })
+
+    it("a second attempt of one leaves the others' commands", () => {
+      run(testCase('case[a]', 300), testCase('case[b]', 110, 210))
+      expect(commandsOf('case[b]')).toEqual(['b1'])
+    })
+  })
+
+  // Regression: a test titled by a template has no known source lines, so its commands counted for every test that ran beside it.
+  describe("a parallel worker's commands with no test's source lines", () => {
+    const test = (uid: string, start: number, end?: number) => ({
+      uid,
+      title: uid,
+      start,
+      end
+    })
+    const report = (
+      worker: number,
+      uid: string,
+      tests: ReturnType<typeof test>[],
+      commands: { command: string; timestamp: number; testUid?: string }[]
+    ) => {
+      const rows = commands.map((c) => ({
+        args: [],
+        callSource: `/${uid}.js:7`,
+        ...c
+      }))
+      noteWorker(rows, worker)
+      baselineStore.recordEvent(
+        'suites',
+        [{ [uid]: { uid, title: uid, tests, suites: [] } }],
+        worker
+      )
+      baselineStore.recordEvent('commands', rows, worker)
+    }
+    const commandsOf = (uid: string, scope: 'test' | 'suite' = 'test') =>
+      baselineStore.snapshot(uid, scope)!.commands.map((c) => c.command)
+
+    beforeEach(() => {
+      report(
+        1,
+        'login',
+        [test('logs in', 100, 300)],
+        [
+          { command: 'l1', timestamp: 120, testUid: 'logs in' },
+          { command: 'l2', timestamp: 180 }
+        ]
+      )
+      report(
+        2,
+        'dropdown',
+        [test('picks 1', 110, 200), test('picks 2', 200)],
+        [
+          { command: 'd1', timestamp: 130, testUid: 'picks 1' },
+          { command: 'd2', timestamp: 140 },
+          { command: 'd3', timestamp: 210, testUid: 'picks 2' }
+        ]
+      )
+    })
+
+    it('stay with the test they are tagged with, or with their worker', () => {
+      expect(commandsOf('logs in')).toEqual(['l1', 'l2'])
+      expect(commandsOf('picks 1')).toEqual(['d1', 'd2'])
+      expect(commandsOf('picks 2')).toEqual(['d3'])
+      expect(commandsOf('dropdown', 'suite')).toEqual(['d1', 'd2', 'd3'])
+    })
+
+    it('go by the time window when their tag is of a test that had ended', () => {
+      report(
+        2,
+        'dropdown',
+        [test('picks 1', 110, 200), test('picks 2', 200, 400)],
+        [{ command: 'd4', timestamp: 350, testUid: 'picks 1' }]
+      )
+      expect(commandsOf('picks 2')).toEqual(['d3', 'd4'])
+    })
   })
 
   it('applies replaceCommand so late-attached fields (e.g. screenshots) survive into the snapshot', () => {
@@ -822,7 +1041,7 @@ describe('baselineStore — scopes the trace export reads', () => {
   })
 
   it('keeps a native page source only when it is a non-empty string from a known platform', () => {
-    baselineStore.recordEvent('actionSnapshots', [
+    const sent = [
       {
         timestamp: 1,
         command: 'click',
@@ -833,7 +1052,9 @@ describe('baselineStore — scopes the trace export reads', () => {
       { timestamp: 3, command: 'click', pageSource: 42 },
       'junk',
       null
-    ])
+    ]
+    noteWorker(sent, 7)
+    baselineStore.recordEvent('actionSnapshots', sent)
 
     const stored = baselineStore.activeRun().actionSnapshots
     expect(stored.map((s) => s.timestamp)).toEqual([1, 2, 3])
@@ -844,6 +1065,8 @@ describe('baselineStore — scopes the trace export reads', () => {
     expect(stored[1]).not.toHaveProperty('pageSource')
     expect(stored[1]).not.toHaveProperty('platform')
     expect(stored[2]).not.toHaveProperty('pageSource')
+    // Otherwise a test's own trace takes the pictures of the one beside it.
+    expect(stored.map(workerOf)).toEqual([7, 7, 7])
   })
 
   it('starts a new run with neither carried over', () => {

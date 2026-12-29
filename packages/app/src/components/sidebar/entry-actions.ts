@@ -1,8 +1,10 @@
 // Which tree row each action belongs to, so a test's actions are listed under the test itself.
 
 import {
+  besideWorkersOf,
   indexRows,
   ownerResolver,
+  workerOf,
   type CommandLog,
   type RowIndex
 } from '@wdio/devtools-shared'
@@ -41,22 +43,31 @@ export function rowOfCommand(
   return ownerResolver(indexRows(entries), [...commands])(command)
 }
 
-/** Index of the first command that ended at or after `timestamp`, in commands sorted by time. */
-function firstEndingAtOrAfter(sorted: CommandLog[], timestamp: number): number {
+const startOf = (command: CommandLog) => command.startTime ?? command.timestamp
+
+/** The last of `byStart` to have started by `timestamp`: what led to anything recorded then. Before them all, the first. */
+function startedBy(
+  byStart: readonly CommandLog[],
+  timestamp: number
+): CommandLog | undefined {
   let low = 0
-  let high = sorted.length
+  let high = byStart.length
   while (low < high) {
     const mid = (low + high) >> 1
-    if (sorted[mid].timestamp < timestamp) {
+    if (startOf(byStart[mid]) <= timestamp) {
       low = mid + 1
     } else {
       high = mid
     }
   }
-  return low
+  const next = byStart[low]
+  // One that only says when it ended may have been running already.
+  return next && (low === 0 || next.startTime === undefined)
+    ? next
+    : byStart[low - 1]
 }
 
-/** A document load names no test, so it goes with the command running when it happened (a `url` ends after its page). */
+/** A document load names no test, so it goes with the command that led to it. */
 export function actionsByEntry(
   commands: readonly CommandLog[],
   mutations: readonly TraceMutation[],
@@ -90,8 +101,10 @@ export function actionsByEntry(
   for (const command of commands) {
     scopeOf(ownerOf(command)).commands.push(command)
   }
-  for (const [load, command] of loadOwners(loads, commands)) {
-    scopeOf(command ? ownerOf(command) : undefined).mutations.push(load)
+  const commandOf = commandFinder(commands)
+  for (const load of loads) {
+    const command = commandOf(load)
+    scopeOf(command && ownerOf(command)).mutations.push(load)
   }
   return {
     byUid,
@@ -100,18 +113,18 @@ export function actionsByEntry(
   }
 }
 
-/** Each document load with the command running when it happened: the first to end after it, else the last one. */
-function loadOwners(
-  loads: readonly TraceMutation[],
+/** Finds the command a row was recorded under: its own worker's, since parallel tests overlap in time. */
+export function commandFinder(
   commands: readonly CommandLog[]
-): [TraceMutation, CommandLog | undefined][] {
-  const sorted = [...commands].sort((a, b) => a.timestamp - b.timestamp)
-  return loads.map((load) => [
-    load,
-    sorted[
-      Math.min(firstEndingAtOrAfter(sorted, load.timestamp), sorted.length - 1)
-    ]
-  ])
+): (row: { timestamp: number }) => CommandLog | undefined {
+  const byStart = [...commands].sort((a, b) => startOf(a) - startOf(b))
+  const byWorker = new Map<number | undefined, CommandLog[]>()
+  return (row) => {
+    const worker = workerOf(row)
+    const own = byWorker.get(worker) ?? byStart.filter(besideWorkersOf([row]))
+    byWorker.set(worker, own)
+    return startedBy(own, row.timestamp)
+  }
 }
 
 /** Moves the actions a row ran after its children started (an `after` hook's) out of its scope, into one listed below them. */

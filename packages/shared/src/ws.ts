@@ -45,11 +45,12 @@ export interface ClearExecutionDataWsPayload {
   runStart?: boolean
 }
 
-/** `reason` is set only when the run exited before any worker connected. */
+/** `reason` is set only when the run exited before any worker connected. `uid` names the entry whose rerun stopped; without it every test did. */
 export interface TestStoppedWsPayload {
   stopped: true
   timestamp: number
   reason?: string
+  uid?: string
 }
 
 /** `file` is spelled as the run recorded it, or absolute for a file beside one it recorded. */
@@ -66,6 +67,8 @@ export interface FileSavedWsPayload {
 /** Discriminated-union envelope for every message that crosses the WS. */
 export interface SocketMessage<T extends WsMessageScope = WsMessageScope> {
   scope: T
+  /** The worker connection it arrived on, which the backend adds for the dashboard: parallel workers share one. */
+  worker?: number
   data: T extends keyof TraceLog
     ? TraceLog[T]
     : T extends 'clearExecutionData'

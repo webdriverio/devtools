@@ -16,6 +16,7 @@ import {
   dashboardChromeArgs,
   errorMessage,
   findChromeBinary,
+  resolveRunId,
   say
 } from '@wdio/devtools-core'
 import {
@@ -96,8 +97,10 @@ export interface PluginBeforeCtx extends RunLifecycleCtx {
 }
 
 export async function runPluginBefore(ctx: PluginBeforeCtx): Promise<void> {
-  // When relaunched by the DevTools UI rerun button the backend is already
-  // running — skip startup and just connect the WebSocket worker.
+  // Before any worker starts: they inherit it, so the backend keeps one run instead of one per worker.
+  resolveRunId()
+  // When relaunched by the DevTools UI rerun button, or in a test worker, the
+  // backend is already running — skip startup and just connect the WebSocket.
   const isReuse =
     process.env[REUSE_ENV.REUSE] === '1' &&
     !!process.env[REUSE_ENV.HOST] &&
@@ -108,6 +111,7 @@ export async function runPluginBefore(ctx: PluginBeforeCtx): Promise<void> {
   const configPath = resolveNightwatchConfig()
   ctx.setConfigPath(configPath)
   if (configPath) {
+    process.env[RUNNER_ENV.NIGHTWATCH_CONFIG] = configPath
     log.info(`✓ Config: ${configPath}`)
   } else {
     log.warn(
@@ -149,6 +153,9 @@ export async function runPluginBefore(ctx: PluginBeforeCtx): Promise<void> {
         idleExit: { afterMs: TIMING.DASHBOARD_RELOAD, onIdle: markClosed }
       })
       ctx.options.port = port
+      process.env[REUSE_ENV.REUSE] = '1'
+      process.env[REUSE_ENV.HOST] = ctx.options.hostname
+      process.env[REUSE_ENV.PORT] = String(port)
       const url = `http://${ctx.options.hostname}:${ctx.options.port}`
       log.info(`✓ Backend started on port ${ctx.options.port}`)
       log.info(`  DevTools UI: ${url}`)

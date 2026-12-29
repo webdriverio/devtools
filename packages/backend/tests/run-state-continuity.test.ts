@@ -21,6 +21,7 @@ import {
 } from '@wdio/devtools-shared'
 import { start } from '../src/index.js'
 import { baselineStore } from '../src/baselineStore.js'
+import { testRunner } from '../src/runner.js'
 import * as utils from '../src/utils.js'
 
 vi.mock('../src/utils.js', () => ({
@@ -57,6 +58,8 @@ const RUN_ID = 'run-under-test'
 interface WorkerOptions {
   runId?: string | null
   reconnect?: boolean
+  /** The dashboard rerun it belongs to; absent for an adapter too old to say. */
+  rerun?: number
 }
 
 /** Open a worker socket the way `SessionCapturerBase` does. `runId: null`
@@ -68,7 +71,10 @@ async function connectWorker(
   const runId = opts.runId === undefined ? RUN_ID : opts.runId
   const query = new URLSearchParams({
     ...(runId ? { [WORKER_WS_QUERY.runId]: runId } : {}),
-    ...(opts.reconnect ? { [WORKER_WS_QUERY.reconnect]: '1' } : {})
+    ...(opts.reconnect ? { [WORKER_WS_QUERY.reconnect]: '1' } : {}),
+    ...(opts.rerun === undefined
+      ? {}
+      : { [WORKER_WS_QUERY.rerun]: String(opts.rerun) })
   })
   const socket = new WebSocket(
     `ws://localhost:${port}${WS_PATHS.worker}?${query}`
@@ -325,6 +331,92 @@ describe('run state across worker connects', () => {
       fs.rmSync(root, { recursive: true, force: true })
     }
   })
+
+  it.each([
+    ['says which rerun it is', true],
+    ['is too old to say', false]
+  ])(
+    'keeps a rerun test’s data while its first worker still reports, when the rerun %s',
+    async (_case, says) => {
+      const { server: target, port } = await boot()
+      const runId = `rerun beside its first worker, ${says}`
+      const run = vi.spyOn(testRunner, 'run').mockResolvedValue()
+      const awaited = vi.spyOn(testRunner, 'consumeRerunChildFlag')
+      const seen: { scope: string }[] = []
+      const first = await connectWorker(port, { runId, rerun: 0 })
+      await reportSpec(first, FAILING_SPEC)
+      const dashboard = new WebSocket(
+        `ws://localhost:${port}${WS_PATHS.client}`
+      )
+      dashboard.on('message', (raw) => seen.push(JSON.parse(String(raw))))
+      try {
+        await target.inject({
+          method: 'POST',
+          url: TESTS_API.run,
+          payload: { uid: FAILING_SPEC.testUid, entryType: 'test' }
+        })
+        awaited.mockReturnValueOnce(true)
+        const rerun = await connectWorker(
+          port,
+          says ? { runId, rerun: testRunner.rerun } : { runId }
+        )
+        const again = specEvents({ ...FAILING_SPEC, start: 5000 })
+        const old = specEvents(FAILING_SPEC)
+        const send = (socket: WebSocket, scope: string, data: unknown) =>
+          socket.send(JSON.stringify({ scope, data }))
+        const tagged = (rows: typeof old.commands) =>
+          rows.map((row) => ({ ...row, testUid: FAILING_SPEC.testUid }))
+        send(rerun, 'suites', again.suites)
+        send(rerun, 'commands', tagged(again.commands))
+        await vi.waitFor(() =>
+          expect(JSON.stringify(seen)).toContain('"timestamp":5020')
+        )
+        const before = seen.length
+        send(first, 'suites', old.suites)
+        send(first, 'commands', tagged(old.commands))
+        send(first, 'consoleLogs', [])
+        await vi.waitFor(() => expect(seen.length).toBeGreaterThan(before))
+        send(rerun, 'suites', again.suites)
+        send(rerun, 'consoleLogs', [])
+        await vi.waitFor(() =>
+          expect(
+            seen.slice(before).filter((m) => m.scope === 'consoleLogs')
+          ).toHaveLength(2)
+        )
+
+        const res = await preserve(target, FAILING_SPEC.testUid)
+        const { attempt } = JSON.parse(res.body) as BaselinePreserveResponse
+        expect(attempt.commands.map((c) => c.timestamp)).toEqual([5010, 5020])
+        expect(attempt.test.start).toBe(5000)
+        expect(
+          seen.slice(before).filter((m) => m.scope === 'commands')
+        ).toEqual([])
+
+        // The rerun's next worker, and one of its own reopening, are no older.
+        for (const reconnect of [false, true]) {
+          const next = await connectWorker(port, {
+            runId,
+            reconnect,
+            ...(says ? { rerun: testRunner.rerun } : {})
+          })
+          const start = reconnect ? 9000 : 7000
+          send(next, 'suites', specEvents({ ...FAILING_SPEC, start }).suites)
+          await vi.waitFor(() =>
+            expect(
+              baselineStore.activeRun().nodes.get(FAILING_SPEC.testUid)?.start
+            ).toBe(start)
+          )
+          await closeWorker(next)
+        }
+        await closeWorker(first)
+        await closeWorker(rerun)
+      } finally {
+        dashboard.close()
+        run.mockRestore()
+        awaited.mockRestore()
+      }
+    }
+  )
 
   it('refuses a uid the run never reported', async () => {
     const { server: target, port } = await boot()

@@ -34,6 +34,23 @@ function makeCtx(overrides: Partial<WorkerMessageContext> = {}) {
 
 const buf = (obj: unknown) => Buffer.from(JSON.stringify(obj))
 
+it('takes only the last rerun’s suites as its report', () => {
+  let latest = false
+  const { ctx, testRunner } = makeCtx({
+    isLatest: () => latest,
+    baselineStore: {
+      recordEvent: vi.fn(),
+      activeRun: freshRun
+    } as unknown as WorkerMessageContext['baselineStore']
+  })
+  const handle = createWorkerMessageHandler(ctx)
+  handle(buf({ scope: 'suites', data: [] }))
+  expect(testRunner.noteReport).not.toHaveBeenCalled()
+  latest = true
+  handle(buf({ scope: 'suites', data: [] }))
+  expect(testRunner.noteReport).toHaveBeenCalledOnce()
+})
+
 describe('createWorkerMessageHandler — clearCommands', () => {
   it('with a testUid: broadcasts clearExecutionData scoped to that uid; does NOT reset the baseline accumulator', () => {
     const { ctx, broadcastToClients, baselineStore } = makeCtx()
@@ -137,9 +154,21 @@ describe('createWorkerMessageHandler — pass-through behavior', () => {
     const msg = buf({ scope: 'commands', data: [{ command: 'click' }] })
     handler(msg)
     expect(broadcastToClients).toHaveBeenCalledWith(msg.toString())
-    expect(baselineStore.recordEvent).toHaveBeenCalledWith('commands', [
-      { command: 'click' }
-    ])
+    expect(baselineStore.recordEvent).toHaveBeenCalledWith(
+      'commands',
+      [{ command: 'click' }],
+      undefined
+    )
+  })
+
+  it('says which worker connection a message came on', () => {
+    const { ctx, broadcastToClients } = makeCtx({ worker: 3 })
+    createWorkerMessageHandler(ctx)(buf({ scope: 'commands', data: [] }))
+    expect(JSON.parse(broadcastToClients.mock.calls[0]![0])).toEqual({
+      worker: 3,
+      scope: 'commands',
+      data: []
+    })
   })
 
   it('does NOT tee control-frame scopes (clearCommands/config/screencast) into the accumulator', () => {

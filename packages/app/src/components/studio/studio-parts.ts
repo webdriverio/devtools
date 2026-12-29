@@ -4,6 +4,8 @@ import '~icons/lucide/maximize-2.js'
 import '~icons/lucide/minimize-2.js'
 import '~icons/lucide/rotate-ccw.js'
 
+import type { CommandLog } from '@wdio/devtools-shared'
+
 import { collectErrors } from '../workbench/errors/collect.js'
 import { comparedTest, renderDockTabs } from '../workbench/dock-tabs.js'
 import type { RunInputs } from './run-inputs.js'
@@ -67,13 +69,17 @@ export const failedAgain = (failed: number, run: () => void) =>
     : nothing
 
 /** The page, over its own light. */
-export const stage = (light: string | undefined, waiting: boolean) => html`
+export const stage = (
+  light: string | undefined,
+  waiting: boolean,
+  watched: CommandLog | undefined
+) => html`
   <section class="stage" aria-label="The page">
     <div
       class="light"
       style="${light ? `background-image: url(${light})` : ''}"
     ></div>
-    <wdio-devtools-browser></wdio-devtools-browser>
+    <wdio-devtools-browser .watched="${watched}"></wdio-devtools-browser>
     ${
       waiting
         ? html`<div class="waiting">
