@@ -6,22 +6,27 @@ import {
   createSecretRedactor,
   isCredentialHeader,
   MIN_SECRET_LENGTH,
-  REDACTED_SECRET,
   walkRedaction,
   type TextSpan,
   type TraceLog
 } from '@wdio/devtools-shared'
-import { REDACTION_CACHE_CHARS } from './constants.js'
+import { MAX_RUN_CHARS, REDACTION_CACHE_CHARS } from './constants.js'
 import { recordedCredentials } from './recorded-credentials.js'
 import { masked, patternRedactor } from './redact-patterns.js'
 import { typedPasswords, type TypedPassword } from './typed-passwords.js'
 import type { RedactPatterns } from './types.js'
 
+/** The pieces from `from` up to `to`, `to` left out. */
+interface PieceRun {
+  from: number
+  to: number
+}
+
 export interface TraceRedactor {
   /** The text with every typed password and recorded credential, in each form it is captured in, and what the patterns name replaced. */
   text(text: string): string
-  /** The consecutive pieces of one text, each as `text` gives it, with its share of a value that lies over several of them masked too. */
-  pieces(texts: readonly string[]): string[]
+  /** The consecutive pieces of one text, each as `text` gives it, with its share of a value that lies over several of them masked too. `runs` are pieces that are also read as a text of their own, since what stands before one can hide a value that starts it. */
+  pieces(texts: readonly string[], runs: readonly PieceRun[]): string[]
   /** A copy of the value with credential headers, cookie values and typed passwords replaced; the value itself when nothing changed. Pattern fields are not masked by key here: `returnedValue` runs `text` over the serialized result after. */
   value<T>(value: T): T
   /** Whether a header's value is masked by its name. */
@@ -61,23 +66,21 @@ function cutStarts(secrets: readonly string[]): Set<string> {
   return starts
 }
 
-/** The text with the start of a secret that ends right before a `…` masked: a title's cut, which no whole-value pattern matches. */
-function maskCutStarts(text: string, starts: ReadonlySet<string>): string {
-  if (!text.includes('…')) {
-    return text
-  }
-  const pieces = text.split('…')
-  for (let index = 0; index < pieces.length - 1; index++) {
-    const piece = pieces[index]!
-    const longest = Math.min(piece.length, ASSERT_TITLE_VALUE_MAX)
+/** Where the start of a secret ends right before a `…`: a title's cut, which no whole-value pattern matches. */
+function cutStartSpans(text: string, starts: ReadonlySet<string>): TextSpan[] {
+  const spans: TextSpan[] = []
+  let from = 0
+  for (let end = text.indexOf('…'); end >= 0; end = text.indexOf('…', from)) {
+    const longest = Math.min(end - from, ASSERT_TITLE_VALUE_MAX)
     for (let length = longest; length >= MIN_SECRET_LENGTH; length--) {
-      if (starts.has(piece.slice(-length))) {
-        pieces[index] = piece.slice(0, -length) + REDACTED_SECRET
+      if (starts.has(text.slice(end - length, end))) {
+        spans.push({ start: end - length, end })
         break
       }
     }
+    from = end + 1
   }
-  return pieces.join('…')
+  return spans
 }
 
 /** The text function remembering what it redacted: a query redacts the same texts again for every page and every cut while it fits a budget. */
@@ -133,6 +136,34 @@ function shares(texts: readonly string[], spans: TextSpan[]): TextSpan[][] {
   })
 }
 
+/** The spans in the pieces' whole text, and in each run's, the shortest runs first while MAX_RUN_CHARS lasts: nested runs repeat each other's text. */
+function spansOverRuns(
+  texts: readonly string[],
+  runs: readonly PieceRun[],
+  spansOf: (text: string) => TextSpan[]
+): TextSpan[] {
+  const whole = texts.join('')
+  const starts = [0]
+  for (const { length } of texts) {
+    starts.push(starts[starts.length - 1]! + length)
+  }
+  const spans = spansOf(whole)
+  let left = MAX_RUN_CHARS
+  const ranges = runs
+    .map(({ from, to }) => ({ start: starts[from]!, end: starts[to]! }))
+    .sort((a, b) => a.end - a.start - (b.end - b.start))
+  for (const range of ranges) {
+    left -= range.end - range.start
+    if (left < 0) {
+      break
+    }
+    for (const { start, end } of spansOf(whole.slice(range.start, range.end))) {
+      spans.push({ start: start + range.start, end: end + range.start })
+    }
+  }
+  return spans
+}
+
 /** The redactor for an opened trace: the defaults, the credentials its headers recorded and the caller's patterns, each found in the text as given and masked together, so neither can hide from the other what it names. Redacted texts are remembered up to REDACTION_CACHE_CHARS. */
 export function traceRedactor(
   trace: Pick<TraceLog, 'commands' | 'mutations'> &
@@ -155,15 +186,15 @@ export function traceRedactor(
   const active = typed.length > 0 || user !== undefined
   const spansOf = (text: string) => [
     ...defaults.spans(text),
-    ...(user?.masks(text) ?? [])
+    ...(user?.masks(text) ?? []),
+    ...cutStartSpans(text, starts)
   ]
-  const both = (text: string) =>
-    maskCutStarts(masked(text, spansOf(text)), starts)
+  const both = (text: string) => masked(text, spansOf(text))
   const text = active ? remembered(both) : both
   return {
     text,
-    pieces: (texts) => {
-      const across = shares(texts, spansOf(texts.join('')))
+    pieces: (texts, runs) => {
+      const across = shares(texts, spansOverRuns(texts, runs, spansOf))
       return texts.map((piece, at) =>
         across[at]!.length
           ? masked(piece, [...across[at]!, ...spansOf(piece)])

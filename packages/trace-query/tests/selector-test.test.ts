@@ -233,19 +233,81 @@ describe('traceTestSelector', () => {
       openWritten({
         startTime: T0,
         commands: [
-          row('setValue', 0, 100, { args: ['#p', 'orchid'], selector: '#p' })
+          row('setValue', 0, 100, { args: ['#p', 'orchid'], selector: '#p' }),
+          row('setValue', 110, 200, {
+            args: ['#p', 'two words'],
+            selector: '#p'
+          })
         ],
         mutations: [
           opened(
             'https://shop.test/',
             0,
             node('input', { id: 'p', type: 'password' }),
-            node('i', { id: 'orchid' })
+            node('i', { id: 'orchid', class: 'my two words' })
           )
         ]
       })
     )
-    for (const selector of ['i[id^="orc"]', '//i[contains(@id, "chid")]']) {
+    for (const selector of [
+      'i[id^="orc"]',
+      '//i[contains(@id, "chid")]',
+      'i.two'
+    ]) {
+      expect(traceTestSelector(handle, ids[0]!, selector)).toMatchObject({
+        total: 0
+      })
+    }
+  })
+
+  it('masks a value whose start runs on from the element before it', async () => {
+    const { handle, ids } = await idsOf(
+      openWritten(
+        {
+          startTime: T0,
+          commands: [row('url', 0, 100)],
+          mutations: [
+            opened(
+              'https://shop.test/',
+              50,
+              node('p', {}, 'Open'),
+              node('p', {}, 'access_token=', node('b', {}, 'abcd'), '1234')
+            )
+          ]
+        },
+        { redactPatterns: { queryParams: ['access_token'] } }
+      )
+    )
+    expect(traceTestSelector(handle, ids[0]!, 'b=abcd')).toMatchObject({
+      total: 0
+    })
+    expect(traceTestSelector(handle, ids[0]!, 'p=Open')).toMatchObject({
+      total: 1
+    })
+  })
+
+  it('masks the start of a value a page cut short, beside the whole one and over several elements', async () => {
+    const { handle, ids } = await idsOf(
+      openWritten({
+        startTime: T0,
+        commands: [
+          row('setValue', 0, 100, {
+            args: ['#pass', 'hunter2-long'],
+            selector: '#pass'
+          })
+        ],
+        mutations: [
+          opened(
+            'https://shop.test/',
+            50,
+            node('input', { id: 'pass', type: 'password' }),
+            node('p', {}, 'hunter2-long and hunter2-l…'),
+            node('p', {}, node('b', {}, 'hunt'), 'er2-l…')
+          )
+        ]
+      })
+    )
+    for (const selector of ['//p[contains(., "hunter2-l")]', 'b=hunt']) {
       expect(traceTestSelector(handle, ids[0]!, selector)).toMatchObject({
         total: 0
       })

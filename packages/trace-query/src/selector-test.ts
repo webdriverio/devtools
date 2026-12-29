@@ -47,8 +47,10 @@ function leftBy(
 }
 
 const NAMING_ATTRIBUTES = new Set(['class', 'for', 'id', 'name', 'type'])
+/** A word a developer names a field by. */
+const PLAIN_NAME = /^[a-z_-]+$/i
 
-/** An attribute's value as a result may show it. A typed password can be the word a field is named by, so a name that `asked`, the selector's words, holds whole stays one it can find. */
+/** An attribute's value as a result may show it. A typed password can be the word a field is named by, so a plain word that `asked`, the selector's words, holds whole stays one it can find. */
 function maskedAttribute(
   state: TraceState,
   name: string,
@@ -59,14 +61,15 @@ function maskedAttribute(
   if (masked === value || !NAMING_ATTRIBUTES.has(name)) {
     return masked
   }
-  if (asked.has(value)) {
-    return value
-  }
-  return name === 'class'
-    ? [masked, ...value.split(/\s+/).filter((word) => asked.has(word))].join(
-        ' '
-      )
-    : masked
+  const words = value
+    .split(/\s+/)
+    .filter(
+      (word) =>
+        asked.has(word) &&
+        PLAIN_NAME.test(word) &&
+        matchedText(state, word) !== word
+    )
+  return words.includes(value) ? value : [masked, ...words].join(' ')
 }
 
 /** The page as a result may show it, so that a selector cannot find out a value the results mask. */
@@ -80,16 +83,23 @@ function maskedPage(
     return root
   }
   const texts: string[] = []
+  const runs: { from: number; to: number }[] = []
   const collect = (node: DomNode): void => {
     if (typeof node === 'string') {
       texts.push(node)
-    } else {
-      node.children.forEach(collect)
+      return
+    }
+    const from = texts.length
+    node.children.forEach(collect)
+    const last = runs[runs.length - 1]
+    const to = texts.length
+    if (to - from > 1 && !(last?.from === from && last.to === to)) {
+      runs.push({ from, to })
     }
   }
   collect(root)
   // Masked as one text: an element inside a value would otherwise split it into parts nothing recognises.
-  const masked = redactor.pieces(texts)[Symbol.iterator]()
+  const masked = redactor.pieces(texts, runs)[Symbol.iterator]()
   const asked = new Set(selector.split(/[^\w-]+/))
   const shown = (element: DomElement): DomElement => ({
     tag: element.tag,
