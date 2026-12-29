@@ -114,6 +114,21 @@ describe.each([
     }
   })
 
+  // Regression: a passed step opened as a failed trace, with the error of a step after it.
+  it("leaves another step's failure out of a passed step", () => {
+    const failed = cucumberRun(id, steps)
+    const outcome = { state: 'failed', error: { message: 'no such element' } }
+    failed.nodes.get('given')!.state = 'passed'
+    Object.assign(failed.nodes.get('then')!, outcome)
+    for (const scenario of [{}, outcome]) {
+      Object.assign(failed.nodes.get('scenario')!, scenario)
+      const { commands, nodes } = testRun(failed, 'given')!
+      const tests = testMetadataFromNodes(nodes)
+      expect(rowlessFailures(commands, tests)).toEqual([])
+      expect(tests.get(id)?.state).toBe('passed')
+    }
+  })
+
   it('waits for a scenario that is still running', () => {
     const running = cucumberRun(id, steps)
     running.nodes.get('then')!.state = 'running'

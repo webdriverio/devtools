@@ -47,25 +47,39 @@ export function rowNodes({
   return (row) => nodes.get(ownerOf(row) ?? '')
 }
 
-/** The failure of a scenario, which a runner reports on its step. */
-function failureIn(
+/** How a scenario ended, by its steps in `shown`: a runner reports a failure on the step. Undefined for what the node says itself. */
+function outcomeOf(
   node: TimeWindowNode,
-  nodes: ActiveRun['nodes']
+  nodes: ActiveRun['nodes'],
+  shown: ReadonlySet<TimeWindowNode>
 ): Pick<TimeWindowNode, 'state' | 'error'> | undefined {
-  const failed = childrenOf(node, nodes).find(({ state }) => state === 'failed')
-  return failed && { state: failed.state, error: failed.error }
+  const steps = childrenOf(node, nodes).filter((step) => shown.has(step))
+  const told = steps.find(({ state }) => state === 'failed')
+  if (told) {
+    return { state: told.state, error: told.error }
+  }
+  // Only some of its steps are shown, so a failure of the others is not told.
+  return shown.has(node)
+    ? undefined
+    : { state: steps[0]?.state, error: undefined }
 }
 
-/** `nodes` with a test for each id the rows group by and the tree does not list as one, so a trace names a scenario and its steps by their titles. */
+/** `nodes` with a test for each id the rows group by and the tree does not list as one, so a trace names a scenario and its steps by their titles. `shown` holds the nodes a trace of a part of the run is about. */
 export function namedForRows(
   { commands, nodes }: Readonly<Tree>,
-  nodeOf: (row: CommandLog) => TimeWindowNode | undefined
+  nodeOf: (row: CommandLog) => TimeWindowNode | undefined,
+  shown: ReadonlySet<TimeWindowNode> = new Set(nodes.values())
 ): ActiveRun['nodes'] {
   const parents = parentsOf(nodes)
   const named = new Map(nodes)
   const name = (uid: string | undefined, node: TimeWindowNode | undefined) => {
     if (uid && node && named.get(uid)?.kind !== 'test') {
-      named.set(uid, { ...node, ...failureIn(node, nodes), uid, kind: 'test' })
+      named.set(uid, {
+        ...node,
+        ...outcomeOf(node, nodes, shown),
+        uid,
+        kind: 'test'
+      })
     }
   }
   for (const row of commands) {
