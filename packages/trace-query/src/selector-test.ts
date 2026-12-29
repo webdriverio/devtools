@@ -46,21 +46,44 @@ function leftBy(
   return (timestamp) => timestamp <= end || timestamp < next
 }
 
+const NAMING_ATTRIBUTES = new Set(['class', 'for', 'id', 'name', 'type'])
+/** A word a developer wrote. A typed password can be the same word, and `#password` must still find its field. */
+const PLAIN_NAME = /^[a-z_\s-]+$/i
+/** Past this an element is a part of the page, not a text whose words sit in elements of their own. */
+const MAX_SPLIT_TEXT_CHARS = 1_000
+
+const textIn = (node: DomNode): string =>
+  typeof node === 'string' ? node : node.children.map(textIn).join('')
+
+function withoutText(node: DomNode): DomNode[] {
+  return typeof node === 'string'
+    ? []
+    : [{ ...node, children: node.children.flatMap(withoutText) }]
+}
+
 /** The page as a result may show it, so that a selector cannot find out a value the results mask. */
 function maskedPage(state: TraceState, element: DomElement): DomElement {
-  const masked = (node: DomNode): DomNode =>
+  const children = element.children.map((node) =>
     typeof node === 'string'
       ? matchedText(state, node)
       : maskedPage(state, node)
+  )
+  const text = children.length > 1 ? children.map(textIn).join('') : ''
+  const masked =
+    text.length > MAX_SPLIT_TEXT_CHARS ? text : matchedText(state, text)
   return {
     tag: element.tag,
     attributes: Object.fromEntries(
       Object.entries(element.attributes).map(([name, value]) => [
         name,
-        matchedText(state, value)
+        NAMING_ATTRIBUTES.has(name) && PLAIN_NAME.test(value)
+          ? value
+          : matchedText(state, value)
       ])
     ),
-    children: element.children.map(masked)
+    // A value split over several elements shows only in their joined text.
+    children:
+      masked === text ? children : [masked, ...children.flatMap(withoutText)]
   }
 }
 
@@ -159,12 +182,7 @@ export function traceTestSelector(
     )
   }
   const index = indexDom(maskedPage(state, page.root))
-  // Masked as the page is, or an id that is also a typed password would read as absent.
-  const match = matchDom(
-    index,
-    matchedText(state, selector),
-    state.data.trace.metadata.runner
-  )
+  const match = matchDom(index, selector, state.data.trace.metadata.runner)
   if ('problem' in match) {
     return unavailable(match.problem)
   }

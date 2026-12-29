@@ -68,7 +68,8 @@ const login = () =>
         50,
         node('input', { id: 'pass', type: 'password', value: 'hunter2-long' }),
         node('button', { class: 'go' }, 'Sign in'),
-        node('button', {}, 'Cancel')
+        node('button', {}, 'Cancel'),
+        node('p', {}, node('b', {}, 'hunter2'), '-long')
       ),
       opened(
         'https://shop.test/home',
@@ -177,6 +178,10 @@ describe('traceTestSelector', () => {
     const { handle, ids } = await idsOf(login())
     for (const selector of [
       '[value^="hunter"]',
+      '[value="hunter2-long"]',
+      '//p[starts-with(., "hunter2")]',
+      '//p[contains(., "hunter2-long")]',
+      'b=hunter2',
       '//input[contains(@value, "ter2")]'
     ]) {
       expect(traceTestSelector(handle, ids[1]!, selector)).toMatchObject({
