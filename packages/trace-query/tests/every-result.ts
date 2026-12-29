@@ -11,6 +11,7 @@ import { traceActionWithCauses } from '../src/failure-causes.js'
 import { traceNetwork } from '../src/network.js'
 import { traceNetworkRequest } from '../src/network-request.js'
 import { traceStateOf } from '../src/open-trace.js'
+import { traceTestSelector } from '../src/selector-test.js'
 import { traceSummary } from '../src/summary.js'
 import { traceScreenshot } from '../src/trace-screenshot.js'
 import { traceSnapshot } from '../src/trace-snapshot.js'
@@ -66,6 +67,7 @@ export async function everyResult(
       callIds.map((callId) => traceActionWithCauses(handle, callId, ROOMY))
     )),
     ...callIds.map((callId) => traceSnapshot(handle, callId, ROOMY)),
+    ...callIds.map((callId) => traceTestSelector(handle, callId, '*', ROOMY)),
     ...(await Promise.all(
       callIds.map((callId) => traceScreenshot(handle, callId))
     )),

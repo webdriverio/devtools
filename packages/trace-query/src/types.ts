@@ -458,6 +458,24 @@ export interface TraceSnapshot extends Page<string> {
   matches?: number
 }
 
+/** An element a selector found on the recorded page. */
+export interface SelectorHit {
+  tag: string
+  text?: string
+  /** A locator that finds this element alone on that page; left out when none is known. */
+  locator?: string
+}
+
+/** The elements a selector found, in document order, `total` counting them all; or why it could not be tried. */
+export type TraceSelectorTest =
+  | (Page<SelectorHit> & {
+      /** The action asked about. */
+      callId: string
+      /** The page the selector was tried on. */
+      url?: string
+    })
+  | { callId: string; unavailable: string }
+
 export interface TraceScreenshotRequest {
   /** Longest side, in pixels, of the size `fit` names; the image is never fitted larger than it is. */
   maxEdge?: number

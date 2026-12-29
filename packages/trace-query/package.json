@@ -34,7 +34,10 @@
     "prepublishOnly": "pnpm build"
   },
   "dependencies": {
-    "fflate": "^0.8.3"
+    "css-select": "^5.2.2",
+    "css-what": "^6.2.2",
+    "fflate": "^0.8.3",
+    "xpath": "^0.0.36"
   },
   "devDependencies": {
     "@wdio/devtools-shared": "workspace:^",

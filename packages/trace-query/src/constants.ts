@@ -85,6 +85,7 @@ export const PAGE_SCOPE = {
   ERRORS: 'errors',
   LIST: 'list',
   NETWORK: 'network',
+  SELECTOR_TEST: 'selector-test',
   SNAPSHOT: 'snapshot',
   TIMELINE: 'timeline',
   TRANSCRIPT: 'transcript'

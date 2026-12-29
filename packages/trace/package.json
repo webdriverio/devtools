@@ -31,6 +31,8 @@
     "@types/yazl": "^3.3.1",
     "@wdio/devtools-shared": "workspace:^",
     "@xmldom/xmldom": "^0.9.12",
+    "css-select": "^5.2.2",
+    "css-what": "^6.2.2",
     "fflate": "^0.8.2",
     "xpath": "^0.0.36",
     "yazl": "^3.3.1"

@@ -173,6 +173,51 @@ describe('the dashboard over MCP', () => {
     expect(detail.error.message).toBe('no such element #login')
   })
 
+  it('tries a selector on the page a failed action left', async () => {
+    recordRun()
+    baselineStore.recordEvent('mutations', [
+      {
+        type: 'childList',
+        url: 'https://site.test/login',
+        timestamp: T0 + 1100,
+        removedNodes: [],
+        addedNodes: [
+          {
+            type: 'html',
+            props: {
+              children: {
+                type: 'button',
+                props: { id: 'sign-in', children: 'Login' }
+              }
+            }
+          }
+        ]
+      }
+    ])
+    await connect()
+    const { trace } = await call<{ trace: string }>('live_open', {
+      uid: FAILED
+    })
+    const errors = await call<{ items: { callId?: string }[] }>(
+      'trace_errors',
+      { trace }
+    )
+    const { callId } = errors.items[0]!
+    expect(
+      await call('trace_test_selector', { trace, callId, selector: '#login' })
+    ).toMatchObject({ total: 0 })
+    expect(
+      await call('trace_test_selector', {
+        trace,
+        callId,
+        selector: 'button=Login'
+      })
+    ).toMatchObject({
+      total: 1,
+      items: [{ tag: 'button', text: 'Login' }]
+    })
+  })
+
   // Regression: one assertion that quoted a whole page took more than the answer may hold.
   it("cuts a test's error, as the list of a trace's errors does", async () => {
     recordRun()

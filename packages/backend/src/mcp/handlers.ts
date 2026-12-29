@@ -26,6 +26,7 @@ import {
   traceSnapshot,
   traceSource,
   traceSummary,
+  traceTestSelector,
   traceTimeline,
   TRACE_ERROR_KIND,
   type TraceHandle
@@ -175,6 +176,15 @@ function queries(): Record<string, ToolHandler> {
         ? data(snapshot)
         : text('Nothing was captured of the page at or before this action.')
     },
+    trace_test_selector: async (args) =>
+      data(
+        traceTestSelector(
+          traceOf(args),
+          String(args.callId),
+          String(args.selector),
+          page(args)
+        )
+      ),
     trace_screenshot: screenshot,
     trace_timeline: async (args) =>
       data(traceTimeline(traceOf(args), page(args))),

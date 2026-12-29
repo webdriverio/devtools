@@ -725,6 +725,12 @@ importers:
       '@xmldom/xmldom':
         specifier: ^0.9.12
         version: 0.9.12
+      css-select:
+        specifier: ^5.2.2
+        version: 5.2.2
+      css-what:
+        specifier: ^6.2.2
+        version: 6.2.2
       fflate:
         specifier: ^0.8.2
         version: 0.8.3
@@ -737,9 +743,18 @@ importers:
 
   packages/trace-query:
     dependencies:
+      css-select:
+        specifier: ^5.2.2
+        version: 5.2.2
+      css-what:
+        specifier: ^6.2.2
+        version: 6.2.2
       fflate:
         specifier: ^0.8.3
         version: 0.8.3
+      xpath:
+        specifier: ^0.0.36
+        version: 0.0.36
     devDependencies:
       '@wdio/devtools-shared':
         specifier: workspace:^

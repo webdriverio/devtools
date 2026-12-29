@@ -20,7 +20,12 @@ import type {
   TraceSnapshotRequest
 } from './types.js'
 
-function pageText(state: TraceState, text: string, maxChars: number): string {
+/** A text of the page at an action: a line of its tree, its url, or an element a selector found. */
+export function pageText(
+  state: TraceState,
+  text: string,
+  maxChars: number
+): string {
   return returnedText(text, { state, kind: 'accessibility-tree', maxChars })
 }
 
