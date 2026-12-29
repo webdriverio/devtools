@@ -354,6 +354,35 @@ describe('actionsByEntry when the runner names a test another way than its row',
     expect([...byUid.keys()].some((uid) => uid.startsWith('b-'))).toBe(false)
   })
 
+  // Regression: a scenario of another worker that spanned all of this one's commands took them.
+  it("keeps a worker's commands in its own scenario when another worker's one runs around it", () => {
+    const scenario = (name: string, from: number, to: number, of: number) =>
+      row(
+        `${name}-scenario`,
+        [{ ...row(`${name}-step`, [], { start: from, end: to }), worker: of }],
+        { start: from, end: to }
+      )
+    const inner = cmd('click', 400, { testUid: 'svc' })
+    const outer = cmd('url', 60, { testUid: 'svc' })
+    noteWorker([inner], 1)
+    noteWorker([outer], 2)
+    const { byUid } = actionsByEntry(
+      [outer, inner],
+      [],
+      [scenario('inner', 40, 500, 1), scenario('outer', 50, 1000, 2)]
+    )
+    expect(names(byUid.get('inner-step')!.commands)).toEqual(['click'])
+    expect(names(byUid.get('outer-step')!.commands)).toEqual(['url'])
+  })
+
+  it('places a command by time when its worker reported no test, as after a reconnect', () => {
+    const click = cmd('click', 60, { testUid: 'svc' })
+    noteWorker([click], 9)
+    const step = { ...row('step', [], { start: 0, end: 100 }), worker: 1 }
+    const { byUid } = actionsByEntry([click], [], [step])
+    expect(names(byUid.get('step')!.commands)).toEqual(['click'])
+  })
+
   it('counts a row still running as open-ended', () => {
     const running = [row('t1', [], { start: 100 })]
     const { byUid } = actionsByEntry([cmd('click', 5000)], [], running)

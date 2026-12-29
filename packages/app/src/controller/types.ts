@@ -22,6 +22,8 @@ export type TestStatsFragment = Omit<Partial<TestStats>, 'uid' | 'state'> & {
   file?: string
   /** Set on a row that stands for a failed hook rather than a test. */
   hook?: boolean
+  /** The connection that reported it live. */
+  worker?: number
 }
 
 export type SuiteStatsFragment = Omit<
