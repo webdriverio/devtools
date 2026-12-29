@@ -8,7 +8,7 @@ import { traceScreenshot } from '../src/trace-screenshot.js'
 import { traceSnapshot } from '../src/trace-snapshot.js'
 import type { ScreenshotImage, TraceHandle } from '../src/types.js'
 import { openNativeTrace } from './page-state-traces.js'
-import { fixtures, openFixture } from './traces.js'
+import { fixtures, openFixture, openWritten } from './traces.js'
 
 /** A 12x26 JPEG. */
 const JPEG = Uint8Array.from(
@@ -84,6 +84,39 @@ describe('traceScreenshot on the older-writer fixtures', () => {
     )
     expect(traceSnapshot(trace, 'call@3')?.capture).toEqual(shot.capture)
   })
+})
+
+// Regression: a failure without a picture showed the one before it as its own.
+it('names the earlier action whose picture a failure without one shows', async () => {
+  const at = (ms: number) => 1_700_000_000_000 + ms
+  const trace = await openWritten({
+    startTime: at(0),
+    commands: [
+      { command: 'url', args: [], startTime: at(0), timestamp: at(10) },
+      {
+        command: 'click',
+        args: ['#b'],
+        startTime: at(20),
+        timestamp: at(30),
+        error: { name: 'Error', message: 'gone' }
+      }
+    ],
+    actionSnapshots: [
+      {
+        timestamp: at(10),
+        command: 'url',
+        screenshot: btoa(String.fromCharCode(...JPEG)),
+        snapshotText: 'the form'
+      },
+      { timestamp: at(30), command: 'click', snapshotText: 'the error' }
+    ]
+  })
+  const [opened, failed] = traceStateOf(trace).data.trace.commands
+  const { capture } = image(await traceScreenshot(trace, failed!.callId!))
+  expect(capture).toMatchObject({ callId: opened!.callId, own: false })
+  const own = image(await traceScreenshot(trace, opened!.callId!)).capture
+  expect(capture.timeMs).toBe(own.timeMs)
+  expect(traceSnapshot(trace, failed!.callId!)?.capture.own).toBe(true)
 })
 
 /** A zip shaped like another tool's: screencast frames named `<page>-<ms>.jpeg`, and DOM snapshots whose overrides name page resources rather than a screenshot. */

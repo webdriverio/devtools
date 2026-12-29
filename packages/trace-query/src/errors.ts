@@ -6,7 +6,7 @@ import {
 } from '@wdio/devtools-shared'
 import { actionTree } from './action-list.js'
 import { ownFailure, sinceStart } from './actions.js'
-import { pageOf, queryBudgetOf } from './budget.js'
+import { clipText, pageOf, queryBudgetOf } from './budget.js'
 import { consoleText, isPageError } from './console-text.js'
 import {
   ACTION_STATUS,
@@ -16,7 +16,8 @@ import {
   TRACE_ERROR_KIND
 } from './constants.js'
 import { traceStateOf, type TraceState } from './open-trace.js'
-import { returnedText } from './returned-text.js'
+import { traceRedactor } from './redaction.js'
+import { matchedText, returnedText } from './returned-text.js'
 import { stepsFailedOnTheirOwn } from './steps.js'
 import type {
   ActionNode,
@@ -51,6 +52,18 @@ function messageOf(
   kind: 'error' | 'console' = 'error'
 ): string {
   return returnedText(message, { state, kind, maxChars: MAX_LIST_TEXT_CHARS })
+}
+
+/** The error of a test as a list of tests shows it: masked by what the run recorded, and cut. */
+export function errorText(
+  run: Parameters<typeof traceRedactor>[0]
+): (message: string) => string {
+  let redactor: ReturnType<typeof traceRedactor> | undefined
+  return (message) =>
+    clipText(
+      (redactor ??= traceRedactor(run)).text(message),
+      MAX_LIST_TEXT_CHARS
+    )
 }
 
 function actionError(state: TraceState, action: OrderedAction): TraceError {
@@ -96,12 +109,16 @@ function consoleError(
   near: LastStarted
 ): TraceError {
   const timeMs = sinceStart(state.data, log.timestamp)
-  return {
-    kind: TRACE_ERROR_KIND.CONSOLE,
-    timeMs,
-    ...near(timeMs),
-    message: messageOf(state, consoleText(log), 'console')
-  }
+  const text = consoleText(log)
+  return withSymptom(
+    {
+      kind: TRACE_ERROR_KIND.CONSOLE,
+      timeMs,
+      ...near(timeMs),
+      message: messageOf(state, text, 'console')
+    },
+    matchedText(state, text)
+  )
 }
 
 function requestError(
@@ -111,17 +128,28 @@ function requestError(
 ): TraceError {
   const timeMs = sinceStart(state.data, request.startTime)
   const listed = { state, maxChars: MAX_LIST_TEXT_CHARS }
-  return {
-    kind: TRACE_ERROR_KIND.REQUEST,
-    timeMs,
-    ...near(timeMs),
-    message: messageOf(state, requestMessage(request)),
-    ...(request.method
-      ? { method: returnedText(request.method, { ...listed, kind: 'method' }) }
-      : {}),
-    url: returnedText(request.url, { ...listed, kind: 'url' }),
-    ...(request.status !== undefined ? { status: request.status } : {})
-  }
+  const { method, url, status } = request
+  // The same request but for its query, failing the same way.
+  return withSymptom(
+    {
+      kind: TRACE_ERROR_KIND.REQUEST,
+      timeMs,
+      ...near(timeMs),
+      message: messageOf(state, requestMessage(request)),
+      ...(request.method
+        ? {
+            method: returnedText(request.method, { ...listed, kind: 'method' })
+          }
+        : {}),
+      url: returnedText(request.url, { ...listed, kind: 'url' }),
+      ...(request.status !== undefined ? { status: request.status } : {}),
+      requestId: request.id
+    },
+    method,
+    matchedText(state, url.split('?')[0] ?? ''),
+    status,
+    matchedText(state, requestMessage(request))
+  )
 }
 
 /** Failed top-level actions, steps that failed on their own, console errors and failed requests, by time. */
@@ -147,13 +175,34 @@ export function collectErrors(state: TraceState): TraceError[] {
   ].sort((a, b) => a.timeMs - b.timeMs)
 }
 
-/** Every error the trace records, in time order, a page at a time. A failed wait is listed once; its failed polls are in its detail and its action row. */
+const failsATest = ({ kind }: TraceError) =>
+  kind === TRACE_ERROR_KIND.ACTION || kind === TRACE_ERROR_KIND.STEP
+
+/** By error, what its cut texts say in full: two long ones can differ only past the cut. */
+const symptoms = new WeakMap<TraceError, string>()
+
+const withSymptom = (error: TraceError, ...parts: unknown[]): TraceError => {
+  symptoms.set(error, JSON.stringify([error.kind, ...parts]))
+  return error
+}
+
+/** Failed actions and steps first, so what failed the test is not looked for among the page's own noise; then its symptoms, each listed once with how often it came. */
+function mostTellingFirst(errors: readonly TraceError[]): TraceError[] {
+  const listed = new Map<string, TraceError>()
+  for (const error of errors.filter((each) => !failsATest(each))) {
+    const key = symptoms.get(error) ?? ''
+    const first = listed.get(key)
+    listed.set(key, first ? { ...first, times: (first.times ?? 1) + 1 } : error)
+  }
+  return [...errors.filter(failsATest), ...listed.values()]
+}
+
+/** Every error the trace records: failed actions and steps by time, then console errors and failed requests by time, a page at a time. A failed wait is listed once; its failed polls are in its detail and its action row. */
 export function traceErrors(
   handle: TraceHandle,
   request: PageRequest = {}
 ): Page<TraceError> {
   queryBudgetOf(request.maxChars)
-  return pageOf(collectErrors(traceStateOf(handle)), request, {
-    scope: PAGE_SCOPE.ERRORS
-  })
+  const errors = mostTellingFirst(collectErrors(traceStateOf(handle)))
+  return pageOf(errors, request, { scope: PAGE_SCOPE.ERRORS })
 }

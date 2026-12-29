@@ -78,6 +78,39 @@ describe('baselineStore', () => {
     expect(snap.browserName).toBe('chrome')
   })
 
+  // Regression: the history was cut at the last document of any worker, so the page of the others was lost.
+  it("keeps the page each worker's test went on from in a preserved suite", () => {
+    const send = (worker: number, scope: string, data: unknown) => {
+      noteWorker(data, worker)
+      baselineStore.recordEvent(scope, data, worker)
+    }
+    const opens = (worker: number, url: string, timestamp: number) =>
+      send(worker, 'mutations', [
+        { type: 'childList', url, timestamp, addedNodes: [{ type: 'html' }] }
+      ])
+    opens(1, '/left-1', 100)
+    opens(1, '/one', 110)
+    opens(2, '/two', 120)
+    opens(3, '/of-another-suite', 130)
+    for (const worker of [1, 2]) {
+      const uid = `test ${worker}`
+      const times = { start: 200, end: 300 }
+      const tests = [{ uid, title: uid, ...times }]
+      send(worker, 'suites', [
+        { s: { uid: 's', title: 'Feature', ...times, tests, suites: [] } }
+      ])
+      send(worker, 'commands', [
+        { timestamp: 250, command: 'click', args: [], testUid: uid }
+      ])
+    }
+
+    baselineStore.preserve('s', 'suite')
+    expect(baselineStore.pageBefore('s').map(({ url }) => url)).toEqual([
+      '/one',
+      '/two'
+    ])
+  })
+
   // Regression: only the workers whose tests ran a command counted, so this test's error log was lost.
   it("keeps the rows of a suite's test that ran no command on another worker", () => {
     const send = (worker: number, scope: string, data: unknown) => {

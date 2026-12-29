@@ -35,12 +35,16 @@ describe.each(fixtures)('queries over $zipName', ({ zipName, manifest }) => {
     expect(leaves(summary.tests ?? []).length).toBeGreaterThan(0)
   })
 
-  it('lists the errors by time, each naming an action the trace holds', async () => {
+  it('lists what failed the test first, then its symptoms, each by time and naming an action the trace holds', async () => {
     const handle = await openFixture(zipName)
     const { items, total } = traceErrors(handle)
     expect(items).toHaveLength(total)
-    expect(items.map((error) => error.timeMs)).toEqual(
-      items.map((error) => error.timeMs).sort((a, b) => a - b)
+    const fails = (error: (typeof items)[number]) =>
+      error.kind === 'action' || error.kind === 'step'
+    expect(items).toEqual(
+      [...items].sort(
+        (a, b) => Number(fails(b)) - Number(fails(a)) || a.timeMs - b.timeMs
+      )
     )
     for (const error of items.filter((item) => item.callId)) {
       expect(() => traceActionDetail(handle, error.callId!)).not.toThrow()

@@ -98,6 +98,18 @@ export function isOwnCapture(snapshot: FrameSnapshot): boolean {
   )
 }
 
+/** When the picture at `entry` was taken, which its name says, if that is not the capture that shows it. */
+function borrowedAt(
+  { pageId, wallTime }: FrameSnapshot,
+  entry: string
+): number | undefined {
+  const prefix = `${TRACE_ZIP_ENTRIES.resourcesDir}/${pageId}-`
+  const taken = entry.startsWith(prefix)
+    ? Number(entry.slice(prefix.length, entry.lastIndexOf('.')))
+    : NaN
+  return Number.isFinite(taken) && taken !== wallTime ? taken : undefined
+}
+
 /** The capture each action shows and its owner: the writer claims in action order, so a capture's first claimant is the action it was taken for, which the floored action times cannot say. */
 export function buildSnapshotSources(
   frameSnapshots: readonly FrameSnapshotEvent[],
@@ -113,10 +125,20 @@ export function buildSnapshotSources(
     const ownerCallId = owners.get(capture) ?? snapshot.callId
     owners.set(capture, ownerCallId)
     const entry = imageEntry(snapshot, names)
+    const taken = entry && borrowedAt(snapshot, entry)
+    const takenFor = owners.get(`${snapshot.pageId}-${taken}`)
     sources.set(snapshot.callId, {
       timestamp: snapshot.wallTime,
       ownerCallId,
-      ...(entry ? { entry } : {})
+      ...(entry ? { entry } : {}),
+      ...(taken
+        ? {
+            picture: {
+              timestamp: taken,
+              ...(takenFor ? { ownerCallId: takenFor } : {})
+            }
+          }
+        : {})
     })
   }
   // fromEntries defines own properties, so a hostile callId such as `__proto__` stays a plain key.

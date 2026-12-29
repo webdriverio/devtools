@@ -39,12 +39,14 @@ const NO_STATE = {
   readonly: ''
 }
 
-// Each element's once, as the controls of one label all read it; keyed by element, whose subtree never changes.
-const labelTexts = new WeakMap<DomElement, string>()
+// Each element's once, as the controls of one label all read it; kept per index, since a replayed page changes between two.
+const labelTexts = new WeakMap<DomIndex, Map<DomElement, string>>()
 
 /** A wrapping label's text without the controls inside it, cut at `MAX_TEXT_CHARS` as `textOf` is. */
-function labelText(label: DomElement): string {
-  let text = labelTexts.get(label)
+function labelText(index: DomIndex, label: DomElement): string {
+  const texts = labelTexts.get(index) ?? new Map<DomElement, string>()
+  labelTexts.set(index, texts)
+  let text = texts.get(label)
   if (text === undefined) {
     text = ''
     for (const child of label.children) {
@@ -53,13 +55,13 @@ function labelText(label: DomElement): string {
           ? child
           : LABELLED_TAGS.includes(child.tag)
             ? ''
-            : labelText(child)
+            : labelText(index, child)
       if (text.length >= MAX_TEXT_CHARS) {
         text = text.slice(0, MAX_TEXT_CHARS)
         break
       }
     }
-    labelTexts.set(label, text)
+    texts.set(label, text)
   }
   return text
 }
@@ -71,7 +73,7 @@ function labelName(index: DomIndex, element: DomElement): string | null {
     return index.textOf(forLabel).trim()
   }
   const wrapping = closestTag(index, element, ['label'])
-  return (wrapping && labelText(wrapping).trim()) || null
+  return (wrapping && labelText(index, wrapping).trim()) || null
 }
 
 /** The texts of the elements `ids` names joined by spaces, built only to the name's length. */

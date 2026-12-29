@@ -173,6 +173,22 @@ describe('the dashboard over MCP', () => {
     expect(detail.error.message).toBe('no such element #login')
   })
 
+  // Regression: one assertion that quoted a whole page took more than the answer may hold.
+  it("cuts a test's error, as the list of a trace's errors does", async () => {
+    recordRun()
+    baselineStore.activeRun().nodes.get(FAILED)!.error = {
+      name: 'Error',
+      message: 'x'.repeat(50_000)
+    }
+    await connect()
+    const { items } = await call<{ items: { error?: string }[] }>(
+      'live_status',
+      { state: 'failed' }
+    )
+    expect(items[0]!.error!.length).toBeLessThan(400)
+    expect(items[0]!.error).toContain('50000 chars')
+  })
+
   it('reruns with Preserve & Rerun, compares, and stops, as the dashboard does', async () => {
     recordRun()
     await connect()
@@ -424,9 +440,21 @@ describe('devtools-mcp with several dashboards running', () => {
     const opened = textOf(await handlers.live_open!({ uid: FAILED }))
     const trace = /"trace":"(t-[0-9a-f]+)"/.exec(opened)![1]
     await handlers.live_select!({ port: otherPort })
+    expect(opened).toMatch(/"failure":\{.*no such element #login/s)
     const errors = await handlers.trace_errors!({ trace })
     expect(errors.isError).toBeUndefined()
     expect(textOf(errors)).toContain('no such element #login')
+  })
+
+  // Regression: half of a small budget was less than a summary accepts.
+  it('opens a run within the smallest budget, without the failure beside its summary', async () => {
+    const handlers = forwardingHandlers()
+    await handlers.live_select!({ port })
+    const opened = textOf(
+      await handlers.live_open!({ uid: FAILED, maxChars: 1000 })
+    )
+    expect(opened).toContain('"summary":')
+    expect(opened).not.toContain('"failure":')
   })
 
   it('says when the picked one closed and answers from the one left', async () => {

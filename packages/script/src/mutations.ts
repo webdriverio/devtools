@@ -2,6 +2,8 @@
 // the app's replay consumes. Split out of index.ts so the wire shape can be
 // tested without running the collector's top-level bootstrap.
 
+import { REMOVED_COMMENT, REMOVED_EMPTY_TEXT } from '@wdio/devtools-shared'
+
 import { assignRef, getRef, parseFragment, REF_ATTR } from './utils.js'
 import { log } from './logger.js'
 import { pageMask } from './masking.js'
@@ -136,6 +138,15 @@ function textContentOf(text: Node): string {
     : data
 }
 
+function removedRef(node: Node) {
+  if (node.nodeType === Node.COMMENT_NODE) {
+    return REMOVED_COMMENT
+  }
+  return node.nodeType === Node.TEXT_NODE && !node.textContent
+    ? REMOVED_EMPTY_TEXT
+    : getRef(node)
+}
+
 export function serializeMutation(
   m: MutationRecord,
   timestamp: number
@@ -148,7 +159,7 @@ export function serializeMutation(
     }
     return parseFragment(node as Element, textMasked)
   })
-  const removedNodes = Array.from(m.removedNodes).map((node) => getRef(node))
+  const removedNodes = Array.from(m.removedNodes).map(removedRef)
   // A characterData record's target is the mutated Text node, which has no
   // attributes and so no ref: address it through its parent element instead.
   const address =

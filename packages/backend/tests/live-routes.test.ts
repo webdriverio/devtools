@@ -125,18 +125,20 @@ function recordRun(): void {
   ])
 }
 
-async function commandsIn(query: {
-  uid?: string
-  baseline?: boolean
-}): Promise<string[]> {
+type Query = Parameters<typeof liveTraceBytes>[0]
+
+async function traceOf(query: Query) {
   const outcome = await liveTraceBytes(query, baselineStore)
   expect(outcome.code).toBe(200)
   const bytes = new Uint8Array(outcome.body as Buffer)
   const payload = await readTracePayload(
     await openTraceArchive(bytesZipSource(bytes))
   )
-  return payload.trace.commands.map((c) => c.command)
+  return payload.trace
 }
+
+const commandsIn = async (query: Query): Promise<string[]> =>
+  (await traceOf(query)).commands.map((c) => c.command)
 
 function rerun(body: Partial<LiveRerunRequest>) {
   return liveRerun(server!, body, baselineStore)
@@ -190,6 +192,36 @@ describe('the live trace an agent opens', () => {
     expect(await commandsIn({ uid: FAILED })).toEqual(['click'])
   })
 
+  // Regression: a preserved test that went on from the page an earlier test opened had no page text.
+  it("gives a preserved run the page an earlier test opened, after the run's own is gone", async () => {
+    recordRun()
+    const ref = 'data-wdio-ref'
+    const button = {
+      type: 'button',
+      props: { [ref]: '2', children: 'Log in' }
+    }
+    const body = { type: 'body', props: { [ref]: '1', children: button } }
+    const alert = { type: 'h1', props: { [ref]: '3', children: 'Denied' } }
+    const change = { type: 'childList', removedNodes: [] }
+    baselineStore.recordEvent('mutations', [
+      {
+        ...change,
+        timestamp: T0 + 90,
+        url: 'https://site.test',
+        addedNodes: [{ type: 'html', props: { [ref]: '0', children: body } }]
+      },
+      { ...change, timestamp: T0 + 1190, target: '1', addedNodes: [alert] }
+    ])
+    baselineStore.preserve(FAILED, 'test')
+    baselineStore.resetActiveRun()
+
+    const { commands } = await traceOf({ uid: FAILED, baseline: true })
+    expect(commands[0].snapshotText).toContain('button "Log in"')
+    expect(commands[0].snapshotText).toContain('"Denied"')
+    baselineStore.clear(FAILED)
+    expect(baselineStore.pageBefore(FAILED)).toEqual([])
+  })
+
   it('serves a preserved run once one exists', async () => {
     recordRun()
     const preserved = { uid: FAILED, baseline: true }
@@ -211,7 +243,7 @@ describe('the live trace an agent opens', () => {
     recordRun()
     expect(await liveTraceBytes({ uid: 'nope' }, baselineStore)).toEqual({
       code: 404,
-      body: { error: 'No finished test with this uid' }
+      body: { error: 'No finished test or suite with this uid' }
     })
   })
 })

@@ -17,11 +17,12 @@ export {
   DEFAULT_MAX_INFLATED_BYTES,
   DEFAULT_MAX_ZIP_BYTES,
   MAX_BLANK_CHECK_PIXELS,
+  MIN_QUERY_CHARS,
   SCREENSHOT_MAX_EDGE,
   TRACE_ERROR_KIND
 } from './constants.js'
 export { traceConsole } from './console.js'
-export { traceErrors } from './errors.js'
+export { errorText, traceErrors } from './errors.js'
 export { traceActionWithCauses, traceFailureCauses } from './failure-causes.js'
 export { traceNetwork } from './network.js'
 export { traceNetworkRequest } from './network-request.js'

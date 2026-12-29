@@ -11,9 +11,11 @@ import {
   besideWorkersOf,
   noteWorker,
   replaceCommandIndex,
+  workerOf,
   type ActionSnapshot,
   type Metadata
 } from '@wdio/devtools-shared'
+import { opensPage } from '@wdio/devtools-trace/replayed-page'
 
 import type {
   ActiveRun,
@@ -66,6 +68,7 @@ class BaselineStore {
   /** Each worker's last metadata: parallel ones can run different browsers. */
   #metadataOf = new Map<number | undefined, Metadata>()
   #baselines = new Map<string, PreservedAttempt>()
+  #pagesBefore = new Map<string, ActiveRun['mutations']>()
   #reruns = new RerunTracker()
   #suiteParts = new SuiteParts()
 
@@ -340,9 +343,11 @@ class BaselineStore {
       )
     }
 
-    const nextStart = isNewRun
-      ? incomingStart
-      : pickMin(existing?.start, incomingStart)
+    // A step reported before its turn (Nightwatch's Cucumber) starts when it runs, not when it was listed.
+    const nextStart =
+      isNewRun || existing?.state === 'pending'
+        ? (incomingStart ?? existing?.start)
+        : pickMin(existing?.start, incomingStart)
     const nextEnd = isNewRun ? incomingEnd : pickMax(existing?.end, incomingEnd)
     const nextState = isNewRun
       ? (n.state as NodeState | undefined)
@@ -569,6 +574,7 @@ class BaselineStore {
       return undefined
     }
     this.#baselines.set(uid, attempt)
+    this.#pagesBefore.set(uid, this.#pageBefore(attempt))
     this.#reruns.forget(uid)
     log.info(
       `preserve: stored baseline for uid=${uid} (${attempt.commands.length} commands)`
@@ -576,13 +582,35 @@ class BaselineStore {
     return attempt
   }
 
+  /** What built the page an attempt started on: a test may continue on one an earlier test opened. */
+  #pageBefore({ commands, window }: PreservedAttempt): ActiveRun['mutations'] {
+    const own = besideWorkersOf(commands)
+    const before = this.#activeRun.mutations.filter(
+      (m) => own(m) && m.timestamp < window.start
+    )
+    // Each worker's own last document: the tests of a suite may run on several.
+    const opened = new Map(
+      before.flatMap((m, i) =>
+        opensPage(m) ? [[workerOf(m), i] as const] : []
+      )
+    )
+    return before.filter((m, i) => i >= (opened.get(workerOf(m)) ?? Infinity))
+  }
+
+  /** The page changes from before a preserved attempt that its own ones go on from. */
+  pageBefore(uid: string): ActiveRun['mutations'] {
+    return this.#pagesBefore.get(uid) ?? []
+  }
+
   clear(uid: string): boolean {
+    this.#pagesBefore.delete(uid)
     return this.#baselines.delete(uid)
   }
 
   clearAll(): string[] {
     const uids = Array.from(this.#baselines.keys())
     this.#baselines.clear()
+    this.#pagesBefore.clear()
     this.#reruns.forget()
     return uids
   }

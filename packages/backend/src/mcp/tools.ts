@@ -50,7 +50,7 @@ export const DASHBOARD_TOOLS: readonly DashboardToolDefinition[] = [
   {
     name: 'live_open',
     description:
-      'Open the run, one finished test (uid from live_status), or its preserved run (uid + baseline) as a trace: returns a trace id for the trace_* tools, and a summary. Built when asked; open again to see what happened since. A test still running reads as passed until a row fails, so take states from live_status.',
+      'Open the run, one finished test (uid from live_status; its `parent` opens the whole suite, or the Cucumber scenario of a step), or its preserved run (uid + baseline) as a trace: returns a trace id for the trace_* tools, a summary and, when it failed, its first failed action in full, as trace_action gives it. Built when asked; open again to see what happened since. A test still running reads as passed until a row fails, so take states from live_status. When tests ran at the same time, open one of them: in the whole run they share one timeline, which cuts their durations short.',
     inputSchema: {
       uid: z.string().optional(),
       baseline: z.boolean().optional().describe('With uid: its preserved run'),
@@ -61,7 +61,7 @@ export const DASHBOARD_TOOLS: readonly DashboardToolDefinition[] = [
   {
     name: 'trace_errors',
     description:
-      'Every error in a trace by time: failed actions and steps, console errors, failed requests, each with the callId to inspect.',
+      'Every error in a trace: failed actions and steps first, then console errors and failed requests (repeats counted), each with the callId, or requestId for trace_network_request, to inspect.',
     inputSchema: { trace, cursor, maxChars },
     readOnly: true
   },
@@ -83,7 +83,7 @@ export const DASHBOARD_TOOLS: readonly DashboardToolDefinition[] = [
   {
     name: 'trace_action',
     description:
-      'One action in full: arguments, result, error with expected and actual, and the test source around its call site.',
+      'One action in full: arguments, result, error with expected and actual, the test source around its call site and, when it failed, causes: what the run recorded that explains it, strongest first.',
     inputSchema: {
       trace,
       callId: z.string(),
@@ -136,7 +136,7 @@ export const DASHBOARD_TOOLS: readonly DashboardToolDefinition[] = [
   {
     name: 'trace_snapshot',
     description:
-      'The page as an accessibility tree with locators at an action, as it was then; scope it to a locator or text. The trace of a live run (from live_open) holds no accessibility snapshot, so this tool has nothing to return for it.',
+      'The page as an accessibility tree with locators at an action, as it was then; scope it to a locator or text. For a live run it is rebuilt from the recorded page: for one test its failed rows and the ones nearest its end, on a large page not all; only the failed rows when the whole run was opened; `capture` says which action the page was read at, and an element a stylesheet hides is listed too.',
     inputSchema: {
       trace,
       callId: z.string(),

@@ -69,6 +69,44 @@ describe('liveRunStatus errors', () => {
       'Expected: "ok"\nReceived: "no"'
     )
   })
+
+  // Regression: Nightwatch and pytest report a failed test without its error, so the tool named none.
+  it("takes the error of the failed test's last failed row when the test carries none", () => {
+    const run = freshRun()
+    run.nodes.set('a', node('a', { state: 'failed' }))
+    run.nodes.set('b', node('b', { state: 'passed' }))
+    const failed = (testUid: string, message: string) => ({
+      command: 'click',
+      args: [],
+      timestamp: T0,
+      testUid,
+      error: { name: 'Error', message }
+    })
+    run.commands.push(failed('a', 'x'), failed('a', 'no'), failed('b', 'y'))
+    expect(
+      liveRunStatus(run, () => false, false).tests.map((t) => t.error)
+    ).toEqual(['no', undefined])
+  })
+
+  // Regression: the error of a poll that a passing wait went on from was named as the test's.
+  it('does not take the error of a poll its wait retried past', () => {
+    const run = freshRun()
+    run.nodes.set('a', node('a', { state: 'failed' }))
+    const own = { args: [], timestamp: T0, testUid: 'a' }
+    run.commands.push(
+      { ...own, id: 1, command: 'waitForDisplayed' },
+      {
+        ...own,
+        id: 2,
+        parentId: 1,
+        command: 'isDisplayed',
+        error: { name: 'Error', message: 'stale poll' }
+      }
+    )
+    expect(
+      liveRunStatus(run, () => false, false).tests[0]!.error
+    ).toBeUndefined()
+  })
 })
 
 describe('testRun', () => {
@@ -79,6 +117,14 @@ describe('testRun', () => {
       node('a', { state: 'failed', start: T0 + 500, end: T0 + 900 })
     )
     expect(testRun(run, 'a')?.startedAt).toBe(T0 + 500)
+  })
+
+  it('leaves out a test of another name that failed', () => {
+    const run = freshRun()
+    const at = { start: T0, end: T0 + 900 }
+    run.nodes.set('a', node('a', { state: 'passed', ...at }))
+    run.nodes.set('b', node('b', { state: 'failed', ...at }))
+    expect([...testRun(run, 'a')!.nodes.keys()]).toEqual(['a'])
   })
 
   it('has no slice for a test still without an end', () => {
@@ -224,4 +270,21 @@ describe('testRun of a test still running', () => {
     run.nodes.set('a', node('a', { state: 'running', start: T0, end: T0 }))
     expect(testRun(run, 'a')).toBeUndefined()
   })
+
+  // Regression: a suite counted as failed, so as finished, from its first failed test on.
+  it.each([undefined, 'failed' as const])(
+    'is undefined for its suite too once another test failed, with a suite state of %s',
+    (state) => {
+      const run = freshRun()
+      const suite = { uid: 's', kind: 'suite' as const, childUids: ['a', 'b'] }
+      run.nodes.set('s', { ...suite, start: T0, ...(state ? { state } : {}) })
+      run.nodes.set('a', node('a', { state: 'failed', start: T0, end: T0 + 5 }))
+      run.nodes.set('b', node('b', { state: 'running', start: T0 + 6 }))
+      expect(testRun(run, 's')).toBeUndefined()
+      expect(testRun(run, 'a')).toBeDefined()
+
+      run.nodes.set('b', node('b', { state: 'passed', start: T0, end: T0 + 9 }))
+      expect(testRun(run, 's')).toBeDefined()
+    }
+  )
 })

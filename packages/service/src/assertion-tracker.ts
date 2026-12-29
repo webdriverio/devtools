@@ -26,10 +26,12 @@ import {
   type ExpectAssertion
 } from './assert-capture.js'
 import { pushActionSnapshotAt } from './action-snapshot.js'
+import { resolveCallSourceFromFrame, specFrameBelow } from './call-source.js'
 import { screenshotWithin } from './capture-calls.js'
 import { isAppiumSession } from './mobile.js'
 import type { SessionCapturer } from './session.js'
 import type { ServiceOptions } from './types.js'
+import { isUserSpecFile } from './utils.js'
 
 const log = logger('@wdio/devtools-service:assertion-tracker')
 
@@ -55,6 +57,8 @@ interface PendingAssertion {
   stepUid?: string
   /** When the matcher began, before it resolved its element and polled. */
   startedAt: number
+  /** Where the spec called it, for a matcher whose read writes no row to take it from (`toHaveUrl`). */
+  callSource?: string
 }
 
 export class AssertionTracker {
@@ -189,12 +193,17 @@ export class AssertionTracker {
       return
     }
     if (this.#assertionDepth === 0) {
+      const frame = specFrameBelow(
+        AssertionTracker.prototype.beforeAssertion,
+        isUserSpecFile
+      )
       this.#pendingAssertion = {
         matcherName: params.matcherName,
         expectedValue: params.expectedValue,
         testUid: this.#ctx.getTestUid(),
         stepUid: this.#ctx.getStepUid(),
-        startedAt: Date.now()
+        startedAt: Date.now(),
+        callSource: frame && resolveCallSourceFromFrame(frame)
       }
       // Reset before the matcher resolves its element (WDIO's $ is lazy, so it
       // resolves inside the matcher) — only an element resolved during this
@@ -225,7 +234,7 @@ export class AssertionTracker {
     }
     // Reached afterAssertion → the matcher resolved (pass or value-fail), so no
     // hard-throw synthesis is needed at test end.
-    const startedAt = this.#pendingAssertion?.startedAt
+    const { startedAt, callSource } = this.#pendingAssertion ?? {}
     this.#pendingAssertion = undefined
     const capturer = this.#ctx.getCapturer()
     const entry = expectAssertionToCommandLog(params, this.#ctx.getTestUid())
@@ -238,6 +247,7 @@ export class AssertionTracker {
     }
     // No matcher read to fold into (a value matcher like toBe(x), or the read
     // hard-threw): emit a fresh row with its own screenshot + trace snapshot.
+    entry.callSource = callSource
     await this.#recordFreshRow(entry)
   }
 
@@ -371,6 +381,7 @@ export class AssertionTracker {
     ) {
       return
     }
+    entry.callSource = pending.callSource
     capturer.captureMatcherCommand(entry)
   }
 }

@@ -62,9 +62,17 @@ export interface FrameSnapshotRef {
   callId: string
   snapshotName: string
   snapshot: ActionSnapshot
+  /** The latest capture before it that has a picture, for one that only holds the page's text. */
+  image?: ActionSnapshot
 }
 
+const imageOf = ({ snapshot, image }: FrameSnapshotRef): ActionSnapshot =>
+  image ?? snapshot
+
 /** Correlates captured screenshots to callIds as the exporter assigns them. */
+const pictureSize = ({ screenshot }: ActionSnapshot): number =>
+  hasScreenshot(screenshot) ? screenshot.length : 0
+
 export class FrameSnapshotIndex {
   #byTimestamp = new Map<number, ActionSnapshot>()
   // Element rects by timestamp, indexed independently of the screenshot gate so
@@ -81,16 +89,12 @@ export class FrameSnapshotIndex {
           this.#elementsByTimestamp.set(snap.timestamp, snap.elements)
         }
       }
-      if (!hasScreenshot(snap.screenshot)) {
+      if (!hasScreenshot(snap.screenshot) && !snap.snapshotText) {
         continue
       }
       const current = this.#byTimestamp.get(snap.timestamp)
       // Same-timestamp duplicates keep the richest capture (dedupe parity).
-      if (
-        !current ||
-        snap.screenshot.length >
-          (hasScreenshot(current.screenshot) ? current.screenshot.length : 0)
-      ) {
+      if (!current || pictureSize(snap) > pictureSize(current)) {
         this.#byTimestamp.set(snap.timestamp, snap)
       }
     }
@@ -125,15 +129,26 @@ export class FrameSnapshotIndex {
       return undefined
     }
     const snapshotName = `after@${callId}`
-    this.#refs.push({ callId, snapshotName, snapshot: snap })
+    const image = hasScreenshot(snap.screenshot)
+      ? undefined
+      : this.#latestAtOrBefore(timestamp, pictureSize)
+    this.#refs.push({
+      callId,
+      snapshotName,
+      snapshot: snap,
+      ...(image ? { image } : {})
+    })
     this.#lastName = snapshotName
     return snapshotName
   }
 
-  #latestAtOrBefore(timestamp: number): ActionSnapshot | undefined {
+  #latestAtOrBefore(
+    timestamp: number,
+    counts: (snap: ActionSnapshot) => unknown = () => true
+  ): ActionSnapshot | undefined {
     let best: ActionSnapshot | undefined
     for (const [ts, snap] of this.#byTimestamp) {
-      if (ts <= timestamp && (!best || ts > best.timestamp)) {
+      if (ts <= timestamp && (!best || ts > best.timestamp) && counts(snap)) {
         best = snap
       }
     }
@@ -157,27 +172,38 @@ export function screenshotUrl(screenshot: string): string {
   return `${SCREENSHOT_URL_ORIGIN}/action.${imageExtension(screenshot)}`
 }
 
-function imageDocument(snap: ActionSnapshot): FrameSnapshotNode {
-  const screenshot = hasScreenshot(snap.screenshot) ? snap.screenshot : ''
-  return [
-    'HTML',
-    {},
-    ['HEAD', {}, ['BASE', { href: snap.url ?? FALLBACK_FRAME_URL }]],
-    [
-      'BODY',
-      { style: BODY_STYLE },
-      [
-        'IMG',
-        {
-          src: screenshotUrl(screenshot),
-          style: IMAGE_STYLE
-        }
+function imageDocument(
+  { url = FALLBACK_FRAME_URL }: ActionSnapshot,
+  screenshot: unknown
+): FrameSnapshotNode {
+  const head: FrameSnapshotNode = ['HEAD', {}, ['BASE', { href: url }]]
+  const body: FrameSnapshotNode = hasScreenshot(screenshot)
+    ? [
+        'BODY',
+        { style: BODY_STYLE },
+        ['IMG', { src: screenshotUrl(screenshot), style: IMAGE_STYLE }]
       ]
-    ]
-  ]
+    : ['BODY', { style: BODY_STYLE }]
+  return ['HTML', {}, head, body]
 }
 
-/** One frame-snapshot event per claimed screenshot, viewer-shape exact. */
+/** The stored picture a capture's document shows; none before the run's first. */
+function screenshotOverrides(
+  ref: FrameSnapshotRef,
+  pageId: string
+): FrameSnapshotResourceOverride[] {
+  const { screenshot, timestamp } = imageOf(ref)
+  return hasScreenshot(screenshot)
+    ? [
+        {
+          url: screenshotUrl(screenshot),
+          sha1: screenshotResourceName(pageId, timestamp, screenshot)
+        }
+      ]
+    : []
+}
+
+/** One frame-snapshot event per claimed capture, viewer-shape exact. */
 export function buildImageFrameSnapshots(
   refs: FrameSnapshotRef[],
   pageId: string,
@@ -185,35 +211,24 @@ export function buildImageFrameSnapshots(
   viewport: { width: number; height: number }
 ): FrameSnapshotEvent[] {
   const frameId = frameIdForPage(pageId)
-  return refs
-    .filter((ref) => hasScreenshot(ref.snapshot.screenshot))
-    .map((ref) => ({
-      type: 'frame-snapshot' as const,
-      snapshot: {
-        callId: ref.callId,
-        snapshotName: ref.snapshotName,
-        pageId,
-        frameId,
-        frameUrl: ref.snapshot.url ?? FALLBACK_FRAME_URL,
-        doctype: SNAPSHOT_DOCTYPE,
-        html: imageDocument(ref.snapshot),
-        viewport: { width: viewport.width, height: viewport.height },
-        timestamp: Math.max(0, ref.snapshot.timestamp - wallTime),
-        wallTime: ref.snapshot.timestamp,
-        collectionTime: 0,
-        resourceOverrides: [
-          {
-            url: screenshotUrl(ref.snapshot.screenshot ?? ''),
-            sha1: screenshotResourceName(
-              pageId,
-              ref.snapshot.timestamp,
-              ref.snapshot.screenshot ?? ''
-            )
-          }
-        ],
-        isMainFrame: true
-      }
-    }))
+  return refs.map((ref) => ({
+    type: 'frame-snapshot' as const,
+    snapshot: {
+      callId: ref.callId,
+      snapshotName: ref.snapshotName,
+      pageId,
+      frameId,
+      frameUrl: ref.snapshot.url ?? FALLBACK_FRAME_URL,
+      doctype: SNAPSHOT_DOCTYPE,
+      html: imageDocument(ref.snapshot, imageOf(ref).screenshot),
+      viewport: { width: viewport.width, height: viewport.height },
+      timestamp: Math.max(0, ref.snapshot.timestamp - wallTime),
+      wallTime: ref.snapshot.timestamp,
+      collectionTime: 0,
+      resourceOverrides: screenshotOverrides(ref, pageId),
+      isMainFrame: true
+    }
+  }))
 }
 
 /** One resource-snapshot per screenshot URL the frame-snapshots reference. */
@@ -222,7 +237,7 @@ export function buildScreenshotResourceSnapshots(
   pageId: string
 ): ScreenshotResourceEvent[] {
   const byUrl = new Map<string, ScreenshotResourceEvent>()
-  for (const { snapshot } of refs) {
+  for (const snapshot of refs.map(imageOf)) {
     if (!hasScreenshot(snapshot.screenshot)) {
       continue
     }
