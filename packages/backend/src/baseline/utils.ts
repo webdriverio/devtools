@@ -116,6 +116,20 @@ export function browserNameOf(
   return typeof name === 'string' ? name : undefined
 }
 
+/** A node with every suite, test and step below it. */
+export function subtreeOf(
+  node: TimeWindowNode,
+  nodes: ReadonlyMap<string, TimeWindowNode>
+): TimeWindowNode[] {
+  return [
+    node,
+    ...node.childUids.flatMap((uid) => {
+      const child = nodes.get(uid)
+      return child ? subtreeOf(child, nodes) : []
+    })
+  ]
+}
+
 /** Worst-case rollup so a suite snapshot doesn't show "unknown". */
 export function deriveState(
   node: TimeWindowNode,
