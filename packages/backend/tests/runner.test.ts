@@ -4,6 +4,7 @@ import { EventEmitter } from 'node:events'
 import fs from 'node:fs'
 import path from 'node:path'
 import {
+  RUNNER_ENV,
   RERUN_SLOT,
   REUSE_ENV,
   type RunnerRequestBody
@@ -815,6 +816,16 @@ describe('TestRunner', () => {
       const waiting = [testRunner.rerunEnded(), testRunner.rerunEnded()]
       running.emit('close', 0, null)
       expect(await Promise.all(waiting)).toEqual([true, false])
+    })
+
+    // Regression: each worker of a parallel rerun read as a run of its own, and the first one's data was dropped.
+    it('hands the run its id, which every worker of a rerun reports', async () => {
+      testRunner.runId = 'run-1'
+      child()
+      await testRunner.run(payload)
+      const env = vi.mocked(spawn).mock.calls.at(-1)![2].env!
+      expect(env[RUNNER_ENV.RUN_ID]).toBe('run-1')
+      testRunner.runId = undefined
     })
 
     // Regression: the one that waited took its place at once, and nobody was told.

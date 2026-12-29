@@ -1,4 +1,5 @@
 import { resolveLaunchCommand, shellQuote } from './helpers/launch-command.js'
+import { runnerArgv } from './helpers/runner-argv.js'
 
 // Per-runner CLI flag for filtering by test/scenario name.
 const FILTER_FLAGS: Record<string, string> = {
@@ -19,7 +20,7 @@ const FILTER_FLAG_ALIASES: Record<string, string[]> = {
 }
 
 export class RerunManager {
-  #launchCommand: string
+  #launchCommand: string | undefined
   #detectedRunner: string
   #rerunTemplate?: string
 
@@ -35,20 +36,17 @@ export class RerunManager {
     this.#rerunTemplate = template
   }
 
-  /** Replays argv + runner filter flag; backend swaps in {{testName}} at exec. */
+  /** Replays the run's command line + runner filter flag; backend swaps in {{testName}} at exec. */
   get rerunTemplate(): string | undefined {
     if (this.#rerunTemplate) {
       return this.#rerunTemplate
     }
     const flag = FILTER_FLAGS[this.#detectedRunner]
-    if (!flag) {
+    const started = runnerArgv()
+    if (!flag || !started) {
       return undefined
     }
-    const argv = this.#stripFilterFlags([
-      process.argv0,
-      ...process.argv.slice(1)
-    ])
-    const quoted = argv.map(shellQuote).join(' ')
+    const quoted = this.#stripFilterFlags(started).map(shellQuote).join(' ')
     return `${quoted} ${flag} "{{testName}}"`
   }
 

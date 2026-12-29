@@ -79,6 +79,7 @@ interface DevtoolsBackendOptions extends TraceServe {
 
 const log = logger('@wdio/devtools-backend')
 const clients = new Set<WebSocket>()
+const workers = new Set<WebSocket>()
 let idleExit = new IdleExit()
 
 // Notify the worker when a UI client connects so the plugin can unblock
@@ -468,8 +469,9 @@ function registerClientWebSocket(s: FastifyInstance): void {
       clients.add(socket)
       idleExit.trackDashboard(socket)
       socket.on('close', () => handleClientWsClose(socket))
-      if (workerSocket?.readyState === WebSocket.OPEN) {
-        workerSocket.send(
+      // Each parallel worker holds its first test until the dashboard is there.
+      for (const worker of workers) {
+        worker.send(
           JSON.stringify({ scope: WS_SCOPE.clientConnected, data: {} })
         )
       }
@@ -521,16 +523,19 @@ function registerWorkerWebSocket(s: FastifyInstance): void {
         testedSites.clear()
         baselineStore.resetActiveRun()
         baselineStore.untrackRerun()
-        // Rerun children report their own id; leaving it unrecorded keeps the
-        // parent run's identity, so its later workers still read as same-run.
+        // A rerun child's id is left unrecorded, which keeps the parent run's
+        // identity, so its later workers still read as same-run.
         activeRunId = runId
+        testRunner.runId = runId
       }
       workerSocket = socket
+      workers.add(socket)
       if (!isRerunChild) {
         parentWorkerSocket = socket
       }
       idleExit.trackWorker(socket)
       socket.on('close', () => {
+        workers.delete(socket)
         if (workerSocket === socket) {
           workerSocket = undefined
         }
@@ -700,9 +705,7 @@ async function listenOnFreePort(
   registerTestRoutes(server, host, port)
   registerBaselineRoutes(server)
   const workerConnected = () =>
-    [workerSocket, parentWorkerSocket].some(
-      (socket) => socket?.readyState === WebSocket.OPEN
-    )
+    [...workers].some((socket) => socket.readyState === WebSocket.OPEN)
   // The live routes act on the run for an AI, so they exist only when the run turned MCP on.
   const announce =
     opts.mcp &&

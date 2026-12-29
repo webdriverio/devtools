@@ -1,4 +1,5 @@
 import { closeDashboard } from './dashboardLauncher.js'
+import { runnerPid } from './sharedDashboard.js'
 
 /**
  * Minimal shape the process hooks need from the selenium plugin. Keeps this
@@ -69,6 +70,7 @@ export function registerProcessHooks(plugin: ProcessHookPlugin): void {
     void gracefulShutdown(plugin, interruptCode)
   })
   process.on('SIGTERM', () => {
-    void gracefulShutdown(plugin, 143)
+    // Vitest ends a worker this way once its files are done, and the run's dashboard outlives it.
+    void gracefulShutdown(plugin, 143, runnerPid() !== undefined)
   })
 }

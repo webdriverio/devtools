@@ -33,7 +33,14 @@ export function buildMochaRootHooks(
   }
   return {
     beforeAll: () => {
-      counters.runStartTs = Date.now()
+      // A worker of `mocha --parallel` starts here again for each of its files.
+      Object.assign(counters, {
+        runStartTs: Date.now(),
+        started: 0,
+        passed: 0,
+        failed: 0,
+        pending: 0
+      })
       log.info('🧪 Test run starting')
     },
     afterAll: makeMochaRunEnd(counters, callbacks),

@@ -16,6 +16,7 @@ import {
   LIVE_API,
   NOTHING_TO_REPLAY,
   NOTHING_TO_REPLAY_STATUS,
+  WORKER_WS_QUERY,
   WS_PATHS,
   type LiveRerunRequest,
   type LiveRunStatus,
@@ -295,9 +296,9 @@ describe('a rerun an agent asks for', () => {
   })
 })
 
-async function openWorker(): Promise<WebSocket> {
+async function openWorker(query = ''): Promise<WebSocket> {
   const worker = new WebSocket(
-    `${base.replace('http', 'ws')}${WS_PATHS.worker}`
+    `${base.replace('http', 'ws')}${WS_PATHS.worker}${query}`
   )
   await new Promise<void>((resolve, reject) => {
     worker.once('open', () => resolve())
@@ -321,6 +322,26 @@ describe('live status while a rerun child comes and goes', () => {
     ).json()) as LiveRunStatus
     expect(status.workerConnected).toBe(true)
     parent.close()
+  })
+
+  // Regression: only the last worker to connect was asked, so its end read as everyone's.
+  it('still says so while other workers of a parallel run go on', async () => {
+    const query = `?${WORKER_WS_QUERY.runId}=shared`
+    const workers = [
+      await openWorker(query),
+      await openWorker(query),
+      await openWorker(query)
+    ]
+    const connectedAfterClosing = async (worker: WebSocket) => {
+      worker.close()
+      await new Promise((resolve) => worker.once('close', resolve))
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      const response = await fetch(`${base}${LIVE_API.status}`)
+      return ((await response.json()) as LiveRunStatus).workerConnected
+    }
+    expect(await connectedAfterClosing(workers[0])).toBe(true)
+    expect(await connectedAfterClosing(workers[2])).toBe(true)
+    expect(await connectedAfterClosing(workers[1])).toBe(false)
   })
 })
 
