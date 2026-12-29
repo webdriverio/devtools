@@ -49,8 +49,20 @@ function fakeTransport(intercept = 'icpt-1') {
     continueRequest: vi.fn(async () => undefined),
     failRequest: vi.fn(async () => undefined)
   } satisfies InterceptTransport
-  const block = (request: string, url = URL_USER, intercepts = [intercept]) =>
-    listener?.({ request, method: 'GET', url, intercepts, rowId: request })
+  const block = (
+    request: string,
+    url = URL_USER,
+    intercepts = [intercept],
+    navigation?: true
+  ) =>
+    listener?.({
+      request,
+      method: 'GET',
+      url,
+      intercepts,
+      rowId: request,
+      ...(navigation ? { navigation } : {})
+    })
   return { transport, block }
 }
 
@@ -539,22 +551,30 @@ describe('armNetworkReplay', () => {
     )
   })
 
-  it("never holds a page load's URL where page loads cannot be answered, and says how many reach the server", async () => {
+  it("never holds a page load's URL over BiDi where it could not be answered", async () => {
     const { transport } = fakeTransport()
     const page = response(0, '<h1>Login</h1>', {
       url: 'https://site.test/login',
       pageLoad: true
     })
     const responder = new ReplayResponder([page, response(0, 'user')])
-    log.mockClear()
     expect(await armNetworkReplay(transport, responder, log, false)).toBe(true)
     expect(transport.addIntercept).toHaveBeenCalledWith(
       addInterceptParams([URL_USER], () => false)
     )
-    expect(log).toHaveBeenCalledWith(
-      'info',
-      expect.stringMatching(/^replay: 1 page-load URL\(s\) reach the server/)
+  })
+
+  it('fails a call that failed in the recorded run, and counts it as followed', async () => {
+    const { transport, block } = fakeTransport()
+    const responder = new ReplayResponder(
+      [],
+      [{ method: 'GET', url: URL_USER, call: true, failed: true }]
     )
+    responder.startTest()
+    await armNetworkReplay(transport, responder, log)
+    block('r1')
+    expect(transport.failRequest).toHaveBeenCalledWith('r1')
+    expect(responder.takeCounts()).toEqual({ served: 1, unserved: [] })
   })
 
   it('arms nothing when every recorded response is a page load it may not hold', async () => {
@@ -564,6 +584,30 @@ describe('armNetworkReplay', () => {
     ])
     expect(await armNetworkReplay(transport, responder, log, false)).toBe(false)
     expect(transport.addIntercept).not.toHaveBeenCalled()
+  })
+
+  it('sends a recorded redirect to the server over BiDi, where Firefox follows none a replay answers with', async () => {
+    const { transport, block } = fakeTransport('i1')
+    const responder = new ReplayResponder([
+      response(0, '', {
+        status: 303,
+        headers: { Location: '/login' },
+        pageLoad: true
+      }),
+      response(1, '', { status: 303, headers: { Location: '/login' } })
+    ])
+    responder.startTest()
+    await armNetworkReplay(transport, responder, log)
+    block('call')
+    expect(transport.provideResponse).toHaveBeenCalledOnce()
+    transport.provideResponse.mockClear()
+    block('r1', URL_USER, ['i1'], true)
+    expect(transport.provideResponse).not.toHaveBeenCalled()
+    expect(transport.continueRequest).toHaveBeenCalledWith('r1')
+    expect(responder.takeCounts()).toEqual({
+      served: 1,
+      unserved: [`GET ${URL_USER} (this browser follows no recorded redirect)`]
+    })
   })
 
   it('lets a request through when the browser refuses its recorded response', async () => {

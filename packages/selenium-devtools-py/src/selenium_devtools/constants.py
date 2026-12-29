@@ -306,3 +306,7 @@ EXPECTED_CONDITIONS_MODULE = "selenium.webdriver.support.expected_conditions"
 
 # The port each http(s) URL drops from its origin, as a browser serializes it.
 DEFAULT_PORTS = {"http": 80, "https": 443}
+
+# Between the values of a header that was sent more than once: `Set-Cookie` cannot be joined with a comma, and no value
+# holds a newline. Mirrors shared `SAME_HEADER`.
+SAME_HEADER = "\n"

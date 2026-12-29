@@ -1,6 +1,7 @@
 import {
   headerValue,
   MASKED_VALUE,
+  replayRequestKey,
   schemeOf,
   type NetworkRequest,
   type PreservedAttempt,
@@ -21,6 +22,22 @@ const UNSERVABLE_HEADERS = new Set([
   'upgrade'
 ])
 
+/** A redirect has no body of its own, but the page it leads to needs its hop. */
+function isPageRedirect(row: DriverRow): boolean {
+  const status = row.status ?? 0
+  return (
+    status >= 300 &&
+    status < 400 &&
+    loadsPage(row) &&
+    // One whose address holds a masked value leads nowhere, so the server answers it.
+    headerValue(row.responseHeaders, 'location')?.includes(MASKED_VALUE) ===
+      false
+  )
+}
+
+/** The browser gave the request up, as it does when the page is left: no answer the page ever saw. */
+const ABORTED = /ERR_ABORTED|NS_BINDING_ABORTED|NS_ERROR_ABORT/
+
 const SERVABLE_SCHEMES = new Set(['http', 'https'])
 
 type DriverRow = NetworkRequest & { wallTime: number }
@@ -35,15 +52,28 @@ function servableHeaders(
     .flatMap(([, value]) => value.split(','))
     .map((token) => token.trim().toLowerCase())
   return Object.fromEntries(
-    entries.filter(([name, value]) => {
-      const lower = name.toLowerCase()
-      return (
-        !UNSERVABLE_HEADERS.has(lower) &&
-        !connectionScoped.includes(lower) &&
-        !value.includes(MASKED_VALUE)
-      )
-    })
+    entries
+      .filter(([name, value]) => {
+        const lower = name.toLowerCase()
+        return (
+          !UNSERVABLE_HEADERS.has(lower) &&
+          !connectionScoped.includes(lower) &&
+          !value.includes(MASKED_VALUE)
+        )
+      })
+      .map(([name, value]) => [
+        name,
+        name.toLowerCase() === 'content-type' ? asUtf8(value) : value
+      ])
   )
+}
+
+/** The kept body is text and is sent as UTF-8, whatever the server encoded it in. */
+function asUtf8(contentType: string): string {
+  const type = contentType.replace(/;\s*charset=[^;]*/i, '')
+  return type !== contentType || /^\s*text\//i.test(type)
+    ? `${type};charset=utf-8`
+    : contentType
 }
 
 /** Whether a row loaded a page: one whose HTML was kept carries its navigation, and any carries its destination. */
@@ -55,6 +85,10 @@ function loadsPage(row: DriverRow): boolean {
   )
 }
 
+/** Whether the connection failed, which it can after the status arrived; a call the page itself dropped did not. */
+const brokeOff = (row: DriverRow): boolean =>
+  Boolean(row.error) && !ABORTED.test(row.error ?? '')
+
 /** Statuses that carry no body, so a row recorded without one still has its whole response. */
 const NO_CONTENT_STATUSES = new Set([204, 205, 304])
 
@@ -63,6 +97,9 @@ const NO_CONTENT_STATUSES = new Set([204, 205, 304])
 function servedBody(row: DriverRow): string | undefined {
   if (row.responseBody !== undefined) {
     return row.responseBody
+  }
+  if (isPageRedirect(row)) {
+    return ''
   }
   if (row.destination !== '') {
     return undefined
@@ -100,11 +137,12 @@ export function replayResponses(
     .sort((a, b) => a.wallTime - b.wallTime)
   const seen = new Map<string, number>()
   return rows.flatMap((row) => {
-    const key = `${row.method} ${row.url}`
+    // As the responder counts them: without the fragment, which no request carries.
+    const key = replayRequestKey(row.method, row.url)
     const occurrence = seen.get(key) ?? 0
     seen.set(key, occurrence + 1)
     const body = servedBody(row)
-    if (body === undefined || !row.status) {
+    if (body === undefined || !row.status || brokeOff(row)) {
       return []
     }
     return [
@@ -116,10 +154,32 @@ export function replayResponses(
         ...(row.statusText === undefined ? {} : { statusText: row.statusText }),
         headers: servableHeaders(row.responseHeaders),
         body,
-        ...(loadsPage(row) ? { pageLoad: true } : {})
+        ...(loadsPage(row) ? { pageLoad: true } : {}),
+        ...(headerValue(row.responseHeaders, 'set-cookie')?.includes(
+          MASKED_VALUE
+        )
+          ? { cookiesWithheld: true }
+          : {})
       }
     ]
   })
+}
+
+/** A page the server answered with what a replay cannot give back: a file, a text it could not decode, too long a body. A frame's is often another site's, and changes nothing about the test. */
+const isUnkeptPage = (row: DriverRow): boolean =>
+  loadsPage(row) &&
+  row.destination !== 'iframe' &&
+  Boolean(row.status) &&
+  servedBody(row) === undefined
+
+/** What became of a call the recorded run got no whole answer to. */
+function unansweredOrFailed(
+  row: DriverRow
+): Pick<RecordedRequest, 'unanswered' | 'failed'> {
+  if (brokeOff(row)) {
+    return { failed: true }
+  }
+  return row.status ? {} : { unanswered: true }
 }
 
 /** Every request the preserved run made, in start order: the ones before its first test are marked, since a replay
@@ -140,10 +200,9 @@ export function replayRequests(
         url: row.url,
         ...(row.wallTime < from ? { beforeTest: true as const } : {}),
         ...(loadsPage(row) ? { pageLoad: true as const } : {}),
+        ...(isUnkeptPage(row) ? { unkept: true as const } : {}),
         ...(call ? { call: true as const } : {}),
-        ...(call && !row.status && !row.error
-          ? { unanswered: true as const }
-          : {})
+        ...(call ? unansweredOrFailed(row) : {})
       }
     })
 }

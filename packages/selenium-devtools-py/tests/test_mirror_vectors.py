@@ -575,7 +575,7 @@ class TestRequestDestination(unittest.TestCase):
     def test_cases(self):
         for case in _cases("requestDestination"):
             with self.subTest(case["name"]):
-                self.assertEqual(bidi.request_destination(case["request"]), case["expect"])
+                self.assertEqual(bidi.request_destination(case["request"], case.get("navigation")), case["expect"])
 
 
 class TestReplaysPageLoads(unittest.TestCase):
@@ -602,11 +602,14 @@ class TestReplayAnswers(unittest.TestCase):
                     if step[0] == "start":
                         responder.start_test()
                     else:
-                        match = responder.match(step[1], step[2])
+                        load = step[0] == "load"
+                        match = responder.match("GET", step[1], True) if load else responder.match(step[1], step[2])
                         if match["kind"] == "unrecorded":
                             served.append("blocked")
                         elif match.get("unanswered"):
                             served.append("open")
+                        elif match.get("failed"):
+                            served.append("failed")
                         else:
                             served.append((match.get("response") or {}).get("body"))
                 self.assertEqual(served, case["expect"])

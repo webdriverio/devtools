@@ -54,15 +54,21 @@ export function getRequestType(url: string, mimeType?: string): RequestType {
 }
 
 /** A request's BiDi destination at its start, or undefined when it reports none. Chrome reports `''` for a font a
- *  stylesheet loads (`initiatorType: 'css'`), as for a fetch or XHR, so that font is named here. */
+ *  stylesheet loads (`initiatorType: 'css'`), as for a fetch or XHR, so that font is named here; Firefox 141 reports `''` for a
+ *  page load too, so one with a `navigation` is named as well. */
 export function requestDestination(
-  request: { destination?: unknown; initiatorType?: unknown } | undefined
+  request: { destination?: unknown; initiatorType?: unknown } | undefined,
+  navigation?: unknown
 ): string | undefined {
   const destination = request?.destination
   if (typeof destination !== 'string') {
     return undefined
   }
-  return destination === '' && request?.initiatorType === 'css'
-    ? 'font'
-    : destination
+  if (destination !== '') {
+    return destination
+  }
+  if (typeof navigation === 'string') {
+    return 'document'
+  }
+  return request?.initiatorType === 'css' ? 'font' : ''
 }

@@ -19,10 +19,20 @@ def _calls_of(responses: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         start = counted.get(key, 0)
         counted[key] = max(start, response["occurrence"] + 1)
         calls.extend(
-            {"method": response["method"], "url": response["url"], "occurrence": call}
+            {
+                "method": response["method"],
+                "url": response["url"],
+                "occurrence": call,
+                "pageLoad": response.get("pageLoad"),
+            }
             for call in range(start, response["occurrence"] + 1)
         )
     return calls
+
+
+def _turn_key(key: str, page_load: bool) -> str:
+    """Page loads and calls to one URL are counted apart: a browser can hold the one and not the other."""
+    return f"page {key}" if page_load else key
 
 
 class ReplayResponder:
@@ -38,15 +48,17 @@ class ReplayResponder:
         # Since the last report (``take_counts``): calls answered from the recording, and calls that reached the server.
         self._served = 0
         self._unserved: List[str] = []
+        self._without_cookies: List[str] = []
         # Why a session of this replay intercepts nothing, so its requests reach the server; kept, as it stays so.
         self._not_intercepted: Optional[str] = None
         # Selenium runs each event callback on a thread of its own.
         self._lock = threading.Lock()
         # The URLs to hold, in recorded order: every one with a kept body, and every fetch or XHR the recording made,
         # hooks' and body-less ones included; a page's own resources are left alone, as a held one can stall a page
-        # load a classic command waits on. Page loads come from either list, kept body or not.
+        # load a classic command waits on. A page whose body was not kept is held only to be let through, so the report
+        # tells that the server answered it. Page loads come from either list, kept body or not.
         requested = [*(requests or []), *responses]
-        held = [*(r for r in requests or [] if r.get("call")), *responses]
+        held = [*(r for r in requests or [] if r.get("call") or r.get("unkept")), *responses]
         self._urls = list(dict.fromkeys(without_fragment(r["url"]) for r in held))
         self._page_load_urls = {without_fragment(r["url"]) for r in requested if r.get("pageLoad")}
         self._page_load_paths = {replay_path_key("GET", r["url"]) for r in requested if r.get("pageLoad")}
@@ -67,20 +79,32 @@ class ReplayResponder:
                         "method": request["method"],
                         "url": request["url"],
                         "occurrence": counted.get(key, 0),
+                        "pageLoad": request.get("pageLoad"),
                         **({"unanswered": True} if request.get("unanswered") else {}),
+                        **({"failed": True} if request.get("failed") else {}),
                     }
                 )
                 counted[key] = counted.get(key, 0) + 1
+        turns: Dict[str, int] = {}
         for call in calls:
+            page_load = bool(call.get("pageLoad"))
+            key = replay_request_key(call["method"], call["url"])
+            turn_key = _turn_key(key, page_load)
             recorded = {
                 "url": call["url"],
-                "key": replay_request_key(call["method"], call["url"]),
+                # Its response's: the backend numbers a URL's page loads and calls together.
+                "key": key,
                 "occurrence": call["occurrence"],
+                # Its place among the page loads, or the calls, to its method and URL.
+                "turn": turns.get(turn_key, 0),
                 "taken": False,
                 **({"unanswered": True} if call.get("unanswered") else {}),
+                **({"failed": True} if call.get("failed") else {}),
             }
-            self._by_key.setdefault(recorded["key"], []).append(recorded)
-            self._by_path.setdefault(replay_path_key(call["method"], call["url"]), []).append(recorded)
+            turns[turn_key] = turns.get(turn_key, 0) + 1
+            self._by_key.setdefault(turn_key, []).append(recorded)
+            if not page_load:
+                self._by_path.setdefault(replay_path_key(call["method"], call["url"]), []).append(recorded)
 
     def urls(self, page_loads: bool = True) -> List[str]:
         """The URLs worth intercepting, once each in recorded order, without a page load's where ``page_loads`` is False."""
@@ -94,35 +118,46 @@ class ReplayResponder:
         """Whether a page was loaded from this URL's path: held by its path, such a page load would be held too."""
         return replay_path_key("GET", url) in self._page_load_paths
 
-    def page_load_url_count(self) -> int:
-        return len(self._page_load_urls)
+    def page_loads(self) -> List[str]:
+        """The URLs of the page loads to hold: those the recording kept, and those it did not, to report them."""
+        return [url for url in self._urls if self.is_page_load(url)]
 
     def start_test(self) -> None:
         self._counting = True
 
-    def match(self, method: str, url: str) -> Dict[str, Any]:
+    def match(self, method: str, url: str, navigation: bool = False) -> Dict[str, Any]:
         """The recorded call this request stands for: ``{"kind": "uncounted"}`` before the test starts,
-        ``{"kind": "recorded", "url", "response"?, "unanswered"?}``, or ``{"kind": "unrecorded"}`` for a call the recording lacks."""
+        ``{"kind": "recorded", "url", "response"?, "unanswered"?, "failed"?}``, or ``{"kind": "unrecorded"}`` for a call the recording lacks.
+        A page load (``navigation``) stands for a page load at its own URL only: never for a fetch, nor for the page of
+        another query."""
         with self._lock:
             if not self._counting:
                 return {"kind": "uncounted"}
-            key = replay_request_key(method, url)
+            key = _turn_key(replay_request_key(method, url), navigation)
             call = self._calls.get(key, 0)
             self._calls[key] = call + 1
             recorded = next(
-                (each for each in self._by_key.get(key, []) if each["occurrence"] == call and not each["taken"]),
+                (each for each in self._by_key.get(key, []) if each["turn"] == call and not each["taken"]),
                 None,
-            ) or next((each for each in self._by_path.get(replay_path_key(method, url), []) if not each["taken"]), None)
+            )
+            if recorded is None and not navigation:
+                same_path = self._by_path.get(replay_path_key(method, url), [])
+                recorded = next((each for each in same_path if not each["taken"]), None)
             if recorded is None:
                 return {"kind": "unrecorded"}
             recorded["taken"] = True
             if recorded.get("unanswered"):
                 return {"kind": "recorded", "url": recorded["url"], "unanswered": True}
+            if recorded.get("failed"):
+                self._served += 1
+                return {"kind": "recorded", "url": recorded["url"], "failed": True}
             matched: Dict[str, Any] = {"kind": "recorded", "url": recorded["url"]}
             response = self._responses.get(recorded["key"], {}).get(recorded["occurrence"])
             if response is not None:
                 matched["response"] = response
                 self._served += 1
+                if response.get("cookiesWithheld"):
+                    self._without_cookies.append(f"{method} {url}")
             else:
                 self._unserved.append(f"{method} {url}")
             return matched
@@ -148,6 +183,9 @@ class ReplayResponder:
             counts: ReplayReport = {"served": self._served, "unserved": self._unserved}
             if self._not_intercepted is not None:
                 counts["notIntercepted"] = self._not_intercepted
+            if self._without_cookies:
+                counts["withoutCookies"] = self._without_cookies
             self._served = 0
             self._unserved = []
+            self._without_cookies = []
             return counts

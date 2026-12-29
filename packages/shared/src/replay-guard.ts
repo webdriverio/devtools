@@ -28,12 +28,16 @@ export interface RecordedRequest {
   beforeTest?: true
   /** Loaded a page (a navigation): known whether or not its body was kept, since holding a page load can stall it. */
   pageLoad?: true
+  /** A page load the server answered with what the recording could not keep: held only to be let through and reported. */
+  unkept?: true
   /** A fetch or XHR: a replay holds it, kept body or not, so a call beyond the recorded ones is failed. A page's own
    *  resources are never held for this, since a held one can stall the page load a classic command waits on. */
   call?: true
   /** A call the recorded run never got an answer to (a long poll still open when it ended): a replay leaves it
    *  unanswered too, rather than letting it reach the server. */
   unanswered?: true
+  /** A call that failed in the recorded run (its host did not answer): a replay fails it too. */
+  failed?: true
 }
 
 /** A URL as a browser sends it: without its fragment. */

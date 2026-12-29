@@ -12,6 +12,7 @@ import {
   isTestRunnerId,
   NETWORK_CAPTURE_SOURCE,
   NETWORK_TIMING_PHASES,
+  SAME_HEADER,
   stripAnsi,
   TRACE_ZIP_ENTRIES,
   TraceType,
@@ -144,7 +145,11 @@ function headerArrayToRecord(
 ): Record<string, string> {
   const out: Record<string, string> = {}
   for (const header of headers ?? []) {
-    out[header.name] = header.value
+    const before = out[header.name]
+    out[header.name] =
+      before !== undefined && /^set-cookie$/i.test(header.name)
+        ? `${before}${SAME_HEADER}${header.value}`
+        : header.value
   }
   return out
 }

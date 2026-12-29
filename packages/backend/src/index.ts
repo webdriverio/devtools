@@ -40,7 +40,6 @@ import {
   ELEMENT_SCRIPTS_CONTENT_TYPE,
   NOTHING_TO_REPLAY,
   NOTHING_TO_REPLAY_STATUS,
-  replaysPageLoads,
   RUN_OVERTAKEN_STATUS,
   buildElementScripts,
   buildPageScripts,
@@ -202,14 +201,10 @@ function replayRefusal(
       error: 'No preserved run to replay for the requested uid'
     }
   }
-  // A ChromeDriver rerun never holds a page load, so only what the preserved test's browser will be served counts.
-  const capabilities = baseline.browserName
-    ? { browserName: baseline.browserName }
-    : baselineStore.activeRun().metadata?.capabilities
-  const served = replayResponses(baseline).some(
-    (response) => !response.pageLoad || replaysPageLoads(capabilities)
+  const failures = replayRequests(baseline).some(
+    ({ failed, beforeTest }) => failed && !beforeTest
   )
-  return served
+  return failures || replayResponses(baseline).length > 0
     ? undefined
     : { code: NOTHING_TO_REPLAY_STATUS, error: NOTHING_TO_REPLAY }
 }

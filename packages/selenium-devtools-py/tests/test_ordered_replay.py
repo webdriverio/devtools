@@ -313,9 +313,9 @@ class HoldAtTheInterceptTest(unittest.TestCase):
         network_replay.handle_request_sent(stats, self.blocked())
         self.assertEqual(self.methods()[-1], "network.provideResponse")
 
-    def test_a_page_load_is_never_held(self):
+    def test_a_page_load_never_waits_for_a_turn(self):
         network_replay.handle_request_sent(self.stats, self.blocked(navigation="n1"))
-        self.assertEqual(self.methods(), ["network.addIntercept", "network.provideResponse"])
+        self.assertEqual(self.methods(), ["network.addIntercept", "network.continueRequest"])
 
     def test_a_request_the_recording_saw_fail_fails(self):
         self.ordered._events[0] = {**EVENT, "kind": "answer-failed"}

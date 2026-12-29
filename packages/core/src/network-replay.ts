@@ -1,6 +1,8 @@
 import {
+  headerValue,
   replayBlockedNote,
   replayRequestLabel,
+  replaysPageLoads,
   type ReplayReport,
   type ReplayResponse
 } from '@wdio/devtools-shared'
@@ -18,6 +20,7 @@ import {
   type ProvideResponseParams
 } from './network-replay-bidi.js'
 import { OrderedReplay, type OrderPage } from './ordered-replay.js'
+import { pageLoadTransport } from './page-load-intercept.js'
 import { BlockedRequests } from './replay-blocked.js'
 import {
   fetchReplayRecording,
@@ -42,7 +45,14 @@ export interface InterceptTransport {
   continueRequest(request: string): Promise<unknown>
   /** BiDi `network.failRequest`, where the client has it; an ordered replay fails a request the recorded run saw fail. */
   failRequest?(request: string): Promise<unknown>
+  /** The browser follows a redirect this transport answers a page load with; over BiDi, Firefox leaves the page loading instead. */
+  followsRedirects?: true
 }
+
+const isRedirect = ({ status, headers }: ReplayResponse) =>
+  status >= 300 &&
+  status < 400 &&
+  headerValue(headers, 'location') !== undefined
 
 /** Answers a held request with `response`, the one its call was recorded with, or lets it through when there is none. */
 function answerWith(
@@ -51,8 +61,8 @@ function answerWith(
   blocked: BlockedRequest,
   log: CaptureCallLog,
   replayed?: ReplayedRequests,
-  /** The browser refused the recorded response, so the request goes to the server instead. */
-  onRefused?: () => void
+  /** The recorded response could not be given, so the request goes to the server instead. */
+  onRefused?: (why: string) => void
 ): Promise<void> {
   const unanswered = (err: unknown) =>
     log(
@@ -60,6 +70,14 @@ function answerWith(
       `replay: ${blocked.method} ${blocked.url} was not answered (${errorMessage(err)})`
     )
   if (!response) {
+    return transport.continueRequest(blocked.request).then(() => {}, unanswered)
+  }
+  if (
+    blocked.navigation &&
+    !transport.followsRedirects &&
+    isRedirect(response)
+  ) {
+    onRefused?.('this browser follows no recorded redirect')
     return transport.continueRequest(blocked.request).then(() => {}, unanswered)
   }
   // Noted before the answer is sent, so the row it closes is marked whichever socket its events arrive on.
@@ -70,7 +88,7 @@ function answerWith(
     .catch((err) => {
       unanswered(err)
       replayed?.refused(blocked.rowId)
-      onRefused?.()
+      onRefused?.('the browser refused its recorded response')
       return transport.continueRequest(blocked.request)
     })
     .then(() => {}, unanswered)
@@ -100,15 +118,8 @@ function failHeld(
 function interceptUrls(
   responder: ReplayResponder,
   pageLoads: boolean,
-  ordered: OrderedReplay | undefined,
-  log: CaptureCallLog
+  ordered: OrderedReplay | undefined
 ): string[] {
-  if (!pageLoads && responder.pageLoadUrlCount() > 0) {
-    log(
-      'info',
-      `replay: ${responder.pageLoadUrlCount()} page-load URL(s) reach the server: ChromeDriver cannot answer a page load held while a click or other WebDriver command waits for it`
-    )
-  }
   const orderedUrls = (ordered?.urls() ?? []).filter(
     (url) => pageLoads || !responder.isPageLoad(url)
   )
@@ -162,7 +173,11 @@ function answerOrHold(
 ): (blocked: BlockedRequest) => void {
   return (blocked) => {
     // Picked as the request starts, in start order as the recording numbered its calls, whenever it is released.
-    const match = responder.match(blocked.method, blocked.url)
+    const match = responder.match(
+      blocked.method,
+      blocked.url,
+      blocked.navigation
+    )
     if (match.kind === 'unrecorded' && !blocked.navigation) {
       onBlocked?.(replayRequestLabel(blocked.method, blocked.url))
       void failHeld(transport, blocked, log)
@@ -177,14 +192,12 @@ function answerOrHold(
       return
     }
     const recorded = match.kind === 'recorded' ? match : undefined
-    const answer = () =>
-      answerWith(transport, recorded?.response, blocked, log, replayed, () =>
-        responder.reachedServer(
-          blocked.method,
-          blocked.url,
-          'the browser refused its recorded response'
-        )
+    const fail = () => failHeld(transport, blocked, log)
+    const respond = () =>
+      answerWith(transport, recorded?.response, blocked, log, replayed, (why) =>
+        responder.reachedServer(blocked.method, blocked.url, why)
       )
+    const answer = recorded?.failed ? fail : respond
     // The scheduler knows each call by the recorded URL it stands for, as the recording numbered it.
     const url = recorded?.url ?? blocked.url
     if (blocked.navigation || !ordered?.claims(blocked.method, url)) {
@@ -196,7 +209,7 @@ function answerOrHold(
       url,
       ...(url === blocked.url ? {} : { requested: blocked.url }),
       answer,
-      fail: () => failHeld(transport, blocked, log)
+      fail
     })
   }
 }
@@ -286,7 +299,7 @@ export async function armNetworkReplay(
     onBlocked,
     onOpen
   })
-  const urls = interceptUrls(responder, pageLoads, ordered, log)
+  const urls = interceptUrls(responder, pageLoads, ordered)
   if (urls.length === 0) {
     log('info', 'replay: the preserved run recorded no responses to serve')
     return false
@@ -319,6 +332,47 @@ export async function armNetworkReplay(
   return true
 }
 
+/** Answers a Chrome or Edge session's page loads from the recording, over the browser's DevTools address. */
+async function armPageLoads(
+  capabilities: unknown,
+  responder: ReplayResponder,
+  log: CaptureCallLog,
+  hooks: ReplayHooks,
+  tracked: (transport: InterceptTransport) => InterceptTransport
+): Promise<void> {
+  const urls = responder.pageLoads()
+  if (urls.length === 0) {
+    return
+  }
+  const unreached = (why: string) => {
+    responder.notIntercepting(`its page loads were not held: ${why}`)
+    log('warn', `replay: page loads go to the server: ${why}`)
+  }
+  let transport: InterceptTransport | undefined
+  try {
+    transport = await pageLoadTransport(capabilities, urls)
+    if (!transport) {
+      unreached('the browser gives no DevTools address')
+      return
+    }
+    transport.onBlockedRequest(answerOrHold(transport, responder, log, hooks))
+    const adding = tracked(transport).addIntercept(addInterceptParams(urls))
+    if (
+      (await withTimeout(adding, BIDI_SETUP_TIMEOUT_MS, undefined)) ===
+      undefined
+    ) {
+      throw new Error('timed out')
+    }
+    log('info', `replay: holding ${urls.length} recorded page load(s)`)
+  } catch (err) {
+    // Closed, it lets every page load through that it may hold by now.
+    await transport?.removeIntercept('').catch(() => {})
+    unreached(
+      `the browser's DevTools address did not answer (${errorMessage(err)})`
+    )
+  }
+}
+
 /** One responder per process, since the backend numbers a suite's calls across tests whichever driver made them. */
 export class NetworkReplaySession {
   #recording: Promise<ReplayRecording | undefined> | undefined
@@ -339,8 +393,8 @@ export class NetworkReplaySession {
     log: CaptureCallLog,
     /** A session a test opens (a driver built in a hook) arms after its start, so counting begins at once. */
     testRunning = false,
-    /** False for a ChromeDriver session (`replaysPageLoads`), whose page loads are never held. */
-    pageLoads = true,
+    /** The session's: ChromeDriver's page loads are held over the browser's DevTools address instead of BiDi. */
+    capabilities?: unknown,
     /** The session's capturer's record of answered hops (`SessionCapturerBase.replayedRequests`). */
     replayed?: ReplayedRequests
   ): Promise<ReplayResponder | undefined> {
@@ -355,6 +409,18 @@ export class NetworkReplaySession {
     }
     if (testRunning) {
       responder.startTest()
+    }
+    const hooks: ReplayHooks = {
+      replayed,
+      ordered: this.#ordered,
+      onBlocked: (request) => this.noteBlocked([request]),
+      onOpen: (release) => this.#open.push(release)
+    }
+    const pageLoads = replaysPageLoads(capabilities)
+    if (!pageLoads) {
+      await armPageLoads(capabilities, responder, log, hooks, (transport) =>
+        this.#tracked(transport)
+      )
     }
     const transport = await withTimeout(
       transportOf(),
@@ -373,10 +439,10 @@ export class NetworkReplaySession {
         responder,
         log,
         pageLoads,
-        replayed,
-        this.#ordered,
-        (request) => this.noteBlocked([request]),
-        (release) => this.#open.push(release)
+        hooks.replayed,
+        hooks.ordered,
+        hooks.onBlocked,
+        hooks.onOpen
       )
     } else {
       responder.notIntercepting('the browser session offers no WebDriver BiDi')
@@ -514,10 +580,16 @@ export function startNetworkReplay(
   transportOf: () => Promise<InterceptTransport | undefined>,
   log: CaptureCallLog,
   testRunning = false,
-  pageLoads = true,
+  capabilities?: unknown,
   replayed?: ReplayedRequests
 ): Promise<ReplayResponder | undefined> {
-  return processReplay.start(transportOf, log, testRunning, pageLoads, replayed)
+  return processReplay.start(
+    transportOf,
+    log,
+    testRunning,
+    capabilities,
+    replayed
+  )
 }
 
 /** In a replayed rerun: guards the session's pages against requests the recording does not have and, when it

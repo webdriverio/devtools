@@ -1,4 +1,8 @@
-import { replayUrlParts, type ReplayResponse } from '@wdio/devtools-shared'
+import {
+  replayUrlParts,
+  SAME_HEADER,
+  type ReplayResponse
+} from '@wdio/devtools-shared'
 
 import { networkRowId } from './network-row-id.js'
 
@@ -82,10 +86,11 @@ export function provideResponseParams(
     request,
     statusCode: response.status,
     ...(response.statusText ? { reasonPhrase: response.statusText } : {}),
-    headers: Object.entries(response.headers).map(([name, value]) => ({
-      name,
-      value: { type: 'string', value }
-    })),
+    headers: Object.entries(response.headers).flatMap(([name, values]) =>
+      values
+        .split(SAME_HEADER)
+        .map((value) => ({ name, value: { type: 'string' as const, value } }))
+    ),
     body: { type: 'string', value: response.body }
   }
 }

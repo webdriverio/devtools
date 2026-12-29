@@ -1729,7 +1729,7 @@
     },
     "replaysPageLoads": {
       "mirrors": {"ts": "shared/baseline.ts replaysPageLoads", "py": "network_replay.py replays_page_loads"},
-      "notes": "Whether a replayed rerun may hold a session's page loads: false for the browsers ChromeDriver or EdgeDriver drive (browserName chrome, chromium, chrome-headless-shell, msedge, MicrosoftEdge, Microsoft Edge, any case), which run a BiDi command only after a running classic one returns, so a page load held while a click waits for it could never be answered. capabilities null means the session named none.",
+      "notes": "Whether a replayed rerun may hold a session's page loads over BiDi: false for the browsers ChromeDriver or EdgeDriver drive (browserName chrome, chromium, chrome-headless-shell, msedge, MicrosoftEdge, Microsoft Edge, any case), which run a BiDi command only after a running classic one returns, so a page load held while a click waits for it could never be answered; there they are held over the browser's DevTools address. capabilities null means the session named none.",
       "cases": [
         {"name": "Chrome", "capabilities": {"browserName": "chrome"}, "expect": false},
         {"name": "Edge as WebdriverIO names it", "capabilities": {"browserName": "MicrosoftEdge"}, "expect": false},
@@ -1742,19 +1742,40 @@
     },
     "replayUrls": {
       "mirrors": {"ts": "core/replay-responder.ts ReplayResponder.urls", "py": "replay_responder.py ReplayResponder.urls"},
-      "notes": "The URLs a replayed rerun intercepts, each once, in recorded order: every request marked call (a fetch or XHR, hooks' and body-less ones included, so a call beyond the recorded ones is held and failed), then every response; a page load or page resource the recording kept no body for is never held. With pageLoads false (a ChromeDriver session), a URL either list marks pageLoad is left out.",
+      "notes": "The URLs a replayed rerun intercepts, each once, in recorded order: every request marked call (a fetch or XHR, hooks' and body-less ones included, so a call beyond the recorded ones is held and failed), then every response; a page whose body the recording did not keep is held when marked unkept, to report that the server answered it; another body-less page load, and a page resource, never. With pageLoads false (a ChromeDriver session), a URL either list marks pageLoad is left out.",
       "cases": [
         {"name": "everything, where page loads can be held", "pageLoads": true, "responses": [{"method": "GET", "url": "https://site.test/login", "occurrence": 0, "status": 200, "headers": {}, "body": "<p>login</p>", "pageLoad": true}, {"method": "GET", "url": "https://site.test/api/user", "occurrence": 0, "status": 200, "headers": {}, "body": "{}"}], "expect": ["https://site.test/login", "https://site.test/api/user"]},
         {"name": "only the API call under ChromeDriver", "pageLoads": false, "responses": [{"method": "GET", "url": "https://site.test/login", "occurrence": 0, "status": 200, "headers": {}, "body": "<p>login</p>", "pageLoad": true}, {"method": "GET", "url": "https://site.test/api/user", "occurrence": 0, "status": 200, "headers": {}, "body": "{}"}], "expect": ["https://site.test/api/user"]},
         {"name": "a page load recorded with a fragment is left out by its URL without one", "pageLoads": false, "responses": [{"method": "GET", "url": "https://site.test/login#form", "occurrence": 0, "status": 200, "headers": {}, "body": "<p>login</p>", "pageLoad": true}, {"method": "GET", "url": "https://site.test/api/user#top", "occurrence": 0, "status": 200, "headers": {}, "body": "{}"}], "expect": ["https://site.test/api/user"]},
         {"name": "nothing when every response was a page load", "pageLoads": false, "responses": [{"method": "GET", "url": "https://site.test/login", "occurrence": 0, "status": 200, "headers": {}, "body": "<p>login</p>", "pageLoad": true}], "expect": []},
         {"name": "every fetch or XHR is held, hooks' and body-less ones included, but no page load or page resource kept without a body", "pageLoads": true, "responses": [{"method": "GET", "url": "https://site.test/api/user", "occurrence": 0, "status": 200, "headers": {}, "body": "{}"}], "requests": [{"method": "GET", "url": "https://site.test/login", "beforeTest": true, "pageLoad": true}, {"method": "POST", "url": "https://site.test/session", "beforeTest": true, "call": true}, {"method": "GET", "url": "https://site.test/app.js", "beforeTest": true}, {"method": "GET", "url": "https://site.test/api/user", "call": true}, {"method": "POST", "url": "https://site.test/ping#x", "call": true}, {"method": "GET", "url": "https://site.test/report", "pageLoad": true}, {"method": "GET", "url": "https://site.test/logo.png"}], "expect": ["https://site.test/session", "https://site.test/api/user", "https://site.test/ping"]},
-        {"name": "under ChromeDriver a page load is left out even with its body kept", "pageLoads": false, "responses": [{"method": "GET", "url": "https://site.test/api/user", "occurrence": 0, "status": 200, "headers": {}, "body": "{}"}, {"method": "GET", "url": "https://site.test/report", "occurrence": 0, "status": 200, "headers": {}, "body": "<p/>", "pageLoad": true}], "requests": [{"method": "GET", "url": "https://site.test/login", "beforeTest": true, "pageLoad": true}, {"method": "POST", "url": "https://site.test/session", "beforeTest": true, "call": true}, {"method": "GET", "url": "https://site.test/app.js", "beforeTest": true}, {"method": "GET", "url": "https://site.test/api/user", "call": true}, {"method": "POST", "url": "https://site.test/ping#x", "call": true}, {"method": "GET", "url": "https://site.test/report", "pageLoad": true}, {"method": "GET", "url": "https://site.test/logo.png"}], "expect": ["https://site.test/session", "https://site.test/api/user", "https://site.test/ping"]}
+        {"name": "under ChromeDriver a page load is left out even with its body kept", "pageLoads": false, "responses": [{"method": "GET", "url": "https://site.test/api/user", "occurrence": 0, "status": 200, "headers": {}, "body": "{}"}, {"method": "GET", "url": "https://site.test/report", "occurrence": 0, "status": 200, "headers": {}, "body": "<p/>", "pageLoad": true}], "requests": [{"method": "GET", "url": "https://site.test/login", "beforeTest": true, "pageLoad": true}, {"method": "POST", "url": "https://site.test/session", "beforeTest": true, "call": true}, {"method": "GET", "url": "https://site.test/app.js", "beforeTest": true}, {"method": "GET", "url": "https://site.test/api/user", "call": true}, {"method": "POST", "url": "https://site.test/ping#x", "call": true}, {"method": "GET", "url": "https://site.test/report", "pageLoad": true}, {"method": "GET", "url": "https://site.test/logo.png"}], "expect": ["https://site.test/session", "https://site.test/api/user", "https://site.test/ping"]},
+        {
+          "name": "a page the recording could not keep is held, to be reported",
+          "pageLoads": true,
+          "responses": [],
+          "requests": [
+            {
+              "method": "GET",
+              "url": "https://site.test/file.pdf",
+              "pageLoad": true,
+              "unkept": true
+            },
+            {
+              "method": "GET",
+              "url": "https://site.test/frame",
+              "pageLoad": true
+            }
+          ],
+          "expect": [
+            "https://site.test/file.pdf"
+          ]
+        }
       ]
     },
     "replayAnswers": {
       "mirrors": {"ts": "core/replay-responder.ts ReplayResponder.match", "py": "replay_responder.py ReplayResponder.match"},
-      "notes": "Which recorded call a replayed rerun takes each held request for. steps run in order: [\"start\"] is a test starting, [\"request\", method, url] a held request; expect lists, per request step, the served response's body, null for a request let through (before the test starts, or a recorded call whose body the recording did not keep), or \"blocked\" for a call the recording does not have, which the replay fails. A request takes its own call to its method and URL (calls counted per method, upper-cased, and URL from the first test start), else the next untaken recorded call to its method and path (replayPathKey), so a URL whose query changes each run still matches; each recorded call is taken once. requests, when present, is every request the recording made (beforeTest: made before the first test, not counted); without it the responses stand for it. counts, when present, is what takeCounts / take_counts reports after the steps: calls served from the recording, and recorded calls it kept no body for, which reached the server (\"METHOD url\"); calls before the test start and blocked calls count for neither.",
+      "notes": "Which recorded call a replayed rerun takes each held request for. steps run in order: [\"start\"] is a test starting, [\"request\", method, url] a held request, [\"load\", url] a held page load; expect lists, per request step, the served response's body, null for a request let through (before the test starts, or a recorded call whose body the recording did not keep), or \"blocked\" for a call the recording does not have, which the replay fails. A request takes its own call to its method and URL (calls counted per method, upper-cased, and URL from the first test start), else the next untaken recorded call to its method and path (replayPathKey), so a URL whose query changes each run still matches; each recorded call is taken once. A page load is counted apart from the calls to its URL, and takes a recorded page load at that URL only, never one of another query. requests, when present, is every request the recording made (beforeTest: made before the first test, not counted); without it the responses stand for it. counts, when present, is what takeCounts / take_counts reports after the steps: calls served from the recording, and recorded calls it kept no body for, which reached the server (\"METHOD url\"); calls before the test start and blocked calls count for neither.",
       "cases": [
         {"name": "a recorded fragment is not part of the request", "responses": [{"method": "GET", "url": "https://site.test/api/user#top", "occurrence": 0, "status": 200, "headers": {}, "body": "a"}], "steps": [["start"], ["request", "GET", "https://site.test/api/user"]], "expect": ["a"]},
         {"name": "nothing is answered before the test starts", "responses": [{"method": "GET", "url": "https://site.test/api/user", "occurrence": 0, "status": 200, "headers": {}, "body": "a"}], "steps": [["request", "GET", "https://site.test/api/user"], ["start"], ["request", "GET", "https://site.test/api/user"]], "expect": [null, "a"]},
@@ -1767,7 +1788,232 @@
         {"name":"a recorded call without a kept body is let through, a hook's call is not counted, and one more is blocked","responses":[{"method":"GET","url":"https://site.test/user","occurrence":1,"status":200,"headers":{},"body":"user"}],"requests":[{"method":"GET","url":"https://site.test/user","beforeTest":true},{"method":"GET","url":"https://site.test/user"},{"method":"GET","url":"https://site.test/user"}],"steps":[["start"],["request","GET","https://site.test/user"],["request","GET","https://site.test/user"],["request","GET","https://site.test/user"]],"expect":[null,"user","blocked"]},
         {"name":"another method on a recorded path is not the same request","responses":[{"method":"GET","url":"https://site.test/user","occurrence":0,"status":200,"headers":{},"body":"user"}],"steps":[["start"],["request","POST","https://site.test/user"]],"expect":["blocked"]},
         {"name": "counts the calls it served and the recorded calls it had no body for; a blocked call counts for neither", "responses": [{"method": "GET", "url": "https://site.test/api/user", "occurrence": 0, "status": 200, "headers": {}, "body": "a"}], "requests": [{"method": "GET", "url": "https://site.test/api/user", "call": true}, {"method": "GET", "url": "https://site.test/api/user", "call": true}], "steps": [["request", "GET", "https://site.test/api/user"], ["start"], ["request", "GET", "https://site.test/api/user"], ["request", "get", "https://site.test/api/user"], ["request", "GET", "https://site.test/api/user"]], "expect": [null, "a", null, "blocked"], "counts": {"served": 1, "unserved": ["get https://site.test/api/user"]}},
-        {"name": "a call the recorded run never got an answer to stays open, served by neither the recording nor the server", "responses": [], "requests": [{"method": "GET", "url": "https://site.test/socket.io/?t=a", "call": true, "unanswered": true}], "steps": [["start"], ["request", "GET", "https://site.test/socket.io/?t=b"]], "expect": ["open"], "counts": {"served": 0, "unserved": []}}
+        {"name": "a call the recorded run never got an answer to stays open, served by neither the recording nor the server", "responses": [], "requests": [{"method": "GET", "url": "https://site.test/socket.io/?t=a", "call": true, "unanswered": true}], "steps": [["start"], ["request", "GET", "https://site.test/socket.io/?t=b"]], "expect": ["open"], "counts": {"served": 0, "unserved": []}},
+        {
+          "name": "a call that failed in the recorded run fails again, as the recording has it",
+          "responses": [],
+          "requests": [
+            {
+              "method": "GET",
+              "url": "https://stats.test/event?t=a",
+              "call": true,
+              "failed": true
+            }
+          ],
+          "steps": [
+            [
+              "start"
+            ],
+            [
+              "request",
+              "GET",
+              "https://stats.test/event?t=b"
+            ]
+          ],
+          "expect": [
+            "failed"
+          ],
+          "counts": {
+            "served": 1,
+            "unserved": []
+          }
+        },
+        {
+          "name": "a page load and a call to the same URL each take their own recorded one, whichever comes first",
+          "responses": [
+            {
+              "method": "GET",
+              "url": "https://site.test/cart",
+              "occurrence": 0,
+              "status": 200,
+              "headers": {},
+              "body": "<p/>",
+              "pageLoad": true
+            },
+            {
+              "method": "GET",
+              "url": "https://site.test/cart",
+              "occurrence": 1,
+              "status": 200,
+              "headers": {},
+              "body": "{}"
+            }
+          ],
+          "requests": [
+            {
+              "method": "GET",
+              "url": "https://site.test/cart",
+              "pageLoad": true
+            },
+            {
+              "method": "GET",
+              "url": "https://site.test/cart",
+              "call": true
+            }
+          ],
+          "steps": [
+            [
+              "start"
+            ],
+            [
+              "request",
+              "GET",
+              "https://site.test/cart"
+            ],
+            [
+              "load",
+              "https://site.test/cart"
+            ]
+          ],
+          "expect": [
+            "{}",
+            "<p/>"
+          ],
+          "counts": {
+            "served": 2,
+            "unserved": []
+          }
+        },
+        {
+          "name": "a page load at another query is never answered with the page of this one, nor with a call to its path",
+          "responses": [
+            {
+              "method": "GET",
+              "url": "https://site.test/cart?id=1",
+              "occurrence": 0,
+              "status": 200,
+              "headers": {},
+              "body": "<p>one</p>",
+              "pageLoad": true
+            },
+            {
+              "method": "GET",
+              "url": "https://site.test/cart?t=1",
+              "occurrence": 0,
+              "status": 200,
+              "headers": {},
+              "body": "{}"
+            }
+          ],
+          "steps": [
+            [
+              "start"
+            ],
+            [
+              "load",
+              "https://site.test/cart?id=2"
+            ],
+            [
+              "request",
+              "GET",
+              "https://site.test/cart?t=2"
+            ],
+            [
+              "load",
+              "https://site.test/cart?id=1"
+            ]
+          ],
+          "expect": [
+            "blocked",
+            "{}",
+            "<p>one</p>"
+          ]
+        },
+        {
+          "name": "one more page load than the recording has takes nothing",
+          "responses": [
+            {
+              "method": "GET",
+              "url": "https://site.test/cart",
+              "occurrence": 0,
+              "status": 200,
+              "headers": {},
+              "body": "<p/>",
+              "pageLoad": true
+            }
+          ],
+          "steps": [
+            [
+              "start"
+            ],
+            [
+              "load",
+              "https://site.test/cart"
+            ],
+            [
+              "load",
+              "https://site.test/cart"
+            ]
+          ],
+          "expect": [
+            "<p/>",
+            "blocked"
+          ]
+        },
+        {
+          "name": "a page load never takes a call the recorded run left unanswered",
+          "responses": [],
+          "requests": [
+            {
+              "method": "GET",
+              "url": "https://site.test/cart",
+              "call": true,
+              "unanswered": true
+            }
+          ],
+          "steps": [
+            [
+              "start"
+            ],
+            [
+              "load",
+              "https://site.test/cart"
+            ],
+            [
+              "request",
+              "GET",
+              "https://site.test/cart"
+            ]
+          ],
+          "expect": [
+            "blocked",
+            "open"
+          ]
+        },
+        {
+          "name": "an answer whose cookies the recording masked is reported",
+          "responses": [
+            {
+              "method": "GET",
+              "url": "https://site.test/cart",
+              "occurrence": 0,
+              "status": 200,
+              "headers": {},
+              "body": "{}",
+              "cookiesWithheld": true
+            }
+          ],
+          "steps": [
+            [
+              "start"
+            ],
+            [
+              "request",
+              "GET",
+              "https://site.test/cart"
+            ]
+          ],
+          "expect": [
+            "{}"
+          ],
+          "counts": {
+            "served": 1,
+            "unserved": [],
+            "withoutCookies": [
+              "GET https://site.test/cart"
+            ]
+          }
+        }
       ]
     },
     "baselineResponsesPath": {
@@ -1805,7 +2051,48 @@
         {"name":"a session that holds page loads holds only the page load whole","fn":"interceptParams","input":{"responses":[{"method":"GET","url":"https://site.test/?a=1","occurrence":0,"status":200,"headers":{},"body":"<p/>","pageLoad":true},{"method":"GET","url":"https://site.test/api?x=1","occurrence":0,"status":200,"headers":{},"body":"{}"},{"method":"GET","url":"https://site.test/?b=2","occurrence":0,"status":200,"headers":{},"body":"{}"}],"urls":["https://site.test/?a=1","https://site.test/api?x=1","https://site.test/?b=2"],"pageLoads":true},"expect":{"phases":["beforeRequestSent"],"urlPatterns":[{"type":"string","pattern":"https://site.test/?a=1"},{"type":"pattern","protocol":"https","hostname":"site.test","pathname":"/api"},{"type":"pattern","protocol":"https","hostname":"site.test","pathname":"/"}]}},
         {"name":"an IPv6 host is held by its bracketed host","fn":"addInterceptParamsByPath","input":{"urls":["http://[::1]:8080/a?b=1"],"whole":[]},"expect":{"phases":["beforeRequestSent"],"urlPatterns":[{"type":"pattern","protocol":"http","hostname":"[::1]","port":"8080","pathname":"/a"}]}},
         {"name":"a page load known only by its request still holds a path it shares whole, in a session that holds none","fn":"interceptParams","input":{"responses":[{"method":"GET","url":"https://site.test/report?format=json","occurrence":0,"status":200,"headers":{},"body":"{}"}],"requests":[{"method":"GET","url":"https://site.test/report?format=html","pageLoad":true},{"method":"GET","url":"https://site.test/report?format=json"}],"urls":["https://site.test/report?format=json"],"pageLoads":false},"expect":{"phases":["beforeRequestSent"],"urlPatterns":[{"type":"string","pattern":"https://site.test/report?format=json"}]}},
-        {"name":"a page load known only by its request is held whole where page loads can be held","fn":"interceptParams","input":{"responses":[{"method":"GET","url":"https://site.test/report?format=json","occurrence":0,"status":200,"headers":{},"body":"{}"}],"requests":[{"method":"GET","url":"https://site.test/report?format=html","pageLoad":true},{"method":"GET","url":"https://site.test/report?format=json"}],"urls":["https://site.test/report?format=html","https://site.test/report?format=json"],"pageLoads":true},"expect":{"phases":["beforeRequestSent"],"urlPatterns":[{"type":"string","pattern":"https://site.test/report?format=html"},{"type":"pattern","protocol":"https","hostname":"site.test","pathname":"/report"}]}}
+        {"name":"a page load known only by its request is held whole where page loads can be held","fn":"interceptParams","input":{"responses":[{"method":"GET","url":"https://site.test/report?format=json","occurrence":0,"status":200,"headers":{},"body":"{}"}],"requests":[{"method":"GET","url":"https://site.test/report?format=html","pageLoad":true},{"method":"GET","url":"https://site.test/report?format=json"}],"urls":["https://site.test/report?format=html","https://site.test/report?format=json"],"pageLoads":true},"expect":{"phases":["beforeRequestSent"],"urlPatterns":[{"type":"string","pattern":"https://site.test/report?format=html"},{"type":"pattern","protocol":"https","hostname":"site.test","pathname":"/report"}]}},
+        {
+          "name": "a header sent more than once is answered once for each value",
+          "fn": "provideResponseParams",
+          "input": {
+            "request": "r1",
+            "response": {
+              "method": "GET",
+              "url": "https://site.test/cart",
+              "occurrence": 0,
+              "status": 200,
+              "headers": {
+                "set-cookie": "a=1\nb=2, x"
+              },
+              "body": ""
+            }
+          },
+          "expect": {
+            "request": "r1",
+            "statusCode": 200,
+            "headers": [
+              {
+                "name": "set-cookie",
+                "value": {
+                  "type": "string",
+                  "value": "a=1"
+                }
+              },
+              {
+                "name": "set-cookie",
+                "value": {
+                  "type": "string",
+                  "value": "b=2, x"
+                }
+              }
+            ],
+            "body": {
+              "type": "string",
+              "value": ""
+            }
+          }
+        }
       ]
     },
     "networkRowId": {
@@ -3760,7 +4047,7 @@
         "ts": "shared/request-type.ts requestDestination",
         "py": "bidi.py request_destination"
       },
-      "notes": "A request's BiDi destination at its start. Chrome reports '' for a font a stylesheet loads (initiatorType 'css'), as it does for a fetch or XHR, so that font is named 'font'; any other destination is kept as reported, and none (not a string) is null.",
+      "notes": "A request's BiDi destination at its start. Chrome reports '' for a font a stylesheet loads (initiatorType 'css'), as it does for a fetch or XHR, so that font is named 'font'; Firefox 141 reports '' for a page load too, so a request that carries a navigation id is named 'document'; any other destination is kept as reported, and none (not a string) is null.",
       "cases": [
         {
           "name": "a fetch or XHR",
@@ -3800,6 +4087,30 @@
             "destination": "document"
           },
           "expect": "document"
+        },
+        {
+          "name": "a page load, as Firefox 141 reports it",
+          "request": {
+            "destination": ""
+          },
+          "navigation": "d365f3a6-1673-4c76-8901-0e0cb42d7ef2",
+          "expect": "document"
+        },
+        {
+          "name": "a frame's page load keeps its destination",
+          "request": {
+            "destination": "iframe"
+          },
+          "navigation": "d365f3a6-1673-4c76-8901-0e0cb42d7ef2",
+          "expect": "iframe"
+        },
+        {
+          "name": "a fetch, whose event names no navigation",
+          "request": {
+            "destination": ""
+          },
+          "navigation": null,
+          "expect": ""
         },
         {
           "name": "no destination reported",
