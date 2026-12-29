@@ -69,15 +69,15 @@ function shortSource(callSource: string): string {
 
 /** A live run has no action tree, so a retried test's attempt is told by its time. */
 function attemptGroup(
-  { timestamp }: CommandLog,
+  { timestamp, stepUid }: CommandLog,
   since: number | undefined
 ): TraceActionChild[] | undefined {
-  return since === undefined
+  return since === undefined || stepUid === undefined
     ? undefined
     : [
         {
           group: {
-            callId: '',
+            callId: stepUid,
             title: '',
             startTime: since,
             endTime: timestamp,
