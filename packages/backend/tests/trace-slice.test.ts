@@ -8,7 +8,7 @@
 
 import { describe, it, expect } from 'vitest'
 import { noteWorker } from '@wdio/devtools-shared'
-import { sliceRunByTest } from '../src/trace-slice.js'
+import { sliceRun, sliceRunByTest } from '../src/trace-slice.js'
 import { freshRun } from '../src/baseline/utils.js'
 import type { ActiveRun, TimeWindowNode } from '../src/baseline/types.js'
 
@@ -148,6 +148,40 @@ describe('sliceRunByTest', () => {
       run({ nodes: twoTests, commands: [mine], consoleLogs })
     )
     expect(first!.run.consoleLogs).toEqual([consoleLogs[0]])
+  })
+
+  // Regression: with no command to go by, every worker's rows counted as the test's own.
+  it("leaves out a parallel test's rows when the test ran no command", () => {
+    const skipped = node()
+    const theirs = { type: 'log' as const, args: ['theirs'], timestamp: 150 }
+    noteWorker([skipped], 1)
+    noteWorker([theirs], 2)
+    const [first] = sliceRunByTest(
+      run({ nodes: new Map([['t1', skipped]]), consoleLogs: [theirs] })
+    )
+    expect(first!.run.consoleLogs).toEqual([])
+  })
+
+  // Regression: the commands named the first test's worker only, and hid the evidence of the one that ran none.
+  it('keeps the rows of every worker whose test the slice holds', () => {
+    const [quiet, busy] = [node({ uid: 't2' }), node()]
+    const command = { command: 'a', args: [], timestamp: 150, testUid: 't1' }
+    const lines = ['busy', 'quiet', 'other'].map((text) => ({
+      type: 'log' as const,
+      args: [text],
+      timestamp: 150
+    }))
+    noteWorker([busy, command, lines[0]], 1)
+    noteWorker([quiet, lines[1]], 2)
+    noteWorker([lines[2]], 3)
+    const sliced = sliceRun(
+      run({ consoleLogs: lines }),
+      [command],
+      { start: 100, end: 200 },
+      new Map(),
+      [busy, quiet]
+    )
+    expect(sliced.consoleLogs).toEqual([lines[0], lines[1]])
   })
 
   it('ignores suites', () => {

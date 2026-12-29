@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import type { CommandLog } from '@wdio/devtools-shared'
+import { noteWorker, type CommandLog } from '@wdio/devtools-shared'
 import { rowlessFailures } from '@wdio/devtools-trace/group-failures'
 
 import { baselineStore } from '../src/baselineStore.js'
@@ -116,4 +116,30 @@ describe('a step listed before its turn', () => {
       end: T0 + 60
     })
   })
+})
+
+// Regression: the scenario of another worker that ran around this one took its commands.
+it("opens a scenario with its own worker's rows when another worker's runs around it", () => {
+  const inner = cucumberRun('x')
+  const outer = cucumberRun('x')
+  const rename = (uid: string) => `outer ${uid}`
+  const around = [...outer.nodes.values()].map((node) => ({
+    ...node,
+    uid: rename(node.uid),
+    start: T0 - 10,
+    end: T0 + 500,
+    childUids: node.childUids.map(rename)
+  }))
+  noteWorker([...inner.nodes.values()], 1)
+  noteWorker(inner.commands, 1)
+  noteWorker(around, 2)
+  const run = {
+    ...inner,
+    nodes: new Map([
+      ...inner.nodes,
+      ...around.map((node) => [node.uid, node] as const)
+    ])
+  }
+  expect(commandsOf(testRun(run, 'then'))).toEqual(['getText'])
+  expect(commandsOf(testRun(run, 'outer then'))).not.toContain('getText')
 })

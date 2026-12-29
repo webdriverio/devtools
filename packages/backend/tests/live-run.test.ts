@@ -270,4 +270,21 @@ describe('testRun of a test still running', () => {
     run.nodes.set('a', node('a', { state: 'running', start: T0, end: T0 }))
     expect(testRun(run, 'a')).toBeUndefined()
   })
+
+  // Regression: a suite counted as failed, so as finished, from its first failed test on.
+  it.each([undefined, 'failed' as const])(
+    'is undefined for its suite too once another test failed, with a suite state of %s',
+    (state) => {
+      const run = freshRun()
+      const suite = { uid: 's', kind: 'suite' as const, childUids: ['a', 'b'] }
+      run.nodes.set('s', { ...suite, start: T0, ...(state ? { state } : {}) })
+      run.nodes.set('a', node('a', { state: 'failed', start: T0, end: T0 + 5 }))
+      run.nodes.set('b', node('b', { state: 'running', start: T0 + 6 }))
+      expect(testRun(run, 's')).toBeUndefined()
+      expect(testRun(run, 'a')).toBeDefined()
+
+      run.nodes.set('b', node('b', { state: 'passed', start: T0, end: T0 + 9 }))
+      expect(testRun(run, 's')).toBeDefined()
+    }
+  )
 })

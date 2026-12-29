@@ -44,8 +44,17 @@ const inOrder = (rows: readonly CommandLog[]): CommandLog[] =>
     (a, b) => startOf(a) - startOf(b) || (a.sequence ?? 0) - (b.sequence ?? 0)
   )
 
-/** When each row's page is read: as the next row after it starts, so a click shows where it led and a wait what it ended on. */
-function pageReads({ commands }: Stream): { row: CommandLog; until: number }[] {
+/** When a row's test ended, after which another test may have changed the page without a command; an end stamped before the row is none. */
+function testEndOf(row: CommandLog, nodes: ActiveRun['nodes']): number {
+  const end = row.testUid ? nodes.get(row.testUid)?.end : undefined
+  return end !== undefined && end >= row.timestamp ? end + 1 : Infinity
+}
+
+/** When each row's page is read: as the next row after it starts, or its test ends, so a click shows where it led and a wait what it ended on. */
+function pageReads(
+  { commands }: Stream,
+  nodes: ActiveRun['nodes']
+): { row: CommandLog; until: number }[] {
   const rows = inOrder(commands)
   return rows
     .map((row, at) => {
@@ -54,13 +63,15 @@ function pageReads({ commands }: Stream): { row: CommandLog; until: number }[] {
       while (next < rows.length && startOf(rows[next]!) < row.timestamp) {
         next++
       }
-      return { row, until: rows[next] ? startOf(rows[next]!) : Infinity }
+      const nextStart = rows[next] ? startOf(rows[next]!) : Infinity
+      return { row, until: Math.min(nextStart, testEndOf(row, nodes)) }
     })
     .sort((a, b) => a.until - b.until)
 }
 
 async function pageStates(
   stream: Stream,
+  nodes: ActiveRun['nodes'],
   wanted: ReadonlySet<CommandLog>
 ): Promise<PageState[]> {
   const page = new ReplayedPage()
@@ -70,7 +81,7 @@ async function pageStates(
   let elements = 0
   let counted = 0
   let sincePause = 0
-  for (const { row, until } of pageReads(stream)) {
+  for (const { row, until } of pageReads(stream, nodes)) {
     const from = applied
     applied = applyUntil(page, stream.mutations, applied, until)
     changed ||= applied > from
@@ -132,12 +143,13 @@ function affordable(
 /** One worker's page texts. Lets the backend serve a live run between two of them. */
 async function workerPageTexts(
   stream: Stream,
+  nodes: ActiveRun['nodes'],
   wanted: ReadonlySet<CommandLog>,
   texts: Map<CommandLog, string>,
   budget: number
 ): Promise<void> {
   const page = new ReplayedPage()
-  const states = await pageStates(stream, wanted)
+  const states = await pageStates(stream, nodes, wanted)
   const bought = affordable(states, budget)
   let applied = 0
   for (const state of states) {
@@ -207,6 +219,7 @@ export async function withPageTexts(
     try {
       await workerPageTexts(
         stream,
+        run.nodes,
         wanted,
         texts,
         MAX_WALKED_ELEMENTS / streams.length

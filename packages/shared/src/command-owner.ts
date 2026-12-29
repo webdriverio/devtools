@@ -1,12 +1,15 @@
 // Which row of a test tree each command belongs to. The dashboard's tree and the backend's live run place commands by this one rule.
 
 import type { CommandLog } from './types.js'
+import { workerOf } from './worker-rows.js'
 
 /** What placing needs of a tree row: a suite, a test or a step. */
 export interface TreeRow {
   uid: string
   start?: number
   end?: number
+  /** The connection that reported a live test or step. */
+  worker?: number
   children: readonly TreeRow[]
 }
 
@@ -20,13 +23,17 @@ export interface RowIndex {
     subtreeEnd: number
     /** When the first of its children started: its own actions after this ran after them. */
     childrenStart: number
+    /** Who ran the tests of its subtree; undefined stands for one nobody named. */
+    workers: Set<number | undefined>
   }[]
   at: Map<string, number>
+  workers: Set<number | undefined>
 }
 
 export function indexRows(entries: readonly TreeRow[]): RowIndex {
-  const index: RowIndex = { rows: [], at: new Map() }
+  const index: RowIndex = { rows: [], at: new Map(), workers: new Set() }
   const walk = (level: readonly TreeRow[], depth: number) => {
+    const all = new Set<number | undefined>()
     for (const entry of level) {
       const row = {
         uid: entry.uid,
@@ -38,26 +45,31 @@ export function indexRows(entries: readonly TreeRow[]): RowIndex {
           ...entry.children.map(
             (child) => child.start ?? Number.POSITIVE_INFINITY
           )
-        )
+        ),
+        workers: new Set([entry.worker])
       }
       index.at.set(entry.uid, index.rows.length)
       index.rows.push(row)
-      walk(entry.children, depth + 1)
+      const below = walk(entry.children, depth + 1)
+      if (below.size) {
+        row.workers = below
+      }
+      row.workers.forEach((worker) => all.add(worker))
       row.subtreeEnd = index.rows.length
     }
+    return all
   }
-  walk(entries, 0)
+  index.workers = walk(entries, 0)
   return index
 }
 
 /** Where a command started, which places it in time. */
 const startOf = (command: CommandLog) => command.startTime ?? command.timestamp
 
-/** Children run inside their row's window, so a row that misses `first`..`last` is skipped with its subtree. */
+/** Children run inside their row's window, so a row that misses `first`..`last` is skipped with its subtree, as is one only other workers ran. */
 function deepestHolding(
   index: RowIndex,
-  first: number,
-  last: number,
+  { first, last, worker }: Span,
   from = 0,
   to = index.rows.length
 ): number | undefined {
@@ -67,7 +79,12 @@ function deepestHolding(
     if (row.start === undefined) {
       continue
     }
-    if (first < row.start || last > row.end) {
+    // A runner that connected anew has another number than its rows, which then go by time alone.
+    const mayHold =
+      !index.workers.has(worker) ||
+      row.workers.has(worker) ||
+      row.workers.has(undefined)
+    if (!mayHold || first < row.start || last > row.end) {
       i = row.subtreeEnd - 1
       continue
     }
@@ -83,18 +100,30 @@ function deepestHolding(
   return found
 }
 
-/** When the commands naming each test started first and last: the span that test ran over. */
+/** When a test's commands started first and last, and the worker that sent them. */
+interface Span {
+  first: number
+  last: number
+  worker?: number
+}
+
+/** Workers may name their tests alike. */
+const testKey = (command: CommandLog) =>
+  `${workerOf(command) ?? ''}:${command.testUid}`
+
+/** The span each test named by the commands ran over. */
 function spansOf(commands: readonly CommandLog[]) {
-  const spans = new Map<string, { first: number; last: number }>()
+  const spans = new Map<string, Span>()
   for (const command of commands) {
     if (!command.testUid) {
       continue
     }
     const at = startOf(command)
-    const span = spans.get(command.testUid)
-    spans.set(command.testUid, {
+    const span = spans.get(testKey(command))
+    spans.set(testKey(command), {
       first: Math.min(span?.first ?? at, at),
-      last: Math.max(span?.last ?? at, at)
+      last: Math.max(span?.last ?? at, at),
+      worker: workerOf(command)
     })
   }
   return spans
@@ -104,31 +133,24 @@ function spansOf(commands: readonly CommandLog[]) {
 function timePlacer(index: RowIndex, commands: readonly CommandLog[]) {
   const spans = spansOf(commands)
   const anchors = new Map<string, number | undefined>()
-  const anchorOf = (testUid: string): number | undefined => {
-    if (!anchors.has(testUid)) {
-      const named = index.at.get(testUid)
-      const span = spans.get(testUid)
-      anchors.set(
-        testUid,
-        named ?? (span && deepestHolding(index, span.first, span.last))
-      )
+  const anchorOf = (command: CommandLog): number | undefined => {
+    const key = testKey(command)
+    if (!anchors.has(key)) {
+      const named = index.at.get(command.testUid ?? '')
+      const span = spans.get(key)
+      anchors.set(key, named ?? (span && deepestHolding(index, span)))
     }
-    return anchors.get(testUid)
+    return anchors.get(key)
   }
   return (command: CommandLog): string | undefined => {
     const time = startOf(command)
-    const anchor = command.testUid ? anchorOf(command.testUid) : undefined
+    const at = { first: time, last: time, worker: workerOf(command) }
+    const anchor = command.testUid ? anchorOf(command) : undefined
     if (anchor === undefined) {
-      const row = deepestHolding(index, time, time)
+      const row = deepestHolding(index, at)
       return row === undefined ? undefined : index.rows[row].uid
     }
-    const row = deepestHolding(
-      index,
-      time,
-      time,
-      anchor,
-      index.rows[anchor].subtreeEnd
-    )
+    const row = deepestHolding(index, at, anchor, index.rows[anchor].subtreeEnd)
     // Outside every window of the test's rows (a hook after its last step ended): the test's own row.
     return index.rows[row ?? anchor].uid
   }
