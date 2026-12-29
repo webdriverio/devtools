@@ -534,6 +534,7 @@ def _attach_console(
         script.add_javascript_error_handler(on_js_error)
         if stats is not None and not cancelled.is_set():
             stats["console"] = delivered
+            stats["console_cancelled"] = cancelled
         return not cancelled.is_set()
     except Exception as exc:  # noqa: BLE001
         _warn(f"console/JS handlers failed to attach: {exc}")
@@ -546,7 +547,8 @@ def console_serving(stats: Optional[Dict[str, Any]]) -> bool:
     An entry is handled on a thread of selenium's own, so the first can come a moment after the page's copy was read:
     it is waited for, once. Appium's shim accepts the subscription and sends nothing."""
     delivered = (stats or {}).get("console")
-    if delivered is None:
+    # A subscription abandoned at its ceiling serves nothing more, whatever it delivered before; see network_serving.
+    if delivered is None or stats["console_cancelled"].is_set():
         return False
     if not stats.get("console_awaited"):
         stats["console_awaited"] = True

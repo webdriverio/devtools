@@ -313,7 +313,7 @@ class TestFlushForwardsThePageConsole(unittest.TestCase):
         self.tx.sent.clear()
         return sent
 
-    def _attached(self):
+    def _attached(self, cancelled=bidi.NEVER_CANCELLED):
         class Script:
             def add_console_message_handler(self, handler):
                 self.handler = handler
@@ -325,7 +325,7 @@ class TestFlushForwardsThePageConsole(unittest.TestCase):
             script = Script()
 
         stats = {}
-        self.assertTrue(bidi._attach_console(Driver, self.cap, stats))
+        self.assertTrue(bidi._attach_console(Driver, self.cap, stats, cancelled))
         return stats, Driver.script
 
     def test_without_bidi_the_page_lines_are_the_console(self):
@@ -351,6 +351,23 @@ class TestFlushForwardsThePageConsole(unittest.TestCase):
         late.join()
         self.assertEqual([[line["args"] for line in batch] for batch in sent], [[["PROBE"]]])
         self.assertEqual(self._flush(stats), [])
+
+    def test_a_subscription_given_up_on_leaves_the_console_to_the_page(self):
+        cancelled = threading.Event()
+        stats, script = self._attached(cancelled)
+        script.handler({"method": "warn", "args": [{"type": "string", "value": "PROBE"}]})
+        self.tx.sent.clear()
+        cancelled.set()
+        self.assertEqual(len(self._flush(stats)), 1)
+
+    def test_an_element_the_page_logged_is_sent_as_text(self):
+        # Selenium turns an element the page's script returns into a WebElement, which JSON cannot hold.
+        class Element:
+            def __str__(self):
+                return "<element>"
+
+        self.cap.send_page_console([{**self.LINE, "args": ["clicked", Element()]}])
+        self.assertEqual(self.tx.sent[-1][1][0]["args"], ["clicked", "<element>"])
 
 
 class TestSkipFrames(unittest.TestCase):
