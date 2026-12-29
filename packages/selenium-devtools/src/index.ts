@@ -46,7 +46,11 @@ import {
   settlePageResources
 } from './session-lifecycle.js'
 import { captureFinalFrame } from './helpers/finalFrame.js'
-import type { SpecRange, TraceArtifact } from '@wdio/devtools-core'
+import type {
+  PayloadSpill,
+  SpecRange,
+  TraceArtifact
+} from '@wdio/devtools-core'
 import { DEFAULT_TRACE_RESOURCES } from '@wdio/devtools-shared'
 import {
   startTest as tmStartTest,
@@ -129,6 +133,7 @@ class SeleniumDevToolsPlugin {
     emitArtifactsManifest?: boolean
   }
   #sessionCapturer?: SessionCapturer
+  #payloadSpill?: PayloadSpill
   #testReporter?: TestReporter
   #suiteManager?: SuiteManager
   #testManager?: TestManager
@@ -458,6 +463,12 @@ class SeleniumDevToolsPlugin {
       },
       set sessionCapturer(v) {
         self.#sessionCapturer = v
+      },
+      get payloadSpill() {
+        return self.#payloadSpill
+      },
+      set payloadSpill(v) {
+        self.#payloadSpill = v
       },
       get testReporter() {
         return self.#testReporter

@@ -160,6 +160,23 @@ describe('telemetry mode: session end', () => {
   })
 })
 
+describe('session end', () => {
+  // Under Jest a test file never sees its process exit, so nothing else would clear the folder.
+  it('clears the captures kept on disk once the trace is written', async () => {
+    const ctx = makeSessionEndCtx('trace', makeCapturer().capturer)
+    const written: number[] = []
+    const dispose = vi.fn(() =>
+      written.push(vi.mocked(finalizeTraceExport).mock.calls.length)
+    )
+    ctx.payloadSpill = { dispose } as unknown as typeof ctx.payloadSpill
+
+    await onSessionEnd(ctx)
+
+    expect(written).toEqual([1])
+    expect(ctx.payloadSpill).toBeUndefined()
+  })
+})
+
 describe('telemetry mode: command capture', () => {
   it.each([['sendKeys'], ['click'], ['clear']])(
     'takes no DOM drain after %s',

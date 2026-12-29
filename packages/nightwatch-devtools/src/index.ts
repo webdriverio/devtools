@@ -18,6 +18,8 @@ import {
   endReplayedTest,
   stopNetworkReplay,
   configureSecretRedaction,
+  startPayloadSpill,
+  type PayloadSpill,
   type SpecRange,
   type TraceArtifact,
   type TraceExportContext
@@ -130,6 +132,8 @@ class NightwatchDevToolsPlugin {
   /** In-flight fire-and-forget eager/boundary slice flushes, awaited at finalize
    *  so the last slice's write + its manifest entry land before teardown. */
   #traceFlushes: Promise<unknown>[] = []
+  /** Keeps a session trace's screenshots, frames and bodies on disk instead of in memory. */
+  #payloadSpill?: PayloadSpill
 
   #getRerunLabel() {
     return process.env[REUSE_ENV.RERUN_ENTRY_TYPE] === 'test'
@@ -437,6 +441,14 @@ class NightwatchDevToolsPlugin {
 
   async #ensureSessionInitialized(browser: NightwatchBrowser) {
     await ensureSessionInitialized(this.#getInternals(), browser)
+    this.#payloadSpill ??= startPayloadSpill({
+      mode: this.options.mode,
+      granularity: this.options.traceGranularity,
+      // The spill reads only the context's capture lists, never its session id.
+      context: () =>
+        this.sessionCapturer ? this.#traceContext('') : undefined,
+      log: (level, message) => log[level](message)
+    })
   }
 
   async #finalizeCurrentScreencast(): Promise<void> {

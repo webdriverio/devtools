@@ -3,8 +3,10 @@ import os from 'node:os'
 import path from 'node:path'
 import { describe, it, expect } from 'vitest'
 import {
+  buildDenseScreencast,
   buildFilmstripEvents,
   buildSnapshotResources,
+  FrameSnapshotIndex,
   screenshotResourceName,
   supersedeSnapshotAt,
   upsertRichestSnapshot,
@@ -269,5 +271,62 @@ describe('supersedeSnapshotAt', () => {
     const list = [snap(50, REAL)]
     supersedeSnapshotAt(list, snap(100, BLANK))
     expect(list.map((s) => s.timestamp)).toEqual([50, 100])
+  })
+})
+
+describe('captures a session trace keeps on disk', () => {
+  /** An object whose field reads a value from elsewhere, counting the reads. */
+  const onDisk = <T extends object>(item: T, field: keyof T, value: string) => {
+    const reads = { count: 0 }
+    Object.defineProperty(item, field, {
+      enumerable: true,
+      configurable: true,
+      get: () => {
+        reads.count++
+        return value
+      }
+    })
+    return { item, reads }
+  }
+
+  it('reads a screenshot again when its entry is written, holding none until then', () => {
+    const { item, reads } = onDisk(snap(100, REAL), 'screenshot', REAL)
+    const [resource] = buildSnapshotResources([item], 'page@1')
+    const before = reads.count
+
+    expect(resource!.data).toEqual(Buffer.from(REAL, 'base64'))
+    expect(reads.count).toBe(before + 1)
+  })
+
+  it('reads a filmstrip frame again when its entry is written', () => {
+    const { item, reads } = onDisk({ data: REAL, timestamp: 100 }, 'data', REAL)
+    const { resources } = buildDenseScreencast([item], 'page@1', 0, {
+      width: 1,
+      height: 1
+    })
+    const before = reads.count
+
+    expect(resources[0]!.data).toEqual(Buffer.from(REAL, 'base64'))
+    expect(reads.count).toBe(before + 1)
+  })
+
+  it('reads each screenshot once to find the picture for captures without one', () => {
+    const shots = Array.from({ length: 20 }, (_, i) =>
+      onDisk(snap(i, REAL), 'screenshot', REAL)
+    )
+    const texts = Array.from({ length: 20 }, (_, i) =>
+      snap(100 + i, '', { snapshotText: '- button' })
+    )
+    const index = new FrameSnapshotIndex([
+      ...shots.map(({ item }) => item),
+      ...texts
+    ])
+    const before = shots.map(({ reads }) => reads.count)
+    texts.forEach(({ timestamp }) =>
+      index.claimAfter(timestamp, `call@${timestamp}`)
+    )
+
+    expect(index.refs()[0]!.image).toBe(shots[19]!.item)
+    expect(shots.map(({ reads }) => reads.count)).toEqual(before)
   })
 })
