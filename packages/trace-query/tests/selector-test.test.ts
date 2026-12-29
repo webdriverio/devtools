@@ -69,7 +69,8 @@ const login = () =>
         node('input', { id: 'pass', type: 'password', value: 'hunter2-long' }),
         node('button', { class: 'go' }, 'Sign in'),
         node('button', {}, 'Cancel'),
-        node('p', {}, node('b', {}, 'hunter2'), '-long')
+        node('p', {}, node('b', {}, 'hunter2'), '-long'),
+        node('p', {}, 'x'.repeat(2_000), node('b', {}, 'hunter2-'), 'long')
       ),
       opened(
         'https://shop.test/home',
@@ -207,14 +208,46 @@ describe('traceTestSelector', () => {
           opened(
             'https://shop.test/',
             0,
-            node('input', { id: 'password', type: 'password' })
+            node('input', {
+              id: 'password',
+              type: 'password',
+              class: 'field password'
+            })
           )
         ]
       })
     )
-    for (const selector of ['#password', 'input[type="password"]']) {
+    for (const selector of [
+      '#password',
+      '.password',
+      'input[type="password"]'
+    ]) {
       expect(traceTestSelector(handle, ids[0]!, selector)).toMatchObject({
         total: 1
+      })
+    }
+  })
+
+  it('does not let a part of a name find what it masks', async () => {
+    const { handle, ids } = await idsOf(
+      openWritten({
+        startTime: T0,
+        commands: [
+          row('setValue', 0, 100, { args: ['#p', 'orchid'], selector: '#p' })
+        ],
+        mutations: [
+          opened(
+            'https://shop.test/',
+            0,
+            node('input', { id: 'p', type: 'password' }),
+            node('i', { id: 'orchid' })
+          )
+        ]
+      })
+    )
+    for (const selector of ['i[id^="orc"]', '//i[contains(@id, "chid")]']) {
+      expect(traceTestSelector(handle, ids[0]!, selector)).toMatchObject({
+        total: 0
       })
     }
   })

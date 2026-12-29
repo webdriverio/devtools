@@ -8,6 +8,7 @@ import {
   MIN_SECRET_LENGTH,
   REDACTED_SECRET,
   walkRedaction,
+  type TextSpan,
   type TraceLog
 } from '@wdio/devtools-shared'
 import { REDACTION_CACHE_CHARS } from './constants.js'
@@ -19,6 +20,8 @@ import type { RedactPatterns } from './types.js'
 export interface TraceRedactor {
   /** The text with every typed password and recorded credential, in each form it is captured in, and what the patterns name replaced. */
   text(text: string): string
+  /** The consecutive pieces of one text, each as `text` gives it, with its share of a value that lies over several of them masked too. */
+  pieces(texts: readonly string[]): string[]
   /** A copy of the value with credential headers, cookie values and typed passwords replaced; the value itself when nothing changed. Pattern fields are not masked by key here: `returnedValue` runs `text` over the serialized result after. */
   value<T>(value: T): T
   /** Whether a header's value is masked by its name. */
@@ -99,6 +102,37 @@ function remembered(
   }
 }
 
+/** What each piece of a text holds of `spans`, which are of the whole text. */
+function shares(texts: readonly string[], spans: TextSpan[]): TextSpan[][] {
+  const joined: TextSpan[] = []
+  for (const { start, end } of spans.sort((a, b) => a.start - b.start)) {
+    const last = joined[joined.length - 1]
+    if (last && start < last.end) {
+      last.end = Math.max(last.end, end)
+    } else {
+      joined.push({ start, end })
+    }
+  }
+  let from = 0
+  let at = 0
+  return texts.map(({ length }) => {
+    const to = from + length
+    while (joined[at] && joined[at]!.end <= from) {
+      at++
+    }
+    const share: TextSpan[] = []
+    for (let i = at; joined[i] && joined[i]!.start < to; i++) {
+      const { start, end } = joined[i]!
+      share.push({
+        start: Math.max(start, from) - from,
+        end: Math.min(end, to) - from
+      })
+    }
+    from = to
+    return share
+  })
+}
+
 /** The redactor for an opened trace: the defaults, the credentials its headers recorded and the caller's patterns, each found in the text as given and masked together, so neither can hide from the other what it names. Redacted texts are remembered up to REDACTION_CACHE_CHARS. */
 export function traceRedactor(
   trace: Pick<TraceLog, 'commands' | 'mutations'> &
@@ -119,14 +153,23 @@ export function traceRedactor(
   const defaults = createSecretRedactor([], { authHeaders: true, typed })!
   const user = patternRedactor(patterns)
   const active = typed.length > 0 || user !== undefined
+  const spansOf = (text: string) => [
+    ...defaults.spans(text),
+    ...(user?.masks(text) ?? [])
+  ]
   const both = (text: string) =>
-    maskCutStarts(
-      masked(text, [...defaults.spans(text), ...(user?.masks(text) ?? [])]),
-      starts
-    )
+    maskCutStarts(masked(text, spansOf(text)), starts)
   const text = active ? remembered(both) : both
   return {
     text,
+    pieces: (texts) => {
+      const across = shares(texts, spansOf(texts.join('')))
+      return texts.map((piece, at) =>
+        across[at]!.length
+          ? masked(piece, [...across[at]!, ...spansOf(piece)])
+          : text(piece)
+      )
+    },
     value: <T>(value: T): T =>
       walkRedaction(value, { text, credentials: true, secrets: active }) as T,
     header: (name) => isCredentialHeader(name) || user?.header(name) === true

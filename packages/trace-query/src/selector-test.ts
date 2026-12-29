@@ -47,44 +47,63 @@ function leftBy(
 }
 
 const NAMING_ATTRIBUTES = new Set(['class', 'for', 'id', 'name', 'type'])
-/** A word a developer wrote. A typed password can be the same word, and `#password` must still find its field. */
-const PLAIN_NAME = /^[a-z_\s-]+$/i
-/** Past this an element is a part of the page, not a text whose words sit in elements of their own. */
-const MAX_SPLIT_TEXT_CHARS = 1_000
 
-const textIn = (node: DomNode): string =>
-  typeof node === 'string' ? node : node.children.map(textIn).join('')
-
-function withoutText(node: DomNode): DomNode[] {
-  return typeof node === 'string'
-    ? []
-    : [{ ...node, children: node.children.flatMap(withoutText) }]
+/** An attribute's value as a result may show it. A typed password can be the word a field is named by, so a name that `asked`, the selector's words, holds whole stays one it can find. */
+function maskedAttribute(
+  state: TraceState,
+  name: string,
+  value: string,
+  asked: ReadonlySet<string>
+): string {
+  const masked = matchedText(state, value)
+  if (masked === value || !NAMING_ATTRIBUTES.has(name)) {
+    return masked
+  }
+  if (asked.has(value)) {
+    return value
+  }
+  return name === 'class'
+    ? [masked, ...value.split(/\s+/).filter((word) => asked.has(word))].join(
+        ' '
+      )
+    : masked
 }
 
 /** The page as a result may show it, so that a selector cannot find out a value the results mask. */
-function maskedPage(state: TraceState, element: DomElement): DomElement {
-  const children = element.children.map((node) =>
-    typeof node === 'string'
-      ? matchedText(state, node)
-      : maskedPage(state, node)
-  )
-  const text = children.length > 1 ? children.map(textIn).join('') : ''
-  const masked =
-    text.length > MAX_SPLIT_TEXT_CHARS ? text : matchedText(state, text)
-  return {
+function maskedPage(
+  state: TraceState,
+  root: DomElement,
+  selector: string
+): DomElement {
+  const { redactor } = state
+  if (!redactor) {
+    return root
+  }
+  const texts: string[] = []
+  const collect = (node: DomNode): void => {
+    if (typeof node === 'string') {
+      texts.push(node)
+    } else {
+      node.children.forEach(collect)
+    }
+  }
+  collect(root)
+  // Masked as one text: an element inside a value would otherwise split it into parts nothing recognises.
+  const masked = redactor.pieces(texts)[Symbol.iterator]()
+  const asked = new Set(selector.split(/[^\w-]+/))
+  const shown = (element: DomElement): DomElement => ({
     tag: element.tag,
     attributes: Object.fromEntries(
       Object.entries(element.attributes).map(([name, value]) => [
         name,
-        NAMING_ATTRIBUTES.has(name) && PLAIN_NAME.test(value)
-          ? value
-          : matchedText(state, value)
+        maskedAttribute(state, name, value, asked)
       ])
     ),
-    // A value split over several elements shows only in their joined text.
-    children:
-      masked === text ? children : [masked, ...children.flatMap(withoutText)]
-  }
+    children: element.children.map((node) =>
+      typeof node === 'string' ? masked.next().value! : shown(node)
+    )
+  })
+  return shown(root)
 }
 
 function pageAt({ data }: TraceState, action: OrderedAction) {
@@ -181,7 +200,7 @@ export function traceTestSelector(
       'The trace holds no recorded page at this action: none was open yet, or it is of a native app or from another tool. traceSnapshot lists the elements it does hold.'
     )
   }
-  const index = indexDom(maskedPage(state, page.root))
+  const index = indexDom(maskedPage(state, page.root, selector))
   const match = matchDom(index, selector, state.data.trace.metadata.runner)
   if ('problem' in match) {
     return unavailable(match.problem)
