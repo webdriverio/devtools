@@ -6,6 +6,7 @@ import {
   mergeTests,
   mergeChildSuites,
   mergeSuite,
+  noteTestWorkers,
   rootSuitesOf,
   suiteMapOf,
   type MergeContext
@@ -54,6 +55,23 @@ const suite = (
     suites: [],
     ...overrides
   }) as never as SuiteStatsFragment
+
+describe('noteTestWorkers', () => {
+  it('names the worker on every test, and a merge keeps it', () => {
+    const suites = [
+      {
+        uid: 's',
+        tests: [{ uid: 'a' }],
+        suites: [{ uid: 'inner', tests: [{ uid: 'b' }] }]
+      }
+    ]
+    noteTestWorkers(suites, 2)
+    const later = { uid: 's', tests: [{ uid: 'c', worker: 3 }] }
+    const merged = mergeSuite(suites[0], later, {})
+    expect(merged.tests).toMatchObject([{ worker: 2 }, { worker: 3 }])
+    expect(merged.suites![0].tests).toMatchObject([{ worker: 2 }])
+  })
+})
 
 describe('canonicalKey', () => {
   it('builds a stable key from file + featureLine + fullTitle', () => {
