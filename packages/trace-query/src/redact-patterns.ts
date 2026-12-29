@@ -217,7 +217,7 @@ const FORM_FIELD = [
 
 export interface PatternRedactor {
   /** Where the text holds the named fields' values and the named texts, all found in the text as given. */
-  masks(text: string): Mask[]
+  masks(text: string, joined?: boolean): Mask[]
   /** The text with those masked. */
   text(text: string): string
   /** Whether a header is named, compared case-insensitively. */
@@ -251,10 +251,10 @@ export function patternRedactor({
     ...FORM_FIELD
   )
   const literals = createSecretRedactor(text)
-  const masks = (input: string): Mask[] => [
+  const masks = (input: string, joined?: boolean): Mask[] => [
     ...(jsonKey ? jsonFieldMasks(input, jsonKey) : []),
     ...(formField ? formFieldMasks(input, formField) : []),
-    ...(literals ? literals.spans(input) : [])
+    ...(literals ? literals.spans(input, joined) : [])
   ]
   return {
     header: (name) => named.has(name.toLowerCase()),

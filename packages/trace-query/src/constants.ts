@@ -85,6 +85,7 @@ export const PAGE_SCOPE = {
   ERRORS: 'errors',
   LIST: 'list',
   NETWORK: 'network',
+  SELECTOR_TEST: 'selector-test',
   SNAPSHOT: 'snapshot',
   TIMELINE: 'timeline',
   TRANSCRIPT: 'transcript'
@@ -135,6 +136,9 @@ export const MAX_REDACT_PATTERN_CHARS = 256
 
 /** Characters of text whose redacted form one opened trace remembers, so paging a listing does not redact the whole trace again. */
 export const REDACTION_CACHE_CHARS = 32 * 1024 * 1024
+
+/** Characters one page's nested elements hold, each counted as a text of its own, for the page to be scanned for values to mask; past it the page is not answered from. */
+export const MAX_RUN_CHARS = 32 * 1024 * 1024
 
 /** Shortest recorded header value treated as a credential: a session id or token is long, while a short one would mask ordinary words. */
 export const MIN_CREDENTIAL_CHARS = 8

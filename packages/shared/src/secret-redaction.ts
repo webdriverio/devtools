@@ -30,8 +30,8 @@ export interface SecretRedactor {
   readonly secrets: readonly string[]
   /** The text with every secret, and each encoded form of it, replaced. */
   redactString(text: string): string
-  /** Where `redactString` replaces text, in order, so a caller can mask them together with spans of its own. */
-  spans(text: string): TextSpan[]
+  /** Where `redactString` replaces text, in order, so a caller can mask them together with spans of its own. `joined` texts are searched even where they look like base64, as words without a space between them do. */
+  spans(text: string, joined?: boolean): TextSpan[]
   /** A copy of the value with every string in it redacted; the value itself when nothing changed. Keys are kept. */
   redact<T>(value: T): T
 }
@@ -211,8 +211,8 @@ function stringRedactor(
       }
       return text.replace(pattern, REDACTED_SECRET)
     },
-    spans: (text) => {
-      if (isBinaryLike(text)) {
+    spans: (text, joined) => {
+      if (!joined && isBinaryLike(text)) {
         return variants.includes(text) ? [{ start: 0, end: text.length }] : []
       }
       // replace on the one compiled pattern: matchAll clones it per call, and an exec loop compiles it twice, each slow for a pattern of thousands of forms.

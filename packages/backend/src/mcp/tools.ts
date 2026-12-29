@@ -148,6 +148,19 @@ export const DASHBOARD_TOOLS: readonly DashboardToolDefinition[] = [
     readOnly: true
   },
   {
+    name: 'trace_test_selector',
+    description:
+      "Which elements a selector finds on the page an action left behind (tag, text, a locator of its own where one is known; `total` counts them), so a locator fix can be checked without a rerun. Takes CSS, XPath and WebdriverIO's text forms. For an action that opened another page, name the action before it. The recorded page has no layout, so a match does not say the element was visible or clickable, and it holds nothing inside an iframe.",
+    inputSchema: {
+      trace,
+      callId: z.string(),
+      selector: z.string(),
+      cursor,
+      maxChars
+    },
+    readOnly: true
+  },
+  {
     name: 'trace_screenshot',
     description: 'The screenshot at an action, as an image.',
     inputSchema: { trace, callId: z.string() },

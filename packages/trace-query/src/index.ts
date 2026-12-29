@@ -27,6 +27,7 @@ export { traceActionWithCauses, traceFailureCauses } from './failure-causes.js'
 export { traceNetwork } from './network.js'
 export { traceNetworkRequest } from './network-request.js'
 export { openTrace, openTraceSource } from './open-trace.js'
+export { traceTestSelector } from './selector-test.js'
 export { traceSummary } from './summary.js'
 export { traceTimeline } from './timeline.js'
 export { listTraces } from './trace-list.js'
@@ -75,6 +76,7 @@ export type {
   RedactPatterns,
   RequestStatusKind,
   RequestType,
+  SelectorHit,
   SnapshotScope,
   TestNode,
   TimelineEntry,
@@ -93,6 +95,7 @@ export type {
   TraceScreenshot,
   TraceScreenshotRequest,
   TraceSelection,
+  TraceSelectorTest,
   TraceSnapshot,
   TraceSnapshotRequest,
   TraceSource,

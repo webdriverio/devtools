@@ -83,6 +83,16 @@ export class ReplayedPage {
     return this.#root ? count(this.#root) : 0
   }
 
+  /** The document as it stands; the next record changes it in place. Undefined before the first one. */
+  document(): { root: DomElement; url?: string } | undefined {
+    return (
+      this.#root && {
+        root: this.#root,
+        ...(this.#url === undefined ? {} : { url: this.#url })
+      }
+    )
+  }
+
   /** The page's accessibility text with locators, as a trace's snapshots hold it; undefined before the first document. */
   text(): string | undefined {
     return this.#root && domSnapshotText(this.#root, this.#url)

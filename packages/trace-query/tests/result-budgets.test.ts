@@ -10,6 +10,7 @@ import { traceNetwork } from '../src/network.js'
 import { traceNetworkRequest } from '../src/network-request.js'
 import { traceStateOf } from '../src/open-trace.js'
 import { traceSnapshot } from '../src/trace-snapshot.js'
+import { traceTestSelector } from '../src/selector-test.js'
 import { traceSource } from '../src/trace-source.js'
 import { traceTimeline } from '../src/timeline.js'
 import { MIN_QUERY_CHARS } from '../src/constants.js'
@@ -125,6 +126,7 @@ describe('results within their budget', () => {
       () => traceConsole(handle, { maxChars }),
       () => traceNetwork(handle, { maxChars }),
       () => traceSnapshot(handle, callId, { maxChars }),
+      () => traceTestSelector(handle, callId, 'a', { maxChars }),
       () => traceTimeline(handle, { maxChars }),
       () => traceSource(handle, { file: SPEC, line: 1, maxChars })
     ]) {
