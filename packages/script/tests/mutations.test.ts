@@ -7,6 +7,7 @@
  * so a config that stopped observing a record type fails here rather than
  * silently emptying the trace.
  */
+import { REMOVED_COMMENT } from '@wdio/devtools-shared'
 import { describe, it, expect, beforeEach } from 'vitest'
 
 import {
@@ -219,6 +220,20 @@ describe('mutation serialization', () => {
     // only by the null in its place.
     expect(mutations.flatMap((m) => m.removedNodes)).toEqual([null])
     expect(mutations.flatMap((m) => m.addedNodes)).toEqual(['new'])
+  })
+
+  it('tells a removed comment from a removed text', async () => {
+    document.body.innerHTML = '<div id="flash"><!--marker-->old</div>'
+    assignRef(document.body)
+
+    const mutations = await capture(() => {
+      document.querySelector('#flash')!.replaceChildren()
+    })
+
+    expect(mutations.flatMap((m) => m.removedNodes)).toEqual([
+      REMOVED_COMMENT,
+      null
+    ])
   })
 })
 
