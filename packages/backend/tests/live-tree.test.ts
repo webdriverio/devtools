@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { noteWorker, type CommandLog } from '@wdio/devtools-shared'
+import {
+  actionResolver,
+  LOOKUP_ACTION
+} from '@wdio/devtools-trace/ending-lookups'
 import { rowlessFailures } from '@wdio/devtools-trace/group-failures'
 
 import { baselineStore } from '../src/baselineStore.js'
@@ -90,6 +94,24 @@ describe.each([
     expect(
       rowlessFailures(failed.commands, testMetadataFromNodes(nodes))
     ).toEqual([])
+  })
+
+  // Regression: the scenario had no state of its own, so the lookup its step failed on was taken for plumbing and left out.
+  it('keeps the lookup a step failed on', () => {
+    const failed = cucumberRun(id, steps)
+    const lookup = failed.commands[2]!
+    lookup.command = 'findElement'
+    const step = failed.nodes.get('then')!
+    step.state = 'failed'
+    step.error = lookup.error
+    for (const { commands, nodes } of [
+      { ...failed, nodes: namedForRows(failed, rowNodes(failed)) },
+      testRun(failed, 'then')!,
+      testRun(failed, 'scenario')!
+    ]) {
+      const actionOf = actionResolver(commands, testMetadataFromNodes(nodes))
+      expect(actionOf(lookup)).toEqual(LOOKUP_ACTION)
+    }
   })
 
   it('waits for a scenario that is still running', () => {

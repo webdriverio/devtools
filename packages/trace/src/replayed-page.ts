@@ -1,7 +1,11 @@
 // Rebuilds a recorded page from the collector's mutation records, without a browser. The dashboard's own replay
 // (`packages/app/src/components/browser/mutation-replay.ts`) follows the same rules on a real document.
 
-import { removedTextIndex, type TraceMutation } from '@wdio/devtools-shared'
+import {
+  isRemovedText,
+  removedTextIndex,
+  type TraceMutation
+} from '@wdio/devtools-shared'
 
 import { domSnapshotText } from './dom-snapshot-text.js'
 import { isPlainRecord } from './is-record.js'
@@ -142,7 +146,7 @@ export class ReplayedPage {
 
   #removeChild(element: DomElement, ref: string | null): void {
     const { children } = element
-    if (ref) {
+    if (ref && !isRemovedText(ref)) {
       const removed = this.#byRef.get(ref)
       if (removed?.parent === element) {
         children.splice(children.indexOf(removed.element), 1)

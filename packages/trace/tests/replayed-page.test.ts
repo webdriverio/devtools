@@ -1,4 +1,4 @@
-import type { TraceMutation } from '@wdio/devtools-shared'
+import { REMOVED_EMPTY_TEXT, type TraceMutation } from '@wdio/devtools-shared'
 import { describe, expect, it, vi } from 'vitest'
 
 import { ReplayedPage } from '../src/replayed-page.js'
@@ -118,6 +118,15 @@ describe('ReplayedPage', () => {
       })
     )
     expect(lines(page)[0]).toBe('button "Saved"')
+  })
+
+  // Regression: the text the page still shows went in place of the empty one it removed.
+  it('keeps the text beside a removed empty one', () => {
+    const page = opened()
+    const save = node('button', '9', { id: 'save' }, '', 'Save')
+    page.apply(change({ target: '3', nextSibling: '4', addedNodes: [save] }))
+    page.apply(change({ target: '9', removedNodes: [REMOVED_EMPTY_TEXT] }))
+    expect(lines(page)[0]).toBe('button "Save"')
   })
 
   it('adds nodes where they were added, and removes them by ref', () => {

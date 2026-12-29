@@ -1,5 +1,5 @@
 import scrollbarStyles from '../../core/scrollbars.css?inline'
-import { removedTextIndex } from '@wdio/devtools-shared'
+import { isRemovedText, removedTextIndex } from '@wdio/devtools-shared'
 import { render } from 'preact'
 import type { SimplifiedVNode } from '@wdio/devtools-script/types'
 // Type-only: the collector owns the characterData wire shape (parent ref + child index), so the replay reads it from
@@ -313,7 +313,7 @@ export class MutationReplay {
   #removeChildren(el: HTMLElement, mutation: TraceMutation) {
     const texts = textChildren(el)
     mutation.removedNodes.forEach((ref) => {
-      if (!ref) {
+      if (isRemovedText(ref)) {
         const at = removedTextIndex(
           texts.map((text) => text.data),
           ref

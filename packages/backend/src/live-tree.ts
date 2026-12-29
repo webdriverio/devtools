@@ -47,6 +47,15 @@ export function rowNodes({
   return (row) => nodes.get(ownerOf(row) ?? '')
 }
 
+/** The failure of a scenario, which a runner reports on its step. */
+function failureIn(
+  node: TimeWindowNode,
+  nodes: ActiveRun['nodes']
+): Pick<TimeWindowNode, 'state' | 'error'> | undefined {
+  const failed = childrenOf(node, nodes).find(({ state }) => state === 'failed')
+  return failed && { state: failed.state, error: failed.error }
+}
+
 /** `nodes` with a test for each id the rows group by and the tree does not list as one, so a trace names a scenario and its steps by their titles. */
 export function namedForRows(
   { commands, nodes }: Readonly<Tree>,
@@ -56,7 +65,7 @@ export function namedForRows(
   const named = new Map(nodes)
   const name = (uid: string | undefined, node: TimeWindowNode | undefined) => {
     if (uid && node && named.get(uid)?.kind !== 'test') {
-      named.set(uid, { ...node, uid, kind: 'test' })
+      named.set(uid, { ...node, ...failureIn(node, nodes), uid, kind: 'test' })
     }
   }
   for (const row of commands) {
