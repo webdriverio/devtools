@@ -11,10 +11,10 @@ directory is Cucumber's convention, not ours.
 
 ```
 examples/
-├── wdio/          mocha/  cucumber/  mobile/  pageobjects/
-├── nightwatch/    bdd/    cucumber/  mobile/
-├── selenium-js/   mocha/  jest/  cucumber/  mobile/
-├── selenium-py/   scripts/  pytest/  race/
+├── wdio/          mocha/  cucumber/  parallel/  mobile/  pageobjects/
+├── nightwatch/    bdd/    cucumber/  parallel/  mobile/
+├── selenium-js/   mocha/  jest/  cucumber/  parallel/  mobile/
+├── selenium-py/   scripts/  pytest/  parallel/  race/
 └── race-site/     server.mjs  public/
 ```
 
@@ -44,6 +44,7 @@ each drive a site of their own.
 | `pnpm demo:wdio:parallel`    | WebdriverIO + Mocha, live, three spec files in three browsers at once, on one dashboard |
 | `pnpm demo:nightwatch:parallel` | Nightwatch with `test_workers`, live, the same                |
 | `pnpm demo:selenium:parallel` | Selenium + Mocha `--parallel`, live, the same                   |
+| `pnpm demo:python:parallel`  | Python + `pytest -n 3`, live, the same tests in one file; needs `pytest-xdist` |
 | `pnpm demo:wdio:mobile`      | WebdriverIO against Appium                                       |
 | `pnpm demo:nightwatch:mobile` | Nightwatch against Appium                                       |
 | `pnpm demo:selenium:mobile`  | Selenium against Appium                                          |
@@ -51,7 +52,7 @@ each drive a site of their own.
 
 `pnpm --filter @wdio/selenium-devtools example:mocha`, `example:mocha:allure` (the Allure variant), `example:jest` or `example:cucumber` runs one Selenium runner directly.
 
-`demo:wdio`, `demo:wdio:mocha`, `demo:selenium`, `demo:python`, `demo:python:login` and `demo:python:pytest` default to live. `demo:nightwatch`, `demo:nightwatch:retry`, the `:mobile` demos, `demo:wdio:native` and the Selenium `example:mocha` and `example:mocha:allure` default to trace; `demo:wdio:retry`, `demo:wdio:retention` and `example:jest` always trace. `demo:wdio:replay` and the four `:race` demos (`demo:wdio:race`, `demo:selenium:race`, `demo:nightwatch:race`, `demo:python:race`) always run live. The JavaScript demos read `DEVTOOLS_MODE=live`, `trace` or `telemetry`; pytest reads only `trace` (the Python adapter has no telemetry mode), `demo:python:mobile` only `live`, and `demo:python` and `demo:python:login` not at all.
+`demo:wdio`, `demo:wdio:mocha`, the four `:parallel` demos, `demo:selenium`, `demo:python`, `demo:python:login` and `demo:python:pytest` default to live. `demo:nightwatch`, `demo:nightwatch:retry`, the `:mobile` demos, `demo:wdio:native` and the Selenium `example:mocha` and `example:mocha:allure` default to trace; `demo:wdio:retry`, `demo:wdio:retention` and `example:jest` always trace. `demo:wdio:replay` and the four `:race` demos (`demo:wdio:race`, `demo:selenium:race`, `demo:nightwatch:race`, `demo:python:race`) always run live. The JavaScript demos read `DEVTOOLS_MODE=live`, `trace` or `telemetry`; pytest reads only `trace` (the Python adapter has no telemetry mode), `demo:python:mobile` only `live`, and `demo:python` and `demo:python:login` not at all.
 The Python adapter does not read it, so the pytest example's `conftest.py`
 translates it into the plugin's own options.
 `DEVTOOLS_TRACE_GRANULARITY` and `DEVTOOLS_TRACE_POLICY` walk the rest of the
@@ -184,7 +185,8 @@ so each runner's own config is all that differs.
 
 **`selenium-py/`** — `scripts/` holds the plain-script cases, which have no test
 runner at all and produce a single synthetic suite; `pytest/` holds the pytest
-case, where each test is a real node in the tree; `race/` holds the order
+case, where each test is a real node in the tree; `parallel/` holds the tests for
+pytest-xdist's workers; `race/` holds the order
 test, which starts the racy site itself and records the page's event order.
 
 ## Output

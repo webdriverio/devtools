@@ -36,6 +36,7 @@ import {
   toMs,
   pickMin,
   pickMax,
+  waitsToRun,
   withValidNativeSource
 } from './baseline/utils.js'
 import {
@@ -332,7 +333,7 @@ class BaselineStore {
     // only the latest run — other tests' commands (accumulated across session
     // changes within one run) are left intact. By tag and by the previous
     // attempt's window, since an adapter's tag is not always the row's uid.
-    if (isNewRun && kind === 'test') {
+    if (isNewRun && kind === 'test' && !waitsToRun(existing)) {
       const stale = this.#previousAttemptCommands(existing)
       this.#activeRun.commands = this.#activeRun.commands.filter(
         (c) => c.testUid !== uid && !stale.has(c)

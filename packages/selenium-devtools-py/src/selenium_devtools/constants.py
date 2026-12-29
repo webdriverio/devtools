@@ -255,6 +255,8 @@ SELENIUM_MINIMUM_VERSION = (4, 44)
 #: a session's dozen setup messages cost a tenth of a second.
 SELENIUM_DEFAULT_ANSWER_POLL_S = 0.1
 ANSWER_POLL_S = 0.005
+#: The most a closing session waits for its BiDi socket's reader thread.
+SOCKET_CLOSE_S = 0.5
 # The interpreter that selenium version needs, which is why ``requires-python``
 # is >=3.10. Held here so a runtime message can tell the two failures apart: an
 # old selenium on a new python is an upgrade away, an old selenium on python 3.9

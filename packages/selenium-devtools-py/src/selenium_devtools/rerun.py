@@ -54,8 +54,7 @@ _log = logging.getLogger(f"{LOGGER_NAME}.rerun")
 # and pytest reports that as a clean exit, so the rerun looks like it worked.
 #
 # The xdist ones go for a second reason: a one-entry rerun has nothing to
-# parallelise, and each worker it spawned would connect to the dashboard under
-# its own run id (see run_id.py), so one rerun would report as several runs.
+# parallelise, and starting workers only makes it slower.
 _VALUE_FILTERS = ("-k", "-m", "--deselect", "-n", "--numprocesses", "--dist")
 _FLAG_FILTERS = (
     "--lf",

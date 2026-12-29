@@ -63,21 +63,22 @@ Want a portable artifact instead of a live UI (CI / agent diffing)? Switch to **
 | Copy a request as cURL or `fetch`, download requests as HAR | ✓ | ✓ | ✓ | ✓ |
 | Failed command in the Errors tab, with the browser's message | ✓ | ✓ | ✓ | ✓ |
 | Errors tab opens by itself when a test fails | ✓ | ✓ | ✓ | ✓ |
-| Run, Rerun and Run all from the dashboard | ◐ ³ | ◐ ³ | ◐ ³ | ✓ |
+| Parallel workers in one dashboard | ✓ | ✓ ³ | ✓ ⁴ | ✓ ⁵ |
+| Run, Rerun and Run all from the dashboard | ◐ ⁶ | ◐ ⁶ | ◐ ⁶ | ✓ |
 | Rerun when a test file is saved | ✓ | ✓ | ✓ | ✓ |
 | Preserve & Rerun (compare a failed run with its rerun) | ✓ | ✓ | ✓ | ✓ |
-| An AI uses the live dashboard over MCP (`mcp: true`, `npx -y -p @wdio/devtools-backend devtools-mcp`) | ✓ | ✓ | ◐ ⁴ | ✓ |
-| Reruns reuse an open browser session | ◐ ⁵ | ✕ ⁶ | ✕ ⁶ | ✕ ⁶ |
+| An AI uses the live dashboard over MCP (`mcp: true`, `npx -y -p @wdio/devtools-backend devtools-mcp`) | ✓ | ✓ | ◐ ⁷ | ✓ |
+| Reruns reuse an open browser session | ◐ ⁸ | ✕ ⁹ | ✕ ⁹ | ✕ ⁹ |
 | Replay a failed run with its recorded network responses (WebDriver BiDi) | ✓ | ✓ | ✓ | ✓ |
 | Replay answers page loads and form submits too | ✓ | ✓ | ✓ | ✓ |
 | Replay keeps fetch and XHR requests the recording does not have from the server | ✓ | ✓ | ✓ | ✓ |
 | Record the order of page events and test commands (`recordOrder`) | ✓ | ✓ | ✓ | ✓ |
 | Replay network in the recorded order (`recordOrder`) | ✓ | ✓ | ✓ | ✓ |
-| Replay network says whether it followed the recording | ✓ | ✓ | ✓ | ◐ ⁷ |
-| Dashboard window opens by itself in live mode, and can be turned off | ◐ ⁸ | ✓ ⁹ | ◐ ¹⁰ | ✓ ¹¹ |
-| Turn off per-command screenshots (`captureScreenshots`) | ✕ ¹² | ✓ | ✕ ¹³ | ✕ ¹⁴ |
-| Force the test browser headless (`headless`) | ✕ ¹⁵ | ◐ ¹⁶ | ✕ ¹⁵ | ✕ ¹⁵ |
-| Safari kept frontmost so input lands (live mode) | ◐ ¹⁷ | ✓ ¹⁸ | ◐ ¹⁷ | ◐ ¹⁷ |
+| Replay network says whether it followed the recording | ✓ | ✓ | ✓ | ◐ ¹⁰ |
+| Dashboard window opens by itself in live mode, and can be turned off | ◐ ¹¹ | ✓ ¹² | ◐ ¹³ | ✓ ¹⁴ |
+| Turn off per-command screenshots (`captureScreenshots`) | ✕ ¹⁵ | ✓ | ✕ ¹⁶ | ✕ ¹⁷ |
+| Force the test browser headless (`headless`) | ✕ ¹⁸ | ◐ ¹⁹ | ✕ ¹⁸ | ✕ ¹⁸ |
+| Safari kept frontmost so input lands (live mode) | ◐ ²⁰ | ✓ ²¹ | ◐ ²⁰ | ◐ ²⁰ |
 
 ✓ supported. ◐ partial. ✕ not supported. A number points to its note below the table. Each supported cell is backed by the cross-adapter conformance suite, a named test or a manual check, listed in [the feature list](https://github.com/webdriverio/devtools/blob/main/packages/conformance/src/features.ts).
 
@@ -85,37 +86,43 @@ Want a portable artifact instead of a live UI (CI / agent diffing)? Switch to **
 
 ² A wait shows as running from the moment it starts; a page load or click shows once it has finished.
 
-³ Under Cucumber a Gherkin step has no CLI filter of its own, so the dashboard reruns scenarios and features, not single steps.
+³ With Mocha or Cucumber `--parallel`, and with Jest and Vitest workers.
 
-⁴ A BDD test's assertion rows reach the backend when its spec file ends, since the plugin's hooks fire once per module, so an agent sees a failed assertion then rather than as it fails. Cucumber scenarios send theirs as each scenario ends.
+⁴ With `test_workers` or Cucumber `--parallel`.
 
-⁵ In live mode with one capability, a rerun of a Mocha or Jasmine test or suite runs in a browser session kept open for its spec file; Run all, Cucumber and multiremote reruns start a new browser. Turn it off with `warmReruns: false`.
+⁵ With `pytest -n` (pytest-xdist).
 
-⁶ Every rerun starts the test command, its driver and a new browser.
+⁶ Under Cucumber a Gherkin step has no CLI filter of its own, so the dashboard reruns scenarios and features, not single steps.
 
-⁷ Reports the recorded responses it served and the recorded events and commands it followed, but compares no pages with the recording: its scheduler has no page checks.
+⁷ A BDD test's assertion rows reach the backend when its spec file ends, since the plugin's hooks fire once per module, so an agent sees a failed assertion then rather than as it fails. Cucumber scenarios send theirs as each scenario ends.
 
-⁸ The service always opens the dashboard in live mode; `devtoolsCapabilities` picks its browser but cannot skip it.
+⁸ In live mode with one capability, a rerun of a Mocha or Jasmine test or suite runs in a browser session kept open for its spec file; Run all, Cucumber and multiremote reruns start a new browser. Turn it off with `warmReruns: false`.
 
-⁹ Turn it off with `openUi: false`.
+⁹ Every rerun starts the test command, its driver and a new browser.
 
-¹⁰ Nightwatch always opens the dashboard in live mode.
+¹⁰ Reports the recorded responses it served and the recorded events and commands it followed, but compares no pages with the recording: its scheduler has no page checks.
 
-¹¹ Turn it off with `DEVTOOLS_OPEN=0`.
+¹¹ The service always opens the dashboard in live mode; `devtoolsCapabilities` picks its browser but cannot skip it.
 
-¹² No option: every command row takes a screenshot, except on Appium, where only native sessions in live mode do.
+¹² Turn it off with `openUi: false`.
 
-¹³ No option: every command row takes a screenshot.
+¹³ Nightwatch always opens the dashboard in live mode.
 
-¹⁴ No option: in live mode every command row takes a screenshot; in trace mode every row of a page-changing command does.
+¹⁴ Turn it off with `DEVTOOLS_OPEN=0`.
 
-¹⁵ No option: set headless in the browser capabilities, as for any run.
+¹⁵ No option: every command row takes a screenshot, except on Appium, where only native sessions in live mode do.
 
-¹⁶ The option adds `--headless=old` to `goog:chromeOptions` only, so other browsers stay headed; set their own headless capability.
+¹⁶ No option: every command row takes a screenshot.
 
-¹⁷ Brings Safari to the front once after the session starts (live mode, local macOS), so a click issued after another window took the front can still land nowhere.
+¹⁷ No option: in live mode every command row takes a screenshot; in trace mode every row of a page-changing command does.
 
-¹⁸ Brings Safari to the front before each element click, type, clear and submit.
+¹⁸ No option: set headless in the browser capabilities, as for any run.
+
+¹⁹ The option adds `--headless=old` to `goog:chromeOptions` only, so other browsers stay headed; set their own headless capability.
+
+²⁰ Brings Safari to the front once after the session starts (live mode, local macOS), so a click issued after another window took the front can still land nowhere.
+
+²¹ Brings Safari to the front before each element click, type, clear and submit.
 
 <!-- capability-matrix:readme-dashboard:end -->
 
@@ -124,6 +131,7 @@ Want a portable artifact instead of a live UI (CI / agent diffing)? Switch to **
 - **Actions Timeline**: Command-by-command execution log with timestamps and parameters. The Log tab shows the selected command's arguments, result and error, and when it ran on the run's clock, the one the timeline, Console and Network use
 - **Tests and their actions in one tree**: The **Tests** list holds each spec file, its suites and tests, and each test's commands and page loads under the test itself (in Cucumber, under its step), so it is always clear which test ran a command. A command goes under the test or step it names, or else under the one that was running when it started, so a runner that names a test differently from its tree row still lands in the right place; a suite's hook actions sit above or below its tests as they ran. A test row shows its time. The rows holding what is in view stay pinned at the top of the tree as you scroll, at most three, the outer ones folding into one row (`login.feature › Login`); a pinned row scrolls back to its row when clicked. The bar over the page names the selected action's test, and in the trace player the action's path, from its spec file down to the command, stands over the timeline. Actions of no test in the tree are listed apart under "Actions outside a test". The Metadata tab sits with the other panels
 - **Running commands**: A wait, and in WebdriverIO a page load or click, appears in the action list as soon as it starts, marked running, and turns into its finished row with its duration when it ends. The WebdriverIO launcher opens the dashboard window alongside the first test rather than before it, so the tests do not wait for the window
+- **Parallel runs**: Spec files or tests that run at the same time share one dashboard, and each command stays under the test that ran it; the browser preview follows the test you select. This covers WebdriverIO `maxInstances`, Nightwatch `test_workers`, Mocha and Cucumber `--parallel`, Jest and Vitest workers, and `pytest -n`. A rerun from the dashboard uses the run's own command. The Console and Network tabs list all workers together
 - **Test Hierarchy**: Nested test suite and test case tree view with status indicators
 - **Live Status Updates**: Immediate spinner icons and visual feedback when tests start/stop
 
