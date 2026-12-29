@@ -146,8 +146,9 @@ export async function buildDriverMetadata(
       ? await readViewport(driver, caps)
       : undefined
     const rerunCommand = input.rerunCommand ?? input.rerunTemplate
-    // Without either there is nothing to start: a direct Jest run on Windows, say, whose workers cannot read its command line.
-    const canRun = Boolean(rerunCommand || input.launchCommand)
+    // Neither is known in a direct Jest run on Windows, say, whose workers cannot read its command line.
+    // The launch command alone picks no test: it reruns everything.
+    const canPick = Boolean(rerunCommand)
     return {
       sessionId,
       metadata: {
@@ -163,9 +164,9 @@ export async function buildDriverMetadata(
           // Cucumber `--name` filters scenarios but not Gherkin steps, so
           // leaf-step rerun stays disabled there.
           runCapabilities: {
-            canRunSuites: canRun,
-            canRunTests: canRun && detectedRunner !== 'cucumber',
-            canRunAll: canRun
+            canRunSuites: canPick,
+            canRunTests: canPick && detectedRunner !== 'cucumber',
+            canRunAll: canPick || Boolean(input.launchCommand)
           }
         }
       }
