@@ -458,6 +458,22 @@ describe('Watch', () => {
     expect(runs).toEqual(['login', 'cart'])
   })
 
+  // Regression: the setting was read as a rerun was asked for, before that run had said its own.
+  it('starts nothing once a rerun says the config turned it off, nor a save that waits', async () => {
+    show(passed)
+    enabled = false
+    save(LOGIN, true)
+    expect(runs).toEqual([])
+
+    enabled = true
+    show(running)
+    save(LOGIN, true)
+    enabled = false
+    show(passed)
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(runs).toEqual([])
+  })
+
   it('does nothing before the first rerun, nor when the config turns it off', () => {
     const fresh = (on: boolean) => {
       saves.hostDisconnected()

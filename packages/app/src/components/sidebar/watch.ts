@@ -188,7 +188,7 @@ export class Watch implements ReactiveController {
 
   /** What a save runs again; nothing after Run all, whose repeat on every save nobody asked for. The part of a run of several that a save repeats does not take its place. */
   launched(detail: LastRun | undefined, bySave: boolean): void {
-    this.#watching = this.#options.enabled()
+    this.#watching = true
     if (!bySave || !this.#last?.groups) {
       this.#last = detail
     }
@@ -292,9 +292,12 @@ export class Watch implements ReactiveController {
     { file, save }: FileSavedWsPayload,
     afterRun?: true
   ): Promise<boolean> {
-    const request = runForSave(file, this.#options.entries(), this.#last, [
-      ...this.#renamed
-    ])
+    // Asked here, as the last run may have been the first to say the config turned it off.
+    const request = this.#options.enabled()
+      ? runForSave(file, this.#options.entries(), this.#last, [
+          ...this.#renamed
+        ])
+      : undefined
     return request ? this.#options.launch({ ...request, save, afterRun }) : true
   }
 }
