@@ -1032,6 +1032,13 @@ describe('TestRunner', () => {
       expect(patterns[2].test('An admin logs in')).toBe(false)
     })
 
+    it('passes no title as an option of the runner', async () => {
+      const mocha = { rerunCommand: 'npx mocha --grep "{{testName}}"' }
+      await testRunner.run(entry('--watch', 'a.js', mocha))
+      const [, args] = vi.mocked(spawn).mock.calls[0]
+      expect((args as string[]).at(-1)).toBe(String.raw`\--watch`)
+    })
+
     it('gives a Selenium suite one process, whatever its titles hold', async () => {
       const mocha = { rerunCommand: 'npx mocha --grep "{{testName}}"' }
       const titles = ['costs $5', 'says "hi" now', String.raw`C:\temp (x|y)`]

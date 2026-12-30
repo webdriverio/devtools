@@ -30,7 +30,8 @@ function patternOf(
     .map((entry) => {
       const name = nameOf(entry)
       if (!beside) {
-        return escapeFilterRegex(name)
+        // A dash at its start would make it an option of the runner.
+        return escapeFilterRegex(name).replace(/^-/, '\\-')
       }
       return isCucumber
         ? `^${escapeFilterRegex(name)}$`
