@@ -606,6 +606,7 @@ These are emulator-specific issues; on a physical phone with USB debugging only 
 
 ### 🔍︎ TestLens
 - **Source tab**: Click a test to open its source. A clicked action moves it to the line that ran it, and brings it back in front of an Errors tab that opened by itself; a tab you opened stays open. Available when the source and its location were captured.
+- **Files in the Source tab**: The file's name lists every file the run captured or called from, the selected step's own first with its command and line, and more than eight can be searched. The chip beside it goes to the step's line, or back to the step from another file; it is red when the step failed
 - **Open in editor**: The Source tab links the file and line into VS Code (`vscode://file/...`)
 - **Quick Navigation**: Jump between test code and execution results seamlessly
 

@@ -276,7 +276,7 @@ export class DevtoolsActions extends Element {
     if (entry && 'command' in entry && entry.callSource) {
       window.dispatchEvent(
         new CustomEvent('app-source-track', {
-          detail: { callSource: entry.callSource }
+          detail: { callSource: entry.callSource, command: entry }
         })
       )
     }

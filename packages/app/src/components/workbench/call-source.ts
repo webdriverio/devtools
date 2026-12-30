@@ -63,3 +63,23 @@ export function fileBasename(path: string): string {
 export function pathSegments(path: string): string[] {
   return path.split(/[/\\]/).filter(Boolean)
 }
+
+/** The folder that tells `file` from the others: its own name, with the ones above it
+ *  added while another file of the same name shares them. */
+export function folderLabel(file: string, files: readonly string[]): string {
+  const dirs = pathSegments(file).slice(0, -1)
+  const twins = files
+    .filter(
+      (other) => other !== file && fileBasename(other) === fileBasename(file)
+    )
+    .map((other) => pathSegments(other).slice(0, -1))
+  const label = (path: string[], depth: number) => path.slice(-depth).join('/')
+  let depth = 1
+  while (
+    depth < dirs.length &&
+    twins.some((twin) => label(twin, depth) === label(dirs, depth))
+  ) {
+    depth++
+  }
+  return label(dirs, depth)
+}
