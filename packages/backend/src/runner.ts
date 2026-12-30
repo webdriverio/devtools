@@ -51,6 +51,29 @@ function stripNameTestNameSlot(template: string): string {
   return template.slice(0, leftEdge) + template.slice(idx + NAME_SLOT.length)
 }
 
+/** Closes and reopens the quote shell-quote's parse has open at each slot, so the name stays one literal piece of its argument. */
+function fillTestNameSlot(template: string, name: string): string {
+  const escaped = escapeFilterRegex(name).replace(/^-/, '\\-')
+  const piece = `'${escaped.replaceAll("'", "'\\''")}'`
+  let out = ''
+  let open = ''
+  for (let i = 0; i < template.length; i++) {
+    if (template.startsWith(RERUN_SLOT.testName, i)) {
+      out += open + piece + open
+      i += RERUN_SLOT.testName.length - 1
+      continue
+    }
+    const char = template[i]
+    out += char
+    if (char === '\\' && open !== "'") {
+      out += template[++i] ?? ''
+    } else if (open ? char === open : char === '"' || char === "'") {
+      open = open ? '' : char
+    }
+  }
+  return out
+}
+
 /** The selection the run that started this backend was launched with; both are written in this process. */
 function runAllSelection(): RunAllSelection {
   const wdioSpecs = (process.env[RUNNER_ENV.WDIO_INITIAL_SPECS] ?? '')
@@ -298,9 +321,7 @@ class TestRunner {
       const stripped = stripNameTestNameSlot(template)
       return `${stripped} ${shellQuote([featureSpec])}`
     }
-    // The slot is double-quoted in the template, so the backslashes the escape
-    // adds survive shell parsing and reach the runner as literals.
-    return template.split(RERUN_SLOT.testName).join(escapeFilterRegex(name))
+    return fillTestNameSlot(template, name)
   }
 
   #parseGenericCommand(command: string): { file: string; args: string[] } {

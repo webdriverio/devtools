@@ -131,7 +131,7 @@ Attach to that backend, do not open a second dashboard window, and when `DEVTOOL
 }
 ```
 
-`{{testId}}` (`RERUN_SLOT.testId`) is replaced with the entry's uid verbatim and shell-quoted; `{{testName}}` is replaced with its label, regex-escaped, for runners that filter by name pattern. Use one or the other. Only advertise a capability you built a command for. Set `DEVTOOLS_RUNNER_CWD` (`RUNNER_ENV.RUNNER_CWD`) to the directory reruns must start in **before** spawning the backend, since the backend reads it from its own environment.
+`{{testId}}` (`RERUN_SLOT.testId`) is replaced with the entry's uid verbatim and shell-quoted; `{{testName}}` is replaced with its label, regex-escaped (a leading `-` too), for runners that filter by name pattern; the label stays one literal piece of its argument whether the slot is bare or inside the template's double or single quotes, with other text around it or not. Use one or the other. Only advertise a capability you built a command for. Set `DEVTOOLS_RUNNER_CWD` (`RUNNER_ENV.RUNNER_CWD`) to the directory reruns must start in **before** spawning the backend, since the backend reads it from its own environment.
 
 **Pitfall already hit.** An adapter that ignored the reuse handshake launched a second backend and window for every rerun, so the window the user clicked Rerun in never changed (Known debt: "A spawned rerun must be pointed back at the backend that asked for it").
 
