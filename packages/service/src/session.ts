@@ -60,6 +60,9 @@ import { WaitRows } from './wait-rows.js'
 
 const log = logger('@wdio/devtools-service:SessionCapturer')
 
+/** Chrome's answer to a call into a document that was replaced while it ran. */
+const PAGE_REPLACED_ERROR = 'Cannot find context with specified id'
+
 export class SessionCapturer extends SessionCapturerBase {
   // No `onUpstreamDrop` override here on purpose. `patchConsole` forwards
   // console.warn upstream, so warning about a drop re-enters sendUpstream,
@@ -681,7 +684,13 @@ export class SessionCapturer extends SessionCapturerBase {
         driverServesNetwork: this.bidiNetworkObserved
       })
     } catch (err) {
-      log.error(`Failed to capture trace: ${errorMessage(err)}`)
+      const message = errorMessage(err)
+      // A click that opens a page can replace this one mid-read; the next read gets the new page.
+      if (message.includes(PAGE_REPLACED_ERROR)) {
+        log.info('The page changed while it was read')
+        return
+      }
+      log.error(`Failed to capture trace: ${message}`)
     }
   }
 
