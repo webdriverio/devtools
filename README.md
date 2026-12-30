@@ -211,11 +211,11 @@ When BiDi is active in Selenium or Nightwatch, the per-command Chrome performanc
 
 **Without BiDi: Safari, and every session Appium serves.** Neither driver exposes BiDi, so there the Network tab is filled by the page itself, through the same injected collector that records the DOM. It patches `fetch` / `XMLHttpRequest` (method, headers, status and body of each call the page makes) and reads the document's **Resource Timing** buffer: every load the browser made (the document, scripts, styles, images, fonts) with its timing phases and size, plus a status on Chromium. What Resource Timing cannot see are headers and bodies, and on Safari the status; each such row says so in its detail card, and its `trace.network` entry carries `_source: "resource-timing"`. When BiDi is serving the session, meaning it has delivered a network event and not merely accepted a subscription (Appium's BiDi shim accepts one and sends nothing), the Resource Timing rows are dropped at ingest so a request is listed once; Nightwatch's performance log, read after the page is drained, upgrades those rows in place with the headers and status it has. A native app session has no document, so it has no network capture at all. Only a device- or proxy-level capture outside the adapters can see that traffic.
 
-**Popup flows need Chrome 155 or 158+.** Chrome 156 and 157 never answer a WebDriver BiDi command for a tab opened by `window.open()` ([crbug 571161446](https://issues.chromium.org/issues/571161446), fixed in 158.0.8106.0). On those two versions, outside Appium, the capture calls an adapter waits on have a ceiling: 10 s for the BiDi preload registration and the console and network subscriptions (all four adapters; a timeout there makes the session fall back to per-document injection and the page's own console and network), and in the WebdriverIO and Selenium adapters 5 s for a collector drain or injection and 4 s for a screenshot, url or performance read. A call that runs out is skipped and the test carries on; the first one in a session logs a warning naming the bug. Capture keeps trying the popup, so while the test is on a hung popup each capture call aimed at it pays its ceiling. Every other browser, and every Appium session, waits on capture exactly as before. The test's own commands to the popup are not covered: on Chrome 156 and 157 a test that drives the popup can still hang on its own BiDi command, as it would without DevTools.
+**Popup flows need Chrome 155 or 158+.** Chrome 156 and 157 never answer a WebDriver BiDi command for a tab opened by `window.open()` ([crbug 571161446](https://issues.chromium.org/issues/571161446), fixed in 158.0.8106.0). On those two versions, outside Appium, the capture calls an adapter waits on have a ceiling: 10 s for the BiDi preload registration and the console and network subscriptions (every adapter; a timeout there makes the session fall back to per-document injection and the page's own console and network), and in the WebdriverIO and Selenium adapters 5 s for a collector drain or injection and 4 s for a screenshot, url or performance read. A call that runs out is skipped and the test carries on; the first one in a session logs a warning naming the bug. Capture keeps trying the popup, so while the test is on a hung popup each capture call aimed at it pays its ceiling. Every other browser, and every Appium session, waits on capture exactly as before. The test's own commands to the popup are not covered: on Chrome 156 and 157 a test that drives the popup can still hang on its own BiDi command, as it would without DevTools.
 
 ### 🔒 Password masking
 
-The page a run replays never shows what was typed into a password field, in live and trace mode alike, on all four adapters. The collector replaces the value of every `<input type="password">` with `••••`, a fixed placeholder that hides its length, before it leaves the browser: in the DOM anchor, the field-state records and every `value` attribute mutation, keystroke by keystroke. A field a show-password toggle turned into a text input stays masked. An empty field stays empty, and every other field (text, email, search, textareas, editable regions) is recorded as typed.
+The page a run replays never shows what was typed into a password field, in live and trace mode alike, on every adapter. The collector replaces the value of every `<input type="password">` with `••••`, a fixed placeholder that hides its length, before it leaves the browser: in the DOM anchor, the field-state records and every `value` attribute mutation, keystroke by keystroke. A field a show-password toggle turned into a text input stays masked. An empty field stays empty, and every other field (text, email, search, textareas, editable regions) is recorded as typed.
 
 The same switch redacts the typed password from rows, network, console and the trace, without listing it: see [Secret redaction](#-secret-redaction). The row that typed it reads `setValue("#password", "••••")`.
 
@@ -226,7 +226,7 @@ The same switch redacts the typed password from rows, network, console and the t
 | `maskInputs` | `boolean` | `true` | Mask password fields in the replayed page, and redact what was typed into them and credential header and cookie values from what the adapter sends and writes. `false` records them as typed (a password's live value still stays out of the DOM anchor). |
 | `maskSelectors` | `string[]` | `[]` | CSS selectors whose matches have their text and value masked in the replayed page too. |
 
-The Python adapter takes the same options as `enable(mask_inputs=..., mask_selectors=[...])`, `--devtools-no-mask-inputs` / `--devtools-mask-selector`, the `devtools_mask_inputs` / `devtools_mask_selectors` ini keys, or `DEVTOOLS_MASK_INPUTS=0` / `DEVTOOLS_MASK_SELECTORS=".a,.b"`.
+Selenium for Python takes the same options as `enable(mask_inputs=..., mask_selectors=[...])`, `--devtools-no-mask-inputs` / `--devtools-mask-selector`, the `devtools_mask_inputs` / `devtools_mask_selectors` ini keys, or `DEVTOOLS_MASK_INPUTS=0` / `DEVTOOLS_MASK_SELECTORS=".a,.b"`.
 
 **Not covered** by the page masking: text the page displays by itself, unless a `maskSelectors` entry covers it (under a selector, attributes other than `value`, `aria-label`, `title`, `alt` and `placeholder`, such as `data-*` or `href`, replay as written); a field the page creates as `type="password"` and turns into a text field before the collector reads it; a policy changed by Selenium's `configure()` after a driver was built, which applies from the next session; and native apps, which have no DOM. What redaction leaves is listed below.
 
@@ -244,13 +244,13 @@ secrets: ['SuperSecretPassword!', { env: 'LOGIN_PASSWORD' }]
 
 A string is the value itself. `{ env: 'NAME' }` reads the value from that environment variable when the adapter starts, so a committed config names the variable rather than carrying the value. A listed value is redacted from the start of the run, not only once it is typed. Selenium's `DevTools.configure()` re-reads `secrets` and keeps the passwords already learned, unless it sets `maskInputs: false`.
 
-Both kinds are matched the same way: a value inside a longer string is replaced, and so are its JSON-escaped, URL-encoded, form-encoded and XML-escaped forms (`SuperSecretPassword!` in a login POST body is `SuperSecretPassword%21`, and `token&1234` in a native app's page source is `token&amp;1234`), a W3C Send Keys payload spelled one character per item (redacted as the text it spells, so the array takes the placeholder's four items), and a value typed with special keys such as Shift pressed between its parts (`sendKeys('Super', Key.SHIFT, 'Secret')`), whose row is replaced whole. A prefix of a value is never replaced: a typed password's keystrokes sit in its own field, whose value the page collector already masks keystroke by keystroke, so an attribute such as `type="password"`, an `id`, a username or a URL that starts the same way is kept. A value shorter than 4 characters after trimming is never redacted, since replacing it would rewrite unrelated text across the trace; a listed one is skipped, as is a variable that is not set, and one warning gives the count of skipped entries, never a value or a variable name. Redaction runs in the adapter on the copy that is sent or written, so the test and the driver still see the real value; the live dashboard, a trace zip or `ndjson-directory` and the Python adapter's archive (built by the backend from what the adapter sent) are all covered. A per-spec or per-test archive written before a later test typed a password is rewritten without it when the run's traces are finalized, since every slice carries the whole spec source. A frame with nothing to redact is not copied: the walk only allocates the containers on the path to a value it changes.
+Both kinds are matched the same way: a value inside a longer string is replaced, and so are its JSON-escaped, URL-encoded, form-encoded and XML-escaped forms (`SuperSecretPassword!` in a login POST body is `SuperSecretPassword%21`, and `token&1234` in a native app's page source is `token&amp;1234`), a W3C Send Keys payload spelled one character per item (redacted as the text it spells, so the array takes the placeholder's four items), and a value typed with special keys such as Shift pressed between its parts (`sendKeys('Super', Key.SHIFT, 'Secret')`), whose row is replaced whole. A prefix of a value is never replaced: a typed password's keystrokes sit in its own field, whose value the page collector already masks keystroke by keystroke, so an attribute such as `type="password"`, an `id`, a username or a URL that starts the same way is kept. A value shorter than 4 characters after trimming is never redacted, since replacing it would rewrite unrelated text across the trace; a listed one is skipped, as is a variable that is not set, and one warning gives the count of skipped entries, never a value or a variable name. Redaction runs in the adapter on the copy that is sent or written, so the test and the driver still see the real value; the live dashboard, a trace zip or `ndjson-directory` and Selenium for Python's archive (built by the backend from what the adapter sent) are all covered. A per-spec or per-test archive written before a later test typed a password is rewritten without it when the run's traces are finalized, since every slice carries the whole spec source. A frame with nothing to redact is not copied: the walk only allocates the containers on the path to a value it changes.
 
 | Option | Values | Default | Description |
 |---|---|---|---|
 | `secrets` | `Array<string \| { env: string }>` | `[]` | Values replaced by `••••` in everything the dashboard and the trace receive, on top of what `maskInputs` redacts. |
 
-The Python adapter takes `enable(secrets=["...", {"env": "LOGIN_PASSWORD"}])`, `--devtools-secret VALUE` and `--devtools-secret-env NAME` (both repeatable), the `devtools_secret_envs` ini key (variable names, one per line) or `DEVTOOLS_SECRET_ENVS=LOGIN_PASSWORD,API_TOKEN`. A `--devtools-secret` value is dropped from the Run-all and rerun commands the dashboard holds, so a rerun spawned from the dashboard does not redact it: use `--devtools-secret-env`, which a rerun inherits through the environment, when reruns matter. The JavaScript adapters send their Run-all and rerun commands in the run's metadata, which is redacted like every frame, so a secret on their command line reaches Run-all and Rerun as `••••`: pass it through an environment variable instead.
+Selenium for Python takes `enable(secrets=["...", {"env": "LOGIN_PASSWORD"}])`, `--devtools-secret VALUE` and `--devtools-secret-env NAME` (both repeatable), the `devtools_secret_envs` ini key (variable names, one per line) or `DEVTOOLS_SECRET_ENVS=LOGIN_PASSWORD,API_TOKEN`. A `--devtools-secret` value is dropped from the Run-all and rerun commands the dashboard holds, so a rerun spawned from the dashboard does not redact it: use `--devtools-secret-env`, which a rerun inherits through the environment, when reruns matter. The JavaScript adapters send their Run-all and rerun commands in the run's metadata, which is redacted like every frame, so a secret on their command line reaches Run-all and Rerun as `••••`: pass it through an environment variable instead.
 
 **Not covered:**
 
@@ -280,7 +280,7 @@ The manifest is format version 2 (`manifestVersion: 2`). Artifact paths are rela
 
 All three JavaScript adapters (`@wdio/devtools-service`, `@wdio/selenium-devtools`, `@wdio/nightwatch-devtools`) emit the **same normalized trace** through the shared `@wdio/devtools-core` capture library, so one archive format and one player serve every framework.
 
-The Python adapter (`selenium-devtools-py`) writes the same archive through the backend, so the trace **format and the player are identical** across all four, but **capture completeness varies**: WebdriverIO is the most complete, and the others cover the core flow with the gaps the table below names. Each adapter's README lists its specifics.
+Selenium for Python (`selenium-devtools-py`) writes the same archive through the backend, so the trace **format and the player are identical** everywhere, but **capture completeness varies**: WebdriverIO is the most complete, and the others cover the core flow with the gaps the table below names. Each adapter's README lists its specifics.
 
 **Support by adapter:**
 
@@ -316,7 +316,7 @@ The Python adapter (`selenium-devtools-py`) writes the same archive through the 
 
 ✓ supported. ◐ partial. ✕ not supported. A number points to its note below the table. Each supported cell is backed by the cross-adapter conformance suite, a named test or a manual check, listed in [the feature list](https://github.com/webdriverio/devtools/blob/main/packages/conformance/src/features.ts).
 
-¹ The Python adapter writes no artifacts manifest, so it has no telemetry mode.
+¹ Selenium for Python writes no artifacts manifest, so it has no telemetry mode.
 
 ² Without BiDi (Safari, Appium) the page collector is injected after each navigation, so a page the test leaves within tens of milliseconds is never captured.
 
@@ -336,17 +336,17 @@ The Python adapter (`selenium-devtools-py`) writes the same archive through the 
 
 ¹⁰ For `describe/it` and exports-object tests, `--retries` reruns a testcase internally without firing the per-test hooks again, so the other policies behave like `retain-on-failure`; Cucumber scenarios record every attempt.
 
-¹¹ Nothing the Python adapter sends carries an attempt number, so the retry-aware policies behave like `retain-on-failure`.
+¹¹ Nothing Selenium for Python sends carries an attempt number, so the retry-aware policies behave like `retain-on-failure`.
 
 ¹² Nightwatch has no live Allure attach API, so per-test screenshots and videos are written to disk and listed in the manifest but not attached.
 
-¹³ The Python adapter has no `screenshot` / `video` options and no Allure attachment yet.
+¹³ Selenium for Python has no `screenshot` / `video` options and no Allure attachment yet.
 
 ¹⁴ The service records no feature ancestry for a scenario, so the trace nests Scenario→Step.
 
 ¹⁵ Nightwatch steps are not stamped as nested groups, so the trace nests Feature→Scenario.
 
-¹⁶ The Python adapter stamps no Feature or Step groups, so a pytest-bdd scenario is one flat test group with no Feature parent and no Step children.
+¹⁶ Selenium for Python stamps no Feature or Step groups, so a pytest-bdd scenario is one flat test group with no Feature parent and no Step children.
 
 ¹⁷ `assert.*`, `verify.*` and `node:assert` rows pass and fail; Nightwatch's `expect` API produces no rows.
 
@@ -354,11 +354,11 @@ The Python adapter (`selenium-devtools-py`) writes the same archive through the 
 
 ¹⁹ Nightwatch turns it on with `bidi: true` plus `webSocketUrl: true` in the capabilities.
 
-²⁰ The Python adapter has no option for it and sends no format in its export request, so the backend writes a zip.
+²⁰ Selenium for Python has no option for it and sends no format in its export request, so the backend writes a zip.
 
 ²¹ Nightwatch has no live Allure signal to turn the manifest on by itself, so it stays opt-in.
 
-²² The Python adapter writes no artifacts manifest.
+²² Selenium for Python writes no artifacts manifest.
 
 ²³ Not wired into this adapter; push with the wdio-otel CLI after the run.
 
@@ -461,8 +461,8 @@ The hash names a position in the trace, for a `?trace=` URL, a picked file and `
 | `traceGranularity` | `'session'` \| `'spec'` \| `'test'` | `'session'` | `'session'` writes one trace per worker; `'spec'` one per spec file; `'test'` one per test into its own `<spec>-<title>-<browser>[-retryN]/trace.zip` folder — the smallest, most navigable artifacts, and the best pairing for a retention policy. With `'spec'` or `'test'` the adapter frees what each written trace captured, so a long run holds about two traces' worth in memory; `'session'` holds the whole session's captures until it ends. |
 | `tracePolicy` | `'on'` \| `'retain-on-failure'` \| `'retain-on-first-failure'` \| `'on-first-retry'` \| `'on-all-retries'` \| `'retain-on-failure-and-retries'` | `'on'` | Which traces to keep. `'on'` keeps every trace; the rest keep only failing/retried tests — pairs well with `traceGranularity: 'test'`. |
 | `captureAssertions` | `boolean` | `true` | Capture assertions as action rows: `node:assert` (all adapters), WebdriverIO `expect(...)` matchers on elements and on plain values (`expect(text).toContain('x')`), passing and failing, jest's global `expect` and chai's `expect`/`should`/`assert` (Selenium), and Nightwatch `browser.assert`/`verify`. Set `false` to opt out. |
-| `mcp` | `boolean` | `false` | Live mode: let an AI client use the dashboard over MCP, at `http://localhost:<port>/mcp` or through `npx -y -p @wdio/devtools-backend devtools-mcp`, which finds the running dashboard on any port. Needs a loopback bind (`localhost`, `127.0.0.1`, `::1`, `0.0.0.0` or `::`); only a caller on this machine is answered. The Python adapter takes it as `mcp` (see its README). |
-| `recordOrder` | `boolean` | `false` | Record the order in which each page saw its `fetch`/XHR answers, timers, animation frames and input events, kept with a preserved test and in the trace zip (`trace.order`) for ordered replay, with a hash of the page's DOM before each and what the page did between them. Each test command is placed in that order too (one extra page call per command), and Replay network then replays in that order. The Python adapter takes it as `record_order` (see its README). |
+| `mcp` | `boolean` | `false` | Live mode: let an AI client use the dashboard over MCP, at `http://localhost:<port>/mcp` or through `npx -y -p @wdio/devtools-backend devtools-mcp`, which finds the running dashboard on any port. Needs a loopback bind (`localhost`, `127.0.0.1`, `::1`, `0.0.0.0` or `::`); only a caller on this machine is answered. Selenium for Python takes it as `mcp` (see its README). |
+| `recordOrder` | `boolean` | `false` | Record the order in which each page saw its `fetch`/XHR answers, timers, animation frames and input events, kept with a preserved test and in the trace zip (`trace.order`) for ordered replay, with a hash of the page's DOM before each and what the page did between them. Each test command is placed in that order too (one extra page call per command), and Replay network then replays in that order. Selenium for Python takes it as `record_order` (see its README). |
 | `filmstrip` | `boolean` | `true` | Record a dense, continuous screencast *into* the trace for smooth scrubbing in the player (not just one frame per action). Dense frames sit alongside the per-action frames; thinned + content-addressed at export. Runs the screencast recorder (CDP push on Chrome, polling elsewhere). The polling recorder skips a tick while a command or a per-action capture holds the driver (once the newest frame is three intervals old it polls anyway, so the longest gap is about three intervals plus one screenshot; never during a click, typing or a capture), and keeps each per-action capture's screenshot as a frame, so its polls do not queue in front of the test. |
 | `maskInputs` | `boolean` | `true` | Mask password fields in the replayed page, and redact what was typed into them and credential header values from rows, network, console and the trace, live and trace mode alike; `false` turns both off. See [Password masking](#-password-masking) and [Secret redaction](#-secret-redaction). |
 | `maskSelectors` | `string[]` | `[]` | Also mask the text and value of every element these CSS selectors match in the replayed page. |
@@ -672,7 +672,7 @@ pip install selenium-devtools-py              # or, from this repo: pip install 
 selenium-devtools install-backend              # once — pip cannot install a Node package
 ```
 
-The Python adapter needs Python 3.10+, selenium 4.44+, and **Node.js 22.23.4+, 24.22.1+ or 26.12.1+ on your
+Selenium for Python needs Python 3.10+, selenium 4.44+, and **Node.js 22.23.4+, 24.22.1+ or 26.12.1+ on your
 PATH** — the backend that serves the page collector, carries the event stream
 and builds the trace archive is a Node app, so Node is required in every mode,
 not just for the dashboard window. Without the install step a run fetches that
@@ -792,7 +792,7 @@ Using `selenium-webdriver` directly — under Mocha, Jest, Cucumber, or a plain 
 
 ## Python Integration
 
-Writing your Selenium tests in Python? A fourth adapter feeds the same backend and UI over the same language-neutral `{scope, data}` contract. Under pytest nothing goes in your test files — the plugin ships with the package and pytest auto-discovers it, so opting in is a flag rather than an import.
+Writing your Selenium tests in Python? The Selenium adapter has a Python package too, which feeds the same backend and UI over the same language-neutral `{scope, data}` contract. Under pytest nothing goes in your test files — the plugin ships with the package and pytest auto-discovers it, so opting in is a flag rather than an import.
 
 **Both modes work.** Live mode streams to the dashboard; trace mode writes the same portable `trace.zip` the JavaScript adapters do, under `test-results/` beside the test file, and opens in the same player:
 
@@ -831,7 +831,7 @@ packages/
 └── selenium-devtools-py/  # Python Selenium adapter (selenium-devtools-py) — live + trace
 ```
 
-`shared` and `core` are workspace-internal (`"private": true`) — every consumer bundles them into its own `dist/` at build time. The three JavaScript adapter packages each translate framework-specific hooks into calls on `core`'s shared capture library; the Python adapter speaks the same wire contract without sharing that code, which is what [#278](https://github.com/webdriverio/devtools/issues/278) exists to address; `backend` and `app` import only from `shared` and communicate via the WS/HTTP boundary.
+`shared` and `core` are workspace-internal (`"private": true`) — every consumer bundles them into its own `dist/` at build time. The three JavaScript adapter packages each translate framework-specific hooks into calls on `core`'s shared capture library; Selenium for Python speaks the same wire contract without sharing that code, which is what [#278](https://github.com/webdriverio/devtools/issues/278) exists to address; `backend` and `app` import only from `shared` and communicate via the WS/HTTP boundary.
 
 ## Contributing
 

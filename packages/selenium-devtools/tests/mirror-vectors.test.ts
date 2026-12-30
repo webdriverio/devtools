@@ -1,6 +1,6 @@
 // Runs packages/shared/mirror-vectors.json against the TypeScript side of every
-// function the Python adapter mirrors. It lives here because this is the JS
-// twin of the Python adapter and the one package that reaches shared, core and
+// function Selenium for Python mirrors. It lives here because this is the JS
+// twin of Selenium for Python and the one package that reaches shared, core and
 // the wait tracking alike. The Python runner is tests/test_mirror_vectors.py.
 import type * as NodeCrypto from 'node:crypto'
 import fs from 'node:fs'

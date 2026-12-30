@@ -244,7 +244,7 @@ describe('assertion command names', () => {
   })
 
   it('does not resolve a namespace with no method', () => {
-    // The Python adapter emitted a bare `assert` and the trace exporter drops
+    // Selenium for Python emitted a bare `assert` and the trace exporter drops
     // what it cannot map, so those rows showed live and in no trace.
     expect(mapCommandToAction('assert')).toBeNull()
     expect(mapCommandToAction('expect')).toBeNull()

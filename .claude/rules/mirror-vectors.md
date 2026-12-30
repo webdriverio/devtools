@@ -12,7 +12,7 @@ paths:
 
 # Logic implemented in both TypeScript and Python
 
-Scope: pure logic that the Python adapter mirrors, because it cannot import `core`.
+Scope: pure logic that Selenium for Python mirrors, because it cannot import `core`.
 
 ## Rules
 

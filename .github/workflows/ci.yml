@@ -44,11 +44,11 @@ jobs:
       # because it is fast and its failures are cheaper to read.
       - name: 🔎 Typecheck
         run: pnpm typecheck
-      # The conformance suite runs the Python adapter beside the JS ones; the `test` extra brings pytest, its runner.
+      # The conformance suite runs Selenium for Python beside the JS ones; the `test` extra brings pytest, its runner.
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.13'
-      - name: Install the Python adapter
+      - name: Install Selenium for Python
         run: pip install -e 'packages/selenium-devtools-py[test]'
       - name: 🧪 Run Tests
         run: pnpm test
@@ -175,7 +175,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.13'
-      - name: Install the Python adapter
+      - name: Install Selenium for Python
         run: pip install -e 'packages/selenium-devtools-py[test]'
       - name: Chrome version
         run: google-chrome --version

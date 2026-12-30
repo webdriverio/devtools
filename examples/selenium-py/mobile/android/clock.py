@@ -1,4 +1,4 @@
-"""Mobile example for the Python adapter, ANDROID.
+"""Mobile example for Selenium for Python, ANDROID.
 
 The iOS example is a sibling script in ../ios -- a separate file rather than a
 branch, because the two platforms ship different apps and share no selectors.
@@ -118,7 +118,7 @@ require_appium(
     os.environ.get("APPIUM_PORT", "4723"),
 )
 
-# Trace by default, matching the desktop demos. The Python adapter takes a
+# Trace by default, matching the desktop demos. Selenium for Python takes a
 # boolean rather than a mode name; DEVTOOLS_MODE=live is the shared switch.
 devtools.enable(trace=os.environ.get("DEVTOOLS_MODE") != "live")
 

@@ -520,7 +520,7 @@ describe('exportActiveRunTrace', () => {
     expect(strFromU8(files[snap!]!)).toBe('ALREADY SERIALIZED')
   })
 
-  // The Python adapter sends a native page source raw; parsing it is TypeScript.
+  // Selenium for Python sends a native page source raw; parsing it is TypeScript.
   it('builds the A11y text and element list from a raw native page source', async () => {
     const outputDir = await tmpDir()
     const pageSource =

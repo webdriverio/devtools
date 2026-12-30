@@ -147,7 +147,7 @@ export function deviceFromCapabilities(
  * discriminator — mobile web must state one, a native app states none.
  *
  * Capabilities rather than a driver flag, because capabilities are the one
- * thing all four adapters have.
+ * thing every adapter has.
  *
  * A device is not required — an Appium automation is enough. Answering "web"
  * for a document-less session is NOT the cheap direction: the service's

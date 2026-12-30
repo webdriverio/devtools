@@ -62,13 +62,13 @@ function pythonOptions(): string[] {
   )
   if (run.status !== 0) {
     throw new Error(
-      `could not read the Python adapter's options: ${run.stderr}`
+      `could not read Selenium for Python's options: ${run.stderr}`
     )
   }
   return JSON.parse(run.stdout) as string[]
 }
 
-describe('Python adapter options', () => {
+describe('Selenium for Python options', () => {
   it.skipIf(!hasPython)(
     'maps every enable() keyword, pytest option and DEVTOOLS_* variable, and nothing else',
     () => {

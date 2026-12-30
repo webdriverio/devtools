@@ -1,5 +1,5 @@
 """Login and logout in one run — the Python twin of the Nightwatch/WDIO login
-examples, so the same flow can be compared across all four adapters.
+examples, so the same flow can be compared across every adapter.
 
 It exercises what the smaller ``web_form.py`` example does not: a form submit
 that navigates, assertions against the destination, and a second navigation

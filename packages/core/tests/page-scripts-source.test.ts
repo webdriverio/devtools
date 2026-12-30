@@ -6,7 +6,7 @@ import {
   collectorDrainExpression
 } from '../src/script-loader.js'
 
-// The backend serves shared's page scripts to the Python adapter and may not
+// The backend serves shared's page scripts to Selenium for Python and may not
 // import core, so its route test can only compare against shared. This closes
 // the loop: what core hands the JS adapters is that same source.
 describe('core runs the page scripts the backend serves', () => {

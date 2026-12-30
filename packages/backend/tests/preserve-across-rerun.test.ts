@@ -6,10 +6,10 @@
  * preserved attempt must still be there once the rerun reports in — under a
  * NEW run id, because a rerun is a freshly spawned process rather than another
  * worker of the run that asked for it. That is the ordinary shape for the
- * Python adapter (its reruns are always a new process) and the
+ * Selenium for Python (its reruns are always a new process) and the
  * `specFileRetries` shape for WDIO.
  *
- * Both were verified by hand on the Python adapter and neither was covered:
+ * Both were verified by hand on Selenium for Python and neither was covered:
  * `preserveBaseline` appeared in no test in the repo, so a wipe on the very
  * request that exists to avoid one would have looked exactly like a feature
  * that does nothing.
@@ -197,7 +197,7 @@ async function reportAttempt(
  * could not have failed anything here.
  *
  * `launchCommand` keeps the spawn cheap and makes the generic path the one
- * taken, which is also the path the Python adapter's reruns use.
+ * taken, which is also the path Selenium for Python's reruns use.
  */
 async function requestRun(
   target: FastifyInstance,

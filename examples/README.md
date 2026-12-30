@@ -52,8 +52,8 @@ each drive a site of their own.
 
 `pnpm --filter @wdio/selenium-devtools example:mocha`, `example:mocha:allure` (the Allure variant), `example:jest` or `example:cucumber` runs one Selenium runner directly.
 
-`demo:wdio`, `demo:wdio:mocha`, the four `:parallel` demos, `demo:selenium`, `demo:python`, `demo:python:login` and `demo:python:pytest` default to live. `demo:nightwatch`, `demo:nightwatch:retry`, the `:mobile` demos, `demo:wdio:native` and the Selenium `example:mocha` and `example:mocha:allure` default to trace; `demo:wdio:retry`, `demo:wdio:retention` and `example:jest` always trace. `demo:wdio:replay` and the four `:race` demos (`demo:wdio:race`, `demo:selenium:race`, `demo:nightwatch:race`, `demo:python:race`) always run live. The JavaScript demos read `DEVTOOLS_MODE=live`, `trace` or `telemetry`; pytest reads only `trace` (the Python adapter has no telemetry mode), `demo:python:mobile` only `live`, and `demo:python` and `demo:python:login` not at all.
-The Python adapter does not read it, so the pytest example's `conftest.py`
+`demo:wdio`, `demo:wdio:mocha`, the four `:parallel` demos, `demo:selenium`, `demo:python`, `demo:python:login` and `demo:python:pytest` default to live. `demo:nightwatch`, `demo:nightwatch:retry`, the `:mobile` demos, `demo:wdio:native` and the Selenium `example:mocha` and `example:mocha:allure` default to trace; `demo:wdio:retry`, `demo:wdio:retention` and `example:jest` always trace. `demo:wdio:replay` and the four `:race` demos (`demo:wdio:race`, `demo:selenium:race`, `demo:nightwatch:race`, `demo:python:race`) always run live. The JavaScript demos read `DEVTOOLS_MODE=live`, `trace` or `telemetry`; pytest reads only `trace` (Selenium for Python has no telemetry mode), `demo:python:mobile` only `live`, and `demo:python` and `demo:python:login` not at all.
+Selenium for Python does not read it, so the pytest example's `conftest.py`
 translates it into the plugin's own options.
 `DEVTOOLS_TRACE_GRANULARITY` and `DEVTOOLS_TRACE_POLICY` walk the rest of the
 ladder, so each runner needs only one config.
@@ -63,7 +63,7 @@ password field. `DEVTOOLS_EXAMPLE_SECRET='SuperSecretPassword!'` also lists it
 in `secrets` for the WebdriverIO mocha, Nightwatch and Selenium Cucumber
 examples, which redacts it from the start of the run, including the login page
 text and the test source a live dashboard receives before the typing. The
-Python adapter reads the same variable through its own setting:
+Selenium for Python reads the same variable through its own setting:
 `DEVTOOLS_SECRET_ENVS=DEVTOOLS_EXAMPLE_SECRET`.
 
 ## Local fixture site

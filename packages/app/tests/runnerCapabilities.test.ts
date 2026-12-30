@@ -163,7 +163,7 @@ describe('getCapabilityWarning', () => {
 })
 
 describe('run capabilities of a stream', () => {
-  // The exact metadata the Python adapter sends. It services no launch control,
+  // The exact metadata Selenium for Python sends. It services no launch control,
   // and without the explicit refusal the fallback is DEFAULT_CAPABILITIES (all
   // true), so every button renders enabled and fails on click.
   it('refuses every launch control for a python-selenium stream', () => {

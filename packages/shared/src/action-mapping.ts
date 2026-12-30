@@ -42,7 +42,7 @@ export function commonCommand(command: string): string {
   )
 }
 
-/** A raw protocol call, which is how the Python adapter records one, holds its parameters in one object. */
+/** A raw protocol call, which is how Selenium for Python records one, holds its parameters in one object. */
 function protocolParams(arg: unknown): {
   url?: unknown
   id?: unknown

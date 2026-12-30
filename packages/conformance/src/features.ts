@@ -52,7 +52,7 @@ export const FEATURES = [
       'selenium-devtools': covered(`${SELENIUM}telemetry-mode.test.ts`),
       'nightwatch-devtools': covered(`${NIGHTWATCH}telemetryMode.test.ts`),
       'selenium-devtools-py': unsupported(
-        'The Python adapter writes no artifacts manifest, so it has no telemetry mode.'
+        'Selenium for Python writes no artifacts manifest, so it has no telemetry mode.'
       )
     }
   },
@@ -123,7 +123,7 @@ export const FEATURES = [
       'devtools-service': covered(`${WDIO}trace-granularity.test.ts`),
       'selenium-devtools': covered(`${SELENIUM}trace-granularity.test.ts`),
       'nightwatch-devtools': partial(REASONS.NIGHTWATCH_ONE_SLICE_PER_MODULE),
-      // The Python adapter ships no Node; the backend slices its run per test.
+      // Selenium for Python ships no Node; the backend slices its run per test.
       'selenium-devtools-py': covered(
         'packages/backend/tests/trace-slice.test.ts'
       )
@@ -141,7 +141,7 @@ export const FEATURES = [
         '`retain-on-failure` only'
       ),
       'selenium-devtools-py': partial(
-        'Nothing the Python adapter sends carries an attempt number, so the retry-aware policies behave like `retain-on-failure`.',
+        'Nothing Selenium for Python sends carries an attempt number, so the retry-aware policies behave like `retain-on-failure`.',
         '`retain-on-failure` only'
       )
     }
@@ -603,7 +603,7 @@ export const FEATURES = [
       'selenium-devtools': byHand(REASONS.NO_TRACE_FORMAT_TEST),
       'nightwatch-devtools': byHand(REASONS.NO_TRACE_FORMAT_TEST),
       'selenium-devtools-py': unsupported(
-        'The Python adapter has no option for it and sends no format in its export request, so the backend writes a zip.',
+        'Selenium for Python has no option for it and sends no format in its export request, so the backend writes a zip.',
         'zip only'
       )
     }
