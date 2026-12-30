@@ -156,6 +156,11 @@ class SessionCapturer:
                                 timestamp=now_ms(), source=source)],
         )
 
+    def send_page_console(self, logs: List[Any]) -> None:
+        """Forward the console lines the injected browser script recorded, timed by the page."""
+        if logs:
+            self._tx.send_json(SCOPE_CONSOLE_LOGS, to_jsonable([{**log, "source": "browser"} for log in logs]))
+
     def capture_network(self, **kwargs: Any) -> None:
         self._tx.send_json(SCOPE_NETWORK_REQUESTS, [frames.network_request(**kwargs)])
 

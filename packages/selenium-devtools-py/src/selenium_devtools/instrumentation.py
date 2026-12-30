@@ -795,8 +795,8 @@ def _refresh_snapshot(capturer: SessionCapturer, entry: dict) -> None:
 
 def _flush_page_collector(capturer: SessionCapturer, entry: dict) -> None:
     """Drain the page-side buffer and forward it; a no-op if the collector was
-    never injected, and never breaks the user's test. The network half goes
-    only while BiDi is not serving the session: BiDi lists every request with
+    never injected, and never breaks the user's test. The console lines and the
+    network half go only while BiDi is not serving them: BiDi lists every request with
     its headers, and the page's view of the same requests would list each
     twice (as the selenium-devtools adapter also withholds it). Serving means
     delivering, not subscribed: Appium's shim accepts the subscription and
@@ -824,6 +824,8 @@ def _flush_page_collector(capturer: SessionCapturer, entry: dict) -> None:
             )
         else:
             capturer.send_network_requests(payload.network_requests)
+    if payload.console_logs and not bidi.console_serving(entry.get("network")):
+        capturer.send_page_console(payload.console_logs)
     capturer.send_page_resources(payload.page_resources, payload.resource_re_reads)
     capturer.send_order_events(payload.order_events)
 

@@ -15,6 +15,8 @@ T = TypeVar("T")
 
 #: Mirrors core's ``BIDI_SETUP_TIMEOUT_MS``.
 BIDI_SETUP_TIMEOUT_S = 10.0
+#: How long the first console line the page recorded waits for BiDi's copy of it.
+BIDI_CONSOLE_WAIT_S = 0.25
 
 POPUP_BIDI_HANG_CHROME_MAJORS = (156, 157)
 POPUP_BIDI_HANG_FIXED_IN = "158.0.8106.0"

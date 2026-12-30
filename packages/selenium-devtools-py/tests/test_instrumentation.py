@@ -1,10 +1,11 @@
 import os
 import sys
 import tempfile
+import threading
 import unittest
 from unittest import mock
 
-from selenium_devtools import instrumentation, snapshot
+from selenium_devtools import bidi, instrumentation, snapshot
 from selenium_devtools.capturer import SessionCapturer
 
 from page_scripts_fixture import PAGE_SCRIPTS
@@ -294,6 +295,79 @@ class TestFlushForwardsTheNetworkHalf(unittest.TestCase):
 
         instrumentation._flush_page_collector(self.cap, {"snapshot": Boom()})
         self.assertEqual(self.tx.sent, [])
+
+
+class TestFlushForwardsThePageConsole(unittest.TestCase):
+    """The page's own console lines are the session's only ones without BiDi, and a second copy with it."""
+
+    LINE = {"type": "warn", "args": ["PROBE", {"a": 1}], "timestamp": 1_800_000_000_000}
+
+    def setUp(self):
+        self.tx = RecordingTransport()
+        self.cap = SessionCapturer(self.tx)
+
+    def _flush(self, stats):
+        payload = snapshot.TracePayload([], [], console_logs=[self.LINE])
+        instrumentation._flush_page_collector(self.cap, {"snapshot": FakeSnapshot(payload), "network": stats})
+        sent = [d for s, d in self.tx.sent if s == "consoleLogs"]
+        self.tx.sent.clear()
+        return sent
+
+    def _attached(self, cancelled=bidi.NEVER_CANCELLED):
+        class Script:
+            def add_console_message_handler(self, handler):
+                self.handler = handler
+
+            def add_javascript_error_handler(self, handler):
+                pass
+
+        class Driver:
+            script = Script()
+
+        stats = {}
+        self.assertTrue(bidi._attach_console(Driver, self.cap, stats, cancelled))
+        return stats, Driver.script
+
+    def test_without_bidi_the_page_lines_are_the_console(self):
+        sent = [[{**self.LINE, "source": "browser"}]]
+        self.assertEqual(self._flush(None), sent)
+        self.assertEqual(self._flush({}), sent)
+
+    def test_a_channel_that_delivers_nothing_is_waited_for_once(self):
+        # Appium's BiDi shim: subscribed, and no entry ever arrives.
+        stats, _ = self._attached()
+        with mock.patch.object(bidi, "BIDI_CONSOLE_WAIT_S", 0.05):
+            self.assertEqual(len(self._flush(stats)), 1)
+        with mock.patch.object(bidi, "BIDI_CONSOLE_WAIT_S", 30):
+            self.assertEqual(len(self._flush(stats)), 1)
+
+    def test_with_bidi_delivering_them_they_are_withheld(self):
+        stats, script = self._attached()
+        # The entry is handled on a thread of Selenium's own, so it can come after the drain that read the same line.
+        late = threading.Timer(0.05, script.handler, [{"method": "warn", "args": [{"type": "string", "value": "PROBE"}]}])
+        late.start()
+        with mock.patch.object(bidi, "BIDI_CONSOLE_WAIT_S", 30):
+            sent = self._flush(stats)
+        late.join()
+        self.assertEqual([[line["args"] for line in batch] for batch in sent], [[["PROBE"]]])
+        self.assertEqual(self._flush(stats), [])
+
+    def test_a_subscription_given_up_on_leaves_the_console_to_the_page(self):
+        cancelled = threading.Event()
+        stats, script = self._attached(cancelled)
+        script.handler({"method": "warn", "args": [{"type": "string", "value": "PROBE"}]})
+        self.tx.sent.clear()
+        cancelled.set()
+        self.assertEqual(len(self._flush(stats)), 1)
+
+    def test_an_element_the_page_logged_is_sent_as_text(self):
+        # Selenium turns an element the page's script returns into a WebElement, which JSON cannot hold.
+        class Element:
+            def __str__(self):
+                return "<element>"
+
+        self.cap.send_page_console([{**self.LINE, "args": ["clicked", Element()]}])
+        self.assertEqual(self.tx.sent[-1][1][0]["args"], ["clicked", "<element>"])
 
 
 class TestSkipFrames(unittest.TestCase):
