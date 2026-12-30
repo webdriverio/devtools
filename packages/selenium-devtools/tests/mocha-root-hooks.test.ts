@@ -31,6 +31,7 @@ beforeEach(() => {
   }
 })
 afterEach(() => {
+  vi.unstubAllEnvs()
   for (const [name, value] of saved) {
     g[name] = value
   }
@@ -38,6 +39,28 @@ afterEach(() => {
 })
 
 describe('mocha root hooks', () => {
+  it('tells how many tests each file of the run holds, unless a filter leaves some out', async () => {
+    // This test runs in a Vitest worker, which would read as one of the runner's.
+    vi.stubEnv('VITEST_POOL_ID', '')
+    const { claimMochaRootHooks } = await import('../src/runnerHooks.js')
+    const onRunStart = vi.fn()
+    const hooks = claimMochaRootHooks({ ...callbacks(), onRunStart })
+    const tests = ['/a.js', '/a.js', '/b.js'].map((file) => ({ file }))
+    const root = { eachTest: (fn: (test: object) => void) => tests.forEach(fn) }
+    hooks.beforeAll.call({ test: { parent: root } })
+    expect(onRunStart).toHaveBeenCalledWith({
+      files: { '/a.js': 2, '/b.js': 1 }
+    })
+
+    process.argv.push('--grep=login')
+    try {
+      hooks.beforeAll.call({ test: { parent: root } })
+    } finally {
+      process.argv.pop()
+    }
+    expect(onRunStart).toHaveBeenCalledTimes(1)
+  })
+
   it('starts the first test even when it runs before the mocha globals were polled', async () => {
     // Under `--require` the plugin loads before mocha publishes its globals.
     const { claimMochaRootHooks, tryRegisterRunnerHooks } =

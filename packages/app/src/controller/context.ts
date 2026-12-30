@@ -7,6 +7,7 @@ import type {
   ImageSize,
   NetworkRequest,
   PreservedAttempt,
+  RunPlanWsPayload,
   TraceActionChild,
   TracePlayerFrame,
   TraceSnapshotSource
@@ -38,6 +39,10 @@ export const sourceContext = createContext<Record<string, string>>(
 )
 export const suiteContext = createContext<Record<string, SuiteStatsFragment>[]>(
   Symbol('suiteContext')
+)
+/** What the run is still to do; undefined once it is over. */
+export const runPlanContext = createContext<RunPlanWsPayload | undefined>(
+  Symbol('runPlanContext')
 )
 export const hasConnectionContext = createContext<boolean>(
   Symbol('hasConnection')

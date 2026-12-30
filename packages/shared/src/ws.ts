@@ -25,6 +25,7 @@ export type ControlScope =
   | 'baseline:cleared'
   | typeof WS_SCOPE.replayReport
   | typeof WS_SCOPE.fileSaved
+  | typeof WS_SCOPE.runPlan
 
 export type WsMessageScope = TraceScope | ControlScope
 
@@ -67,6 +68,12 @@ export interface FileSavedWsPayload {
   renamed?: string[]
 }
 
+/** What a run is about to do, known before its files report their tests. */
+export interface RunPlanWsPayload {
+  /** How many tests each spec file holds, by the path its suite reports; absent once the run is over. */
+  files?: Record<string, number>
+}
+
 /** Discriminated-union envelope for every message that crosses the WS. */
 export interface SocketMessage<T extends WsMessageScope = WsMessageScope> {
   scope: T
@@ -88,7 +95,9 @@ export interface SocketMessage<T extends WsMessageScope = WsMessageScope> {
                 ? ReplayReport
                 : T extends typeof WS_SCOPE.fileSaved
                   ? FileSavedWsPayload
-                  : unknown
+                  : T extends typeof WS_SCOPE.runPlan
+                    ? RunPlanWsPayload
+                    : unknown
 }
 
 /** Payload type for a given WS scope. Inverse of `SocketMessage<T>['data']` —

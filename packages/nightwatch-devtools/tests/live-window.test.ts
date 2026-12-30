@@ -3,6 +3,7 @@ import * as lifecycle from '../src/run-lifecycle.js'
 import { NightwatchDevToolsPlugin } from '../src/index.js'
 
 vi.mock('@wdio/devtools-backend', () => ({
+  announceRunPlan: vi.fn(),
   start: vi.fn(async () => ({ port: 39418 })),
   stop: vi.fn()
 }))

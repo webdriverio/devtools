@@ -23,7 +23,9 @@ import {
   liveMcpLines,
   RUNNER_ENV,
   startsBackend,
-  observesPage
+  observesPage,
+  WS_SCOPE,
+  type RunPlanWsPayload
 } from '@wdio/devtools-shared'
 import { registerProcessHooks } from './helpers/processHooks.js'
 import { readPageOrder } from './order-mark.js'
@@ -460,6 +462,7 @@ class SeleniumDevToolsPlugin {
       },
       set sessionCapturer(v) {
         self.#sessionCapturer = v
+        self.#sendPlan()
       },
       get testReporter() {
         return self.#testReporter
@@ -767,6 +770,22 @@ class SeleniumDevToolsPlugin {
     return this.onSessionEnd()
   }
 
+  #plan: RunPlanWsPayload | undefined
+
+  /** The first driver opens the connection it goes out on. */
+  startRun(plan: RunPlanWsPayload) {
+    if (!this.#isReuse) {
+      this.#plan = plan
+      this.#sendPlan()
+    }
+  }
+
+  #sendPlan() {
+    if (this.#plan) {
+      this.#sessionCapturer?.sendUpstream(WS_SCOPE.runPlan, this.#plan)
+    }
+  }
+
   /**
    * Cucumber / mocha / jest after-all hook. Mark the suite finished so the
    * dashboard updates pre-exit, then run the session-wide teardown
@@ -782,6 +801,11 @@ class SeleniumDevToolsPlugin {
     this.#testManager?.finalizeSession()
     this.#suiteManager?.finalize()
     this.#testReporter?.updateSuites()
+    if (this.#plan) {
+      this.#plan = {}
+      this.#sendPlan()
+      this.#plan = undefined
+    }
     if (this.#isReuse) {
       // Reuse mode (rerun child): close the WS now so the child's event
       // loop can drain and the process exits on its own. Skip
@@ -913,6 +937,7 @@ const runnerHookCallbacks: RunnerHookCallbacks = {
   },
   onScenarioEnd: (state, error) =>
     plugin.endScenario(state === 'pending' ? 'skipped' : state, error),
+  onRunStart: (plan) => plugin.startRun(plan),
   onTestRunComplete: () => plugin.finalizeTestRun()
 }
 

@@ -21,6 +21,7 @@ import {
   commandContext,
   sourceContext,
   suiteContext,
+  runPlanContext,
   hasConnectionContext,
   baselineContext,
   selectedTestUidContext,
@@ -98,6 +99,7 @@ export class DataManagerController implements ReactiveController {
   commandsContextProvider: ContextProvider<typeof commandContext>
   sourcesContextProvider: ContextProvider<typeof sourceContext>
   suitesContextProvider: ContextProvider<typeof suiteContext>
+  runPlanContextProvider: ContextProvider<typeof runPlanContext>
   hasConnectionProvider: ContextProvider<typeof hasConnectionContext>
   baselineContextProvider: ContextProvider<typeof baselineContext>
   selectedTestUidContextProvider: ContextProvider<typeof selectedTestUidContext>
@@ -138,6 +140,7 @@ export class DataManagerController implements ReactiveController {
     this.commandsContextProvider = this.#provide(commandContext, [])
     this.sourcesContextProvider = this.#provide(sourceContext)
     this.suitesContextProvider = this.#provide(suiteContext)
+    this.runPlanContextProvider = this.#provide(runPlanContext)
     this.hasConnectionProvider = this.#provide(hasConnectionContext, false)
     this.baselineContextProvider = this.#provide(
       baselineContext,
@@ -415,6 +418,11 @@ export class DataManagerController implements ReactiveController {
   #handleControlScope(scope: string, data: unknown): boolean {
     if (scope === WS_SCOPE.testStopped) {
       this.#handleTestStopped(data as WsPayloadFor<'testStopped'> | undefined)
+      return true
+    }
+    if (scope === WS_SCOPE.runPlan) {
+      const plan = data as WsPayloadFor<typeof WS_SCOPE.runPlan>
+      this.runPlanContextProvider.setValue(plan.files && plan)
       return true
     }
     if (scope === 'screencast') {

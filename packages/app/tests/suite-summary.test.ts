@@ -3,6 +3,7 @@ import { describe, it, expect } from 'vitest'
 import {
   computeSuiteSummary,
   deriveRunStatus,
+  runProgress,
   type SuiteSummary
 } from '../src/components/sidebar/suite-summary.js'
 import type {
@@ -159,5 +160,34 @@ describe('deriveRunStatus', () => {
     expect(deriveRunStatus(summary({ failed: 1, running: 1, total: 2 }))).toBe(
       'running'
     )
+  })
+})
+
+describe('runProgress', () => {
+  const done = chunks(
+    suite('login', { file: '/a.ts', tests: [test('a'), test('b')] })
+  )
+
+  it('counts the tests of files that have yet to run, and stays running between two', () => {
+    const { summary, status } = runProgress(done, {
+      files: { '/a.ts': 2, '/b.ts': 3 }
+    })
+    expect(status).toBe('running')
+    expect(summary).toMatchObject({ passed: 2, total: 5, pending: 3 })
+  })
+
+  it("goes by a file's own tests when it has more than were read in it", () => {
+    const { summary } = runProgress(done, { files: { '/a.ts': 1 } })
+    expect(summary.total).toBe(2)
+  })
+
+  it('goes by the reported tests alone once the run is over', () => {
+    const { summary, status } = runProgress(done, undefined)
+    expect(status).toBe('passed')
+    expect(summary.total).toBe(2)
+  })
+
+  it('has nothing to show before a file reports', () => {
+    expect(runProgress([], { files: { '/a.ts': 2 } }).summary.total).toBe(0)
   })
 })

@@ -13,6 +13,7 @@ import { remote } from 'webdriverio'
 import logger from '@wdio/logger'
 
 vi.mock('@wdio/devtools-backend', () => ({
+  announceRunPlan: vi.fn(),
   start: vi.fn(),
   setWarmRerunHandler: vi.fn()
 }))

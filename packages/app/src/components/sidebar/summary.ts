@@ -2,8 +2,16 @@ import { Element } from '@core/element'
 import { html, css, nothing } from 'lit'
 import { customElement, property, state } from 'lit/decorators.js'
 import { consume } from '@lit/context'
-import type { Metadata, TestStatus } from '@wdio/devtools-shared'
-import { metadataContext, suiteContext } from '../../controller/context.js'
+import type {
+  Metadata,
+  RunPlanWsPayload,
+  TestStatus
+} from '@wdio/devtools-shared'
+import {
+  metadataContext,
+  runPlanContext,
+  suiteContext
+} from '../../controller/context.js'
 import type { SuiteStatsFragment } from '../../controller/types.js'
 import { showTabStatus } from '../../controller/tab-status.js'
 import { RUN_CARD_STYLES, renderRunCard } from '../run-card.js'
@@ -13,11 +21,7 @@ import { isParallelOn, parallelLimit, setParallelOn } from './parallel.js'
 import { runFooter, runFooterStyles } from './run-footer.js'
 import { getRunAllDisabledReason } from './runnerCapabilities.js'
 import { TestState } from './types.js'
-import {
-  computeSuiteSummary,
-  deriveRunStatus,
-  type RunStatus
-} from './suite-summary.js'
+import { runProgress, type RunStatus } from './suite-summary.js'
 
 const SUMMARY = 'wdio-devtools-sidebar-summary'
 
@@ -60,6 +64,10 @@ export class DevtoolsSidebarSummary extends Element {
   @property({ attribute: false })
   metadata: Metadata | undefined = undefined
 
+  @consume({ context: runPlanContext, subscribe: true })
+  @property({ attribute: false })
+  plan: RunPlanWsPayload | undefined = undefined
+
   @state()
   private parallel = isParallelOn()
 
@@ -93,8 +101,7 @@ export class DevtoolsSidebarSummary extends Element {
   }
 
   render() {
-    const summary = computeSuiteSummary(this.suites)
-    const status = deriveRunStatus(summary)
+    const { summary, status } = runProgress(this.suites, this.plan)
     showTabStatus(status, summary)
     if (summary.total === 0) {
       return nothing

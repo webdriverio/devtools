@@ -7,7 +7,11 @@ vi.mock('@wdio/devtools-core', async (importOriginal) => ({
   ...(await importOriginal<typeof DevToolsCore>()),
   finalizeTraceExport: vi.fn(async () => [])
 }))
-vi.mock('@wdio/devtools-backend', () => ({ start: vi.fn(), stop: vi.fn() }))
+vi.mock('@wdio/devtools-backend', () => ({
+  announceRunPlan: vi.fn(),
+  start: vi.fn(),
+  stop: vi.fn()
+}))
 
 describe('telemetry mode finalize', () => {
   // The finalizer forces the manifest on the mode it is handed (core forcesManifest), so the mode must arrive as telemetry.

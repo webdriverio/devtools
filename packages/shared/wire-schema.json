@@ -87,6 +87,9 @@
         "$ref": "#/$defs/ResourceReRead"
       }
     },
+    "runPlan": {
+      "$ref": "#/$defs/RunPlanWsPayload"
+    },
     "screencast": {
       "$ref": "#/$defs/ScreencastInfo"
     },
@@ -1511,6 +1514,19 @@
         "startedAt",
         "loadedAt"
       ],
+      "additionalProperties": false
+    },
+    "RunPlanWsPayload": {
+      "type": "object",
+      "properties": {
+        "files": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "number"
+          }
+        }
+      },
+      "required": [],
       "additionalProperties": false
     },
     "ScreencastFrame": {

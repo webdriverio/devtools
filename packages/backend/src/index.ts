@@ -59,6 +59,7 @@ import {
   type BaselineClearedWsPayload,
   type PreservedAttempt,
   type RunnerRequestBody,
+  type RunPlanWsPayload,
   type SocketMessage,
   type TestStoppedWsPayload,
   dashboardSocketSource,
@@ -114,16 +115,33 @@ const testedSites = new TestedSites()
 let rerunUids: string[] | undefined
 let workerConnections = 0
 
-export function broadcastToClients(message: string) {
-  messageBuffer.push(message)
-  if (messageBuffer.length > MESSAGE_BUFFER_LIMIT) {
-    messageBuffer.shift()
-  }
+/** What the run is still to do, for a dashboard that opens later. Kept beside the replay buffer, which a run's first worker empties. */
+let runPlan: string | undefined
+
+function sendToClients(message: string): void {
   clients.forEach((client) => {
     if (client.readyState === WebSocket.OPEN) {
       client.send(message)
     }
   })
+}
+
+export function broadcastToClients(message: string) {
+  messageBuffer.push(message)
+  if (messageBuffer.length > MESSAGE_BUFFER_LIMIT) {
+    messageBuffer.shift()
+  }
+  sendToClients(message)
+}
+
+/** Tells every dashboard how many tests the run will have, or, with no files, that it is over. */
+export function announceRunPlan(data: RunPlanWsPayload): void {
+  const message: SocketMessage<typeof WS_SCOPE.runPlan> = {
+    scope: WS_SCOPE.runPlan,
+    data
+  }
+  runPlan = data.files && JSON.stringify(message)
+  sendToClients(JSON.stringify(message))
 }
 
 // Set once a dashboard asks for saves; a dashboard that has not turned them on ignores them.
@@ -143,11 +161,7 @@ function announceSave({ before, after, ...file }: SavedFile): void {
     scope: WS_SCOPE.fileSaved,
     data
   }
-  clients.forEach((client) => {
-    if (client.readyState === WebSocket.OPEN) {
-      client.send(JSON.stringify(message))
-    }
-  })
+  sendToClients(JSON.stringify(message))
 }
 
 function replayBufferedMessages(socket: WebSocket) {
@@ -354,6 +368,9 @@ function stopRun(): void {
   // It stops the rerun alone, beside which the run it came from may go on.
   const uids = testRunner.rerunning ? rerunUids : undefined
   testRunner.stop()
+  if (!uids) {
+    announceRunPlan({})
+  }
   broadcastTestStopped({ uids })
 }
 
@@ -520,6 +537,9 @@ function registerClientWebSocket(s: FastifyInstance): void {
         `client connected (replaying ${messageBuffer.length} buffered message(s))`
       )
       replayBufferedMessages(socket)
+      if (runPlan) {
+        socket.send(runPlan)
+      }
       clients.add(socket)
       idleExit.trackDashboard(socket)
       socket.on('close', () => handleClientWsClose(socket))
@@ -592,8 +612,13 @@ function registerWorkerWebSocket(s: FastifyInstance): void {
         parentWorkerSocket = socket
       }
       idleExit.trackWorker(socket)
+      let planned = false
       socket.on('close', () => {
         workers.delete(socket)
+        // Its process may have ended without saying so.
+        if (planned) {
+          announceRunPlan({})
+        }
         if (workerSocket === socket) {
           workerSocket = undefined
         }
@@ -618,6 +643,10 @@ function registerWorkerWebSocket(s: FastifyInstance): void {
           broadcastToClients,
           clientCount: () => clients.size,
           onSources: watchSources,
+          onPlan: (plan) => {
+            planned = Boolean(plan.files)
+            announceRunPlan(plan)
+          },
           onPages: (entries) => testedSites.note(entries),
           replyToWorker: (message) => {
             if (socket.readyState === WebSocket.OPEN) {
@@ -793,6 +822,7 @@ export async function stop() {
   forgetDashboard?.()
   saveWatcher?.stop()
   saveWatcher = undefined
+  runPlan = undefined
   // The request of a run that waits is still open too, and the server waits for that.
   testRunner.stop()
 
