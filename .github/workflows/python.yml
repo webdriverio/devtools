@@ -1,4 +1,4 @@
-name: Python Adapter
+name: Selenium for Python
 
 # Triggered by packages/shared/src/** as well, because the adapter's wire
 # contract is GENERATED from it: scope names, the runner id, the collector route,

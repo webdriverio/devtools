@@ -1,7 +1,7 @@
 // Checks the mobile toolchain before a session is attempted, so a missing
 // prerequisite reads as a prerequisite rather than as a driver failure.
 //
-// Without this the four frameworks each phrase the same missing Appium
+// Without this the frameworks each phrase the same missing Appium
 // differently and none of them says what to do: WDIO reports "make sure browser
 // driver is running", Nightwatch reports it could not reach GeckoDriver,
 // selenium-webdriver reports ECONNREFUSED with a stack trace.

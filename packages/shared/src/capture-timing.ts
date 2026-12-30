@@ -11,7 +11,7 @@ export function captureTimingFileName(pid: number): string {
   return `capture-timing-${pid}.ndjson`
 }
 
-/** The Python adapter's reading of a `DEVTOOLS_*` switch, so both languages agree on what turns one on. */
+/** Selenium for Python's reading of a `DEVTOOLS_*` switch, so both languages agree on what turns one on. */
 export function isEnvFlagOn(value: string | undefined): boolean {
   return !['', '0', 'false', 'no', 'off'].includes(
     (value ?? '').trim().toLowerCase()

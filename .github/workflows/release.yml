@@ -74,7 +74,7 @@ jobs:
             --verify-tag
 
       # `BACKEND_NPM_VERSION` is the backend a `pip install` user actually runs,
-      # and nothing derives it: the Python adapter is not in the pnpm workspace,
+      # and nothing derives it: Selenium for Python is not in the pnpm workspace,
       # so changesets never sees it. Left to a human it is remembered late —
       # `check_backend_pin.py` then fails every Python CI run and blocks the
       # PyPI publish until someone edits one line.

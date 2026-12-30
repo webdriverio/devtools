@@ -44,7 +44,7 @@ describe('backend dist bundling', () => {
     }
   )
 
-  // The native page-source parsing the backend runs for the Python adapter.
+  // The native page-source parsing the backend runs for Selenium for Python.
   it.skipIf(bundles.length === 0)(
     'reaches xpath and xmldom by import rather than inlining them',
     () => {

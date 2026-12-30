@@ -394,7 +394,7 @@ Not failures, and not worth chasing:
 DEVTOOLS_MOBILE_PLATFORM=ios pnpm demo:wdio:mobile
 ```
 
-**All four adapters.** Each has an `android/` and an `ios/` spec directory, and
+**Every adapter.** Each has an `android/` and an `ios/` spec directory, and
 the runner picks between them — no branch inside a spec, because the two
 platforms share no selectors.
 

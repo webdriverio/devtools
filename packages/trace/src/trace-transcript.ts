@@ -68,7 +68,7 @@ function capturedSteps(
   return captured
 }
 
-/** The text an argument typed; the Python adapter's holds it beside the element's id. */
+/** The text an argument typed; Selenium for Python's holds it beside the element's id. */
 function typedText(arg: unknown): string {
   const { text } = Object(arg) as { text?: unknown }
   return typeof text === 'string' ? text : String(arg)

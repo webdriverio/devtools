@@ -42,7 +42,7 @@ describe('locatorToSelector', () => {
 
   it('reads By.className / By.name through their compiled css', () => {
     expect(locatorToSelector(By.className('radius'))).toBe('.radius')
-    // The same form as the shorthand `{ name: 'q' }` and as the Python adapter's rows.
+    // The same form as the shorthand `{ name: 'q' }` and as Selenium for Python's rows.
     expect(locatorToSelector(By.name('q'))).toBe('[name="q"]')
   })
 

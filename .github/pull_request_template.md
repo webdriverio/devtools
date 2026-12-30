@@ -23,7 +23,7 @@
 - [ ] `service` (WebdriverIO adapter)
 - [ ] `nightwatch-devtools` (Nightwatch adapter)
 - [ ] `selenium-devtools` (Selenium adapter)
-- [ ] `selenium-devtools-py` (Selenium Python adapter)
+- [ ] `selenium-devtools-py` (Selenium for Python)
 - [ ] `backend` (server)
 - [ ] `app` (UI)
 - [ ] `script` (page-injected runtime)

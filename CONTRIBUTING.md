@@ -82,7 +82,7 @@ Then pick:
 
 Commit the generated `.changeset/*.md` with your change. You don't edit `CHANGELOG.md` or version numbers — the release generates those from your changeset. Publishing itself is a **manual step a maintainer runs** (the "Manual NPM Publish" GitHub Action), so your job ends at landing the changeset.
 
-### The Python adapter has its own
+### Selenium for Python has its own
 
 **If your change touches `packages/selenium-devtools-py/src/`, add a change fragment** — a file under `packages/selenium-devtools-py/changes/`:
 
@@ -109,7 +109,7 @@ wrong. Raise it by hand only when you are also releasing the backend.
 
 ## Adding a feature
 
-Every user-facing feature is listed in [`packages/conformance/src/features.ts`](./packages/conformance/src/features.ts), with what each of the four adapters (WebdriverIO, Selenium, Nightwatch, Python) does with it. The capability tables in this README and on the docs site are generated from it.
+Every user-facing feature is listed in [`packages/conformance/src/features.ts`](./packages/conformance/src/features.ts), with what each adapter (WebdriverIO, Nightwatch, and Selenium in JavaScript and in Python) does with it. The capability tables in this README and on the docs site are generated from it.
 
 1. Add an entry: an id, a name, the tables it appears in, and a cell for every adapter.
 2. A supported cell names its evidence with the helpers in `capability-helpers.ts` beside it: `tested(rules)` for conformance rules that check it, `covered(path)` for a test file in that adapter's own tests (or `core`, `trace` or `backend` when the adapter adds no logic of its own), or `byHand(reason)` saying how to check it by hand. A partial or unsupported cell names the reason, which becomes the table's footnote.
@@ -121,7 +121,7 @@ CI fails when an adapter is missing from an entry, a reason or evidence is missi
 
 - `pnpm build`, `pnpm test`, and `pnpm lint` all green — don't push red.
 - UI / runtime changes verified in `examples/<framework>/`.
-- A changeset added if a published package changed (`pnpm changeset`), or a change fragment under `packages/selenium-devtools-py/changes/` if the Python adapter's `src/` changed.
+- A changeset added if a published package changed (`pnpm changeset`), or a change fragment under `packages/selenium-devtools-py/changes/` if Selenium for Python's `src/` changed.
 - User-facing changes (a new option, CLI, flag, output, or workflow) update the relevant README **and** are mirrored to the [WebdriverIO devtools webpage](https://webdriver.io/docs/devtools) in the same change.
 
 ## Pull requests

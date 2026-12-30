@@ -4,7 +4,7 @@
 //
 // Split out of `core` because two layers need it and `core` is reachable from
 // only one of them: adapters build their own trace, while the backend builds
-// one on behalf of an adapter that cannot (the Python adapter ships no Node),
+// one on behalf of an adapter that cannot (Selenium for Python ships no Node),
 // and CLAUDE.md § Layering bars the backend from importing `core`. Everything here
 // is a pure transform over shared types — no framework API, no driver, no
 // capture. Adapter-side policy and orchestration stay in `core`

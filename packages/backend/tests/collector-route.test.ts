@@ -14,7 +14,7 @@ describe('collector source', () => {
   })
 
   it('serves it as JavaScript from a path both sides agree on', () => {
-    // The Python adapter generates this path into `_contract.py` from shared,
+    // Selenium for Python generates this path into `_contract.py` from shared,
     // so a rename here fails its drift check rather than 404ing at runtime.
     expect(COLLECTOR_API.get).toBe('/api/collector')
     expect(COLLECTOR_CONTENT_TYPE).toContain('javascript')

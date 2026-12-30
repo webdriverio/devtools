@@ -9,11 +9,11 @@ The hosted player always runs the newest reader, while the zips people open were
 | `wdio-mocha-2026-10-28-14977b93` | WDIO service, mocha example | Written before #508, so every frame-snapshot inlines its screenshot as a base64 data URI; PNG screenshots sit under `.jpeg` names |
 | `selenium-mocha-2026-10-28-14977b93` | Selenium adapter, mocha example | Same format; a failed wait row, a failed `node:assert` row, and JPEG screencast frames beside PNG ones |
 | `nightwatch-bdd-2026-10-28-14977b93` | Nightwatch adapter, BDD example | Same format; `waitForElementVisible` rows and a failed native assert row |
-| `python-pytest-2026-10-28-14977b93` | Python adapter, pytest example | Same format; three browser sessions in one zip |
+| `python-pytest-2026-10-28-14977b93` | Selenium for Python, pytest example | Same format; three browser sessions in one zip |
 | `wdio-mocha-2026-11-10-ee505b9c` | WDIO service, mocha example | Written after #508 and #533: each frame-snapshot names its screenshot, stored once under `resources/`, with no inline base64, and `page-resources.ndjson` indexes the fixture site's stylesheet and font stored beside them; a failed `expect.toHaveText` row |
 | `selenium-mocha-2026-11-10-ee505b9c` | Selenium adapter, mocha example | Same format; a failed wait row, a failed `node:assert` row, and JPEG screencast frames |
 | `nightwatch-bdd-2026-11-10-ee505b9c` | Nightwatch adapter, BDD example | Same format; a failed native assert row |
-| `python-pytest-2026-11-10-ee505b9c` | Python adapter, pytest example | Same format; several frame-snapshots sharing one stored screenshot |
+| `python-pytest-2026-11-10-ee505b9c` | Selenium for Python, pytest example | Same format; several frame-snapshots sharing one stored screenshot |
 | `wdio-mocha-2026-12-10-5d04b624` | WDIO service, a one-off mocha spec | Written after #621's writer change: a request the test outlived carries `_inFlight: true` beside HAR's placeholder status 0, next to a beacon that failed with `ERR_NAME_NOT_RESOLVED` and keeps status 0; a failed `waitForExist` row |
 | `nightwatch-bdd-2026-12-10-5d04b624` | Nightwatch adapter, a one-off BDD test | Same format and the same two requests; a failed `waitForDisplayed` row |
 | `wdio-race-2026-12-10-cd987102` | WDIO service, race example with `recordOrder` | Adds `trace.order` and `pageSeq` on placed actions; a failing run in which `/settings` answered before `/user` |

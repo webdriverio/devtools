@@ -166,7 +166,7 @@ function readProbes(
   isNativeMobile: boolean,
   timer: CaptureTimer | undefined
 ) {
-  // The same pair the backend serves the Python adapter, so the two cannot
+  // The same pair the backend serves Selenium for Python, so the two cannot
   // capture different things. `elements` carries bounds: the per-action
   // element rects drive A8 input points.
   const scripts = buildElementScripts(input.runner)

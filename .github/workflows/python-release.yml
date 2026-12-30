@@ -1,6 +1,6 @@
 name: Manual PyPI Publish
 
-# Mirrors release.yml's manual, button-triggered shape for the Python adapter.
+# Mirrors release.yml's manual, button-triggered shape for Selenium for Python.
 # Unlike npm (NPM_TOKEN), PyPI uses trusted publishing (OIDC) — no secret.
 # The job bumps `__version__` in src/selenium_devtools/__init__.py itself (`changes.py apply`) before building.
 

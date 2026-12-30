@@ -33,7 +33,7 @@ Run from repo root unless noted.
 | `pnpm docs:capabilities` | Render the capability tables into `README.md` (`--website`, `--check`, `--parity`). Details: .claude/rules/capability-tables.md |
 | `pnpm measure:live <label> examples/wdio <wdio args>` / `pnpm measure:reset` | Time the live dashboard's first row and reruns, from a clean start. Details: examples/CLAUDE.md |
 | `pnpm --filter @wdio/selenium-devtools measure:memory` | Sample a long Selenium trace-mode run's memory into a CSV. Details: examples/CLAUDE.md |
-| `python3 packages/selenium-devtools-py/scripts/changes.py next-version` | Version a Python-adapter release would publish. Details: .claude/rules/releasing.md |
+| `python3 packages/selenium-devtools-py/scripts/changes.py next-version` | Version a Selenium for Python release would publish. Details: .claude/rules/releasing.md |
 
 `selenium-devtools` per-runner variants: `pnpm --filter @wdio/selenium-devtools example:mocha` / `:mocha:allure` / `:jest` / `:cucumber`.
 
@@ -134,7 +134,7 @@ When the right place is ambiguous (something between `shared` and `core`, or bet
 ### Before pushing
 
 - CI jobs are defined in `.github/workflows/ci.yml` (`build`, `component-tests`, `hosted-player`, `examples-smoke`, `wdio-peer`). Don't push red.
-- A changeset for a published npm package, or a `changes/` fragment for the Python adapter — see `.claude/rules/releasing.md`.
+- A changeset for a published npm package, or a `changes/` fragment for Selenium for Python — see `.claude/rules/releasing.md`.
 - For UI or runtime changes: verify in `examples/<framework>/`.
 - Deeper security findings (taint flow, polynomial-redos with adjacent quantifiers) surface on the PR's CodeQL scan; review and fix those before merge.
 
@@ -165,8 +165,8 @@ Read a package's CLAUDE.md before changing it; codegraph reads do not auto-load 
 - `script`: the page-injected collector bundle. Notes: packages/script/CLAUDE.md
 - `service`: WebdriverIO service adapter. Notes: packages/service/CLAUDE.md
 - `nightwatch-devtools`: Nightwatch plugin adapter. Notes: packages/nightwatch-devtools/CLAUDE.md
-- `selenium-devtools`: Selenium adapter for mocha, jest and cucumber. Notes: packages/selenium-devtools/CLAUDE.md
-- `selenium-devtools-py`: Python pytest and Selenium adapter; ships no Node. Notes: packages/selenium-devtools-py/CLAUDE.md
+- `selenium-devtools`: the Selenium adapter for mocha, jest and cucumber. Notes: packages/selenium-devtools/CLAUDE.md
+- `selenium-devtools-py`: the Selenium adapter for Python and pytest; ships no Node. Notes: packages/selenium-devtools-py/CLAUDE.md
 - `backend`: Node dashboard server (WS/HTTP, reruns, zip serving). Notes: packages/backend/CLAUDE.md
 - `app`: Lit dashboard UI and the hosted trace player. Notes: packages/app/CLAUDE.md
 - `conformance`: smoke assertions, capability tables, hosted-player e2e, `KNOWN_GAPS`. Notes: packages/conformance/CLAUDE.md

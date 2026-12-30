@@ -1,5 +1,5 @@
 name: Python package checks
-description: Install, test and build the Python adapter — the checks CI and the release share.
+description: Install, test and build Selenium for Python — the checks CI and the release share.
 
 # One definition because both callers must agree. Running the release guard
 # weaker than CI is the failure this replaces: it used to test without

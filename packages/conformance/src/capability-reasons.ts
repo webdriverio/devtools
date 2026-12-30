@@ -27,9 +27,9 @@ export const NIGHTWATCH_ONE_SLICE_PER_MODULE =
 export const SELENIUM_ARTIFACTS_BY_HAND =
   'No test covers the adapter producing and attaching the per-test files; check by hand with `pnpm --filter @wdio/selenium-devtools example:mocha:allure`.'
 export const PYTHON_NO_ARTIFACT_OPTIONS =
-  'The Python adapter has no `screenshot` / `video` options and no Allure attachment yet.'
+  'Selenium for Python has no `screenshot` / `video` options and no Allure attachment yet.'
 export const PYTHON_NO_GHERKIN_GROUPS =
-  'The Python adapter stamps no Feature or Step groups, so a pytest-bdd scenario is one flat test group with no Feature parent and no Step children.'
+  'Selenium for Python stamps no Feature or Step groups, so a pytest-bdd scenario is one flat test group with no Feature parent and no Step children.'
 export const NIGHTWATCH_ROW_SCREENSHOT_BY_HAND =
   'No unit test attaches the row screenshot; check the dashboard with `pnpm demo:nightwatch`.'
 export const NIGHTWATCH_METADATA_BY_HAND =
@@ -37,7 +37,7 @@ export const NIGHTWATCH_METADATA_BY_HAND =
 export const SERVICE_MANIFEST_BY_HAND =
   'No test covers the service turning the manifest on when an Allure reporter is configured; check by hand with one configured.'
 export const PYTHON_NO_MANIFEST =
-  'The Python adapter writes no artifacts manifest.'
+  'Selenium for Python writes no artifacts manifest.'
 export const OTEL_PUSH_CLI_ONLY =
   'Not wired into this adapter; push with the wdio-otel CLI after the run.'
 export const SERVICE_SCREENSHOT_ALWAYS =

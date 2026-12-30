@@ -1,6 +1,6 @@
 # packages/selenium-devtools-py — design notes and known debt
 
-Python adapter (`packages/selenium-devtools-py/src`): pytest plugin and the Python-side capture, rerun and screencast; ships no Node.
+Selenium for Python (`packages/selenium-devtools-py/src`): pytest plugin and the Python-side capture, rerun and screencast; ships no Node.
 
 ## Design notes
 

@@ -19,7 +19,7 @@ import {
 
 describe('element scripts contract', () => {
   it('serves JSON from a path both sides agree on', () => {
-    // The Python adapter generates this path into `_contract.py` from shared,
+    // Selenium for Python generates this path into `_contract.py` from shared,
     // so a rename fails its drift check rather than 404ing at runtime.
     expect(ELEMENT_SCRIPTS_API.get).toBe('/api/element-scripts')
     expect(ELEMENT_SCRIPTS_CONTENT_TYPE).toContain('json')

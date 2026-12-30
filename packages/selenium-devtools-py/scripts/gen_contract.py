@@ -34,7 +34,7 @@ REQUIRED_CONTROL_SCOPES = {
     "SCOPE_REPLAY_REPORT": "replayReport",
 }
 
-# Data scopes the Python adapter emits — each must exist as a TraceLog key.
+# Data scopes Selenium for Python emits — each must exist as a TraceLog key.
 REQUIRED_DATA_SCOPES = {
     "SCOPE_METADATA": "metadata",
     "SCOPE_COMMANDS": "commands",
@@ -216,7 +216,7 @@ def _test_runner_ids(types_ts: str) -> list[str]:
 
 
 def _page_resource_constants(page_resources_ts: str) -> dict:
-    """The trace-resources modes, default and bounds the Python adapter applies itself."""
+    """The trace-resources modes, default and bounds Selenium for Python applies itself."""
     modes = re.search(r"export type TraceResourcesMode = ([^\n]+)", page_resources_ts)
     default = re.search(
         r"export const DEFAULT_TRACE_RESOURCES: TraceResourcesMode = '([^']+)'",
@@ -240,7 +240,7 @@ def _page_resource_constants(page_resources_ts: str) -> dict:
 
 
 def _page_body_constants(page_bodies_ts: str) -> dict:
-    """The cap and ceiling the Python adapter applies to page bodies read over BiDi."""
+    """The cap and ceiling Selenium for Python applies to page bodies read over BiDi."""
     numbers = {
         name: re.search(rf"export const {name} = ([0-9_]+)", page_bodies_ts)
         for name in ("PAGE_BODY_MAX_BYTES", "PAGE_BODY_TIMEOUT_MS")
