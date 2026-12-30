@@ -67,8 +67,10 @@ describe('Loops', () => {
 it('older', run)
 */
 const word = /don't/
+const marker = /[/*]/
+const half = total / 2 // of [/*]
 it('visits https://example.com', run) // it('not this', run)
-;['a', 'b'].forEach((x) => { it(x, run) }); it('after', run)`
+;[/a/, /b/].forEach((x) => { it(x.source, run) }); it('after', run)`
     )
     expect(planOf([file]).files).toEqual({ [file]: 4 })
   })

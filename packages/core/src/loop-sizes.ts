@@ -13,7 +13,12 @@ const FOR_EACH = /\s*\.forEach\(/y
 const LISTED = /(?:^|[;{}])[^\S\n]*(\[|[A-Za-z_$][\w$]*(?=\s*\.forEach))/gm
 const NAME = /[A-Za-z_$][\w$]*/y
 
-/** Where the text of a string or comment at `at` ends; `at` itself when none starts there. */
+const COMMENT = /^\/[/*]/
+const REGEX = /\/(?![*/])(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\[\n])+\//y
+/** What comes before a regular expression, where after a value the slash divides. */
+const BEFORE_REGEX = /(?:^|[=(,:[!&|?{};]|\breturn)\s*$/
+
+/** Where the text of a string, comment or regular expression at `at` ends; `at` itself when none starts there. */
 function skipText(source: string, at: number): number {
   const char = source[at]
   const next = source[at + 1]
@@ -21,13 +26,19 @@ function skipText(source: string, at: number): number {
     const end = source.indexOf(next === '/' ? '\n' : '*/', at + 2)
     return end < 0 ? source.length : next === '/' ? end : end + 1
   }
+  if (char === '/') {
+    const text = matchAt(REGEX, source, at)
+    return text && BEFORE_REGEX.test(source.slice(Math.max(0, at - 20), at))
+      ? at + text.length - 1
+      : at
+  }
   if (char !== "'" && char !== '"' && char !== '`') {
     return at
   }
   let end = at + 1
   while (end < source.length && source[end] !== char) {
     if (source[end] === '\n' && char !== '`') {
-      // An apostrophe in a regular expression, not a string.
+      // An apostrophe in text, not a string.
       return at
     }
     end += source[end] === '\\' ? 2 : 1
@@ -41,8 +52,7 @@ export function withoutComments(source: string): string {
   for (let at = 0; at < source.length; at++) {
     const end = skipText(source, at)
     const text = source.slice(at, end + 1)
-    kept +=
-      end !== at && source[at] === '/' ? text.replace(/[^\n]/g, ' ') : text
+    kept += COMMENT.test(text) ? text.replace(/[^\n]/g, ' ') : text
     at = end
   }
   return kept
@@ -60,7 +70,7 @@ function readBracket(
     const char = source[at]!
     const after = skipText(source, at)
     if (after !== at) {
-      filled ||= char !== '/'
+      filled ||= !COMMENT.test(source.slice(at, at + 2))
       at = after
     } else if (OPENING.includes(char)) {
       filled ||= depth > 0
