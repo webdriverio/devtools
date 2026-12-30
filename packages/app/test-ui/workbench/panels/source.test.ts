@@ -5,6 +5,7 @@ import { commandContext, sourceContext } from '@/controller/context.js'
 import { commandCategory } from '@components/workbench/actionItems/category.js'
 import '@components/workbench/source.js'
 import type { DevtoolsSource } from '@components/workbench/source.js'
+import type { DevtoolsFilePicker } from '@components/workbench/source/file-picker.js'
 
 import { commandLog } from '../../support/builders.js'
 import { mount, mountWithContext, settle } from '../../support/mount.js'
@@ -24,14 +25,22 @@ import {
 } from './fixtures.js'
 
 const PANEL = 'wdio-devtools-source'
-const FILE_TAB = '.src-file'
-const ACTIVE_FILE_TAB = '.src-file.active'
-const PATH = '.src-path'
-const BASE = '.src-path .base'
-const ELISION = '.src-path .sep'
-const ACTION = '.src-act'
+const PICKER = 'wdio-devtools-file-picker'
+const OPENER = '.opener'
+const ONLY_NAME = '.only'
+const LIST = '[role="listbox"]'
+const ROW = '[role="option"]'
+const SHOWN_ROW = '[role="option"][aria-selected="true"]'
+const ROW_NAME = '.base'
+const ROW_FOLDER = '.folder'
+const ROW_COMMAND = '.command'
+const AT = '.at .base'
+const SEARCH = 'input'
+const FOLDER = '.src-folder'
+const COPY = 'wdio-devtools-copy-button'
 const EDITOR_LINK = 'a.src-act'
 const CHIP = '.cs-chip'
+const NARROW_CHIP = '.cs-chip .narrow'
 const CHIP_COMMAND = '.cs-chip .cmd'
 const CHIP_LINE = '.cs-chip .ln'
 const EDITOR = '.cm-editor'
@@ -63,13 +72,6 @@ const CATEGORY_COLOUR = {
 /** The tint a command's call site should get — looked up by the classifier's
  *  verdict for that command, so a panel tinting by anything else fails. */
 const tintFor = (command: string) => CATEGORY_COLOUR[commandCategory(command)]
-
-/** Last three segments of a path, elided, as the toolbar shows it. */
-const elidedPath = (path: string) => {
-  const segments = path.split('/').filter(Boolean)
-  const shown = segments.slice(-3)
-  return `${segments.length > shown.length ? '…/' : ''}${shown.join('/')}`
-}
 
 /** `text()` collapses whitespace, so a rendered editor line is compared against
  *  its source line collapsed the same way. */
@@ -147,25 +149,58 @@ async function highlight(panel: DevtoolsSource, callSource: string) {
   await nextFrame()
 }
 
-async function track(panel: DevtoolsSource, callSource: string) {
+async function track(
+  panel: DevtoolsSource,
+  callSource: string,
+  command?: CommandLog
+) {
   window.dispatchEvent(
-    new CustomEvent('app-source-track', { detail: { callSource } })
+    new CustomEvent('app-source-track', { detail: { callSource, command } })
   )
   await settle(panel)
   await nextFrame()
 }
 
+const picker = (panel: DevtoolsSource) =>
+  shadow<DevtoolsFilePicker>(panel, PICKER)!
+
+/** The file name the header shows, whichever way it is drawn. */
+const shownFile = (panel: DevtoolsSource) =>
+  text(shadow(picker(panel), OPENER) ?? shadow(picker(panel), ONLY_NAME))
+
+async function openList(panel: DevtoolsSource): Promise<DevtoolsFilePicker> {
+  shadow<HTMLElement>(picker(panel), OPENER)!.click()
+  await settle(picker(panel))
+  return picker(panel)
+}
+
 async function openFile(panel: DevtoolsSource, basename: string) {
-  const tab = shadowAll(panel, FILE_TAB).find(
-    (candidate) => text(candidate) === basename
+  const list = await openList(panel)
+  const row = shadowAll(list, ROW).find(
+    (candidate) => text(candidate.querySelector(ROW_NAME)) === basename
   )
-  if (!tab) {
-    throw new Error(`no file tab labelled "${basename}"`)
+  if (!row) {
+    throw new Error(`no file named "${basename}" in the list`)
   }
-  tab.click()
+  row.click()
   await settle(panel)
   await nextFrame()
 }
+
+async function press(list: DevtoolsFilePicker, ...keys: string[]) {
+  for (const key of keys) {
+    await browser.keys([key])
+    await settle(list)
+  }
+}
+
+/** Nine files, one more than are listed without a search box. */
+const manySources = Object.fromEntries(
+  Array.from({ length: 9 }, (_, i) => [
+    `/repo/test/pages/page${i}.ts`,
+    `// ${i}`
+  ])
+)
 
 const callSiteColour = (panel: DevtoolsSource) =>
   panel.style.getPropertyValue('--cs')
@@ -184,64 +219,181 @@ describe('wdio-devtools-source', () => {
     expect(content.getAttribute('aria-readonly')).toBe('true')
   })
 
-  describe('file tabs', () => {
-    it('renders a tab per captured source file, labelled by file name', async () => {
+  describe('file name', () => {
+    it('shows the first captured file until another is picked', async () => {
       const panel = await mountSource(loginSources)
 
-      expect(texts(panel, FILE_TAB)).toEqual(['login.e2e.ts', 'login.steps.ts'])
+      expect(shownFile(panel)).toBe('login.e2e.ts')
+      expect(shadow(picker(panel), OPENER)?.getAttribute('aria-label')).toBe(
+        'login.e2e.ts, choose another of 2 files'
+      )
     })
 
-    it('adds a file that only a command call source names', async () => {
-      const panel = await mountSource(loginSources, loginSourceCommands)
+    it('is no button when there is no other file', async () => {
+      const panel = await mountSource({ [SPEC_FILE]: SPEC_LINES.join('\n') })
 
-      expect(texts(panel, FILE_TAB)).toEqual([
-        'login.e2e.ts',
-        'login.steps.ts',
-        'helpers.ts'
+      expect(shownFile(panel)).toBe('login.e2e.ts')
+      expect(shadowAll(picker(panel), OPENER)).toHaveLength(0)
+    })
+
+    it('keeps the whole path in the hover title, beside its last folders', async () => {
+      const panel = await mountSource(loginSources)
+
+      expect(shadow(picker(panel), OPENER)?.getAttribute('title')).toBe(
+        SPEC_FILE
+      )
+      expect(text(shadow(panel, FOLDER))).toBe('test / specs')
+    })
+
+    it('stays on one row at the narrow width, whatever its length', async () => {
+      const long = `/repo/test/${'checkout-with-saved-address-'.repeat(4)}.steps.ts`
+      const panel = await mountSource({ ...loginSources, [long]: '//' }, [
+        commandLog({ command: 'click', callSource: `${long}:1:1` })
       ])
-    })
+      panel.style.width = '330px'
+      await highlight(panel, `${long}:1:1`)
+      const bar = shadow(panel, '.src-toolbar')!
 
-    it('marks the first captured file active until another is picked', async () => {
-      const panel = await mountSource(loginSources)
-
-      expect(texts(panel, ACTIVE_FILE_TAB)).toEqual(['login.e2e.ts'])
-    })
-
-    it('moves the active mark to the file that was clicked', async () => {
-      const panel = await mountSource(loginSources)
-      await openFile(panel, 'login.steps.ts')
-
-      expect(texts(panel, ACTIVE_FILE_TAB)).toEqual(['login.steps.ts'])
-    })
-  })
-
-  describe('path', () => {
-    it('shows the last three segments of the active path, marking the elision', async () => {
-      const panel = await mountSource(loginSources)
-
-      expect(text(shadow(panel, PATH))).toBe(elidedPath(SPEC_FILE))
-      expect(text(shadow(panel, PATH))).toBe('…/test/specs/login.e2e.ts')
-      expect(text(shadow(panel, BASE))).toBe('login.e2e.ts')
-    })
-
-    it('keeps the whole path in the hover title', async () => {
-      const panel = await mountSource(loginSources)
-
-      expect(shadow(panel, PATH)?.getAttribute('title')).toBe(SPEC_FILE)
-    })
-
-    it('shows a path short enough to fit whole, with no elision', async () => {
-      const panel = await mountSource({ 'login.e2e.ts': SPEC_LINES.join('\n') })
-
-      expect(text(shadow(panel, PATH))).toBe(elidedPath('login.e2e.ts'))
-      expect(text(shadow(panel, PATH))).toBe('login.e2e.ts')
-      expect(shadowAll(panel, ELISION)).toHaveLength(0)
+      expect(bar.scrollWidth).toBe(bar.clientWidth)
+      expect(bar.clientHeight).toBeLessThan(45)
+      expect(shownFile(panel).endsWith('.steps.ts')).toBe(true)
     })
 
     it('offers copy-path and open-in-editor actions', async () => {
       const panel = await mountSource(loginSources)
 
-      expect(texts(panel, ACTION)).toEqual(['Copy path', 'Open in editor'])
+      expect(shadow<HTMLElement & { text: string }>(panel, COPY)?.text).toBe(
+        SPEC_FILE
+      )
+      expect(shadow(panel, EDITOR_LINK)?.getAttribute('aria-label')).toBe(
+        'Open in editor'
+      )
+    })
+  })
+
+  describe('file list', () => {
+    it('lists every file, one only a command names included, with its folder', async () => {
+      const panel = await mountSource(loginSources, loginSourceCommands)
+      const list = await openList(panel)
+
+      expect(texts(list, ROW_NAME)).toEqual([
+        'login.e2e.ts',
+        'login.steps.ts',
+        'helpers.ts'
+      ])
+      expect(texts(list, ROW_FOLDER)).toEqual([
+        'specs',
+        'step-definitions',
+        'support'
+      ])
+    })
+
+    it('tells files of the same name apart by more of their folders', async () => {
+      const panel = await mountSource({
+        '/repo/admin/steps/login.ts': '//',
+        '/repo/shop/steps/login.ts': '//'
+      })
+
+      expect(texts(await openList(panel), ROW_FOLDER)).toEqual([
+        'admin/steps',
+        'shop/steps'
+      ])
+    })
+
+    it("puts the step's file first, with its command and line", async () => {
+      const panel = await mountSource(loginSources, loginSourceCommands)
+      await highlight(panel, STEPS_CALL_SOURCE)
+      const list = await openList(panel)
+
+      expect(texts(list, ROW_NAME)[0]).toBe('login.steps.ts')
+      expect(texts(list, ROW_COMMAND)).toEqual([
+        `setValue L${STEPS_SET_VALUE_LINE}`
+      ])
+    })
+
+    it('moves the mark to the file that was picked, and closes', async () => {
+      const panel = await mountSource(loginSources)
+      await openFile(panel, 'login.steps.ts')
+
+      expect(shownFile(panel)).toBe('login.steps.ts')
+      expect(shadowAll(picker(panel), LIST)).toHaveLength(0)
+      const list = await openList(panel)
+      expect(shadow(list, SHOWN_ROW)?.getAttribute('title')).toContain(
+        'login.steps.ts'
+      )
+    })
+
+    it('is driven by the keyboard, and gives the focus back', async () => {
+      const panel = await mountSource(loginSources, loginSourceCommands)
+      const list = await openList(panel)
+
+      expect(texts(list, AT)).toEqual(['login.e2e.ts'])
+      await press(list, 'End')
+      expect(texts(list, AT)).toEqual(['helpers.ts'])
+      await press(list, 'ArrowDown')
+      expect(texts(list, AT)).toEqual(['login.e2e.ts'])
+      await press(list, 'ArrowUp', 'Home', 'ArrowDown')
+      expect(texts(list, AT)).toEqual(['login.steps.ts'])
+      const id = shadow(list, LIST)?.getAttribute('aria-activedescendant')
+      expect(text(shadow(list, `#${id} .base`))).toBe('login.steps.ts')
+      await press(list, 'Enter')
+
+      expect(shownFile(panel)).toBe('login.steps.ts')
+      expect(list.shadowRoot?.activeElement).toBe(shadow(list, OPENER))
+    })
+
+    it('closes on Escape without picking, its keys kept from the page', async () => {
+      const panel = await mountSource(loginSources)
+      const list = await openList(panel)
+      const heard: string[] = []
+      const listen = (event: KeyboardEvent) => heard.push(event.key)
+      window.addEventListener('keydown', listen)
+      await press(list, 'ArrowDown', 'Escape')
+      window.removeEventListener('keydown', listen)
+
+      expect(heard).toEqual([])
+      expect(shadowAll(list, LIST)).toHaveLength(0)
+      expect(shownFile(panel)).toBe('login.e2e.ts')
+      expect(list.shadowRoot?.activeElement).toBe(shadow(list, OPENER))
+    })
+
+    it('closes on a click outside it, and on its own button', async () => {
+      const panel = await mountSource(loginSources)
+      const list = await openList(panel)
+      await $(shadow<HTMLElement>(panel, '.cm-content')!).click()
+      await settle(list)
+      expect(shadowAll(list, LIST)).toHaveLength(0)
+
+      await openList(panel)
+      await $(shadow<HTMLElement>(list, OPENER)!).click()
+      await settle(list)
+      expect(shadowAll(list, LIST)).toHaveLength(0)
+    })
+
+    it('finds a file by name once there are more than eight', async () => {
+      const panel = await mountSource(manySources)
+      const list = await openList(panel)
+      await press(list, '7')
+
+      expect(texts(list, ROW_NAME)).toEqual(['page7.ts'])
+      await press(list, 'Enter')
+      expect(shownFile(panel)).toBe('page7.ts')
+      expect(shadowAll(await openList(panel), ROW)).toHaveLength(9)
+    })
+
+    it('says when no file has the name typed', async () => {
+      const panel = await mountSource(manySources)
+      const list = await openList(panel)
+      await press(list, 'z')
+
+      expect(shadowAll(list, ROW)).toHaveLength(0)
+      expect(text(shadow(list, 'p'))).toBe('No file with that name')
+    })
+
+    it('has no search box for eight files or fewer', async () => {
+      const panel = await mountSource(loginSources)
+
+      expect(shadowAll(await openList(panel), SEARCH)).toHaveLength(0)
     })
   })
 
@@ -252,12 +404,12 @@ describe('wdio-devtools-source', () => {
       expect(texts(panel, LINE)).toEqual(SPEC_LINES.map(collapsed))
     })
 
-    it('renders the source of the file the tabs switch to', async () => {
+    it('renders the source of the file that was picked', async () => {
       const panel = await mountSource(loginSources)
       await openFile(panel, 'login.steps.ts')
 
       expect(texts(panel, LINE)).toEqual(STEPS_LINES.map(collapsed))
-      expect(text(shadow(panel, BASE))).toBe('login.steps.ts')
+      expect(shownFile(panel)).toBe('login.steps.ts')
     })
 
     it('reports a file the trace never captured instead of an editor', async () => {
@@ -270,12 +422,12 @@ describe('wdio-devtools-source', () => {
       expect(shadowAll(panel, EDITOR)).toHaveLength(0)
     })
 
-    it('keeps the file tabs while reporting an uncaptured file', async () => {
+    it('keeps the other files to pick from while reporting an uncaptured one', async () => {
       const panel = await mountSource(loginSources, loginSourceCommands)
       await openFile(panel, 'helpers.ts')
 
-      expect(texts(panel, ACTIVE_FILE_TAB)).toEqual(['helpers.ts'])
-      expect(texts(panel, FILE_TAB)).toHaveLength(3)
+      expect(shownFile(panel)).toBe('helpers.ts')
+      expect(shadowAll(await openList(panel), ROW)).toHaveLength(3)
     })
 
     it('reports the uncaptured file a command named when nothing was captured', async () => {
@@ -333,7 +485,7 @@ describe('wdio-devtools-source', () => {
       const panel = await mountSource(loginSources, loginSourceCommands)
       await highlight(panel, STEPS_CALL_SOURCE)
 
-      expect(texts(panel, ACTIVE_FILE_TAB)).toEqual(['login.steps.ts'])
+      expect(shownFile(panel)).toBe('login.steps.ts')
       expect(texts(panel, CALL_SITE)).toEqual([
         collapsed(STEPS_LINES[STEPS_SET_VALUE_LINE - 1])
       ])
@@ -345,6 +497,22 @@ describe('wdio-devtools-source', () => {
 
       expect(text(shadow(panel, CHIP_COMMAND))).toBe('setValue')
       expect(text(shadow(panel, CHIP_LINE))).toBe(`L${SET_VALUE_LINE}`)
+      expect(text(shadow(panel, NARROW_CHIP))).toBe(`Line ${SET_VALUE_LINE}`)
+      expect(shadow(panel, CHIP)?.classList.contains('failed')).toBe(false)
+    })
+
+    it('marks the chip and the list row of a step that failed', async () => {
+      const panel = await mountSource(loginSources, [
+        commandLog({
+          command: 'click',
+          callSource: SET_VALUE_CALL_SOURCE,
+          error: { name: 'Error', message: 'not clickable' }
+        })
+      ])
+      await highlight(panel, SET_VALUE_CALL_SOURCE)
+
+      expect(shadow(panel, CHIP)?.classList.contains('failed')).toBe(true)
+      expect(shadowAll(await openList(panel), '.dot.failed')).toHaveLength(1)
     })
 
     it('tints the call site with the category of the command that ran there', async () => {
@@ -391,17 +559,44 @@ describe('wdio-devtools-source', () => {
 
       expect(shadowAll(panel, CALL_SITE)).toHaveLength(0)
       expect(shadowAll(panel, CHIP)).toHaveLength(0)
-      expect(texts(panel, ACTIVE_FILE_TAB)).toEqual(['login.e2e.ts'])
+      expect(shownFile(panel)).toBe('login.e2e.ts')
     })
 
-    it('clears the highlight when another file is opened', async () => {
+    it('follows the step that was chosen when two tests ran the same line', async () => {
+      const passed = commandLog({
+        command: 'click',
+        callSource: SET_VALUE_CALL_SOURCE
+      })
+      const failed = {
+        ...passed,
+        error: { name: 'Error', message: 'not clickable' }
+      }
+      const panel = await mountSource(loginSources, [passed, failed])
+      const isRed = () => shadow(panel, CHIP)?.classList.contains('failed')
+
+      await track(panel, SET_VALUE_CALL_SOURCE, failed)
+      expect(isRed()).toBe(true)
+      await track(panel, SET_VALUE_CALL_SOURCE, passed)
+      expect(isRed()).toBe(false)
+      // A failure's own link names only the line.
+      await highlight(panel, SET_VALUE_CALL_SOURCE)
+      expect(isRed()).toBe(true)
+    })
+
+    it('clears the highlight in another file, and leads back to the step', async () => {
       const panel = await mountSource(loginSources, loginSourceCommands)
       await highlight(panel, SET_VALUE_CALL_SOURCE)
       await openFile(panel, 'login.steps.ts')
 
       expect(shadowAll(panel, CALL_SITE)).toHaveLength(0)
-      expect(shadowAll(panel, CHIP)).toHaveLength(0)
       expect(callSiteColour(panel)).toBe(CATEGORY_COLOUR.none)
+      expect(text(shadow(panel, NARROW_CHIP))).toBe('Back to step')
+
+      shadow<HTMLElement>(panel, CHIP)!.click()
+      await settle(panel)
+      await nextFrame()
+      expect(shownFile(panel)).toBe('login.e2e.ts')
+      expect(shadowAll(panel, CALL_SITE)).toHaveLength(1)
     })
 
     it('points the editor link at the call-site line', async () => {
@@ -429,7 +624,7 @@ describe('wdio-devtools-source', () => {
       ])
 
       expect(shadowAll(panel, PLACEHOLDER)).toHaveLength(1)
-      expect(shadowAll(panel, FILE_TAB)).toHaveLength(0)
+      expect(shadowAll(panel, PICKER)).toHaveLength(0)
     })
 
     // Read inside the placeholder's own shadow root: the panel's `textContent`

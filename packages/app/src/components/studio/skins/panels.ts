@@ -86,55 +86,6 @@ export const sourceSkin = css`
   :host .cm-gutters {
     color: var(--vscode-descriptionForeground);
   }
-  :host .src-files {
-    padding: 8px 10px;
-    background: none;
-    border-bottom: 1px solid var(--hairline);
-  }
-  :host .src-file {
-    margin: 0;
-    padding: 5px 10px;
-    border-radius: 7px;
-    background: none;
-  }
-  :host .src-file.active {
-    background: var(--pressed);
-  }
-  :host .src-file.active::before,
-  :host .src-file.active::after {
-    display: none;
-  }
-  :host .src-files:empty {
-    display: none;
-  }
-  :host .src-meta {
-    min-height: 40px;
-    padding: 6px 10px 6px 16px;
-    border-bottom: 1px solid var(--hairline);
-  }
-  :host .src-path {
-    font: 12px var(--vscode-font-family);
-  }
-  :host .src-act {
-    padding: 4px 9px;
-    border: 0;
-    border-radius: 7px;
-    background: var(--raised);
-    box-shadow: inset 0 0 0 1px var(--hairline);
-  }
-  :host .cs-chip {
-    border: 0;
-  }
-  @container (width < 520px) {
-    :host .src-meta {
-      flex-wrap: wrap;
-      gap: 6px 10px;
-      padding-block: 10px;
-    }
-    :host .src-path {
-      flex: 1 1 100%;
-    }
-  }
 `
 
 export const logSkin = css`

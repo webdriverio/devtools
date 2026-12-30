@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   fileBasename,
+  folderLabel,
   pathSegments,
   normalizeSourcePath,
   resolveSourceFile,
@@ -116,5 +117,26 @@ describe('listSourceFiles', () => {
 
   it('ignores call sources without a line number', () => {
     expect(listSourceFiles({}, ['/a/steps.ts'])).toEqual([])
+  })
+})
+
+describe('folderLabel', () => {
+  it('names the folder the file is in', () => {
+    const files = ['/repo/specs/a.ts', '/repo/pages/b.ts']
+    expect(folderLabel(files[0], files)).toBe('specs')
+  })
+
+  it('adds the folders above while a file of the same name shares them', () => {
+    const files = ['/r/admin/steps/a.ts', '/r/shop/steps/a.ts', '/r/x/a.ts']
+    expect(files.map((file) => folderLabel(file, files))).toEqual([
+      'admin/steps',
+      'shop/steps',
+      'x'
+    ])
+  })
+
+  it('takes a Windows path, and a file with no folder', () => {
+    expect(folderLabel('C:\\repo\\specs\\a.ts', [])).toBe('specs')
+    expect(folderLabel('a.ts', ['a.ts'])).toBe('')
   })
 })

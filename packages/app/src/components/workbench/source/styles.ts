@@ -8,6 +8,7 @@ export const sourceStyles = css`
   }
 
   .source-root {
+    position: relative;
     display: flex;
     flex-direction: column;
     width: 100%;
@@ -15,168 +16,94 @@ export const sourceStyles = css`
     overflow: hidden;
   }
 
+  /* One row: the file's name gives way first, then its folder. */
   .src-toolbar {
+    display: flex;
     flex: none;
-    background: var(--vscode-sideBar-background);
-  }
-  .src-files {
-    display: flex;
-    align-items: flex-end;
-    gap: 3px;
-    padding: 5px 8px 0;
-    overflow-x: auto;
-    background: color-mix(
-      in srgb,
-      var(--vscode-foreground) 4%,
-      var(--vscode-editor-background)
-    );
-  }
-
-  .src-file {
-    position: relative;
-    z-index: 0;
-    display: flex;
     align-items: center;
-    flex: none;
-    font-family: var(--vscode-font-family, sans-serif);
-    font-size: 11.5px;
-    font-weight: 500;
-    color: var(--vscode-descriptionForeground);
-    background: color-mix(in srgb, var(--vscode-foreground) 6%, transparent);
-    border: none;
-    outline: none;
-    border-radius: 8px;
-    padding: 6px 14px;
-    margin-bottom: 3px;
-    cursor: pointer;
-    white-space: nowrap;
-    transition:
-      background-color 0.15s ease,
-      color 0.15s ease;
+    gap: 6px;
+    height: 44px;
+    padding: 0 8px;
+    border-bottom: 1px solid var(--hairline);
   }
-  .src-file:hover:not(.active) {
-    color: var(--vscode-foreground);
-    background: color-mix(in srgb, var(--vscode-foreground) 12%, transparent);
-  }
-
-  .src-file.active {
-    z-index: 1;
-    color: var(--vscode-foreground);
-    background: var(--vscode-editor-background);
-    border-radius: 8px 8px 0 0;
-    /* top stays aligned with the floating capsules; the extra bottom padding
-       (= the capsules' 4px margin) extends the tab down to the editor. */
-    margin-bottom: 0;
-    padding-bottom: 10px;
-  }
-
-  .src-file.active::before,
-  .src-file.active::after {
-    content: '';
-    position: absolute;
-    bottom: 0;
-    width: 8px;
-    height: 8px;
-  }
-  .src-file.active::before {
-    left: -8px;
-    background: radial-gradient(
-      circle at top left,
-      transparent 8px,
-      var(--vscode-editor-background) 8px
-    );
-  }
-  .src-file.active::after {
-    right: -8px;
-    background: radial-gradient(
-      circle at top right,
-      transparent 8px,
-      var(--vscode-editor-background) 8px
-    );
-  }
-
-  .src-meta {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 7px 12px;
-    background: var(--vscode-editor-background);
-  }
-  .src-path {
-    display: flex;
-    align-items: center;
-    min-width: 0;
+  .src-folder {
     overflow: hidden;
-    font-family: var(--vscode-editor-font-family, monospace);
-    font-size: 12px;
-    color: var(--vscode-descriptionForeground);
+    flex: 0 1000 auto;
+    text-overflow: ellipsis;
     white-space: nowrap;
-  }
-  .src-path .sep {
-    opacity: 0.5;
-    padding: 0 2px;
-  }
-  .src-path .base {
-    color: var(--vscode-foreground);
-    font-weight: 600;
+    font-size: 12.5px;
+    color: var(--vscode-descriptionForeground);
   }
 
   .cs-chip {
     display: inline-flex;
+    flex: none;
     align-items: center;
     gap: 7px;
-    flex: none;
-    font-family: var(--vscode-font-family, sans-serif);
-    font-size: 11px;
+    height: 24px;
+    padding: 0 9px;
+    border-radius: 12px;
+    font-size: 12px;
     font-weight: 500;
+    white-space: nowrap;
     color: var(--vscode-foreground);
-    padding: 4px 9px;
-    border-radius: 999px;
-    border: 1px solid var(--vscode-panel-border);
-    background: color-mix(in srgb, var(--cs) 14%, transparent);
-    cursor: pointer;
+    background: color-mix(in srgb, var(--step) 13%, transparent);
+    --step: var(--vscode-charts-green);
+    transition: background-color 0.15s;
+  }
+  .cs-chip.failed {
+    --step: var(--vscode-charts-red);
   }
   .cs-chip:hover {
-    border-color: var(--cs);
+    background: color-mix(in srgb, var(--step) 22%, transparent);
   }
   .cs-chip .dot {
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: var(--cs);
     flex: none;
-  }
-  .cs-chip .cmd {
-    font-weight: 600;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--step);
   }
   .cs-chip .ln {
     font-family: var(--vscode-editor-font-family, monospace);
-    font-size: 10.5px;
+    font-size: 11.5px;
     color: var(--vscode-descriptionForeground);
   }
 
-  .src-actions {
-    margin-left: auto;
+  .src-end {
     display: flex;
-    align-items: center;
-    gap: 6px;
     flex: none;
+    align-items: center;
+    gap: 4px;
+    margin-left: auto;
   }
   .src-act {
-    font-family: var(--vscode-font-family, sans-serif);
-    font-size: 11px;
-    font-weight: 500;
+    display: inline-flex;
+    padding: 6px;
+    border-radius: 5px;
+    font-size: 12px;
     color: var(--vscode-descriptionForeground);
-    text-decoration: none;
-    background: transparent;
-    border: 1px solid var(--vscode-panel-border);
-    padding: 5px 10px;
-    border-radius: 6px;
-    cursor: pointer;
   }
   .src-act:hover {
     color: var(--vscode-foreground);
     background: var(--vscode-toolbar-hoverBackground);
+  }
+  .cs-chip:focus-visible,
+  .src-act:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
+
+  @container (width < 520px) {
+    .src-folder,
+    .cs-chip .wide {
+      display: none;
+    }
+  }
+  @container (width >= 520px) {
+    .cs-chip .narrow {
+      display: none;
+    }
   }
 
   .source-container {

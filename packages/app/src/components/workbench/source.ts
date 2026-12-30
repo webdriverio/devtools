@@ -21,9 +21,13 @@ import {
   resolveSourceFile,
   listSourceFiles
 } from './call-source.js'
+import type { FilePickDetail, SourceStep } from './source/file-picker.js'
 import { sourceStyles } from './source/styles.js'
 
+import '~icons/mdi/open-in-new.js'
+import '../copy-button.js'
 import '../placeholder.js'
+import './source/file-picker.js'
 import { sourceSkin } from '../studio/skins/panels.js'
 
 /** Category → theme token for the call-site accent (`--cs`). */
@@ -96,11 +100,11 @@ export class DevtoolsSource extends Element {
 
   #onHighlight = (ev: Event) =>
     this.#applyCallSource((ev as CustomEvent<string>).detail, true)
-  #onTrack = (ev: Event) =>
-    this.#applyCallSource(
-      (ev as CustomEvent<{ callSource: string }>).detail.callSource,
-      false
-    )
+  #onTrack = (ev: Event) => {
+    const { callSource, command } = (ev as WindowEventMap['app-source-track'])
+      .detail
+    this.#applyCallSource(callSource, false, command)
+  }
 
   #isDark(): boolean {
     return document.body.classList.contains('dark')
@@ -188,7 +192,11 @@ export class DevtoolsSource extends Element {
     this.#refreshCallSite()
   }
 
-  #applyCallSource(callSource: string, activateTab: boolean) {
+  #applyCallSource(
+    callSource: string,
+    activateTab: boolean,
+    command?: CommandLog
+  ) {
     const parsed = parseCallSource(callSource)
     if (!parsed) {
       return
@@ -197,7 +205,7 @@ export class DevtoolsSource extends Element {
     this.activeFile = file
     this.callSiteFile = file
     this.callSiteLine = parsed.line
-    const cmd = this.#commandAt(file, parsed.line)
+    const cmd = command ?? this.#commandAt(file, parsed.line)
     this.callSiteCommand = cmd?.command
     this.callSiteCategory = cmd ? commandCategory(cmd.command) : 'other'
     this.callSiteFailed = Boolean(cmd?.error)
@@ -206,22 +214,23 @@ export class DevtoolsSource extends Element {
     }
   }
 
+  /** What ran on the line. Tests can share it, and the failure is the one worth showing. */
   #commandAt(file: string, line: number): CommandLog | undefined {
-    return this.commands?.find((c) => {
-      if (!c.callSource) {
-        return false
-      }
-      const parsed = parseCallSource(c.callSource)
+    const ran = (this.commands ?? []).filter((c) => {
+      const parsed = c.callSource ? parseCallSource(c.callSource) : null
       return (
         !!parsed &&
         normalizeSourcePath(parsed.file) === file &&
         parsed.line === line
       )
     })
+    return ran.find((c) => c.error) ?? ran[0]
   }
 
   #selectFile(file: string) {
     this.activeFile = file
+    // The file may be the open one, scrolled away from the step's line.
+    this.#refreshCallSite()
   }
 
   #unmountEditor() {
@@ -299,76 +308,68 @@ export class DevtoolsSource extends Element {
     view.dispatch({ effects })
   }
 
-  #renderFileTabs(active: string) {
-    // The path beside it already names the only file.
-    if (this.#fileList.length < 2) {
-      return nothing
-    }
-    return this.#fileList.map(
-      (file) =>
-        html`<button
-          class="src-file ${file === active ? 'active' : ''}"
-          title=${file}
-          @click=${() => this.#selectFile(file)}
-        >
-          ${fileBasename(file)}
-        </button>`
-    )
+  /** The command being followed, when one ran on the line. */
+  get #step(): SourceStep | undefined {
+    const {
+      callSiteFile: file,
+      callSiteLine: line,
+      callSiteCommand: command
+    } = this
+    return file && line && command
+      ? { file, line, command, failed: this.callSiteFailed }
+      : undefined
+  }
+
+  #renderChip(step: SourceStep, active: string) {
+    const name = fileBasename(step.file)
+    const here = step.file === active
+    const says = here
+      ? `${step.command}, go to line ${step.line}`
+      : `Back to the step: ${name}, line ${step.line}`
+    return html`<button
+      class="cs-chip ${step.failed ? 'failed' : ''}"
+      title=${says}
+      aria-label=${says}
+      @click=${() => this.#selectFile(step.file)}
+    >
+      <span class="dot"></span>${
+        here
+          ? html`<span class="narrow">Line ${step.line}</span
+              ><span class="wide cmd">${step.command}</span
+              ><span class="wide ln">L${step.line}</span>`
+          : html`<span class="narrow">Back to step</span
+              ><span class="wide">Back to ${name}</span>`
+      }
+    </button>`
   }
 
   #renderToolbar(active: string) {
-    const segments = pathSegments(active)
-    // Show only the tail of the path; the full path stays in the hover title
-    // and is what "Copy path" copies.
-    const shown = segments.slice(-3)
-    const truncated = segments.length > shown.length
-    const dirSegments = shown.slice(0, -1)
-    const base = shown[shown.length - 1] || active
-    const showChip =
-      this.callSiteFile === active && this.callSiteCommand && this.callSiteLine
-
+    const step = this.#step
     return html`<div class="src-toolbar">
-      <div class="src-files">${this.#renderFileTabs(active)}</div>
-      <div class="src-meta">
-        <div class="src-path" title=${active}>
-          ${
-            truncated ? html`<span class="sep">…/</span>` : nothing
-          }${dirSegments.map(
-            (seg) => html`<span>${seg}</span><span class="sep">/</span>`
-          )}<span class="base">${base}</span>
-        </div>
-        ${
-          showChip
-            ? html`<button
-                class="cs-chip"
-                title="Jump to the line that triggered this command"
-                @click=${() => this.#refreshCallSite()}
-              >
-                <span class="dot"></span
-                ><span class="cmd">${this.callSiteCommand}</span
-                ><span class="ln">L${this.callSiteLine}</span>
-              </button>`
-            : nothing
-        }
-        <div class="src-actions">
-          <button class="src-act" @click=${() => this.#copyPath(active)}>
-            Copy path
-          </button>
-          <a
-            class="src-act"
-            href=${this.#editorLink(active)}
-            title="Open in editor"
-            >Open in editor</a
-          >
-        </div>
+      <wdio-devtools-file-picker
+        .files=${this.#fileList}
+        .active=${active}
+        .step=${step}
+        @file-pick=${(event: CustomEvent<FilePickDetail>) => this.#selectFile(event.detail.file)}
+      ></wdio-devtools-file-picker>
+      <span class="src-folder" title=${active}
+        >${pathSegments(active).slice(-3, -1).join(' / ')}</span
+      >
+      <div class="src-end">
+        ${step ? this.#renderChip(step, active) : nothing}
+        <wdio-devtools-copy-button
+          .text=${active}
+          label="Copy path"
+        ></wdio-devtools-copy-button>
+        <a
+          class="src-act"
+          href=${this.#editorLink(active)}
+          title="Open in editor"
+          aria-label="Open in editor"
+          ><icon-mdi-open-in-new></icon-mdi-open-in-new
+        ></a>
       </div>
     </div>`
-  }
-
-  #copyPath(file: string) {
-    navigator.clipboard?.writeText(file).catch(() => {
-      /* clipboard unavailable — non-fatal */
-    })
   }
 
   #editorLink(file: string): string {
