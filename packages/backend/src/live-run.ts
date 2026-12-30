@@ -35,21 +35,28 @@ const STATE_ORDER: Record<TestStatus, number> = {
 function testStatus(
   node: TimeWindowNode,
   preserved: (uid: string) => boolean,
-  parent: string | undefined
+  parent: string | undefined,
+  waiting: boolean
 ): LiveTestStatus {
-  return {
+  const about = {
     uid: node.uid,
     title: node.fullTitle ?? node.title ?? node.uid,
     ...(node.file ? { file: node.file } : {}),
+    preserved: preserved(node.uid),
+    ...(parent ? { parent } : {})
+  }
+  if (waiting) {
+    return { ...about, state: 'pending' }
+  }
+  return {
+    ...about,
     state: node.state ?? 'pending',
     ...(node.error?.message ? { error: stripAnsi(node.error.message) } : {}),
     ...(node.start !== undefined ? { start: node.start } : {}),
     // An adapter may stamp a running test's end with its start.
     ...(node.end !== undefined && node.state !== 'running'
       ? { end: node.end }
-      : {}),
-    preserved: preserved(node.uid),
-    ...(parent ? { parent } : {})
+      : {})
   }
 }
 
@@ -64,7 +71,8 @@ function parentsOf(nodes: ActiveRun['nodes']): Map<string, string> {
 export function liveRunStatus(
   run: Readonly<ActiveRun>,
   preserved: (uid: string) => boolean,
-  workerConnected: boolean
+  workerConnected: boolean,
+  waitsForRerun: (uid: string) => boolean = () => false
 ): LiveRunStatus {
   const counts: Record<TestStatus, number> = {
     passed: 0,
@@ -77,7 +85,12 @@ export function liveRunStatus(
   const parents = parentsOf(run.nodes)
   for (const node of run.nodes.values()) {
     if (node.kind === 'test') {
-      const test = testStatus(node, preserved, parents.get(node.uid))
+      const test = testStatus(
+        node,
+        preserved,
+        parents.get(node.uid),
+        waitsForRerun(node.uid)
+      )
       counts[test.state]++
       tests.push(test)
     }

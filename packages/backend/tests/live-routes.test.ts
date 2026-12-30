@@ -295,6 +295,92 @@ describe('a rerun an agent asks for', () => {
   })
 })
 
+async function statusOf(uid: string) {
+  const status = (await (
+    await fetch(`${base}${LIVE_API.status}`)
+  ).json()) as LiveRunStatus
+  return {
+    counts: status.counts,
+    test: status.tests.find((each) => each.uid === uid)
+  }
+}
+
+describe('a rerun that has not reported yet', () => {
+  it('reads as pending without its old result, until its new attempt reports', async () => {
+    recordRun()
+    vi.spyOn(testRunner, 'run').mockResolvedValue(undefined)
+    await rerun({ testUid: FAILED, preserve: true })
+
+    const waiting = await statusOf(FAILED)
+    expect(waiting.counts).toMatchObject({ passed: 1, failed: 0, pending: 1 })
+    expect(waiting.test).toMatchObject({ state: 'pending', preserved: true })
+    expect(waiting.test).not.toHaveProperty('error')
+    expect(waiting.test).not.toHaveProperty('end')
+    // Compare would otherwise set the preserved run against itself.
+    expect((await liveTraceBytes({ uid: FAILED }, baselineStore)).code).toBe(
+      409
+    )
+    expect(await commandsIn({ uid: FAILED, baseline: true })).toEqual(['click'])
+
+    baselineStore.recordEvent('suites', [
+      {
+        'spec.ts': {
+          uid: 'spec.ts',
+          title: 'spec',
+          start: T0 + 9000,
+          tests: [test(FAILED, 'logs in', T0 + 9000, 'passed')],
+          suites: []
+        }
+      }
+    ])
+    expect((await statusOf(FAILED)).test?.state).toBe('passed')
+  })
+
+  it('shows the last result again when the rerun ends without running the test', async () => {
+    recordRun()
+    // Exits before any worker connects.
+    await server!.inject({
+      method: 'POST',
+      url: '/api/tests/run',
+      payload: {
+        uid: FAILED,
+        entryType: 'test',
+        launchCommand: `"${process.execPath}" -e "process.exit(3)"`
+      }
+    })
+    await vi.waitFor(async () =>
+      expect((await statusOf(FAILED)).test?.state).toBe('failed')
+    )
+  })
+
+  it('shows the last result again after Stop, and when the rerun cannot start', async () => {
+    recordRun()
+    const run = vi.spyOn(testRunner, 'run').mockResolvedValue(undefined)
+    await rerun({ testUid: FAILED })
+    expect((await statusOf(FAILED)).test?.state).toBe('pending')
+    await server!.inject({ method: 'POST', url: '/api/tests/stop' })
+    expect((await statusOf(FAILED)).test?.state).toBe('failed')
+    run.mockRejectedValue(new Error('no config'))
+    await rerun({ testUid: FAILED })
+    expect((await statusOf(FAILED)).test?.state).toBe('failed')
+  })
+
+  it("shows the last result again when a kept session's worker leaves without running the test", async () => {
+    const parent = await openWorker()
+    recordRun()
+    vi.spyOn(testRunner, 'run').mockResolvedValue(undefined)
+    await rerun({ testUid: FAILED })
+    vi.spyOn(testRunner, 'consumeRerunChildFlag').mockReturnValueOnce(true)
+    const child = await openWorker()
+    expect((await statusOf(FAILED)).test?.state).toBe('pending')
+    child.close()
+    await vi.waitFor(async () =>
+      expect((await statusOf(FAILED)).test?.state).toBe('failed')
+    )
+    parent.close()
+  })
+})
+
 async function openWorker(): Promise<WebSocket> {
   const worker = new WebSocket(
     `${base.replace('http', 'ws')}${WS_PATHS.worker}`

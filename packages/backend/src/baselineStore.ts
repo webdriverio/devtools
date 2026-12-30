@@ -38,6 +38,7 @@ import {
   commandsForNode,
   previousAttemptCommands
 } from './baseline/command-attribution.js'
+import { PendingRerun } from './baseline/pending-rerun.js'
 import { RerunTracker, withReplayKind } from './baseline/rerun-outcome.js'
 
 export type { PreservedAttempt, PreservedStep } from './baseline/types.js'
@@ -53,6 +54,8 @@ function appendArray<T>(target: T[], data: unknown): void {
 }
 
 class BaselineStore {
+  /** The rerun launched last, until it reports its tests. */
+  readonly pendingRerun = new PendingRerun()
   #activeRun: ActiveRun = freshRun()
   #baselines = new Map<string, PreservedAttempt>()
   #reruns = new RerunTracker()
@@ -60,6 +63,7 @@ class BaselineStore {
   resetActiveRun() {
     log.debug('resetting activeRun')
     this.#activeRun = freshRun()
+    this.pendingRerun.end()
   }
 
   /** Returns the baseline whose rerun outcome this event recorded, for the dashboards to be told. */
@@ -559,11 +563,17 @@ class BaselineStore {
   trackRerun(uid: string, replayed: boolean | undefined) {
     const node = this.#activeRun.nodes.get(uid)
     this.#reruns.track(uid, replayed, node, this.#baselines.has(uid))
+    this.pendingRerun.start(uid, this.#activeRun.nodes)
   }
 
   /** A run the dashboard did not launch: none of its endings is a rerun's. */
   untrackRerun(): void {
     this.#reruns.forget()
+    this.pendingRerun.end()
+  }
+
+  waitsForRerun(uid: string): boolean {
+    return this.pendingRerun.waits(this.#activeRun.nodes.get(uid))
   }
 
   #recordRerunOutcome(): PreservedAttempt | undefined {

@@ -98,10 +98,19 @@ class TestRunner {
   // accumulated suite tree is preserved instead of wiped.
   #expectingRerunChild = false
   #onEarlyExit?: (reason: string) => void
+  #onExit?: () => void
   #warm?: WarmRerunHandler
   /** Fires when a spawned run exits before any worker connected. */
   onEarlyExit(listener: (reason: string) => void) {
     this.#onEarlyExit = listener
+  }
+  /** Fires when a spawned run exits, unless it was stopped. */
+  onExit(listener: () => void) {
+    this.#onExit = listener
+  }
+  /** Whether the run in progress has a process of its own, which a warm rerun has not. */
+  get spawned(): boolean {
+    return this.#child !== undefined
   }
   /** The launcher's handler for reruns it can run in a browser session it keeps open; none spawns every rerun. */
   setWarmRerunHandler(handler: WarmRerunHandler | undefined) {
@@ -263,6 +272,7 @@ class TestRunner {
       this.#lastPayload = undefined
       this.#expectingRerunChild = false
       this.#baseDir = process.cwd()
+      this.#onExit?.()
       if (neverConnected) {
         const reason = `Run exited before reporting (${signal ? `signal ${signal}` : `exit code ${code}`})`
         log.warn(reason)

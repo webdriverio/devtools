@@ -20,7 +20,8 @@ export function registerLiveRoutes(
       liveRunStatus(
         deps.activeRun(),
         (uid) => deps.get(uid) !== undefined,
-        workerConnected()
+        workerConnected(),
+        (uid) => deps.waitsForRerun(uid)
       )
     )
   )

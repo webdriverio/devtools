@@ -68,7 +68,7 @@ export interface LiveTestStatus {
   uid: string
   title: string
   file?: string
-  /** `pending` until the test reports a state. */
+  /** `pending` until the test reports a state, and again from a rerun's launch until its new attempt does. */
   state: TestStatus
   /** The failed test's error message. */
   error?: string

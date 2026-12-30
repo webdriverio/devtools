@@ -38,6 +38,7 @@ export function enableDashboardMcp(
   registerMcpRoute(server, {
     activeRun: () => run.activeRun(),
     get: (uid) => run.get(uid),
+    waitsForRerun: (uid) => run.waitsForRerun(uid),
     workerConnected,
     server
   })
