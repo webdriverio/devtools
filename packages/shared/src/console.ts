@@ -123,9 +123,8 @@ export function mapChromeBrowserLogs(
 }
 
 /**
- * Map a Chrome DevTools log-level string (or `{name, value}` object) to our
- * `LogLevel` union. Used by CDP/BiDi consumers that surface browser-side
- * console output through SEVERE/WARNING/INFO/DEBUG severity names.
+ * Map a browser log level to our `LogLevel` union: Chrome's SEVERE/WARNING/INFO/DEBUG
+ * names (a string or a `{name, value}` object), or WebDriver BiDi's error/warn/info/debug.
  */
 export function chromeLogLevelToLogLevel(
   level: string | { value?: number; name?: string }
@@ -135,8 +134,10 @@ export function chromeLogLevelToLogLevel(
   ).toUpperCase()
   switch (levelName) {
     case 'SEVERE':
+    case 'ERROR':
       return 'error'
     case 'WARNING':
+    case 'WARN':
       return 'warn'
     case 'INFO':
       return 'info'

@@ -95,6 +95,13 @@ describe('handleBidiConsoleEntry', () => {
     expect(consoleLogs[0].source).toBe('browser')
   })
 
+  it('keeps an error or warning a BiDi log entry reports, which names its level in lower case', () => {
+    const { sinks, consoleLogs } = makeSinks()
+    handleBidiConsoleEntry({ level: 'error', text: 'boom' }, sinks, silentLog)
+    handleBidiConsoleEntry({ level: 'warn', text: 'hm' }, sinks, silentLog)
+    expect(consoleLogs.map((entry) => entry.type)).toEqual(['error', 'warn'])
+  })
+
   it('falls back to the entry.type when level is absent', () => {
     const { sinks, consoleLogs } = makeSinks()
     handleBidiConsoleEntry(

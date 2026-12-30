@@ -14,6 +14,13 @@ describe('chromeLogLevelToLogLevel', () => {
     expect(chromeLogLevelToLogLevel('GIBBERISH')).toBe('log')
   })
 
+  it('maps the levels WebDriver BiDi log entries carry', () => {
+    expect(chromeLogLevelToLogLevel('error')).toBe('error')
+    expect(chromeLogLevelToLogLevel('warn')).toBe('warn')
+    expect(chromeLogLevelToLogLevel('info')).toBe('info')
+    expect(chromeLogLevelToLogLevel('debug')).toBe('debug')
+  })
+
   it('accepts {name, value} objects (selenium-webdriver Level shape)', () => {
     expect(chromeLogLevelToLogLevel({ name: 'SEVERE', value: 1000 })).toBe(
       'error'
