@@ -23,6 +23,8 @@ import {
   resolveAdapterOutputDir,
   seleniumInterceptTransport,
   startNetworkReplay,
+  startPayloadSpill,
+  type PayloadSpill,
   stopNetworkReplay,
   type SpecBoundaryContext,
   type SpecRange,
@@ -93,6 +95,8 @@ export interface SessionLifecycleCtx {
 
   driver: SeleniumDriverLike | undefined
   sessionCapturer: SessionCapturer | undefined
+  /** Keeps a session trace's screenshots, frames and bodies on disk instead of in memory. */
+  payloadSpill: PayloadSpill | undefined
   testReporter: TestReporter | undefined
   suiteManager: SuiteManager | undefined
   testManager: TestManager | undefined
@@ -121,6 +125,18 @@ export interface SessionLifecycleCtx {
   flushPendingTestActions(): void
   resetRetryTracker(): void
   clearKeepAlive(): void
+}
+
+function startSessionSpill(ctx: SessionLifecycleCtx): PayloadSpill | undefined {
+  return startPayloadSpill({
+    mode: ctx.options.mode,
+    granularity: ctx.options.traceGranularity,
+    // The spill reads only the context's capture lists, never its session id.
+    context: () =>
+      ctx.sessionCapturer &&
+      buildTraceExportContext(ctx, ctx.sessionCapturer, '', ctx.testFilePath),
+    log: (level, message) => log[level](message)
+  })
 }
 
 export async function onDriverCreated(
@@ -156,6 +172,7 @@ export async function onDriverCreated(
     driver
   )
   ctx.sessionCapturer.pageResourceStore.configure(ctx.options)
+  ctx.payloadSpill ??= startSessionSpill(ctx)
   // Dashboard closed AFTER tests finished → wind the runner down so the user
   // doesn't have to Ctrl+C. Ignore during a live run: a momentary reconnect
   // blip during tests must not abort them.
@@ -420,6 +437,8 @@ export async function onSessionEnd(ctx: SessionLifecycleCtx): Promise<void> {
     closeRunTracking(ctx)
 
     await writeTraceIfNeeded(ctx, capturerAtStart, testFilePathAtStart)
+    ctx.payloadSpill?.dispose()
+    ctx.payloadSpill = undefined
 
     if (capturerAtStart) {
       logSessionSummary(ctx)

@@ -75,6 +75,8 @@ const pictureSize = ({ screenshot }: ActionSnapshot): number =>
 
 export class FrameSnapshotIndex {
   #byTimestamp = new Map<number, ActionSnapshot>()
+  // Kept beside the captures: a session trace's screenshots lie on disk, and looking for a picture would read each of them.
+  #pictureSizes = new Map<number, number>()
   // Element rects by timestamp, indexed independently of the screenshot gate so
   // A8 input points resolve even when the frame carries no screenshot.
   #elementsByTimestamp = new Map<number, unknown[]>()
@@ -92,10 +94,11 @@ export class FrameSnapshotIndex {
       if (!hasScreenshot(snap.screenshot) && !snap.snapshotText) {
         continue
       }
-      const current = this.#byTimestamp.get(snap.timestamp)
+      const size = pictureSize(snap)
       // Same-timestamp duplicates keep the richest capture (dedupe parity).
-      if (!current || pictureSize(snap) > pictureSize(current)) {
+      if (size > (this.#pictureSizes.get(snap.timestamp) ?? -1)) {
         this.#byTimestamp.set(snap.timestamp, snap)
+        this.#pictureSizes.set(snap.timestamp, size)
       }
     }
   }
@@ -129,9 +132,11 @@ export class FrameSnapshotIndex {
       return undefined
     }
     const snapshotName = `after@${callId}`
-    const image = hasScreenshot(snap.screenshot)
+    const hasPicture = ({ timestamp: at }: ActionSnapshot) =>
+      this.#pictureSizes.get(at)
+    const image = hasPicture(snap)
       ? undefined
-      : this.#latestAtOrBefore(timestamp, pictureSize)
+      : this.#latestAtOrBefore(timestamp, hasPicture)
     this.#refs.push({
       callId,
       snapshotName,

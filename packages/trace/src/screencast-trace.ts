@@ -64,12 +64,14 @@ export function thinScreencastFrames(
     if (frame.timestamp - lastKeptTs < minInterval) {
       continue
     }
-    if (frame.data === lastData) {
+    // Read once: a session trace's frames lie on disk.
+    const { data } = frame
+    if (data === lastData) {
       continue
     }
     kept.push(frame)
     lastKeptTs = frame.timestamp
-    lastData = frame.data
+    lastData = data
   }
 
   if (kept.length <= maxFrames) {
@@ -107,18 +109,19 @@ export function buildDenseScreencast(
     // One malformed frame must not cost the run its whole trace: a screenshot
     // probe that answered a driver error object instead of base64 reached here
     // and `Buffer.from` threw inside the export, losing every other event too.
-    if (typeof frame.data !== 'string' || !frame.data) {
+    const image = frame.data
+    if (typeof image !== 'string' || !image) {
       continue
     }
-    const image = frame.data
     const sha1 = createHash('sha1').update(image, 'base64').digest('hex')
     const resourceName = `${sha1}.${imageExtension(image)}`
     if (!seen.has(sha1)) {
       seen.add(sha1)
       resources.push({
         resourceName,
+        // From the frame, so that not every image is held until the zip is written.
         get data() {
-          return Buffer.from(image, 'base64')
+          return Buffer.from(frame.data ?? '', 'base64')
         }
       })
     }

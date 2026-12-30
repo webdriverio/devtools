@@ -529,6 +529,9 @@ function synthesizeSnapshotsFromCommands(
     .map((c) => ({
       timestamp: c.timestamp,
       command: c.command,
-      screenshot: c.screenshot
+      // Read when written: a session's screenshots may be on disk, and copying them would load all at once.
+      get screenshot() {
+        return c.screenshot
+      }
     }))
 }

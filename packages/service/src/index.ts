@@ -18,6 +18,8 @@ import {
   mapCommandToAction,
   orderedReplay,
   startNetworkReplay,
+  startPayloadSpill,
+  type PayloadSpill,
   stopNetworkReplay,
   stepMetadataUid,
   TestAttemptTracker,
@@ -133,6 +135,8 @@ export { setupForDevtools } from './standalone.js'
 export default class DevToolsHookService implements Services.ServiceInstance {
   #testReporters: TestReporter[] = []
   #sessionCapturer: SessionCapturer
+  /** Keeps a session trace's screenshots, frames and bodies on disk instead of in memory. */
+  #payloadSpill?: PayloadSpill
   #browser?: WebdriverIO.Browser
   #options: ServiceOptions
   #resetsReusedSession = false
@@ -292,6 +296,16 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     }
   }
 
+  /** One spill for the service's lifetime: a standalone run's later trace still reads what an earlier session spilled. */
+  #ensurePayloadSpill() {
+    this.#payloadSpill ??= startPayloadSpill({
+      mode: this.#options.mode,
+      granularity: this.#options.traceGranularity,
+      context: () => this.#browser && this.#traceContext(this.#browser),
+      log: (level, message) => log[level](message)
+    })
+  }
+
   /**
    * allows to define the type of data being captured to hint the
    * devtools app which data to expect
@@ -335,6 +349,7 @@ export default class DevToolsHookService implements Services.ServiceInstance {
     this.#forgetFinalFrame()
     this.#sessionCapturer.traceMode = this.#options.mode ?? 'live'
     this.#sessionCapturer.pageResourceStore.configure(this.#options)
+    this.#ensurePayloadSpill()
     // The dashboard window took the front; Safari clicks reach nothing there.
     if (startsBackend(this.#options.mode)) {
       const caps = browser.capabilities as

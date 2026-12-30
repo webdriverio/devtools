@@ -45,26 +45,46 @@ function mergeSnapshotInto(
   }
 }
 
+/** The captures one timestamp's record is made of. It names them rather than copying their strings: a session trace's lie on disk, and a copy of each would hold them all in memory at once. */
+interface CollapsedSnapshot {
+  timestamp: number
+  image?: { from: ActionSnapshot; length: number; name: string }
+  elements?: ActionSnapshot['elements']
+  text?: ActionSnapshot
+}
+
 // Two snapshots at the same timestamp (a real post-action capture and a blank
 // end-of-scenario one) map to the same `${pageId}-${ts}` resource name, so a
 // last-wins write lets a blank frame clobber the real one. Collapse to one per
-// timestamp so the resource writer never sees a collision.
-function collapseByTimestamp(snapshots: ActionSnapshot[]): ActionSnapshot[] {
-  const byTs = new Map<number, ActionSnapshot>()
-  const order: number[] = []
+// timestamp, by mergeSnapshotInto's rule, so the resource writer never sees a
+// collision.
+function collapseByTimestamp(
+  snapshots: ActionSnapshot[],
+  pageId: string
+): CollapsedSnapshot[] {
+  const byTs = new Map<number, CollapsedSnapshot>()
   for (const snap of snapshots) {
-    const existing = byTs.get(snap.timestamp)
-    if (!existing) {
-      byTs.set(snap.timestamp, {
-        ...snap,
-        screenshot: hasScreenshot(snap.screenshot) ? snap.screenshot : undefined
-      })
-      order.push(snap.timestamp)
-      continue
+    const { timestamp, screenshot, elements } = snap
+    const merged = byTs.get(timestamp) ?? { timestamp }
+    byTs.set(timestamp, merged)
+    if (
+      hasScreenshot(screenshot) &&
+      screenshot.length > (merged.image?.length ?? 0)
+    ) {
+      merged.image = {
+        from: snap,
+        length: screenshot.length,
+        name: screenshotResourceName(pageId, timestamp, screenshot)
+      }
     }
-    mergeSnapshotInto(existing, snap)
+    if (!merged.elements?.length && elements?.length) {
+      merged.elements = elements
+    }
+    if (!merged.text && snap.snapshotText) {
+      merged.text = snap
+    }
   }
-  return order.map((ts) => byTs.get(ts)!)
+  return [...byTs.values()]
 }
 
 /** Insert a snapshot, or merge it into the one already holding its timestamp.
@@ -124,20 +144,15 @@ export function buildSnapshotResources(
   rawSnapshots: ActionSnapshot[],
   pageId: string
 ): TraceZipResource[] {
-  const snapshots = collapseByTimestamp(rawSnapshots)
   const out: TraceZipResource[] = []
-  for (const snap of snapshots) {
+  for (const snap of collapseByTimestamp(rawSnapshots, pageId)) {
     const base = `${pageId}-${snap.timestamp}`
-    const { screenshot, elements, snapshotText } = snap
-    if (hasScreenshot(screenshot)) {
+    const { image, elements, text } = snap
+    if (image) {
       out.push({
-        resourceName: screenshotResourceName(
-          pageId,
-          snap.timestamp,
-          screenshot
-        ),
+        resourceName: image.name,
         get data() {
-          return Buffer.from(screenshot, 'base64')
+          return Buffer.from(image.from.screenshot ?? '', 'base64')
         }
       })
     }
@@ -149,11 +164,11 @@ export function buildSnapshotResources(
         }
       })
     }
-    if (snapshotText) {
+    if (text) {
       out.push({
         resourceName: `${base}-snapshot.txt`,
         get data() {
-          return Buffer.from(snapshotText, 'utf8')
+          return Buffer.from(text.snapshotText ?? '', 'utf8')
         }
       })
     }
@@ -162,7 +177,8 @@ export function buildSnapshotResources(
 }
 
 function frameForSnapshot(
-  snap: ActionSnapshot,
+  snap: CollapsedSnapshot,
+  imageName: string,
   pageId: string,
   timestamp: number,
   viewport: { width: number; height: number }
@@ -171,7 +187,7 @@ function frameForSnapshot(
   const frame: ScreencastFrameEvent = {
     type: 'screencast-frame',
     pageId,
-    sha1: screenshotResourceName(pageId, snap.timestamp, snap.screenshot ?? ''),
+    sha1: imageName,
     width: viewport.width,
     height: viewport.height,
     timestamp
@@ -179,7 +195,7 @@ function frameForSnapshot(
   if (snap.elements && snap.elements.length) {
     frame.elements = `${base}-elements.json`
   }
-  if (snap.snapshotText) {
+  if (snap.text) {
     frame.snapshot = `${base}-snapshot.txt`
   }
   return frame
@@ -192,24 +208,13 @@ export function buildFilmstripEvents(
   wallTime: number,
   viewport: { width: number; height: number }
 ): ScreencastFrameEvent[] {
-  const snapshots = collapseByTimestamp(rawSnapshots)
-  const firstSnap = snapshots.find((s) => s.screenshot)
   const events: ScreencastFrameEvent[] = []
-  if (firstSnap) {
-    events.push(frameForSnapshot(firstSnap, pageId, 0, viewport))
-  }
-  for (const snap of snapshots) {
-    if (snap === firstSnap || !snap.screenshot) {
+  for (const snap of collapseByTimestamp(rawSnapshots, pageId)) {
+    if (!snap.image) {
       continue
     }
-    events.push(
-      frameForSnapshot(
-        snap,
-        pageId,
-        Math.max(0, snap.timestamp - wallTime),
-        viewport
-      )
-    )
+    const at = events.length ? Math.max(0, snap.timestamp - wallTime) : 0
+    events.push(frameForSnapshot(snap, snap.image.name, pageId, at, viewport))
   }
   return events
 }
