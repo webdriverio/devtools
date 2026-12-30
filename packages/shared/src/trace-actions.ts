@@ -37,11 +37,11 @@ export const TRACKED_ASSERT_METHODS = [
 ] as const
 
 // assert.<m> (node:assert, chai's assert), verify.<m> (nightwatch soft variants)
-// and expect.<m> (matchers) all render as Assert. An expect row keeps the
-// modifiers it was called through (`expect.not.toBe`, `expect.resolves.toBe`),
+// and expect.<m> (matchers) all render as Assert. A row keeps the modifiers it
+// was called through (`expect.not.toBe`, nightwatch's `assert.not.visible`),
 // so a negated assertion never reads as its opposite; the method is the last part.
 const ASSERT_COMMAND_RE =
-  /^(?:(?:assert|verify)\.|expect\.(?:(?:resolves|rejects)\.)?(?:not\.)?)(\w+)$/
+  /^(?:assert|verify|expect(?:\.(?:resolves|rejects))?)\.(?:not\.)?(\w+)$/
 
 export function mapAssertCommand(command: string): TraceAction | null {
   const match = ASSERT_COMMAND_RE.exec(command)
