@@ -59,6 +59,20 @@ describe('Loops', () => {
     expect(planOf([file]).files).toEqual({ [file]: 11 })
   })
 
+  it('counts no test that is commented out, nor one beside a loop with it', () => {
+    const file = write(
+      'comments.spec.ts',
+      `// it('old', run)
+/*
+it('older', run)
+*/
+const word = /don't/
+it('visits https://example.com', run) // it('not this', run)
+;['a', 'b'].forEach((x) => { it(x, run) }); it('after', run)`
+    )
+    expect(planOf([file]).files).toEqual({ [file]: 4 })
+  })
+
   it("counts a feature's steps, with its backgrounds and once per example", () => {
     const file = write(
       'login.feature',

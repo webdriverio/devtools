@@ -74,7 +74,12 @@ export function runProgress(
   const reported = new Map<string, number>()
   for (const root of rootsOf(suites)) {
     const file = root.file ?? ''
-    reported.set(file, (reported.get(file) ?? 0) + testsOf(root).length)
+    // A file that failed to load has no more tests to come.
+    const tests =
+      root.state === 'failed' && standsForItsTests(root)
+        ? Number.POSITIVE_INFINITY
+        : testsOf(root).length
+    reported.set(file, (reported.get(file) ?? 0) + tests)
   }
   const toCome = Object.entries(plan.files)
     .map(([file, tests]) => Math.max(0, tests - (reported.get(file) ?? 0)))

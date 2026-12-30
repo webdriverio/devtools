@@ -1,4 +1,4 @@
-/** A loop over a list the source spells out: the lines of its body, and how often that runs. */
+/** A loop over a list the source spells out: where its body starts and ends, and how often that runs. */
 export interface LoopSize {
   from: number
   to: number
@@ -19,16 +19,33 @@ function skipText(source: string, at: number): number {
   const next = source[at + 1]
   if (char === '/' && (next === '/' || next === '*')) {
     const end = source.indexOf(next === '/' ? '\n' : '*/', at + 2)
-    return end < 0 ? source.length : end + 1
+    return end < 0 ? source.length : next === '/' ? end : end + 1
   }
   if (char !== "'" && char !== '"' && char !== '`') {
     return at
   }
   let end = at + 1
   while (end < source.length && source[end] !== char) {
+    if (source[end] === '\n' && char !== '`') {
+      // An apostrophe in a regular expression, not a string.
+      return at
+    }
     end += source[end] === '\\' ? 2 : 1
   }
   return end
+}
+
+/** The source with its comments blanked out, everything else where it was. */
+export function withoutComments(source: string): string {
+  let kept = ''
+  for (let at = 0; at < source.length; at++) {
+    const end = skipText(source, at)
+    const text = source.slice(at, end + 1)
+    kept +=
+      end !== at && source[at] === '/' ? text.replace(/[^\n]/g, ' ') : text
+    at = end
+  }
+  return kept
 }
 
 /** The end of the bracket that opens at `open`, and how many parts its commas make. */
@@ -95,11 +112,10 @@ function readList(
 /** The loops of a source over lists it spells out. A list with a spread counts it as one. */
 export function findLoops(source: string): LoopSize[] {
   const loops: LoopSize[] = []
-  const lineOf = (index: number) => source.slice(0, index).split('\n').length
   const add = (open: number, times: number) => {
     const body = readBracket(source, open)
     if (body) {
-      loops.push({ from: lineOf(open), to: lineOf(body.end), times })
+      loops.push({ from: open, to: body.end, times })
     }
   }
   for (const match of source.matchAll(FOR_OF)) {

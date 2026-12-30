@@ -181,6 +181,17 @@ describe('runProgress', () => {
     expect(summary.total).toBe(2)
   })
 
+  it('expects no more tests of a file that failed to load', () => {
+    const broken = chunks(
+      suite('login', { file: '/a.ts', tests: [test('a')] }),
+      suite('menu', { file: '/b.ts', state: 'failed', tests: [] })
+    )
+    const { summary } = runProgress(broken, {
+      files: { '/a.ts': 1, '/b.ts': 5 }
+    })
+    expect(summary).toMatchObject({ passed: 1, failed: 1, total: 2 })
+  })
+
   it('goes by the reported tests alone once the run is over', () => {
     const { summary, status } = runProgress(done, undefined)
     expect(status).toBe('passed')

@@ -2,8 +2,8 @@ import fs from 'node:fs'
 
 import type { RunPlanWsPayload } from '@wdio/devtools-shared'
 
-import { findLoops } from './loop-sizes.js'
-import { findTestDefinitions } from './test-discovery.js'
+import { findLoops, withoutComments } from './loop-sizes.js'
+import { definitionsIn } from './test-discovery.js'
 
 const FEATURE_FILE = /\.feature(\.md)?$/
 const STEP = /^(Given|When|Then|And|But|\*)\s/
@@ -64,13 +64,14 @@ function countSteps(source: string): number {
 }
 
 /** A test inside a loop over a spelled-out list counts once for each of its items. */
-function countDefinitions(file: string, source: string): number {
+function countDefinitions(text: string): number {
+  const source = withoutComments(text)
   const loops = findLoops(source)
-  return findTestDefinitions(file, { includeNightwatchObjectStyle: true })
+  return definitionsIn(source, { includeNightwatchObjectStyle: true })
     .filter(({ kind }) => kind === 'test')
-    .map(({ line }) =>
+    .map(({ at }) =>
       loops
-        .filter(({ from, to }) => from <= line && line <= to)
+        .filter(({ from, to }) => from <= at && at <= to)
         .reduce((times, loop) => times * loop.times, 1)
     )
     .reduce((sum, times) => sum + times, 0)
@@ -81,7 +82,7 @@ function countTests(file: string): number {
     const source = fs.readFileSync(file, 'utf-8')
     return FEATURE_FILE.test(file)
       ? countSteps(source)
-      : countDefinitions(file, source)
+      : countDefinitions(source)
   } catch {
     return 0
   }
