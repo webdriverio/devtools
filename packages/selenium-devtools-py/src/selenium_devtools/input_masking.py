@@ -45,6 +45,20 @@ def configure(
     return dict(_state)
 
 
+def tighten(
+    mask_inputs: Optional[bool] = None,
+    mask_selectors: Optional[Sequence[str]] = None,
+) -> Dict[str, Any]:
+    """Add to the policy capture started with, never loosen it: what a later caller asks to hide stays hidden."""
+    if mask_inputs:
+        _state["inputs"] = True
+    for raw in mask_selectors or ():
+        selector = raw.strip() if isinstance(raw, str) else ""
+        if selector and selector not in _state["selectors"]:
+            _state["selectors"] = [*_state["selectors"], selector]
+    return dict(_state)
+
+
 def capture_mask_prelude() -> str:
     """The declaration put ahead of the collector source, byte for byte what shared's ``captureMaskPrelude`` writes."""
     body = json.dumps(

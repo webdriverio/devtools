@@ -21,7 +21,14 @@ from unittest import mock
 from selenium_devtools import pytest_plugin as plugin
 
 SRC = str(pathlib.Path(__file__).resolve().parents[1] / "src")
-_DEVTOOLS_ENV = ("DEVTOOLS_ENABLE", "DEVTOOLS_PORT", "DEVTOOLS_TRACE")
+_DEVTOOLS_ENV = (
+    "DEVTOOLS_ENABLE",
+    "DEVTOOLS_PORT",
+    "DEVTOOLS_TRACE",
+    "DEVTOOLS_APP_REUSE",
+    "DEVTOOLS_APP_HOST",
+    "DEVTOOLS_APP_PORT",
+)
 
 
 class _Config:
@@ -74,6 +81,18 @@ class ResolveEnabledTest(unittest.TestCase):
                 os.environ.pop("DEVTOOLS_PORT", None)
                 os.environ[name] = "1"
                 self.assertTrue(plugin._resolve_enabled(_Config()))
+
+    def test_a_rerun_the_dashboard_spawned_captures(self):
+        # The backend spawns the rerun with its own environment, which holds none of the variables the run itself opted in with.
+        os.environ.update(
+            {
+                "DEVTOOLS_APP_REUSE": "1",
+                "DEVTOOLS_APP_HOST": "localhost",
+                "DEVTOOLS_APP_PORT": "3000",
+            }
+        )
+        self.assertTrue(plugin._resolve_enabled(_Config()))
+        self.assertFalse(plugin._resolve_enabled(_Config(ini={"devtools": False})))
 
     def test_asking_for_a_trace_is_asking_for_capture(self):
         self.assertTrue(plugin._resolve_enabled(_Config({"--devtools-trace": True})))
