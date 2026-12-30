@@ -42,7 +42,22 @@ export class DevtoolsFilePicker extends Element {
   @query('input') input?: HTMLInputElement
   @query('[role="listbox"]') list?: HTMLElement
 
+  /** Each file's folder, worked out once: naming one compares it with all the others. */
+  #folders = new Map<string, string>()
+
   static styles = [...Element.styles, filePickerStyles]
+
+  willUpdate(changed: PropertyValues) {
+    if (changed.has('files')) {
+      this.#folders = new Map(
+        this.files.map((file) => [file, folderLabel(file, this.files)])
+      )
+    }
+  }
+
+  #folderOf(file: string): string {
+    return this.#folders.get(file) ?? folderLabel(file, this.files)
+  }
 
   get #searchable(): boolean {
     return this.files.length > SEARCH_ABOVE
@@ -56,7 +71,7 @@ export class DevtoolsFilePicker extends Element {
       : this.files
     const word = this.query.trim().toLowerCase()
     return files.filter((file) =>
-      `${folderLabel(file, this.files)}/${fileBasename(file)}`
+      `${this.#folderOf(file)}/${fileBasename(file)}`
         .toLowerCase()
         .includes(word)
     )
@@ -172,7 +187,7 @@ export class DevtoolsFilePicker extends Element {
         }</span
       >
       <span class="base">${fileBasename(file)}</span>
-      <span class="folder">${folderLabel(file, this.files)}</span>
+      <span class="folder">${this.#folderOf(file)}</span>
       ${
         step
           ? html`<span class="command ${step.failed ? 'failed' : ''}"

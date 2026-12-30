@@ -64,6 +64,12 @@ export const sourceStyles = css`
     border-radius: 50%;
     background: var(--step);
   }
+  /* A long name gives way here, and stands whole in the chip's title. */
+  .cs-chip .wide {
+    max-width: 200px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
   .cs-chip .ln {
     font-family: var(--vscode-editor-font-family, monospace);
     font-size: 11.5px;

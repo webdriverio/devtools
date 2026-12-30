@@ -259,6 +259,21 @@ describe('wdio-devtools-source', () => {
       expect(shownFile(panel).endsWith('.steps.ts')).toBe(true)
     })
 
+    // Regression: the chip's long file name pushed the buttons out of the panel.
+    it('keeps its buttons in a wide panel, back from a long name', async () => {
+      const long = `/repo/test/${'checkout-with-saved-address-'.repeat(4)}.steps.ts`
+      const panel = await mountSource({ ...loginSources, [long]: '//' }, [
+        commandLog({ command: 'click', callSource: `${long}:1:1` })
+      ])
+      panel.style.width = '560px'
+      await highlight(panel, `${long}:1:1`)
+      await openFile(panel, 'login.e2e.ts')
+      const bar = shadow(panel, '.src-toolbar')!
+
+      expect(bar.scrollWidth).toBe(bar.clientWidth)
+      expect(shadow(panel, CHIP)?.getAttribute('title')).toContain('.steps.ts')
+    })
+
     it('offers copy-path and open-in-editor actions', async () => {
       const panel = await mountSource(loginSources)
 
