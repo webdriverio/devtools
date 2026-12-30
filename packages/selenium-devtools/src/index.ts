@@ -119,10 +119,11 @@ class SeleniumDevToolsPlugin {
   #options: Required<
     Omit<
       DevToolsOptions,
-      'rerunCommand' | 'screencast' | 'emitArtifactsManifest'
+      'rerunCommand' | 'screencast' | 'emitArtifactsManifest' | 'parallel'
     >
   > & {
     rerunCommand?: string
+    parallel?: number
     headless: boolean
     // Optional (not defaulted): undefined defers to Allure auto-detection at
     // finalize time (globalThis.allureTestRuntime), matching WDIO's tristate.
@@ -195,6 +196,7 @@ class SeleniumDevToolsPlugin {
       captureAssertions: options.captureAssertions ?? true,
       recordOrder: options.recordOrder ?? false,
       mcp: options.mcp ?? false,
+      parallel: options.parallel,
       rerunCommand: options.rerunCommand,
       headless: options.headless ?? false,
       mode: options.mode ?? 'live',
@@ -881,12 +883,20 @@ const runnerHookCallbacks: RunnerHookCallbacks = {
     callSource,
     suiteName,
     suiteCallSource,
-    attempt
+    attempt,
+    fullTitle
   ) => {
     assertionLibraries.forSpecFile(file)
     return plugin.startTest(
       name,
-      buildStartTestMeta(file, callSource, suiteName, suiteCallSource, attempt)
+      buildStartTestMeta(
+        file,
+        callSource,
+        suiteName,
+        suiteCallSource,
+        attempt,
+        fullTitle
+      )
     )
   },
   // Return the promise so the runner hook awaits the full attach chain.

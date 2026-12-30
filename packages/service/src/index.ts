@@ -83,7 +83,11 @@ import {
   subscribeCaptureEvents
 } from './bidi-listeners.js'
 import { wdioInterceptTransport } from './network-replay.js'
-import { type ServiceOptions, TraceType } from './types.js'
+import {
+  type ExtendedCapabilities,
+  type ServiceOptions,
+  TraceType
+} from './types.js'
 import type { GetSnapshotOptions, GetSnapshotResult } from '@wdio/elements'
 import {
   CONTEXT_CHANGE_COMMANDS,
@@ -97,6 +101,7 @@ import { resolveSessionMetadata } from './session-metadata.js'
 import { stampRunnerMetadata } from './wdio-runner-id.js'
 import { publishConfigFile } from './standalone.js'
 import { InterceptedNetwork } from './intercepted-network.js'
+import { applyRunnerOptions } from './rerun-groups.js'
 import { dashboardAddress } from './dashboard-address.js'
 import {
   reportKeptSessionClean,
@@ -426,7 +431,8 @@ export default class DevToolsHookService implements Services.ServiceInstance {
         await resolveSessionMetadata(
           browser,
           this.captureType,
-          observesPage(this.#options.mode)
+          observesPage(this.#options.mode),
+          startsBackend(this.#options.mode) ? this.#options : undefined
         )
       )
     } catch (err) {
@@ -446,6 +452,12 @@ export default class DevToolsHookService implements Services.ServiceInstance {
         'The DevTools hook does not support multiremote yet'
       )
     }
+
+    applyRunnerOptions(
+      config,
+      (capabilities as ExtendedCapabilities)['wdio:devtoolsOptions']
+        ?.runnerOptions
+    )
 
     if ('reporters' in config) {
       // Detect the Allure reporter (before we append our own) so the artifacts

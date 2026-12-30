@@ -48,7 +48,9 @@ export const REUSE_ENV = {
   RERUN_ENTRY_TYPE: 'DEVTOOLS_RERUN_ENTRY_TYPE',
   LAUNCH_COMMAND: 'DEVTOOLS_RERUN_LAUNCH_COMMAND',
   /** The preserved test whose recorded responses the rerun serves (`BASELINE_API.responses`). */
-  REPLAY_FROM: 'DEVTOOLS_REPLAY_FROM'
+  REPLAY_FROM: 'DEVTOOLS_REPLAY_FROM',
+  /** The suites a WebdriverIO rerun shares out between its workers (`RerunGroup[]`, JSON). */
+  GROUPS: 'DEVTOOLS_RERUN_GROUPS'
 } as const
 
 /**
@@ -77,6 +79,8 @@ export const RUNNER_ENV = {
   KEPT_SESSION: 'DEVTOOLS_KEPT_SESSION',
   DASHBOARD_HOST: 'DEVTOOLS_DASHBOARD_HOST',
   DASHBOARD_PORT: 'DEVTOOLS_DASHBOARD_PORT',
+  /** How many suites the dashboard may run at once (`BaseDevToolsOptions.parallel`). */
+  PARALLEL: 'DEVTOOLS_PARALLEL',
   WDIO_CONFIG: 'DEVTOOLS_WDIO_CONFIG',
   NIGHTWATCH_CONFIG: 'DEVTOOLS_NIGHTWATCH_CONFIG',
   WDIO_INITIAL_SPECS: 'DEVTOOLS_WDIO_INITIAL_SPECS',
@@ -134,6 +138,36 @@ export const RERUN_SLOT = {
 /** The status of a run that waited for its turn (`afterRun`) and lost it. */
 export const RUN_OVERTAKEN_STATUS = 410
 
+export const isParallelCount = (value: unknown): value is number =>
+  Number.isInteger(value) && Number(value) > 0
+
+/** Adapters call this where options arrive, as `assertDevToolsMode`: a WebdriverIO run of 0 at once never ends. */
+export function assertParallel(parallel: unknown): void {
+  if (parallel !== undefined && !isParallelCount(parallel)) {
+    throw new Error(
+      `DevTools option "parallel" is ${String(parallel)}; expected an integer from 1`
+    )
+  }
+}
+
+/** What `RUNNER_ENV.PARALLEL` says; undefined when it says nothing usable. */
+export const parallelFromEnv = (
+  env: Record<string, string | undefined>
+): number | undefined => {
+  const said = Number(env[RUNNER_ENV.PARALLEL])
+  return isParallelCount(said) ? said : undefined
+}
+
+/** How many suites a run started from the dashboard runs at once, unless `parallel` says otherwise. */
+export const DEFAULT_PARALLEL = 3
+
+/** One suite of a run several browsers share: the spec file its worker runs, and the runner options that pick its tests. */
+export interface RerunGroup {
+  specFile: string
+  /** Laid over the worker's own config, e.g. `{ mochaOpts: { grep } }`. */
+  options: Record<string, unknown>
+}
+
 /** POST /api/tests/run body. */
 export interface RunnerRequestBody {
   uid: string
@@ -160,6 +194,10 @@ export interface RunnerRequestBody {
   replayFrom?: string
   /** The save this rerun is for (`FileSavedWsPayload.save`); another dashboard's rerun for the same one is left out. */
   save?: number
+  /** Several tests or suites to run, by the suite they are in, instead of this one alone, which is the first of them. A suite's own run in order. */
+  groups?: RunnerRequestBody[][]
+  /** How many of `groups` run at once. */
+  parallel?: number
 }
 
 /** 200 response from /api/tests/run and /api/tests/stop. */

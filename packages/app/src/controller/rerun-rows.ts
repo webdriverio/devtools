@@ -12,7 +12,7 @@ import type { SuiteStatsFragment } from './types.js'
 type SuiteChunks = readonly Record<string, SuiteStatsFragment>[]
 
 export interface RerunScope {
-  /** The entry being rerun and everything in it, by uid. */
+  /** The entries being rerun and everything in them, by uid. */
   own: ReadonlySet<string>
   /** Whether a test in it has yet to end. */
   running: boolean
@@ -20,22 +20,26 @@ export interface RerunScope {
   othersRunning: boolean
 }
 
-/** Which tests a rerun of `uid` is about, and what is still running in and beside it. */
-export function rerunScope(chunks: SuiteChunks, uid: string): RerunScope {
-  const own = new Set([uid])
+/** Which tests a rerun of these entries is about, and what is still running in and beside them. */
+export function rerunScope(
+  chunks: SuiteChunks,
+  uids: Iterable<string>
+): RerunScope {
+  const rerun = new Set(uids)
+  const own = new Set(rerun)
   const scope = { own, running: false, othersRunning: false }
   const visit = (suite: SuiteStatsFragment | undefined, within: boolean) => {
     if (!suite) {
       return
     }
-    const inside = within || suite.uid === uid
+    const inside = within || rerun.has(suite.uid)
     if (inside) {
       own.add(suite.uid)
     } else if (suite.state === 'running' && !suite.end) {
       scope.othersRunning = true
     }
     for (const test of suite.tests ?? []) {
-      const mine = inside || test?.uid === uid
+      const mine = inside || (test && rerun.has(test.uid))
       if (test && mine) {
         own.add(test.uid)
       }

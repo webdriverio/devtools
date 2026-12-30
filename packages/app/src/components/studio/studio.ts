@@ -19,7 +19,7 @@ import type { TransportAction } from './transport.js'
 import { phoneScreen } from '../browser/phone-screen.js'
 import type { Lane } from './story.js'
 import { crumbs, treeButton } from './crumbs.js'
-import { deck, failedAgain, inspector, stage, tree } from './studio-parts.js'
+import { deck, inspector, stage, tree } from './studio-parts.js'
 import { SMALL_PX, studioStyles } from './studio-styles.js'
 import { NARROW_PX } from './tab-rail-styles.js'
 
@@ -36,8 +36,6 @@ const PHONE = {
 }
 /** The panels while they are wide: the share of the sheet they start with, and what the page keeps. */
 const WIDE = { least: 420, share: 0.66, page: 240 }
-/** The buttons that start a run. */
-const LAUNCHES = ':is(.act, .again button)'
 /** With more tests running than this, the light over their names is left out: each one repaints every frame. */
 const MOST_SWEPT = 8
 /** What the page keeps however wide the inspector is dragged. */
@@ -213,8 +211,7 @@ export class DevtoolsStudio extends StoryView {
       this.#wideDrag.refreshBounds()
     }
     this.#pressed =
-      this.renderRoot.querySelector<HTMLElement>(LAUNCHES + ':focus') ??
-      undefined
+      this.renderRoot.querySelector<HTMLElement>('.act:focus') ?? undefined
   }
 
   protected updated(changed: PropertyValues<this>): void {
@@ -351,8 +348,7 @@ export class DevtoolsStudio extends StoryView {
     return html`${tree({
         style: this.#treeDrag.getPosition() + this.#sweep(),
         kind: listed ? 'traces' : hasTests ? 'tests' : 'actions',
-        playerMode,
-        summary: hasTests ? this.#failedAgain() : nothing
+        playerMode
       })}
       ${this.#treeDrag.getSlider('tree-grip z-10', 'Resize the list')}
       <button
@@ -366,18 +362,6 @@ export class DevtoolsStudio extends StoryView {
   #sweep(): string {
     const running = this.story.lanes.filter(({ state }) => state === 'running')
     return running.length > MOST_SWEPT ? '; --sweep: none' : ''
-  }
-
-  #failedAgain() {
-    if (this.running) {
-      return nothing
-    }
-    const requests = this.requestsFor(
-      this.story.lanes
-        .filter(({ state }) => state === 'failed')
-        .map(({ uid }) => uid)
-    )
-    return failedAgain(requests.length, () => this.launchEach(requests))
   }
 
   #renderCrumbs() {

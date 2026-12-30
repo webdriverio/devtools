@@ -32,6 +32,9 @@ const roots = [login, cart]
 
 const launched = (uid: string) => ({ uid, entryType: 'test' as const })
 
+const ranBy = (request: ReturnType<typeof runForSave>) =>
+  request?.groups?.map((group) => group.map(({ uid }) => uid))
+
 describe('runForSave', () => {
   it('reruns the entry launched last for its own file, or one that is no spec', () => {
     for (const file of [LOGIN, HELPER, `file://${LOGIN}`]) {
@@ -64,11 +67,19 @@ describe('runForSave', () => {
     })
   })
 
-  it('runs the saved spec when nothing was launched, unless it holds several suites', () => {
+  it('runs every suite of the saved spec when nothing in it was launched', () => {
+    const several = [...roots, entry('b', { specFile: LOGIN })]
     expect(runForSave(LOGIN, roots, undefined)?.uid).toBe('login')
-    expect(
-      runForSave(LOGIN, [...roots, entry('b', { specFile: LOGIN })], undefined)
-    ).toBeUndefined()
+    for (const last of [undefined, launched('cart')]) {
+      expect(ranBy(runForSave(LOGIN, several, last))).toEqual([
+        ['login'],
+        ['b']
+      ])
+    }
+    // Under its new name the runner finds it by its file only, which holds the other too.
+    const whole = runForSave(LOGIN, several, undefined, ['b'])
+    expect(whole).toMatchObject({ uid: 'b', fullTitle: undefined })
+    expect(whole).not.toHaveProperty('groups')
     expect(runForSave(HELPER, roots, undefined)).toBeUndefined()
   })
 
@@ -80,6 +91,56 @@ describe('runForSave', () => {
     expect(
       runForSave(HELPER, [{ ...login, state: 'failed' }, failed], undefined)
     ).toBeUndefined()
+  })
+
+  describe('after a run of several', () => {
+    const test = (uid: string, specFile: string, state: string) =>
+      entry(uid, { type: 'test', specFile, state })
+    const tree = (a: string, b: string, c: string) => [
+      entry('login', {
+        specFile: LOGIN,
+        children: [test('a', LOGIN, a), test('b', LOGIN, b)]
+      }),
+      entry('cart', { specFile: CART, children: [test('c', CART, c)] })
+    ]
+    const last = {
+      ...launched('a'),
+      groups: [[launched('a'), launched('b')], [launched('c')]]
+    }
+
+    it('reruns those that still fail for any other file, and all of them once none does', () => {
+      expect(
+        ranBy(runForSave(HELPER, tree('passed', 'failed', 'failed'), last))
+      ).toEqual([['b'], ['c']])
+      expect(
+        ranBy(runForSave(HELPER, tree('passed', 'passed', 'passed'), last))
+      ).toEqual([['a', 'b'], ['c']])
+      const one = runForSave(HELPER, tree('passed', 'passed', 'failed'), last)
+      expect(one).toMatchObject({ uid: 'c' })
+      expect(one).not.toHaveProperty('groups')
+    })
+
+    // Regression: the save ended the run, and what it had yet to run never ran.
+    it('takes along what had yet to finish', () => {
+      expect(
+        ranBy(runForSave(HELPER, tree('failed', 'running', 'pending'), last))
+      ).toEqual([['a', 'b'], ['c']])
+    })
+
+    it('reruns only those in the saved spec', () => {
+      expect(
+        ranBy(runForSave(LOGIN, tree('passed', 'failed', 'failed'), last))
+      ).toEqual([['a', 'b']])
+      expect(
+        runForSave(CART, tree('failed', 'failed', 'passed'), last)?.uid
+      ).toBe('c')
+    })
+
+    it('reruns the whole suite of a test the save renamed', () => {
+      expect(
+        runForSave(LOGIN, tree('failed', 'failed', 'failed'), last, ['b'])
+      ).toMatchObject({ uid: 'login', entryType: 'suite' })
+    })
   })
 
   it('falls back to the saved spec when the entry launched last is gone', () => {
@@ -147,7 +208,9 @@ describe('RerunOnSave', () => {
   const passed = { start: 1, end: 2, state: 'passed' }
   const save = (file: string, recorded: boolean, renamed?: string[]) =>
     window.dispatchEvent(
-      new CustomEvent(FILE_SAVED_EVENT, { detail: { file, recorded, renamed } })
+      new CustomEvent(FILE_SAVED_EVENT, {
+        detail: { file, recorded, renamed }
+      })
     )
   /** The tree as the next update shows it. */
   const show = (rest: Partial<TestEntry>) => {
@@ -235,6 +298,23 @@ describe('RerunOnSave', () => {
     save('/repo/test/cart.page.ts', false)
     await settled()
     expect(runs).toHaveLength(2)
+  })
+
+  // Regression: the part one save repeated became the last run, and the next save knew of no other.
+  it('keeps to a run of several, whatever part of it a save repeats', () => {
+    const tests = ['a', 'b'].map((uid) =>
+      entry(uid, { type: 'test', specFile: LOGIN, ...passed, state: 'failed' })
+    )
+    show({ ...passed, children: tests })
+    const [a, b] = tests.map(({ uid }) => ({ ...launched(uid), label: uid }))
+    saves.launched({ ...a, groups: [[a], [b]] }, false)
+    saves.launched(b, true)
+    save(HELPER, true)
+    expect(runs).toEqual(['a'])
+
+    saves.launched(b, false)
+    save(HELPER, true)
+    expect(runs).toEqual(['a', 'b'])
   })
 
   it('stops after a few runs that each write a new file', async () => {

@@ -13,7 +13,8 @@ Owns the dashboard and trace-player UI, served by the backend and by the hosted 
 - The Errors tab opens on a run's first failure only (`controller/failure-watch.ts`); a later one must not take the view the user chose. A clicked action brings Source back in its place, unless the user opened Errors themselves.
 - **One selection.** The panels, the replayed page and the studio read the same contexts and tell each other nothing else: a step is selected with `show-command`, which all of them follow. A panel is added in `workbench/dock-tabs.ts`.
 - **The look is tokens and skins.** `core/studio.css` holds the dashboard's colours and type; a shared component imports the rules that are not a token from `studio/skins/`. A new component needs a skin only where the tokens do not do it.
-- The studio extends `studio/story-view.ts`: which step is on, following a live run, playback, and what a rerun starts over; `studio.ts` draws. Several tests are launched one after the other by `controller/run-queue.ts`, which goes by the backend's answers and never by a row's state: with `afterRun` a request is answered once the rerun before it has ended and its own has started, or refused when a stop or another run came first.
+- The studio extends `studio/story-view.ts`: which step is on, following a live run, playback, and what a rerun starts over; `studio.ts` draws.
+- **Several failed suites are one run request.** `sidebar/failed-runs.ts` puts them in `RunnerRequestBody.groups`, one group per suite, with `parallel` as the limit (1 with the Parallel switch off); the backend starts them. The app never launches one after another itself, and a group's own `clearExecutionData` clears only that group's rows.
 
 ## Known debt
 

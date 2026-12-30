@@ -3,6 +3,7 @@ import type { RunnerRequestBody } from '@wdio/devtools-shared'
 import {
   buildTitleGrep,
   getFilterBuilder,
+  groupFilterArgs,
   runAllFilters,
   warmFilterArgs
 } from '../src/framework-filters.js'
@@ -243,7 +244,10 @@ describe('nightwatch-cucumber filter builder', () => {
 
   it('adds --name with anchored regex for scenario-level reruns', () => {
     expect(
-      fn({ specArg: undefined, payload: payload({ fullTitle: 'My Scenario' }) })
+      fn({
+        specArg: undefined,
+        payload: payload({ fullTitle: 'My Scenario' })
+      })
     ).toEqual(['--name', '^My Scenario$'])
   })
 
@@ -327,5 +331,91 @@ describe('warmFilterArgs', () => {
     for (const runner of ['cucumber', 'nightwatch', 'unknown', undefined]) {
       expect(warmFilterArgs(runner, payload)).toBeUndefined()
     }
+  })
+})
+
+describe('groupFilterArgs', () => {
+  const test = (fullTitle: string) => ({
+    uid: fullTitle,
+    entryType: 'test' as const,
+    fullTitle
+  })
+
+  it('names several tests at once, none of them by the start of a longer name', () => {
+    const { mochaOpts } = groupFilterArgs('mocha', [
+      test('Login.logs in'),
+      test('Login.logs out')
+    ]) as { mochaOpts: { grep: string } }
+    const grep = new RegExp(mochaOpts.grep)
+
+    expect(grep.test('Login logs in')).toBe(true)
+    expect(grep.test('Login logs out')).toBe(true)
+    expect(grep.test('Login logs in after a reload')).toBe(false)
+    expect(groupFilterArgs('jasmine', [test('a')])).toEqual({
+      jasmineOpts: { grep: '(?:^|\\s)a$' }
+    })
+  })
+
+  it('runs a suite without the one whose longer name starts the same', () => {
+    const suites = ['Cart', 'Cart total', 'Cart (old)']
+    const [cart, total] = suites.map((fullTitle) => {
+      const { mochaOpts } = groupFilterArgs(
+        'mocha',
+        [{ uid: fullTitle, entryType: 'suite', fullTitle }],
+        suites
+      ) as { mochaOpts: { grep: string } }
+      return new RegExp(mochaOpts.grep)
+    })
+    const names = [
+      'Cart adds',
+      'Cart totals',
+      'Cart total adds',
+      'Cart (old) x'
+    ]
+    expect(names.filter((name) => cart.test(name))).toEqual([
+      'Cart adds',
+      'Cart totals'
+    ])
+    expect(names.filter((name) => total.test(name))).toEqual([
+      'Cart total adds'
+    ])
+  })
+
+  it('names Cucumber scenarios by their lines', () => {
+    const scenario = (featureLine: number) => ({
+      uid: String(featureLine),
+      entryType: 'suite' as const,
+      suiteType: 'suite' as const,
+      featureFile: '/f/login.feature',
+      featureLine
+    })
+    expect(groupFilterArgs('cucumber', [scenario(4), scenario(12)])).toEqual({
+      cucumberFeaturesWithLineNumbers: [
+        '/f/login.feature:4',
+        '/f/login.feature:12'
+      ]
+    })
+    // WebdriverIO gives a scenario's line in its source only.
+    expect(
+      groupFilterArgs('cucumber', [
+        {
+          uid: '7',
+          entryType: 'suite',
+          suiteType: 'scenario',
+          callSource: '/f/login.feature:7'
+        }
+      ])
+    ).toEqual({ cucumberFeaturesWithLineNumbers: ['/f/login.feature:7'] })
+    expect(
+      groupFilterArgs('cucumber', [
+        { ...scenario(1), suiteType: 'feature' as const }
+      ])
+    ).toEqual({})
+  })
+
+  it('runs the whole file when one of them has no name', () => {
+    expect(
+      groupFilterArgs('mocha', [test('a'), { uid: 'b', entryType: 'suite' }])
+    ).toEqual({})
   })
 })

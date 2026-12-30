@@ -2,26 +2,27 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import url from 'node:url'
-import kill from 'tree-kill'
 import logger from '@wdio/logger'
-import { parse as shellParse, quote as shellQuote } from 'shell-quote'
 import {
+  DEFAULT_PARALLEL,
   NIGHTWATCH_CONFIG_FILENAMES,
-  RERUN_SLOT,
   REUSE_ENV,
   RUNNER_ENV,
   WDIO_CONFIG_FILENAMES,
   parseInitialArgs,
+  type RerunGroup,
   type RunnerRequestBody,
   type WarmRerunHandler
 } from '@wdio/devtools-shared'
 import {
-  escapeFilterRegex,
   getFilterBuilder,
+  groupFilterArgs,
   runAllFilters,
   warmFilterArgs,
   type RunAllSelection
 } from './framework-filters.js'
+import { genericCommand } from './generic-command.js'
+import { RerunLanes, exitOf, killTree } from './rerun-lanes.js'
 import { resolveNightwatchBin, resolveWdioBin } from './bin-resolver.js'
 
 const log = logger('@wdio/devtools-runner')
@@ -30,29 +31,13 @@ const log = logger('@wdio/devtools-runner')
 const LAST_FRAMES_MS = 500
 
 /**
- * Detect a `--name "{{testName}}"` slot anywhere in `template`, with optional
- * surrounding whitespace. Uses linear-time string scanning (split/indexOf) so
- * the user-supplied rerun template can't trigger backtracking regardless of
- * how many spaces it contains. See CodeQL js/polynomial-redos for context.
+ * Has Nightwatch pick a free port for the driver it starts, as it does for its own parallel workers: the config's fixed
+ * port serves one run at a time. One file, or a cucumber run, still takes a single process.
  */
-const NAME_SLOT = `--name "${RERUN_SLOT.testName}"`
-function hasNameTestNameSlot(template: string): boolean {
-  return template.includes(NAME_SLOT)
-}
-function stripNameTestNameSlot(template: string): string {
-  const idx = template.indexOf(NAME_SLOT)
-  if (idx === -1) {
-    return template
-  }
-  // Trim adjacent whitespace on the left of the slot so we don't leave a
-  // double space behind. The right side is left intact — the caller appends
-  // the feature path after this segment.
-  let leftEdge = idx
-  while (leftEdge > 0 && /\s/.test(template[leftEdge - 1])) {
-    leftEdge--
-  }
-  return template.slice(0, leftEdge) + template.slice(idx + NAME_SLOT.length)
-}
+const ownDriverPort = (framework = ''): string[] =>
+  framework.toLowerCase() === 'nightwatch-cucumber'
+    ? ['--workers=2']
+    : ['--workers=2', '--test-worker']
 
 /** The selection the run that started this backend was launched with; both are written in this process. */
 function runAllSelection(): RunAllSelection {
@@ -75,6 +60,8 @@ class TestRunner {
   /** The rerun being started, for its workers to say which one they are. */
   rerun = 0
   #child?: ChildProcess
+  /** A rerun of several suites whose runner takes one filter a process. */
+  #lanes?: RerunLanes
   #lastPayload?: RunnerRequestBody
   #registeredConfigFile?: string
   #baseDir = process.cwd()
@@ -82,8 +69,8 @@ class TestRunner {
   // accumulated suite tree is preserved instead of wiped.
   #expectingRerunChild = false
   #onEarlyExit?: (reason: string) => void
-  /** Whether the run in progress has reported a suite; replaced by each run, so a late check reads its own. */
-  #run = { reported: true }
+  /** Whether the run in progress has reported a suite, and is of several; replaced by each run, so a late check reads its own. */
+  #run = { reported: true, several: false }
   #warm?: WarmRerunHandler
   /** The rerun in progress, for one that waits for it. */
   #rerun?: { ended: Promise<void>; end: () => void; going: boolean }
@@ -117,20 +104,20 @@ class TestRunner {
   async rerunEnded(): Promise<boolean> {
     const run = this.#run
     await this.#rerun?.ended
-    if (run === this.#run && !run.reported) {
-      // The check that it ran a test comes first, or this wait would hide a spec that did not load.
+    if (run === this.#run && (run.several || !run.reported)) {
+      // The check that it ran its tests comes first, or this wait would hide a spec that did not load.
       await new Promise((resolve) => setTimeout(resolve, LAST_FRAMES_MS))
     }
     if (run !== this.#run) {
       return false
     }
     // Only one of those that wait goes next.
-    this.#run = { reported: true }
+    this.#run = { reported: true, several: false }
     return true
   }
 
   dropWaiting(): void {
-    this.#run = { reported: true }
+    this.#run = { reported: true, several: false }
     this.#rerun?.end()
   }
 
@@ -142,9 +129,12 @@ class TestRunner {
   #checkReported(exit: string): void {
     const run = this.#run
     setTimeout(() => {
-      if (run === this.#run && !run.reported) {
-        const reason = `Run ended without running a test (${exit}). Its terminal output says why.`
-        log.warn(reason)
+      // Of several suites one can fail to load while the others report, so the dashboard looks for what never ended.
+      if (run === this.#run && (run.several || !run.reported)) {
+        const reason = `Run ended without ${run.reported ? 'reporting this test' : 'running a test'} (${exit}). Its terminal output says why.`
+        if (!run.reported) {
+          log.warn(reason)
+        }
         this.#onEarlyExit?.(reason)
       }
     }, LAST_FRAMES_MS).unref()
@@ -193,9 +183,11 @@ class TestRunner {
     payload: RunnerRequestBody,
     childEnv: NodeJS.ProcessEnv
   ): ChildProcess {
-    const command = this.#resolveGenericCommand(payload)
     this.#baseDir = process.env[RUNNER_ENV.RUNNER_CWD] || process.cwd()
-    const { file, args } = this.#parseGenericCommand(command)
+    const [file, ...args] = genericCommand(payload)
+    if (!file) {
+      throw new Error('Invalid generic command: empty command')
+    }
     log.info(`rerun: ${file} ${args.join(' ')}`)
     return spawn(file, args, {
       cwd: this.#baseDir,
@@ -208,7 +200,8 @@ class TestRunner {
   #spawnFramework(
     payload: RunnerRequestBody,
     childEnv: NodeJS.ProcessEnv,
-    isNightwatch: boolean
+    isNightwatch: boolean,
+    beside: boolean
   ): ChildProcess {
     const configPath = this.#resolveConfigPath(payload)
     this.#baseDir =
@@ -219,7 +212,8 @@ class TestRunner {
           resolveNightwatchBin(path.dirname(configPath), this.#baseDir),
           '--config',
           configPath,
-          ...this.#buildFilters(payload)
+          ...this.#buildFilters(payload),
+          ...(beside ? ownDriverPort(payload.framework) : [])
         ].filter(Boolean)
       : [
           // Resolved here, not at module scope: it throws when @wdio/cli is
@@ -241,6 +235,11 @@ class TestRunner {
         delete childEnv[REUSE_ENV.RERUN_LABEL]
       }
     }
+    if (payload.groups && !isNightwatch) {
+      childEnv[REUSE_ENV.GROUPS] = JSON.stringify(
+        this.#rerunGroups(payload.groups)
+      )
+    }
     // A filter that matches nothing makes the runner report the spec as
     // skipped with no other output, so the resolved argv is the only way to
     // tell a bad spec path from a bad name filter.
@@ -257,10 +256,7 @@ class TestRunner {
     return new Promise<void>((resolve, reject) => {
       child.once('spawn', resolve)
       child.once('error', (error) => {
-        this.#child = undefined
-        this.#lastPayload = undefined
-        this.#baseDir = process.cwd()
-        this.#expectingRerunChild = false
+        this.#forgetRun()
         reject(error)
       })
     })
@@ -269,11 +265,11 @@ class TestRunner {
   async run(payload: RunnerRequestBody) {
     // A warm rerun still running holds its spec's session; stopping it frees the slot for this one.
     this.#warm?.stop()
-    if (this.#child) {
+    if (this.#child || this.#lanes) {
       this.stop()
       await new Promise<void>((resolve) => setTimeout(resolve, 500))
     }
-    this.#run = { reported: false }
+    this.#run = { reported: false, several: Boolean(payload.groups) }
     const { end } = this.#rerunStarts()
     try {
       await this.#launch(payload, end)
@@ -297,18 +293,30 @@ class TestRunner {
     const isGenericShell =
       !isNightwatch && Boolean(payload.rerunCommand || payload.launchCommand)
 
-    const childEnv = this.#buildReuseEnv(payload)
+    const beside = Boolean(payload.groups)
+    const spawnOne = (entry: RunnerRequestBody) => {
+      const childEnv = this.#buildReuseEnv(entry)
+      return isGenericShell
+        ? this.#spawnGeneric(entry, childEnv)
+        : this.#spawnFramework(entry, childEnv, isNightwatch, beside)
+    }
+    if (payload.groups && (isNightwatch || isGenericShell)) {
+      // Nightwatch takes the name of one test; the others all of a suite's in one process.
+      const lanes = isNightwatch
+        ? payload.groups
+        : payload.groups.map((group) => [{ ...group[0], groups: [group] }])
+      this.#launchLanes(payload, lanes, spawnOne, end)
+      return
+    }
     if (
+      !payload.groups &&
       !isNightwatch &&
       !isGenericShell &&
-      (await this.#runWarm(payload, childEnv, end))
+      (await this.#runWarm(payload, this.#buildReuseEnv(payload), end))
     ) {
       return
     }
-    const child = isGenericShell
-      ? this.#spawnGeneric(payload, childEnv)
-      : this.#spawnFramework(payload, childEnv, isNightwatch)
-
+    const child = spawnOne(payload)
     this.#child = child
     this.#lastPayload = payload
     child.once('close', (code, signal) => {
@@ -317,86 +325,67 @@ class TestRunner {
       if (this.#child !== child) {
         return
       }
-      const neverConnected = this.#expectingRerunChild
-      this.#child = undefined
-      this.#lastPayload = undefined
-      this.#expectingRerunChild = false
-      this.#baseDir = process.cwd()
-      const exit = signal ? `signal ${signal}` : `exit code ${code}`
-      if (neverConnected) {
-        const reason = `Run exited before reporting (${exit})`
-        log.warn(reason)
-        this.#onEarlyExit?.(reason)
-      } else {
-        this.#checkReported(exit)
-      }
+      this.#ended(exitOf(code, signal))
     })
     await this.#waitForSpawn(child)
   }
 
-  // Targeted reruns substitute {{testName}} into rerunCommand; suite filtering
-  // works because mocha/jest/cucumber filter flags match by name (describe/it/scenario alike).
-  //
-  // Exception: cucumber's `--name` matches scenario titles only, never feature
-  // titles — a suite-level rerun on a feature would substitute the feature name
-  // and match zero scenarios. When the payload looks like a cucumber feature
-  // rerun (entryType='suite', spec file ends in `.feature`, template carries
-  // `--name "{{testName}}"`), strip `--name` and pass the feature file as a
-  // positional arg so cucumber-js runs every scenario in that file.
-  #resolveGenericCommand(payload: RunnerRequestBody): string {
-    const template = payload.rerunCommand
-    const fallback = payload.launchCommand || ''
-    // Which slot the template carries decides what selects the entry: an exact
-    // id comes from `uid`, a name pattern from the label. A run with no usable
-    // selector is not targetable and falls back to relaunching everything.
-    const usesTestId = Boolean(template?.includes(RERUN_SLOT.testId))
-    const name = payload.label || payload.fullTitle || ''
-    const isTargetedRerun =
-      !payload.runAll &&
-      (payload.entryType === 'test' || payload.entryType === 'suite') &&
-      Boolean(usesTestId ? payload.uid : name)
-    if (!template || !isTargetedRerun) {
-      return fallback || template || ''
-    }
-    if (usesTestId) {
-      // Shell-quoted but never regex-escaped: the id is matched literally, and
-      // a parametrized pytest nodeid can carry brackets and spaces
-      // (`test_login.py::test_x[a b]`). Split/join rather than a regex so the
-      // template can't drive backtracking (see the CodeQL note above).
-      return template.split(RERUN_SLOT.testId).join(shellQuote([payload.uid]))
-    }
-    // Cucumber's `--name` matches scenario titles, never feature titles.
-    // Feature-level reruns must drop `--name` and pass the .feature path as a
-    // positional arg. The dashboard tags the root suite with
-    // `suiteType: 'feature'`, which is what distinguishes a true feature-level
-    // rerun from a scenario rerun (scenarios are also `entryType: 'suite'` but
-    // `suiteType: 'suite'`).
-    const featureSpec =
-      payload.featureFile ||
-      (payload.specFile?.endsWith('.feature') ? payload.specFile : undefined)
-    const isCucumberFeatureRerun =
-      payload.entryType === 'suite' &&
-      payload.suiteType === 'feature' &&
-      Boolean(featureSpec) &&
-      hasNameTestNameSlot(template)
-    if (isCucumberFeatureRerun && featureSpec) {
-      const stripped = stripNameTestNameSlot(template)
-      return `${stripped} ${shellQuote([featureSpec])}`
-    }
-    // The slot is double-quoted in the template, so the backslashes the escape
-    // adds survive shell parsing and reach the runner as literals.
-    return template.split(RERUN_SLOT.testName).join(escapeFilterRegex(name))
+  #launchLanes(
+    payload: RunnerRequestBody,
+    groups: RunnerRequestBody[][],
+    spawnOne: (entry: RunnerRequestBody) => ChildProcess,
+    end: () => void
+  ): void {
+    const { devtoolsHost, devtoolsPort } = payload
+    const lanes = new RerunLanes(groups, (entry) =>
+      spawnOne({ ...entry, devtoolsHost, devtoolsPort })
+    )
+    this.#lanes = lanes
+    void lanes.run(payload.parallel).then((exit) => {
+      end()
+      if (this.#lanes === lanes) {
+        this.#ended(exit)
+      }
+    })
   }
 
-  #parseGenericCommand(command: string): { file: string; args: string[] } {
-    const tokens = (shellParse(command) as unknown[]).filter(
-      (token): token is string => typeof token === 'string'
-    )
-    if (tokens.length === 0) {
-      throw new Error('Invalid generic command: empty command')
+  #ended(exit: string): void {
+    const neverConnected = this.#expectingRerunChild
+    this.#forgetRun()
+    if (neverConnected) {
+      const reason = `Run exited before reporting (${exit})`
+      log.warn(reason)
+      this.#onEarlyExit?.(reason)
+    } else {
+      this.#checkReported(exit)
     }
-    const [file, ...args] = tokens
-    return { file, args }
+  }
+
+  #forgetRun(): void {
+    this.#child = undefined
+    this.#lanes = undefined
+    this.#lastPayload = undefined
+    this.#expectingRerunChild = false
+    this.#baseDir = process.cwd()
+  }
+
+  #rerunGroups(groups: readonly RunnerRequestBody[][]): RerunGroup[] {
+    // In another worker's hands, so no filter may take them too.
+    const suites = groups
+      .flat()
+      .flatMap(({ entryType, fullTitle }) =>
+        entryType === 'suite' && fullTitle ? [fullTitle] : []
+      )
+    return groups.map((entries) => {
+      const specFile = this.#normaliseSpecFile(entries[0])
+      if (!specFile) {
+        throw new Error(`No spec file is known for ${entries[0].uid}`)
+      }
+      return {
+        specFile,
+        options: groupFilterArgs(entries[0].framework, entries, suites)
+      }
+    })
   }
 
   /** Hands the rerun to the warm handler; false when there is none or it declines, and the rerun spawns cold. */
@@ -454,36 +443,20 @@ class TestRunner {
     this.#warm?.stop()
     // The dashboard is told of a stop by its route.
     this.dropWaiting()
-    if (!this.#child || !this.#child.pid) {
-      return
+    if (this.#child) {
+      killTree(this.#child)
     }
-
-    const pid = this.#child.pid
-    const child = this.#child
-
-    // SIGTERM, then SIGKILL after 1s — Jest swallows SIGTERM and keeps
-    // running until the current test resolves.
-    kill(pid, 'SIGTERM', (err) => {
-      if (err) {
-        kill(pid, 'SIGKILL')
-      }
-    })
-    const sigkillTimer = setTimeout(() => {
-      kill(pid, 'SIGKILL')
-    }, 1000)
-    // Cancel SIGKILL on clean exit — the PID slot may have been recycled.
-    child.once('close', () => clearTimeout(sigkillTimer))
-
-    // Clear immediately so a follow-up /api/tests/run isn't blocked by the
-    // stale #child guard before SIGKILL lands.
-    this.#child = undefined
-    this.#lastPayload = undefined
-    this.#expectingRerunChild = false
-    this.#baseDir = process.cwd()
+    this.#lanes?.stop()
+    // At once, so a follow-up /api/tests/run isn't blocked by a child that SIGKILL has yet to reach.
+    this.#forgetRun()
   }
 
   #buildFilters(payload: RunnerRequestBody) {
     const framework = (payload.framework || '').toLowerCase()
+    if (payload.groups && !framework.startsWith('nightwatch')) {
+      // No `--spec`: with one, WebdriverIO ignores the spec files the launcher gives each capability.
+      return ['--maxInstances', String(payload.parallel ?? DEFAULT_PARALLEL)]
+    }
     const specFile = payload.runAll
       ? undefined
       : this.#normaliseSpecFile(payload)

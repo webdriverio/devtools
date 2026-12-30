@@ -10,11 +10,13 @@ import {
 } from '@wdio/devtools-core'
 import {
   deviceFromCapabilities,
+  parallelFromEnv,
   type Metadata,
   type TraceType,
   type Viewport
 } from '@wdio/devtools-shared'
 import type { Capabilities } from '@wdio/types'
+import type { ServiceOptions } from './types.js'
 
 const log = logger('@wdio/devtools-service')
 
@@ -62,14 +64,23 @@ async function resolveViewport(
 export async function resolveSessionMetadata(
   browser: WebdriverIO.Browser,
   type: TraceType,
-  readsViewport = true
+  readsViewport = true,
+  /** The service's own, in live mode: the dashboard reads how many suites it may run at once. */
+  live?: Pick<ServiceOptions, 'parallel'>
 ): Promise<Partial<Metadata>> {
   const capabilities = browser.capabilities as Capabilities.W3CCapabilities
   const viewport = readsViewport ? await resolveViewport(browser) : undefined
   const device = deviceFromCapabilities(capabilities)
   return {
     type,
-    options: browser.options,
+    options: live
+      ? {
+          ...browser.options,
+          // Left out for a phone, for which the dashboard has a default of its own.
+          parallel:
+            live.parallel ?? (device ? undefined : parallelFromEnv(process.env))
+        }
+      : browser.options,
     capabilities,
     ...(viewport ? { viewport } : {}),
     ...(device ? { device } : {})

@@ -206,3 +206,51 @@ export function warmFilterArgs(
       return undefined
   }
 }
+
+/** Matches an entry's title whole, so that `Cart` does not also run the `Cart total` another worker has. */
+export function groupGrep(
+  { fullTitle = '', entryType }: RunnerRequestBody,
+  beside: readonly string[] = []
+): string {
+  const longer = beside
+    .filter((title) => title.startsWith(`${fullTitle} `))
+    .map((title) => `(?!${buildTitleGrep(title)}(?:\\s|$))`)
+  const end = entryType === 'test' ? '$' : '(?:\\s|$)'
+  return `(?:^|\\s)${longer.join('')}${buildTitleGrep(fullTitle)}${end}`
+}
+
+/** The runner options with which one WebdriverIO worker runs these tests of its spec file, none of those `beside` them; none at all run the whole file. */
+export function groupFilterArgs(
+  runnerId: string | undefined,
+  entries: readonly RunnerRequestBody[],
+  beside: readonly string[] = []
+): Record<string, unknown> {
+  const framework = (runnerId ?? '').toLowerCase()
+  if (framework === 'cucumber') {
+    const lines = entries.map(
+      ({ suiteType, featureFile, featureLine, callSource }) => {
+        if (suiteType === 'feature') {
+          return undefined
+        }
+        return featureFile && featureLine
+          ? `${featureFile}:${featureLine}`
+          : callSource?.match(/^.+\.feature:\d+$/)?.[0]
+      }
+    )
+    return lines.every(Boolean)
+      ? { cucumberFeaturesWithLineNumbers: lines }
+      : {}
+  }
+  if (!entries.every(({ fullTitle }) => fullTitle)) {
+    return {}
+  }
+  const grep = entries.map((entry) => groupGrep(entry, beside)).join('|')
+  switch (framework) {
+    case 'mocha':
+      return { mochaOpts: { grep } }
+    case 'jasmine':
+      return { jasmineOpts: { grep } }
+    default:
+      return {}
+  }
+}

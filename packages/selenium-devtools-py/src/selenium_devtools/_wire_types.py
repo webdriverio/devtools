@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Literal, Optional, TypedDict, Union
 
-__all__ = ['AccessibilityNode', 'ActionSnapshot', 'BaselineClearedWsPayload', 'BaselineResponsesResponse', 'BaselineSavedWsPayload', 'ClearExecutionDataWsPayload', 'CommandLog', 'CommandLogPoint', 'ConsoleLog', 'DeviceInfo', 'DocumentInfo', 'DocumentInfoDocumentInfo', 'DocumentInfoHeaders', 'ElementScriptsResponse', 'FileSavedWsPayload', 'Metadata', 'NetworkRequest', 'NetworkRequestResponse', 'NetworkTimings', 'OrderEvent', 'OrderedCommand', 'OrderedReplayReport', 'PageResource', 'PageScriptsResponse', 'PageSeq', 'PerformanceData', 'PerformanceDataNavigation', 'PerformanceDataNavigationTiming', 'PerformanceDataResources', 'PreservedAttempt', 'PreservedAttemptTest', 'PreservedAttemptWindow', 'PreservedStep', 'RecordedRequest', 'ReplaceCommandWsPayload', 'ReplayDivergence', 'ReplayOrder', 'ReplayReport', 'ReplayResponse', 'RerunOutcome', 'RerunOutcomes', 'ResourceReRead', 'ScreencastFrame', 'ScreencastInfo', 'SerializedError', 'SuiteStats', 'TestError', 'TestErrorMatcherResult', 'TestStats', 'TestStoppedWsPayload', 'TraceExportRequest', 'TraceExportResult', 'TraceMutation', 'Viewport']
+__all__ = ['AccessibilityNode', 'ActionSnapshot', 'BaselineClearedWsPayload', 'BaselineResponsesResponse', 'BaselineSavedWsPayload', 'ClearExecutionDataWsPayload', 'ClearExecutionDataWsPayloadEntries', 'CommandLog', 'CommandLogPoint', 'ConsoleLog', 'DeviceInfo', 'DocumentInfo', 'DocumentInfoDocumentInfo', 'DocumentInfoHeaders', 'ElementScriptsResponse', 'FileSavedWsPayload', 'Metadata', 'NetworkRequest', 'NetworkRequestResponse', 'NetworkTimings', 'OrderEvent', 'OrderedCommand', 'OrderedReplayReport', 'PageResource', 'PageScriptsResponse', 'PageSeq', 'PerformanceData', 'PerformanceDataNavigation', 'PerformanceDataNavigationTiming', 'PerformanceDataResources', 'PreservedAttempt', 'PreservedAttemptTest', 'PreservedAttemptWindow', 'PreservedStep', 'RecordedRequest', 'ReplaceCommandWsPayload', 'ReplayDivergence', 'ReplayOrder', 'ReplayReport', 'ReplayResponse', 'RerunOutcome', 'RerunOutcomes', 'ResourceReRead', 'ScreencastFrame', 'ScreencastInfo', 'SerializedError', 'SuiteStats', 'TestError', 'TestErrorMatcherResult', 'TestStats', 'TestStoppedWsPayload', 'TraceExportRequest', 'TraceExportResult', 'TraceMutation', 'Viewport']
 
 
 class _AccessibilityNodeRequired(TypedDict):
@@ -64,8 +64,14 @@ class BaselineSavedWsPayload(TypedDict):
 class ClearExecutionDataWsPayload(TypedDict, total=False):
     uid: str
     entryType: Literal['test', 'suite']
+    entries: List[ClearExecutionDataWsPayloadEntries]
     clearSuiteTree: bool
     runStart: bool
+
+
+class ClearExecutionDataWsPayloadEntries(TypedDict):
+    uid: str
+    entryType: Literal['test', 'suite']
 
 
 class _CommandLogRequired(TypedDict):
@@ -543,7 +549,7 @@ class _TestStoppedWsPayloadRequired(TypedDict):
 
 class TestStoppedWsPayload(_TestStoppedWsPayloadRequired, total=False):
     reason: str
-    uid: str
+    uids: List[str]
 
 
 class _TraceExportRequestRequired(TypedDict):

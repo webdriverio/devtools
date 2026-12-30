@@ -15,9 +15,9 @@ import type { SuiteStatsFragment, TestStatsFragment } from './types.js'
  * module-level mutable state.
  */
 export interface MergeContext {
-  /** Set during a single-test rerun — siblings should stay frozen at their
-   *  pre-rerun state. */
-  activeRerunTestUid?: string
+  /** The tests a rerun is about, or the suites when it is of several: the
+   *  tests beside them should stay frozen at their pre-rerun state. */
+  activeRerunUids?: ReadonlySet<string>
   /** Set during a feature/scenario rerun — used to detect "child rerun" so
    *  sibling scenarios under the same feature aren't optimistically flipped
    *  back to 'pending' when the feature suite re-emits with state='pending'. */
@@ -108,7 +108,7 @@ export function mergeTests(
       return
     }
     const existing = map.get(test.uid)
-    const activeTargetUid = ctx.activeRerunTestUid
+    const { activeRerunUids } = ctx
 
     // During a single-test rerun, keep the settled sibling tests frozen exactly
     // as they were before the rerun started. The backend can still emit suite-
@@ -116,8 +116,8 @@ export function mergeTests(
     // targeted test and its parent suite state. One another worker is still
     // running takes the result that worker reports.
     if (
-      activeTargetUid &&
-      test.uid !== activeTargetUid &&
+      activeRerunUids &&
+      !activeRerunUids.has(test.uid) &&
       existing &&
       !(hasInFlight(tallyOutcomes([existing])) && test.state !== 'pending')
     ) {
@@ -132,7 +132,7 @@ export function mergeTests(
       existing.start &&
       getTimestamp(test.start) !== getTimestamp(existing.start)
 
-    if (activeTargetUid && isRerun && test.state === 'pending' && existing) {
+    if (activeRerunUids && isRerun && test.state === 'pending' && existing) {
       // The incoming suite structure marks all tests as "pending" at start.
       // Preserve the ENTIRE existing record (including its old start time) so
       // that tests not part of the current rerun keep their previous results.
@@ -202,7 +202,7 @@ function resetStaleChildrenOnRerun(
     incoming.state !== 'pending' ||
     !mergedSuites ||
     isChildRerun ||
-    ctx.activeRerunTestUid
+    ctx.activeRerunUids
   ) {
     return mergedSuites
   }
@@ -233,8 +233,12 @@ function testsCarriedInto(
 export function mergeSuite(
   existing: SuiteStatsFragment,
   incoming: SuiteStatsFragment,
-  ctx: MergeContext
+  outer: MergeContext
 ): SuiteStatsFragment {
+  // All of a suite that is rerun changes.
+  const ctx = outer.activeRerunUids?.has(incoming.uid)
+    ? { ...outer, activeRerunUids: undefined }
+    : outer
   const mergedTests = mergeTests(
     testsCarriedInto(existing, incoming),
     incoming.tests,

@@ -1,8 +1,7 @@
-import { html, nothing, type TemplateResult } from 'lit'
+import { html, nothing } from 'lit'
 
 import '~icons/lucide/maximize-2.js'
 import '~icons/lucide/minimize-2.js'
-import '~icons/lucide/rotate-ccw.js'
 
 import type { CommandLog } from '@wdio/devtools-shared'
 
@@ -25,16 +24,13 @@ export interface Tree {
   style: string
   kind: 'tests' | 'traces' | 'actions'
   playerMode: boolean
-  /** Under the list of tests. */
-  summary: TemplateResult | typeof nothing
 }
 
 /** What the run is made of, on the ground beside the sheet. */
-export function tree({ style, kind, playerMode, summary }: Tree) {
+export function tree({ style, kind, playerMode }: Tree) {
   const inside = {
     traces: () => html`<slot name="tree"></slot>`,
-    tests: () =>
-      html`<wdio-devtools-sidebar></wdio-devtools-sidebar>${summary}`,
+    tests: () => html`<wdio-devtools-sidebar></wdio-devtools-sidebar>`,
     actions: () => html`
       ${
         playerMode
@@ -56,17 +52,6 @@ export function tree({ style, kind, playerMode, summary }: Tree) {
     ${inside[kind]()}
   </nav>`
 }
-
-/** Once a run is over: everything that failed in it, again, with one press. One failed test has its own button. */
-export const failedAgain = (failed: number, run: () => void) =>
-  failed > 1
-    ? html`<div class="again">
-        <button @click="${run}">
-          <icon-lucide-rotate-ccw></icon-lucide-rotate-ccw>Run the ${failed}
-          failed again
-        </button>
-      </div>`
-    : nothing
 
 /** The page, over its own light. */
 export const stage = (

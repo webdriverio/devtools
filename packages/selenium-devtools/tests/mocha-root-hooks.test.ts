@@ -57,6 +57,7 @@ describe('mocha root hooks', () => {
       '/spec.js:0',
       undefined,
       undefined,
+      undefined,
       undefined
     )
 
@@ -92,6 +93,7 @@ describe('mocha root hooks', () => {
     buildMochaRootHooks(cb).beforeEach.call({
       currentTest: {
         title: 'pays',
+        fullTitle: () => 'Checkout with a card pays',
         file: '/spec.js',
         parent: { title: 'with a card', parent: outer }
       }
@@ -102,7 +104,8 @@ describe('mocha root hooks', () => {
       '/spec.js:0',
       'Checkout',
       '/spec.js:0',
-      undefined
+      undefined,
+      'Checkout with a card pays'
     )
   })
 

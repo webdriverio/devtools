@@ -378,6 +378,7 @@ def enable(
     secrets: Optional[Sequence[SecretEntry]] = None,
     record_order: Optional[bool] = None,
     mcp: Optional[bool] = None,
+    parallel: Optional[int] = None,
 ) -> Optional[SessionCapturer]:
     """Connect to the backend and instrument Selenium. Idempotent.
 
@@ -404,6 +405,9 @@ def enable(
     ``mcp`` (default off, ``DEVTOOLS_MCP``) lets an AI use the live dashboard over
     MCP: read the run and each test, rerun, Preserve & Rerun, Compare and stop,
     through ``npx -y -p @wdio/devtools-backend devtools-mcp`` or the dashboard's ``/mcp`` URL.
+
+    ``parallel`` (default 3, ``DEVTOOLS_PARALLEL``) is how many suites the live
+    dashboard runs at once when it reruns several; 1 runs them one after the other.
     """
     if _active["capturer"] is not None:
         return _active["capturer"]
@@ -425,6 +429,7 @@ def enable(
     # through the environment the backend process inherits. A framework plugin
     # has already published richer commands by now and this leaves those alone.
     rerun.configure_script()
+    rerun.configure_parallel(parallel)
     rerun.log_published()
 
     process = None

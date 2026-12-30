@@ -121,6 +121,7 @@ export function getTestEntry(
     start: msOf(entry.start),
     end: msOf(entry.end),
     worker: entry.worker,
+    hook: entry.hook,
     children: []
   }
 }

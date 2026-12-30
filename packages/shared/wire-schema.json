@@ -305,6 +305,29 @@
             "suite"
           ]
         },
+        "entries": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "uid": {
+                "type": "string"
+              },
+              "entryType": {
+                "type": "string",
+                "enum": [
+                  "test",
+                  "suite"
+                ]
+              }
+            },
+            "required": [
+              "uid",
+              "entryType"
+            ],
+            "additionalProperties": false
+          }
+        },
         "clearSuiteTree": {
           "type": "boolean"
         },
@@ -1786,8 +1809,11 @@
         "reason": {
           "type": "string"
         },
-        "uid": {
-          "type": "string"
+        "uids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       },
       "required": [

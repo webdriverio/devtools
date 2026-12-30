@@ -488,6 +488,9 @@ export interface BaseDevToolsOptions {
    *  Compare and stop, through `npx -y -p @wdio/devtools-backend devtools-mcp` (which finds the running dashboard on any port) or the
    *  dashboard's own `/mcp` URL. Default false. */
   mcp?: boolean
+  /** In live mode, how many suites the dashboard runs at once when it reruns several. `1` runs them one after the
+   *  other. Default 3; a run on a phone defaults to 1. */
+  parallel?: number
   /** Trace output layout — `zip` (default) writes a single archive,
    *  `ndjson-directory` unpacks into `trace-<id>/`. Only applies in trace mode. */
   traceFormat?: TraceFormat
@@ -557,6 +560,8 @@ export interface RunnerOptions {
   runCapabilities?: Partial<RunCapabilities>
   rerunCommand?: string
   launchCommand?: string
+  /** How many suites a run started from the dashboard may run at once (`BaseDevToolsOptions.parallel`). */
+  parallel?: number
 }
 
 export interface Metadata {

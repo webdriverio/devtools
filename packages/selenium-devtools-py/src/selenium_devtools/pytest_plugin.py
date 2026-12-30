@@ -87,6 +87,12 @@ def pytest_addoption(parser) -> None:  # noqa: ANN001
         help="Let an AI use the live dashboard over MCP (npx -y -p @wdio/devtools-backend devtools-mcp).",
     )
     group.addoption(
+        "--devtools-parallel",
+        type=int,
+        default=None,
+        help="How many suites the live dashboard runs at once when it reruns several (default 3).",
+    )
+    group.addoption(
         "--devtools-record-order",
         action="store_true",
         default=None,
@@ -126,6 +132,11 @@ def pytest_addoption(parser) -> None:  # noqa: ANN001
         "devtools_mcp",
         "Let an AI use the live dashboard over MCP: read the run, rerun, Preserve & Rerun, Compare (default false).",
         type="bool",
+        default=None,
+    )
+    parser.addini(
+        "devtools_parallel",
+        "How many suites the live dashboard runs at once when it reruns several (default 3; 1 runs them in order).",
         default=None,
     )
     parser.addini(
@@ -238,6 +249,12 @@ def _resolve_mcp(config) -> Optional[bool]:  # noqa: ANN001
     if config.getoption("--devtools-mcp", None):
         return True
     return _ini(config, "devtools_mcp")
+
+
+def _resolve_parallel(config):  # noqa: ANN001, ANN202
+    """How many suites the dashboard runs at once: CLI, else ini, else undecided (``enable()`` reads the environment)."""
+    cli = config.getoption("--devtools-parallel", None)
+    return _ini_raw(config, "devtools_parallel") if cli is None else cli
 
 
 def _resolve_record_order(config) -> Optional[bool]:  # noqa: ANN001
@@ -701,6 +718,7 @@ def pytest_configure(config) -> None:  # noqa: ANN001
             secrets=_resolve_secrets(config),
             record_order=_resolve_record_order(config),
             mcp=_resolve_mcp(config),
+            parallel=_resolve_parallel(config),
         )
         # pytest owns the suite tree — suppress the adapter's default script suite.
         from . import instrumentation

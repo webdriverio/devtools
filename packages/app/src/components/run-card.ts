@@ -21,6 +21,7 @@ export interface RunCard {
   chips?: readonly RunCardChip[]
   /** Under the bar of a run with nothing to filter. */
   note?: string
+  footer?: TemplateResult
 }
 
 const cardStyles = css`
@@ -201,6 +202,7 @@ export function renderRunCard(card: RunCard): TemplateResult {
           `
         )}
       </div>
+      ${card.footer ?? nothing}
     </div>
   `
 }

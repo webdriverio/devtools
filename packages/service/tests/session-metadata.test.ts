@@ -34,6 +34,30 @@ const NATIVE_CAPS = {
 }
 
 describe('resolveSessionMetadata', () => {
+  it('says in live mode how many suites may run at once, and leaves a phone to the dashboard', async () => {
+    const parallelOf = async (
+      capabilities: Record<string, unknown>,
+      live?: { parallel?: number }
+    ) => {
+      const { options } = await resolveSessionMetadata(
+        { capabilities, options: {} } as never,
+        TraceType.Testrunner,
+        false,
+        live
+      )
+      return (options as { parallel?: number }).parallel
+    }
+    process.env.DEVTOOLS_PARALLEL = '2'
+    const phone = { platformName: 'Android', 'appium:deviceName': 'Pixel' }
+
+    expect(await parallelOf({ browserName: 'chrome' }, {})).toBe(2)
+    expect(await parallelOf({ browserName: 'chrome' }, { parallel: 4 })).toBe(4)
+    expect(await parallelOf({ browserName: 'chrome' })).toBeUndefined()
+    expect(await parallelOf(phone, {})).toBeUndefined()
+    expect(await parallelOf(phone, { parallel: 2 })).toBe(2)
+    delete process.env.DEVTOOLS_PARALLEL
+  })
+
   it("reads a page's own visual viewport on desktop", async () => {
     const browser = browserDouble({ capabilities: { browserName: 'chrome' } })
 

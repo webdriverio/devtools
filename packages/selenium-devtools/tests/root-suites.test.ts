@@ -64,6 +64,16 @@ describe('root suites', () => {
     ])
   })
 
+  it("keeps a test's title with those of the suites around it, which a rerun filters by", () => {
+    const ctx = makeCtx()
+    const fullTitle = 'Checkboxes when empty ticks a box'
+    startTest(ctx, 'ticks a box', { suiteName: 'Checkboxes', fullTitle })
+    expect(roots(ctx)[0].tests[0]).toMatchObject({
+      title: 'ticks a box',
+      fullTitle
+    })
+  })
+
   it("names the spec file as each root's file, not the working folder", () => {
     const ctx = makeCtx()
     runTest(ctx, 'ticks a box', '/repo/specs/forms.spec.js', 'Checkboxes')

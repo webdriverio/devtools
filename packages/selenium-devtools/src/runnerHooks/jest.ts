@@ -128,7 +128,7 @@ function wrapTestFn(
 function resolveTestNames(
   fullName: string,
   state: JestState
-): { innerName: string; suiteName: string | undefined } {
+): { innerName: string; suiteName?: string; fullTitle: string } {
   const stack = state.testToDescribeStack.get(fullName) ?? []
   if (stack.length > 0) {
     const jestPath = stack.join(' ')
@@ -139,16 +139,22 @@ function resolveTestNames(
     } else if (fullName.startsWith(vitestPath + ' > ')) {
       innerName = fullName.slice(vitestPath.length + 3)
     }
-    return { innerName, suiteName: stack[0] }
+    return {
+      innerName,
+      suiteName: stack[0],
+      fullTitle: [...stack, innerName].join(' ')
+    }
   }
   if (fullName.includes(' > ')) {
     const segments = fullName.split(' > ')
     return {
       innerName: segments[segments.length - 1],
-      suiteName: segments[0]
+      suiteName: segments[0],
+      // Vitest's filter reads it joined by spaces.
+      fullTitle: process.env.VITEST ? segments.join(' ') : fullName
     }
   }
-  return { innerName: fullName, suiteName: undefined }
+  return { innerName: fullName, fullTitle: fullName }
 }
 
 function registerJestRunLifecycle(
@@ -199,7 +205,10 @@ function registerJestBeforeEach(
       return
     }
 
-    const { innerName, suiteName } = resolveTestNames(fullName, state)
+    const { innerName, suiteName, fullTitle } = resolveTestNames(
+      fullName,
+      state
+    )
     state.currentName = innerName
     const callSource = file
       ? `${file}:${findTestLineInFile(file, innerName) || 0}`
@@ -216,7 +225,9 @@ function registerJestBeforeEach(
       file,
       callSource,
       suiteName,
-      suiteCallSource
+      suiteCallSource,
+      undefined,
+      fullTitle
     )
   })
 }

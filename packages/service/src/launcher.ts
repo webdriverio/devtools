@@ -5,6 +5,8 @@ import { setWarmRerunHandler, start } from '@wdio/devtools-backend'
 import logger from '@wdio/logger'
 import {
   assertDevToolsMode,
+  assertParallel,
+  DEFAULT_PARALLEL,
   REUSE_ENV,
   RUNNER_ENV,
   startsBackend,
@@ -16,6 +18,7 @@ import { keepExitCodeOnInterrupt } from './exit-code.js'
 import { OTEL_SPECIFIER, pushRunManifests } from './otel-push.js'
 import { resolveServiceOutputDir, type OutputDirConfig } from './output-dir.js'
 import { configPathFromArgv, detectInvocationSpecs } from './invocation-args.js'
+import { splitIntoGroups } from './rerun-groups.js'
 import type { ServiceOptions, ExtendedCapabilities } from './types.js'
 import { WarmReruns } from './warm-reruns.js'
 
@@ -63,6 +66,7 @@ export class DevToolsAppLauncher {
 
   constructor(options: ServiceOptions) {
     assertDevToolsMode(options.mode)
+    assertParallel(options.parallel)
     this.#options = options
   }
 
@@ -98,6 +102,11 @@ export class DevToolsAppLauncher {
     }
     try {
       this.#captureRerunEnv()
+      // Kept for the reruns, whose own `maxInstances` is what the dashboard asked for.
+      process.env[RUNNER_ENV.PARALLEL] ??= String(
+        this.#options.parallel ??
+          Math.min(DEFAULT_PARALLEL, config?.maxInstances ?? DEFAULT_PARALLEL)
+      )
       const reusePort = process.env[REUSE_ENV.PORT]
       const reuseHost =
         process.env[REUSE_ENV.HOST] || this.#options.hostname || 'localhost'
@@ -109,6 +118,7 @@ export class DevToolsAppLauncher {
           port: Number(reusePort),
           hostname: reuseHost
         })
+        splitIntoGroups(caps)
         return
       }
       const { port } = await start({

@@ -5,6 +5,8 @@ export interface TestEntry {
   callSource?: string
   children: TestEntry[]
   type: 'suite' | 'test'
+  /** It stands for a failed hook rather than a test. */
+  hook?: boolean
   specFile?: string
   fullTitle?: string
   featureFile?: string
@@ -69,4 +71,6 @@ export interface TestRunRequest extends TestRunDetail {
   save?: number
   /** Start once the worker of the run before has finished, rather than stop it. */
   afterRun?: boolean
+  /** Several to run, by the suite they are in; the rest of this is then the first of them. */
+  groups?: TestRunDetail[][]
 }

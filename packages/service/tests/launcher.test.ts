@@ -54,6 +54,7 @@ describe('DevToolsAppLauncher', () => {
     delete process.env.DEVTOOLS_APP_HOST
     delete process.env.DEVTOOLS_DASHBOARD_HOST
     delete process.env.DEVTOOLS_DASHBOARD_PORT
+    delete process.env.DEVTOOLS_PARALLEL
     mockBrowser.url.mockResolvedValue(undefined)
     mockBrowser.getTitle.mockResolvedValue('Test')
     mockBrowser.deleteSession.mockResolvedValue(undefined)
@@ -165,6 +166,44 @@ describe('DevToolsAppLauncher', () => {
       })
       expect(process.env.DEVTOOLS_DASHBOARD_PORT).toBe('5000')
     })
+
+    it('gives each suite of a rerun its own capability', async () => {
+      process.env.DEVTOOLS_APP_REUSE = '1'
+      process.env.DEVTOOLS_APP_PORT = '5000'
+      process.env.DEVTOOLS_RERUN_GROUPS = JSON.stringify([
+        { specFile: '/a.ts', options: {} },
+        { specFile: '/b.ts', options: {} }
+      ])
+      const caps = [{ browserName: 'chrome' }] as any
+      await new DevToolsAppLauncher({}).onPrepare(undefined as never, caps)
+      delete process.env.DEVTOOLS_RERUN_GROUPS
+
+      expect(caps.map((cap: any) => cap['wdio:specs'])).toEqual([
+        ['/a.ts'],
+        ['/b.ts']
+      ])
+      expect(caps[1]['wdio:devtoolsOptions'].port).toBe(5000)
+    })
+
+    it.each([
+      [{ maxInstances: 2 }, {}, '2'],
+      [{ maxInstances: 100 }, {}, '3'],
+      [{ maxInstances: 2 }, { parallel: 5 }, '5']
+    ])(
+      'lets the dashboard run %j with %j as %s at once',
+      async (config, options, expected) => {
+        vi.mocked(backend.start).mockResolvedValue({
+          server: mockServer,
+          port: 3002
+        } as any)
+        vi.mocked(remote).mockResolvedValue(mockBrowser as any)
+        await new DevToolsAppLauncher(options).onPrepare(
+          config as never,
+          [{ browserName: 'chrome' }] as any
+        )
+        expect(process.env.DEVTOOLS_PARALLEL).toBe(expected)
+      }
+    )
 
     it('should handle server start failure', async () => {
       vi.mocked(backend.start).mockRejectedValue(new Error('Failed to start'))

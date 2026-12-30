@@ -32,7 +32,11 @@ import {
   type Recording
 } from './context.js'
 import { BASELINE_WS_SCOPE, noteWorker, WS_SCOPE } from '@wdio/devtools-shared'
-import { FILE_SAVED_EVENT, HOSTED_PLAYER } from './constants.js'
+import {
+  FILE_SAVED_EVENT,
+  HOSTED_PLAYER,
+  SEVERAL_STARTED_EVENT
+} from './constants.js'
 import { cacheTrace, readCachedTrace } from './trace-cache.js'
 import { archivedResources } from '../components/browser/archived-resources.js'
 import { readTraceArchive, type TraceArchiveClient } from './trace-archive.js'
@@ -41,7 +45,12 @@ import { openLegacyTrace } from './legacy-trace.js'
 import { probeServedTraces } from './trace-serve.js'
 import type { TraceSource } from '../utils/trace-sources.js'
 import { RUN_ALL_UID } from '../components/sidebar/constants.js'
-import { recordedBeside, rerunScope, rowsBeside } from './rerun-rows.js'
+import {
+  recordedBeside,
+  rerunScope,
+  rowsBeside,
+  type RerunScope
+} from './rerun-rows.js'
 import { rerunState } from './rerunState.js'
 import type { SuiteStatsFragment, SocketMessage } from './types.js'
 import {
@@ -64,11 +73,16 @@ import {
 } from './contextUpdates.js'
 import { MessageBatch } from './message-batch.js'
 
+type ClearExecution = WsPayloadFor<'clearExecutionData'>
+
 export class DataManagerController implements ReactiveController {
   #ws?: WebSocket
   #host: ReactiveControllerHost & HTMLElement
   #lastSeenRunTimestamp = 0
-  #activeRerunTestUid?: string
+  /** The test being rerun, or everything a run of several is about. */
+  #activeRerunUids?: ReadonlySet<string>
+  /** That run is of several, which clears their rows once, as it starts. */
+  #severalRerun = false
   /** Most-recently-seen browser sessionId — target for metadata messages
    *  that arrive without their own sessionId (e.g. url updates). */
   #currentSessionId?: string
@@ -193,6 +207,11 @@ export class DataManagerController implements ReactiveController {
       uid !== rerunState.activeRerunSuiteUid
     )
 
+    if (uid && this.#severalRerun) {
+      this.#markTestAsRunning(uid, entryType)
+      return
+    }
+
     if (!isChildOfActiveRerun) {
       this.#clearRowsOf(uid)
     }
@@ -215,9 +234,9 @@ export class DataManagerController implements ReactiveController {
     // Track explicit single-test reruns so merge logic can keep sibling tests
     // stable while the backend emits suite-level "pending" snapshots.
     if (entryType === 'test' && uid !== RUN_ALL_UID) {
-      this.#activeRerunTestUid = uid
+      this.#activeRerunUids = new Set([uid])
     } else if (entryType === 'suite' || uid === RUN_ALL_UID) {
-      this.#activeRerunTestUid = undefined
+      this.#activeRerunUids = undefined
     }
 
     if (uid) {
@@ -225,15 +244,39 @@ export class DataManagerController implements ReactiveController {
     }
   }
 
+  /** Starts a run of several: only their rows go, so the tests beside them can still be looked at. */
+  #startSeveral(entries: NonNullable<ClearExecution['entries']>) {
+    const uids = entries.map(({ uid }) => uid)
+    this.#clearOwnRows(rerunScope(this.suitesContextProvider.value || [], uids))
+    this.#forgetRerun()
+    this.#activeRerunUids = new Set(uids)
+    this.#severalRerun = true
+    entries.forEach(({ uid, entryType }) =>
+      this.#markTestAsRunning(uid, entryType)
+    )
+    window.dispatchEvent(new CustomEvent(SEVERAL_STARTED_EVENT))
+  }
+
+  #forgetRerun() {
+    rerunState.activeRerunSuiteUid = undefined
+    this.#activeRerunUids = undefined
+    this.#severalRerun = false
+  }
+
   /** A rerun started while other tests still run clears its own rows only. */
   #clearRowsOf(uid: string | undefined) {
     const suites = this.suitesContextProvider.value || []
     const scope =
-      uid && uid !== RUN_ALL_UID ? rerunScope(suites, uid) : undefined
-    if (!scope?.othersRunning) {
+      uid && uid !== RUN_ALL_UID ? rerunScope(suites, [uid]) : undefined
+    if (scope?.othersRunning) {
+      this.#clearOwnRows(scope)
+    } else {
       this.#resetExecutionData()
-      return
     }
+  }
+
+  #clearOwnRows(scope: RerunScope) {
+    const suites = this.suitesContextProvider.value || []
     const commands = this.commandsContextProvider.value || []
     const left = rowsBeside(commands, scope.own, suites)
     this.commandsContextProvider.setValue(left)
@@ -344,8 +387,12 @@ export class DataManagerController implements ReactiveController {
   }
 
   #handleClearExecutionScope(data: unknown): void {
-    const { uid, entryType, clearSuiteTree, runStart } =
-      data as SocketMessage<'clearExecutionData'>['data']
+    const { uid, entryType, entries, clearSuiteTree, runStart } =
+      data as ClearExecution
+    if (entries) {
+      this.#startSeveral(entries)
+      return
+    }
     // A run is starting, so nothing is in flight for the child-clear rules
     // below to apply to. Those latches track ONE rerun; left standing they
     // made the next rerun at a different scope look like a child clear of the
@@ -353,14 +400,12 @@ export class DataManagerController implements ReactiveController {
     // then on the file (or on Tests) kept the previous run's actions, console
     // and network rows and grew them run after run.
     if (runStart) {
-      rerunState.activeRerunSuiteUid = undefined
-      this.#activeRerunTestUid = undefined
+      this.#forgetRerun()
     }
     this.clearExecutionData(uid, entryType)
     if (clearSuiteTree) {
       this.suitesContextProvider.setValue([])
-      this.#activeRerunTestUid = undefined
-      rerunState.activeRerunSuiteUid = undefined
+      this.#forgetRerun()
       this.#lastSeenRunTimestamp = 0
     }
   }
@@ -470,7 +515,7 @@ export class DataManagerController implements ReactiveController {
     )
     this.#lastSeenRunTimestamp = newLastSeenTimestamp
     // The press cleared for a rerun already; its suite starting is no other run.
-    const rerun = this.#activeRerunTestUid
+    const rerun = this.#activeRerunUids
     return (
       shouldReset &&
       !(
@@ -497,14 +542,13 @@ export class DataManagerController implements ReactiveController {
   }
 
   #handleTestStopped(data?: WsPayloadFor<'testStopped'>) {
-    this.#activeRerunTestUid = undefined
-    rerunState.activeRerunSuiteUid = undefined
+    this.#forgetRerun()
     const suites = this.suitesContextProvider.value || []
     this.suitesContextProvider.setValue(
       markRunningAsStopped(
         suites,
         data?.reason,
-        data?.uid ? rerunScope(suites, data.uid).own : undefined
+        data?.uids ? rerunScope(suites, data.uids).own : undefined
       )
     )
   }
@@ -580,7 +624,7 @@ export class DataManagerController implements ReactiveController {
     const existingRootSuites = Array.from(suiteMap.values())
     const incomingRootSuites = rootSuitesOf(payloads)
     const mergeCtx = {
-      activeRerunTestUid: this.#activeRerunTestUid,
+      activeRerunUids: this.#activeRerunUids,
       activeRerunSuiteUid: rerunState.activeRerunSuiteUid
     }
     const canonicalizedRoots = canonicalizeUids(
