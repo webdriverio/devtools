@@ -2,7 +2,7 @@
   "name": "@wdio/nightwatch-devtools",
   "version": "2.4.1",
   "engines": {
-    "node": ">=22.23.4 <23 || >=24.22.1 <25 || >=26.12.1"
+    "node": ">=22.23.4 <23 || >=24.22.1 <25 || >=26.15.1"
   },
   "description": "Debug Nightwatch.js tests: a live dashboard and replayable trace files with each step's screenshot, plus the DOM, network requests and console in browsers, or the element tree in native Appium apps",
   "type": "module",
