@@ -949,12 +949,12 @@ describe('TestRunner', () => {
         {
           specFile: '/test/specs/a.ts',
           options: {
-            mochaOpts: { grep: '(?:^|\\s)A[.\\s]a$|(?:^|\\s)A[.\\s]b$' }
+            mochaOpts: { grep: '^\\s*A[.\\s]a$|^\\s*A[.\\s]b$' }
           }
         },
         {
           specFile: '/test/specs/b.ts',
-          options: { mochaOpts: { grep: '(?:^|\\s)B[.\\s]c$' } }
+          options: { mochaOpts: { grep: '^\\s*B[.\\s]c$' } }
         }
       ])
     })
@@ -1024,7 +1024,7 @@ describe('TestRunner', () => {
         .mock.calls.map(([, args]) => new RegExp((args as string[]).at(-1)!))
 
       expect(patterns.map((p) => p.source)).toEqual([
-        '(?:^|\\s)A opens$',
+        '^\\s*A opens$',
         '(?:^|\\s)B(?:\\s|$)',
         '^logs in$'
       ])
@@ -1041,13 +1041,19 @@ describe('TestRunner', () => {
 
     it('gives a Selenium suite one process, whatever its titles hold', async () => {
       const mocha = { rerunCommand: 'npx mocha --grep "{{testName}}"' }
-      const titles = ['costs $5', 'says "hi" now', String.raw`C:\temp (x|y)`]
+      const titles = [
+        'costs $5',
+        'version 1.2',
+        'says "hi" now',
+        String.raw`C:\temp (x|y)`
+      ]
       await run([titles.map((title) => entry(title, 'a.js', mocha))])
       expect(spawn).toHaveBeenCalledTimes(1)
       const [, args] = vi.mocked(spawn).mock.calls[0]
       const pattern = new RegExp((args as string[]).at(-1)!)
       expect(titles.every((title) => pattern.test(title))).toBe(true)
       expect(pattern.test('costs $50')).toBe(false)
+      expect(pattern.test('version 1 2')).toBe(false)
     })
 
     it('starts nothing more after a stop, and stops every process', async () => {

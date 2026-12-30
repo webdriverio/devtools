@@ -127,6 +127,23 @@ describe('runForSave', () => {
       ).toEqual([['a', 'b'], ['c']])
     })
 
+    // Regression: they ran one after the other, as one suite, though the run had them beside each other.
+    it('keeps the suites of one file apart', () => {
+      const nested = [
+        entry('file', {
+          specFile: LOGIN,
+          children: ['a', 'b'].map((uid) =>
+            entry(`${uid} suite`, { children: [test(uid, LOGIN, 'failed')] })
+          )
+        })
+      ]
+      const apart = {
+        ...launched('a'),
+        groups: [[launched('a')], [launched('b')]]
+      }
+      expect(ranBy(runForSave(HELPER, nested, apart))).toEqual([['a'], ['b']])
+    })
+
     it('reruns only those in the saved spec', () => {
       expect(
         ranBy(runForSave(LOGIN, tree('passed', 'failed', 'failed'), last))

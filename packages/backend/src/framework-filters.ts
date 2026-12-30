@@ -207,16 +207,27 @@ export function warmFilterArgs(
   }
 }
 
-/** Matches an entry's title whole, so that `Cart` does not also run the `Cart total` another worker has. */
-export function groupGrep(
-  { fullTitle = '', entryType }: RunnerRequestBody,
-  beside: readonly string[] = []
+/** Matches a title whole. A test's full title starts at its outermost suite; a suite's own can follow those around it. */
+export function wholeTitle(
+  pattern: string,
+  { entryType, fullTitle }: RunnerRequestBody
 ): string {
+  const isTest = entryType === 'test'
+  // Some runners put a space before the first name.
+  const start = isTest && fullTitle ? '^\\s*' : '(?:^|\\s)'
+  return `${start}${pattern}${isTest ? '$' : '(?:\\s|$)'}`
+}
+
+/** So that `Cart` does not also run the `Cart total` another worker has. */
+function groupGrep(
+  entry: RunnerRequestBody,
+  beside: readonly string[]
+): string {
+  const { fullTitle = '' } = entry
   const longer = beside
     .filter((title) => title.startsWith(`${fullTitle} `))
     .map((title) => `(?!${buildTitleGrep(title)}(?:\\s|$))`)
-  const end = entryType === 'test' ? '$' : '(?:\\s|$)'
-  return `(?:^|\\s)${longer.join('')}${buildTitleGrep(fullTitle)}${end}`
+  return wholeTitle(`${longer.join('')}${buildTitleGrep(fullTitle)}`, entry)
 }
 
 /** The runner options with which one WebdriverIO worker runs these tests of its spec file, none of those `beside` them; none at all run the whole file. */

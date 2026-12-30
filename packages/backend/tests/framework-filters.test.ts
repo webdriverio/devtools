@@ -351,8 +351,9 @@ describe('groupFilterArgs', () => {
     expect(grep.test('Login logs in')).toBe(true)
     expect(grep.test('Login logs out')).toBe(true)
     expect(grep.test('Login logs in after a reload')).toBe(false)
+    expect(grep.test('Other Login logs in')).toBe(false)
     expect(groupFilterArgs('jasmine', [test('a')])).toEqual({
-      jasmineOpts: { grep: '(?:^|\\s)a$' }
+      jasmineOpts: { grep: '^\\s*a$' }
     })
   })
 

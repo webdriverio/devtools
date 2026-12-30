@@ -99,21 +99,32 @@ export function runForSave(
       : undefined
   }
   if (last?.groups) {
-    const left = ran.filter(
+    const unfinished = ran.filter(
       ({ entry }) => entry.state !== 'passed' && entry.state !== 'skipped'
     )
-    const again = saved.length || !left.length ? ran : left
+    const again = saved.length || !unfinished.length ? ran : unfinished
     const nameless = again.find(({ root }) => renamed.includes(root.uid))
-    const suites = nameless
-      ? [nameless.root]
-      : [...new Set(again.map(({ root }) => root))]
+    const left = nameless
+      ? again.filter(({ root }) => root === nameless.root)
+      : again
+    const whole = new Set(
+      left
+        .filter(({ root, entry }) => moved(root, entry))
+        .map(({ root }) => root)
+    )
+    const parts = last.groups.map((group) =>
+      left
+        .filter(
+          ({ root, entry }) =>
+            !whole.has(root) && group.some(({ uid }) => uid === entry.uid)
+        )
+        .map(({ entry }) => runDetailOf(entry))
+    )
     return together(
-      suites.map((root) => {
-        const own = again.filter((run) => run.root === root)
-        return own.some(({ entry }) => moved(root, entry))
-          ? [wholeSuite(root)]
-          : own.map(({ entry }) => runDetailOf(entry))
-      }),
+      [
+        ...[...whole].map((root) => [wholeSuite(root)]),
+        ...parts.filter(({ length }) => length)
+      ],
       preserveBaseline
     )
   }

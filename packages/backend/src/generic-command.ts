@@ -1,7 +1,7 @@
 import { parse as shellParse } from 'shell-quote'
 import { RERUN_SLOT, type RunnerRequestBody } from '@wdio/devtools-shared'
 
-import { escapeFilterRegex, groupGrep } from './framework-filters.js'
+import { escapeFilterRegex, wholeTitle } from './framework-filters.js'
 
 /** Cucumber's filter, the one runner whose template names its tests with `--name`. */
 const NAME_SLOT = `--name "${RERUN_SLOT.testName}"`
@@ -28,14 +28,12 @@ function patternOf(
 ): string {
   return entries
     .map((entry) => {
-      const name = nameOf(entry)
+      const name = escapeFilterRegex(nameOf(entry))
       if (!beside) {
         // A dash at its start would make it an option of the runner.
-        return escapeFilterRegex(name).replace(/^-/, '\\-')
+        return name.replace(/^-/, '\\-')
       }
-      return isCucumber
-        ? `^${escapeFilterRegex(name)}$`
-        : groupGrep({ ...entry, fullTitle: name })
+      return isCucumber ? `^${name}$` : wholeTitle(name, entry)
     })
     .join('|')
 }
