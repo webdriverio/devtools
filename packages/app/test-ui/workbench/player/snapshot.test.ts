@@ -426,6 +426,24 @@ describe('wdio-devtools-browser', () => {
       expect(doc.querySelector('#flash')).toBeNull()
       expect(replayDoc(el)?.querySelector('#flash')).toBeNull()
     })
+
+    // Regression: a step picked while its page loaded kept the skeleton for good.
+    it('draws the page of a step picked while it ran, once that page is there', async () => {
+      const { openLogin, findUsername } = loginTrace
+      const el = await mountBrowser({ ...loginTrace, mutations: [] })
+      const loading = { ...openLogin, id: 1, running: true }
+      el.commands = [loading]
+      selectCommand(loading)
+      await settle(el)
+
+      el.commands = [{ ...openLogin, id: 1 }, findUsername]
+      await arrive(el, loginTrace.mutations)
+      await waitFor(
+        () => replayDoc(el)?.querySelector('#username'),
+        'the page the picked step opened'
+      )
+      expect(replayDoc(el)?.querySelector('#flash')).toBeNull()
+    })
   })
 
   // Regression: one worker's page stayed up under the name of the other worker's test.
