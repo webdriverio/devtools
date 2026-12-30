@@ -199,6 +199,7 @@ class SeleniumDevToolsPlugin {
       recordOrder: options.recordOrder ?? false,
       mcp: options.mcp ?? false,
       parallel: options.parallel,
+      watch: options.watch ?? true,
       rerunCommand: options.rerunCommand,
       headless: options.headless ?? false,
       mode: options.mode ?? 'live',

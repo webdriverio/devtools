@@ -24,6 +24,10 @@ export const FRAMEWORK_CAPABILITIES: Record<string, RunCapabilities> = {
 const runnerOptionsOf = (metadata: Metadata | undefined) =>
   metadata?.options as RunnerOptions | undefined
 
+/** Whether a save reruns what the dashboard reran last: it does unless the config says `watch: false`. */
+export const isWatchOn = (metadata: Metadata | undefined): boolean =>
+  runnerOptionsOf(metadata)?.watch !== false
+
 /** The runner that recorded a stream: `Metadata.runner`, else the same fact under its older name, `options.framework`. */
 export function runnerOf(metadata: Metadata | undefined): string | undefined {
   return metadata?.runner ?? runnerOptionsOf(metadata)?.framework

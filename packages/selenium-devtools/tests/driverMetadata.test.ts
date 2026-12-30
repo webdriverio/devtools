@@ -56,6 +56,18 @@ async function metadataFor(
 }
 
 describe('buildDriverMetadata', () => {
+  it('passes the settings of the run controls on', async () => {
+    const { metadata } = await buildDriverMetadata({
+      driver: driverStub(),
+      driverReadyTs: Date.now(),
+      observePage: false,
+      detectedRunner: 'mocha',
+      parallel: 2,
+      watch: false
+    })
+    expect(metadata?.options).toMatchObject({ parallel: 2, watch: false })
+  })
+
   it('names the adapter on the typed `runner` field', async () => {
     // `runner` means TestRunnerId everywhere; the mocha/jest/cucumber value is
     // `detectedRunner` and must never leak into this field.

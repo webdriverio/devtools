@@ -30,6 +30,7 @@ import { onlyLocalCallers } from './local-caller.js'
 import { registerPageResourceRoute } from './page-resource-route.js'
 import { TestedSites } from './private-sites.js'
 import {
+  isWatchOn,
   isParallelCount,
   BASELINE_API,
   TESTS_API,
@@ -144,13 +145,21 @@ export function announceRunPlan(data: RunPlanWsPayload): void {
   sendToClients(JSON.stringify(message))
 }
 
-// Set once a dashboard asks for saves; a dashboard that has not turned them on ignores them.
+// Set by the first rerun a dashboard starts: until then a save has nothing to run again.
 let saveWatcher: SaveWatcher | undefined
 let saves = 0
 let lastSaveRun = 0
 
 function watchSources(files: Iterable<string>): void {
   saveWatcher?.watch(files, process.env[RUNNER_ENV.RUNNER_CWD] || process.cwd())
+}
+
+function watchForReruns(): void {
+  const { metadata, sources, nodes } = baselineStore.activeRun()
+  if (isWatchOn(metadata)) {
+    saveWatcher ??= new SaveWatcher(announceSave)
+    watchSources([...Object.keys(sources), ...testFilesOf(nodes)])
+  }
 }
 
 // Past the replay buffer: a dashboard opened later must not act on an old save.
@@ -315,6 +324,7 @@ async function handleTestRun(
       )
     }
   }
+  watchForReruns()
   // Tracked before the run starts, so a rerun that ends quickly still records its outcome.
   baselineStore.trackRerun(body.uid, rerunKind(body))
   rerunUids = body.runAll ? undefined : entriesOf(body).map(({ uid }) => uid)
@@ -348,15 +358,6 @@ function registerTestRoutes(
   s.post(TESTS_API.stop, async (_request, reply) => {
     stopRun()
     reply.send({ ok: true })
-  })
-
-  s.post(TESTS_API.watch, async (_request, reply) => {
-    saveWatcher ??= new SaveWatcher(announceSave)
-    watchSources([
-      ...Object.keys(baselineStore.activeRun().sources),
-      ...testFilesOf(baselineStore.activeRun().nodes)
-    ])
-    return reply.send({ ok: true })
   })
 
   testRunner.onEarlyExit((reason) =>

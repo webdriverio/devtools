@@ -6,9 +6,7 @@
 
 export const TESTS_API = {
   run: '/api/tests/run',
-  stop: '/api/tests/stop',
-  /** Start announcing saves of the run's source files, as `fileSaved`. */
-  watch: '/api/tests/watch'
+  stop: '/api/tests/stop'
 } as const
 
 /** WebdriverIO config file names, in the order a search prefers them. */

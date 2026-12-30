@@ -50,6 +50,7 @@ import {
   runRequestOf
 } from './run-detail.js'
 import {
+  isWatchOn,
   RUN_OVERTAKEN_STATUS,
   runPayload,
   TESTS_API
@@ -66,7 +67,6 @@ import {
   postToRunner
 } from '../../controller/runner-api.js'
 
-import '~icons/mdi/file-refresh-outline.js'
 import '~icons/mdi/play.js'
 import '~icons/mdi/stop.js'
 import '~icons/mdi/collapse-all.js'
@@ -84,7 +84,7 @@ import {
   renderPinnedEntries,
   PINNED_ENTRY_STYLES
 } from './pinned-entries.js'
-import { RerunOnSave, rerunOnSaveStyles } from './rerun-on-save.js'
+import { Watch } from './watch.js'
 import { PinnedRows } from '../pinned-rows-controller.js'
 import { RowFocus } from '../row-focus.js'
 import { STATE_ICON_STYLES } from './state-icon.js'
@@ -115,7 +115,6 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
     ...Element.styles,
     STATE_ICON_STYLES,
     PINNED_ENTRY_STYLES,
-    rerunOnSaveStyles,
     css`
       :host {
         --skeleton-ground: var(--vscode-sideBar-background);
@@ -130,7 +129,6 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
 
       header {
         flex: 0 0 auto;
-        container: tree-head / inline-size;
       }
 
       wdio-test-suite {
@@ -176,7 +174,8 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
 
   #treeActions = new TreeActions()
 
-  #onSave = new RerunOnSave(this, {
+  #watch = new Watch(this, {
+    enabled: () => isWatchOn(this.metadata),
     entries: () => this.#allEntries(),
     launch: (detail) =>
       this.#handleTestRun(new CustomEvent('app-test-run', { detail }))
@@ -251,7 +250,7 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
       this.#surfaceCapabilityWarning(detail)
       return true
     }
-    this.#onSave.launched(
+    this.#watch.launched(
       isRunAll(detail) ? undefined : { ...detail, groups },
       save !== undefined
     )
@@ -287,7 +286,7 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
 
   async #handleTestStop(event: Event) {
     event.stopPropagation()
-    this.#onSave.stopped()
+    this.#watch.stopped()
     await this.#postToRunnerOrNotify(TESTS_API.stop, {})
   }
 
@@ -411,7 +410,7 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
       return
     }
 
-    this.#onSave.launched(undefined, false)
+    this.#watch.launched(undefined, false)
     // Clear execution data and mark all tests as running
     this.dispatchEvent(
       new CustomEvent('clear-execution-data', {
@@ -428,7 +427,7 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
   }
 
   #stopActiveRun() {
-    this.#onSave.stopped()
+    this.#watch.stopped()
     // Backend ignores the body for /api/tests/stop — sending {} keeps the
     // typed helper happy without changing behavior.
     void this.#postToRunnerOrNotify(TESTS_API.stop, {})
@@ -546,7 +545,6 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
         >
           <icon-mdi-stop class="group-hover:text-chartsRed"></icon-mdi-stop>
         </button>
-        ${this.#onSave.renderToggle()}
         <button
           class="p-1 rounded hover:bg-toolbarHoverBackground group"
           title="${this.allowCollapseAll ? 'Collapse all' : 'Expand all'}"

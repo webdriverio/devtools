@@ -75,6 +75,19 @@ class TestHowManySuitesRunAtOnce(RerunTestCase):
             self.assertIsNone(self._published(env="many"))
 
 
+class TestWhetherASaveReruns(RerunTestCase):
+    def _published(self, watch=None, env=None):
+        with mock.patch.dict(os.environ, {"DEVTOOLS_WATCH": env} if env else {}):
+            rerun.configure_watch(watch)
+        return rerun.run_options()["watch"]
+
+    def test_it_does_unless_the_option_or_the_environment_says_no(self):
+        self.assertTrue(self._published())
+        self.assertFalse(self._published(env="off"))
+        self.assertFalse(self._published(False))
+        self.assertTrue(self._published(True, env="0"))
+
+
 class TestALiteralSecretStaysOutOfBothCommands(RerunTestCase):
     """A ``--devtools-secret`` value would reach the dashboard redacted and rerun as the placeholder."""
 

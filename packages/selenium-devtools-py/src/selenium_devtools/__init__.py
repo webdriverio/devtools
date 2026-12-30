@@ -379,6 +379,7 @@ def enable(
     record_order: Optional[bool] = None,
     mcp: Optional[bool] = None,
     parallel: Optional[int] = None,
+    watch: Optional[bool] = None,
 ) -> Optional[SessionCapturer]:
     """Connect to the backend and instrument Selenium. Idempotent.
 
@@ -408,6 +409,9 @@ def enable(
 
     ``parallel`` (default 3, ``DEVTOOLS_PARALLEL``) is how many suites the live
     dashboard runs at once when it reruns several; 1 runs them one after the other.
+
+    ``watch`` (default on, ``DEVTOOLS_WATCH``) runs what the live dashboard reran
+    last again each time one of the run's source files is saved.
     """
     if _active["capturer"] is not None:
         return _active["capturer"]
@@ -430,6 +434,7 @@ def enable(
     # has already published richer commands by now and this leaves those alone.
     rerun.configure_script()
     rerun.configure_parallel(parallel)
+    rerun.configure_watch(watch)
     rerun.log_published()
 
     process = None

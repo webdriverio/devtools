@@ -414,6 +414,7 @@ The trace uses a portable NDJSON schema, so the same `.zip` (or `ndjson-director
 | `screencast` | `ScreencastOptions` | `{ enabled: false }` | Per-session `.webm` video recording. See sub-options below. |
 | `rerunCommand` | `string` | auto | Command template for per-test rerun. `{{testName}}` is substituted. Auto-derived from runner argv if omitted. |
 | `parallel` | `number` | `3` | How many suites **Run failed** in the dashboard runs at once with its Parallel switch on. `1` runs them one after the other and hides the switch. Not set, a phone runs one at a time. |
+| `watch` | `boolean` | `true` | Live mode. After a rerun from the dashboard, each save of a source file runs it again. `false` turns this off. |
 | `mode` | `'live' \| 'trace' \| 'telemetry'` | `'live'` | `live` opens the DevTools UI; `trace` skips it and writes a portable trace artifact instead; `telemetry` skips the UI and writes no trace, only the artifacts manifest (see above). Overrides `openUi`. |
 | `traceFormat` | `'zip' \| 'ndjson-directory'` | `'zip'` | Trace artifact layout — a single `.zip` or an unpacked directory. Trace mode only. |
 | `traceGranularity` | `'session' \| 'spec' \| 'test'` | `'session'` | One trace per session / spec file / test. `'test'` writes each to `test-results/<spec>-<title>-<browser>[-retryN]/trace.zip`. Trace mode only. |

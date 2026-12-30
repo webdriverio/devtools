@@ -1,24 +1,11 @@
-import {
-  css,
-  html,
-  type ReactiveController,
-  type ReactiveControllerHost,
-  type TemplateResult
-} from 'lit'
-import { TESTS_API, type FileSavedWsPayload } from '@wdio/devtools-shared'
+import type { ReactiveController, ReactiveControllerHost } from 'lit'
+import type { FileSavedWsPayload } from '@wdio/devtools-shared'
 
 import { notifyApp } from '../../controller/baseline-api.js'
-import {
-  FILE_SAVED_EVENT,
-  RERUN_ON_SAVE_KEY
-} from '../../controller/constants.js'
-import { notifyRefusal, postToRunner } from '../../controller/runner-api.js'
+import { FILE_SAVED_EVENT } from '../../controller/constants.js'
 import { rootSpecFile } from './file-rows.js'
 import { findEntry, findRunningUid, runDetailOf } from './run-detail.js'
 import type { TestEntry, TestRunDetail, TestRunRequest } from './types.js'
-
-const NOTHING_TO_RERUN =
-  'Rerun on save cannot tell which test to run. Rerun one, and each save runs it again.'
 
 const startedNoOther = (file: string, when: string) =>
   `${file.split(/[\\/]/).pop()} was saved ${when}, so it started no other. Save it again to rerun.`
@@ -139,70 +126,6 @@ export function runForSave(
       }
 }
 
-export const rerunOnSaveStyles = css`
-  .save-switch {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    padding: 4px;
-    border-radius: 4px;
-  }
-  .save-switch span {
-    font-size: 11.5px;
-    white-space: nowrap;
-  }
-  /* The icon stands for the words where the tree is too narrow for them. */
-  @container tree-head (width < 330px) {
-    .save-switch span {
-      position: absolute;
-      clip-path: inset(50%);
-    }
-  }
-  .save-switch:hover {
-    background: var(--vscode-toolbar-hoverBackground);
-  }
-  .save-switch i {
-    position: relative;
-    width: 22px;
-    height: 12px;
-    border-radius: 6px;
-    background: color-mix(
-      in srgb,
-      var(--vscode-descriptionForeground) 45%,
-      transparent
-    );
-    transition: background 160ms ease-out;
-  }
-  .save-switch i::after {
-    content: '';
-    position: absolute;
-    top: 2px;
-    left: 2px;
-    width: 8px;
-    height: 8px;
-    border-radius: 4px;
-    background: var(--vscode-editor-background);
-    transition:
-      left var(--glide),
-      width var(--glide);
-  }
-  .save-switch:active i::after {
-    width: 12px;
-  }
-  .save-switch[aria-checked='true'] {
-    color: var(--accent);
-  }
-  .save-switch[aria-checked='true'] i {
-    background: var(--accent);
-  }
-  .save-switch[aria-checked='true'] i::after {
-    left: 12px;
-  }
-  .save-switch[aria-checked='true']:active i::after {
-    left: 8px;
-  }
-`
-
 /** A run counts as over once the tree has been quiet this long: the next spec file, or a pytest test, can start a moment after the last ended. */
 const QUIET_MS = 1000
 /** A file saved this soon after the run it started had ended was most likely written by that run. */
@@ -218,17 +141,19 @@ function isRunning(roots: readonly TestEntry[]): boolean {
   )
 }
 
-interface RerunOnSaveOptions {
+interface WatchOptions {
+  enabled: () => boolean
   entries: () => TestEntry[]
   /** Settles once the run has started or was refused; false when a stop or another run came first. */
   launch: (request: TestRunRequest) => Promise<boolean>
 }
 
-/** The explorer's Rerun on save: its setting, and the run each save of a source file starts. */
-export class RerunOnSave implements ReactiveController {
-  enabled = localStorage.getItem(RERUN_ON_SAVE_KEY) === 'true'
+/** Runs what was rerun last again with each save of a source file. Until something was rerun here, a save starts nothing. */
+export class Watch implements ReactiveController {
   #host: ReactiveControllerHost
-  #options: RerunOnSaveOptions
+  #options: WatchOptions
+  /** Whether something was rerun here, so there is something to watch. */
+  #watching = false
   #last?: LastRun
   /** Saves waiting for the run in progress to end, oldest first: each spec file's, and the last of any other file. */
   #held: FileSavedWsPayload[] = []
@@ -246,7 +171,7 @@ export class RerunOnSave implements ReactiveController {
   #wasRunning = false
   #endedAt = 0
 
-  constructor(host: ReactiveControllerHost, options: RerunOnSaveOptions) {
+  constructor(host: ReactiveControllerHost, options: WatchOptions) {
     this.#host = host
     this.#options = options
     host.addController(this)
@@ -254,9 +179,6 @@ export class RerunOnSave implements ReactiveController {
 
   hostConnected(): void {
     window.addEventListener(FILE_SAVED_EVENT, this.#onSaved)
-    if (this.enabled) {
-      void this.#askForSaves()
-    }
   }
 
   hostDisconnected(): void {
@@ -264,40 +186,9 @@ export class RerunOnSave implements ReactiveController {
     this.#dropHeld()
   }
 
-  toggle(): void {
-    this.enabled = !this.enabled
-    localStorage.setItem(RERUN_ON_SAVE_KEY, String(this.enabled))
-    if (this.enabled) {
-      void this.#askForSaves()
-    } else {
-      this.#dropHeld()
-    }
-    this.#host.requestUpdate()
-  }
-
-  renderToggle(): TemplateResult {
-    const { enabled } = this
-    return html`<button
-      class="save-switch"
-      role="switch"
-      aria-checked="${enabled}"
-      title="${
-        enabled
-          ? 'Rerun on save is on: saving a source file runs the last rerun again'
-          : 'Rerun on save is off: turn it on to run the last rerun again with every save'
-      }"
-      @click="${() => this.toggle()}"
-    >
-      <icon-mdi-file-refresh-outline
-        aria-hidden="true"
-      ></icon-mdi-file-refresh-outline>
-      <span>Rerun on save</span>
-      <i></i>
-    </button>`
-  }
-
   /** What a save runs again; nothing after Run all, whose repeat on every save nobody asked for. The part of a run of several that a save repeats does not take its place. */
   launched(detail: LastRun | undefined, bySave: boolean): void {
+    this.#watching = this.#options.enabled()
     if (!bySave || !this.#last?.groups) {
       this.#last = detail
     }
@@ -313,13 +204,6 @@ export class RerunOnSave implements ReactiveController {
     clearTimeout(this.#quiet)
     this.#quiet = undefined
     this.#held = []
-  }
-
-  async #askForSaves(): Promise<void> {
-    const refusal = await postToRunner(TESTS_API.watch, {})
-    if (refusal) {
-      notifyRefusal(refusal)
-    }
   }
 
   hostUpdated(): void {
@@ -354,7 +238,7 @@ export class RerunOnSave implements ReactiveController {
 
   #onSaved = (event: CustomEvent<FileSavedWsPayload>): void => {
     event.detail.renamed?.forEach((uid) => this.#renamed.add(uid))
-    if (!this.enabled) {
+    if (!this.#watching) {
       return
     }
     const saved = event.detail
@@ -411,10 +295,6 @@ export class RerunOnSave implements ReactiveController {
     const request = runForSave(file, this.#options.entries(), this.#last, [
       ...this.#renamed
     ])
-    if (request) {
-      return this.#options.launch({ ...request, save, afterRun })
-    }
-    notifyApp(NOTHING_TO_RERUN)
-    return true
+    return request ? this.#options.launch({ ...request, save, afterRun }) : true
   }
 }

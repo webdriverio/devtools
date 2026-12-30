@@ -73,6 +73,7 @@ export interface SessionLifecycleCtx {
     captureScreenshots: boolean
     rerunCommand?: string
     parallel?: number
+    watch?: boolean
     mode: DevToolsMode
     traceFormat?: TraceFormat
     traceGranularity?: TraceGranularity
@@ -220,6 +221,7 @@ async function initPerDriverCapture(
     rerunTemplate: ctx.rerunTemplate,
     launchCommand: ctx.launchCommand,
     parallel: ctx.options.parallel,
+    watch: ctx.options.watch,
     observePage: observesPage(ctx.options.mode)
   })
   ctx.sessionId = sessionId

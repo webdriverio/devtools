@@ -44,7 +44,7 @@ from ._contract import (
     ENV_RUNNER_CWD,
     RERUN_SLOT_TEST_ID,
 )
-from .constants import ENV_PARALLEL, LOGGER_NAME, RUN_CAPABILITIES_NONE
+from .constants import ENV_PARALLEL, ENV_WATCH, LOGGER_NAME, RUN_CAPABILITIES_NONE
 
 _log = logging.getLogger(f"{LOGGER_NAME}.rerun")
 
@@ -146,6 +146,13 @@ def configure_parallel(parallel: Optional[int] = None) -> None:
         _log.warning("ignoring parallel: expected an integer from 1, got %r", asked)
         return
     _options["parallel"] = limit
+
+
+def configure_watch(watch: Optional[bool] = None) -> None:
+    """Publish whether a save reruns what the dashboard reran last: the option, else ``DEVTOOLS_WATCH``, else on."""
+    if watch is None:
+        watch = os.environ.get(ENV_WATCH, "").strip().lower() not in ("0", "false", "no", "off")
+    _options["watch"] = watch
 
 
 def configure_pytest(

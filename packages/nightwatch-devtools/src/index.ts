@@ -176,6 +176,7 @@ class NightwatchDevToolsPlugin {
       recordOrder: options.recordOrder ?? false,
       mcp: options.mcp ?? false,
       parallel: options.parallel,
+      watch: options.watch ?? true,
       mode,
       traceFormat: options.traceFormat ?? 'zip',
       traceGranularity: options.traceGranularity ?? 'session',
@@ -771,7 +772,8 @@ class NightwatchDevToolsPlugin {
     return buildPluginMetadataOptions({
       isCucumberRunner: this.#isCucumberRunner,
       configPath: this.#configPath,
-      parallel: this.options.parallel
+      parallel: this.options.parallel,
+      watch: this.options.watch
     })
   }
 

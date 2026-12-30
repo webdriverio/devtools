@@ -66,7 +66,7 @@ Want a portable artifact instead of a live UI (CI / agent diffing)? Switch to **
 | Parallel workers in one dashboard | ✓ | ✓ ³ | ✓ ⁴ | ✓ ⁵ |
 | Run, Rerun and Run all from the dashboard | ◐ ⁶ | ◐ ⁶ | ◐ ⁶ | ✓ |
 | Run the failed tests again, several suites at once (`parallel`) | ✓ | ✓ | ✓ | ✓ |
-| Rerun when a test file is saved | ✓ | ✓ | ✓ | ✓ |
+| Watch: a save runs the last rerun again (`watch`) | ✓ | ✓ | ✓ | ✓ |
 | Preserve & Rerun (compare a failed run with its rerun) | ✓ | ✓ | ✓ | ✓ |
 | An AI uses the live dashboard over MCP (`mcp: true`, `npx -y -p @wdio/devtools-backend devtools-mcp`) | ✓ | ✓ | ◐ ⁷ | ✓ |
 | Reruns reuse an open browser session | ◐ ⁸ | ✕ ⁹ | ✕ ⁹ | ✕ ⁹ |
@@ -168,7 +168,7 @@ In a narrow window the panels move under the page, and on a small one the list o
 ### 🎮 Execution Controls
 - **Global Test Running State**: All play buttons automatically disable during test execution to prevent conflicts
 - **Immediate Feedback**: Spinner icons update instantly when tests start
-- **Rerun on save**: With the switch in the tree's toolbar on, saving a test file reruns what was last rerun, or all the file's suites when none of them was. When the save renamed that test, its whole suite reruns. After **Run 3 failed**, saving a helper reruns the tests that still fail, and saving a test file only those of them in that file. The **Parallel** switch applies here too
+- **Watch**: Once you rerun a test, each save of its file, or of a file beside the run's sources, runs it again. Saving another test file runs all of that file's suites instead, and when the save renamed the test, its whole suite reruns. After **Run 3 failed**, saving a helper reruns the tests that still fail, and saving a test file only those of them in that file. Until you rerun something, a save starts nothing. The **Parallel** switch applies here too. Turn Watch off with `watch: false` in the config; do so when you run WebdriverIO with its own `--watch`, or a save can run twice
 - **Result in the browser tab**: The tab's title shows the run's progress and its result, and the icon carries a small mark for it, so it can stay in the background
 - **The page in its own fonts**: The dashboard's server reads the replayed page's stylesheets and fonts for a live run, since a browser refuses another site's font without CORS headers. It sends no cookies; a file it cannot read, such as one behind a login, is loaded from the site instead
 - **Action List Auto-Clear**: Execution data automatically clears and refreshes on reruns
@@ -717,6 +717,7 @@ Common options (all optional):
 | `video` | `'off'` \| `<tracePolicy>` | `'off'` | Per-test; needs `traceGranularity: 'test'` |
 | `warmReruns` | `boolean` | `true` | WebdriverIO, live mode: run the dashboard's reruns in a browser session kept open for each spec file |
 | `parallel` | `number` | `3` | Live mode: how many suites the dashboard runs at once with its Parallel switch on. `1` hides the switch. With WebdriverIO the default is never more than the config's `maxInstances` |
+| `watch` | `boolean` | `true` | Live mode: run what the dashboard reran last again each time a source file is saved |
 | `captureAssertions` | `boolean` | `true` | Capture assertions as action rows |
 | `mcp` | `boolean` | `false` | Live mode: let an AI use the dashboard over MCP |
 | `recordOrder` | `boolean` | `false` | Record the page's event order for ordered replay |

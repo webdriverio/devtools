@@ -2,14 +2,8 @@
 import type { ReactiveControllerHost } from 'lit'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import {
-  RerunOnSave,
-  runForSave
-} from '../src/components/sidebar/rerun-on-save.js'
-import {
-  FILE_SAVED_EVENT,
-  RERUN_ON_SAVE_KEY
-} from '../src/controller/constants.js'
+import { runForSave, Watch } from '../src/components/sidebar/watch.js'
+import { FILE_SAVED_EVENT } from '../src/controller/constants.js'
 import type { TestEntry } from '../src/components/sidebar/types.js'
 
 const entry = (uid: string, rest: Partial<TestEntry> = {}): TestEntry => ({
@@ -213,14 +207,15 @@ describe('runForSave', () => {
   })
 })
 
-describe('RerunOnSave', () => {
+describe('Watch', () => {
   let tree: TestEntry[]
   let runs: string[]
-  let saves: RerunOnSave
+  let saves: Watch
   /** When the backend answers a launch: once its run has started. */
   let started: Promise<void> | undefined
   /** Whether a launch gets its turn, or a stop came first. */
   let turn: boolean
+  let enabled: boolean
 
   const passed = { start: 1, end: 2, state: 'passed' }
   const save = (file: string, recorded: boolean, renamed?: string[]) =>
@@ -238,13 +233,13 @@ describe('RerunOnSave', () => {
 
   beforeEach(() => {
     vi.useFakeTimers()
-    localStorage.setItem(RERUN_ON_SAVE_KEY, 'true')
-    vi.stubGlobal('fetch', async () => new Response('{}'))
+    enabled = true
     runs = []
     started = undefined
     turn = true
     const host = { addController() {}, requestUpdate() {} }
-    saves = new RerunOnSave(host as unknown as ReactiveControllerHost, {
+    saves = new Watch(host as unknown as ReactiveControllerHost, {
+      enabled: () => enabled,
       entries: () => tree,
       launch: async ({ uid, label }) => {
         runs.push(label ?? `all of ${uid}`)
@@ -253,13 +248,13 @@ describe('RerunOnSave', () => {
       }
     })
     saves.hostConnected()
+    // After Run all: something was rerun, and no one entry is the last.
+    saves.launched(undefined, false)
   })
 
   afterEach(() => {
     saves.hostDisconnected()
-    localStorage.clear()
     vi.useRealTimers()
-    vi.unstubAllGlobals()
   })
 
   it('starts no endless rerun when each run writes a file as it ends', async () => {
@@ -463,12 +458,28 @@ describe('RerunOnSave', () => {
     expect(runs).toEqual(['login', 'cart'])
   })
 
-  it('starts nothing for a save that was waiting when it is switched off', async () => {
-    show(running)
+  it('does nothing before the first rerun, nor when the config turns it off', () => {
+    const fresh = (on: boolean) => {
+      saves.hostDisconnected()
+      enabled = on
+      saves = new Watch({ addController() {}, requestUpdate() {} } as never, {
+        enabled: () => enabled,
+        entries: () => tree,
+        launch: async ({ uid }) => Boolean(runs.push(uid))
+      })
+      saves.hostConnected()
+      show(passed)
+    }
+    fresh(true)
     save(LOGIN, true)
-    saves.toggle()
-    show(passed)
-    await vi.advanceTimersByTimeAsync(5000)
     expect(runs).toEqual([])
+    saves.launched(undefined, false)
+    save(LOGIN, true)
+    expect(runs).toEqual(['login'])
+
+    fresh(false)
+    saves.launched(undefined, false)
+    save(LOGIN, true)
+    expect(runs).toEqual(['login'])
   })
 })

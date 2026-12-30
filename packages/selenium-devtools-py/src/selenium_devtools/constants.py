@@ -67,6 +67,7 @@ ENV_OPEN = "DEVTOOLS_OPEN"  # "0"/"false"/"no"/"off" disables dashboard auto-ope
 ENV_CAPTURE_TIMING = "DEVTOOLS_CAPTURE_TIMING"  # times each trace capture; see capture_timing.py
 ENV_MCP = "DEVTOOLS_MCP"  # "1"/"true"/"yes"/"on" lets an AI use the live dashboard over MCP (`mcp`)
 ENV_PARALLEL = "DEVTOOLS_PARALLEL"  # how many suites the dashboard may run at once (`parallel`)
+ENV_WATCH = "DEVTOOLS_WATCH"  # "0"/"false"/"no"/"off" keeps a save from rerunning what the dashboard reran last (`watch`)
 ENV_RECORD_ORDER = "DEVTOOLS_RECORD_ORDER"  # "1"/"true"/"yes"/"on" records the page's event order (`record_order`)
 ENV_MASK_INPUTS = "DEVTOOLS_MASK_INPUTS"  # "0"/"false"/"no"/"off" leaves password fields unmasked in the replayed page
 ENV_MASK_SELECTORS = "DEVTOOLS_MASK_SELECTORS"  # comma-separated CSS selectors masked too

@@ -4,6 +4,7 @@ import {
   DEFAULT_CAPABILITIES,
   FRAMEWORK_CAPABILITIES,
   configPathOf,
+  isWatchOn,
   resolveRunCapabilities,
   runnerOf,
   runPayload
@@ -22,6 +23,14 @@ describe('runnerOf', () => {
       'nightwatch'
     )
     expect(runnerOf(undefined)).toBeUndefined()
+  })
+})
+
+describe('isWatchOn', () => {
+  it('is on unless the config says false', () => {
+    const of = (watch?: boolean) => isWatchOn(metadata({ options: { watch } }))
+    expect([isWatchOn(undefined), of(), of(true)]).toEqual([true, true, true])
+    expect(of(false)).toBe(false)
   })
 })
 

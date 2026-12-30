@@ -178,12 +178,14 @@ describe('buildPluginMetadataOptions', () => {
     const cucumber = buildPluginMetadataOptions({
       isCucumberRunner: true,
       configPath: '/x',
-      parallel: 2
+      parallel: 2,
+      watch: false
     })
     expect(cucumber).toMatchObject({
       framework: 'nightwatch-cucumber',
       configFile: '/x',
-      parallel: 2
+      parallel: 2,
+      watch: false
     })
     expect(cucumber).not.toHaveProperty('runCapabilities')
     expect(

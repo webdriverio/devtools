@@ -308,7 +308,7 @@ class ConfigureResolvesOnceTest(unittest.TestCase):
             secrets=None,
             record_order=None,
             mcp=None,
-            parallel=None,
+            parallel=None, watch=None,
         )
 
     def test_only_a_live_run_names_a_dashboard_to_visit(self):
@@ -348,7 +348,7 @@ class ConfigureResolvesOnceTest(unittest.TestCase):
         enable.assert_called_once_with(
             trace=True, trace_policy=None, trace_granularity=None,
             trace_resources=None, mask_inputs=None, mask_selectors=None,
-            secrets=None, record_order=None, mcp=None, parallel=None,
+            secrets=None, record_order=None, mcp=None, parallel=None, watch=None,
         )
 
     def test_a_policy_dropped_by_an_explicit_false_is_reported_once(self):
@@ -366,7 +366,7 @@ class ConfigureResolvesOnceTest(unittest.TestCase):
         enable.assert_called_once_with(
             trace=False, trace_policy="retain-on-failure", trace_granularity=None,
             trace_resources=None, mask_inputs=None, mask_selectors=None,
-            secrets=None, record_order=None, mcp=None, parallel=None,
+            secrets=None, record_order=None, mcp=None, parallel=None, watch=None,
         )
 
 
@@ -561,7 +561,7 @@ class ExampleConftestTest(unittest.TestCase):
             self._enable_kwargs(),
             {"trace": None, "trace_policy": None, "trace_granularity": None,
              "trace_resources": None, "mask_inputs": None, "mask_selectors": None, "secrets": None,
-             "record_order": None, "mcp": None, "parallel": None},
+             "record_order": None, "mcp": None, "parallel": None, "watch": None},
         )
 
     def test_devtools_mode_trace_selects_per_test_failure_archives(self):
@@ -570,7 +570,7 @@ class ExampleConftestTest(unittest.TestCase):
             {"trace": True, "trace_policy": "retain-on-failure",
              "trace_granularity": "test", "trace_resources": None,
              "mask_inputs": None, "mask_selectors": None, "secrets": None,
-             "record_order": None, "mcp": None, "parallel": None},
+             "record_order": None, "mcp": None, "parallel": None, "watch": None},
         )
 
     def test_what_the_command_line_chose_wins(self):
@@ -583,7 +583,7 @@ class ExampleConftestTest(unittest.TestCase):
             ),
             {"trace": True, "trace_policy": "on", "trace_granularity": "session",
              "trace_resources": None, "mask_inputs": None, "mask_selectors": None, "secrets": None,
-             "record_order": None, "mcp": None, "parallel": None},
+             "record_order": None, "mcp": None, "parallel": None, "watch": None},
         )
 
     def test_an_exported_setting_is_left_to_enable(self):
@@ -603,7 +603,7 @@ class ExampleConftestTest(unittest.TestCase):
             kwargs,
             {"trace": True, "trace_policy": None, "trace_granularity": None,
              "trace_resources": None, "mask_inputs": None, "mask_selectors": None, "secrets": None,
-             "record_order": None, "mcp": None, "parallel": None},
+             "record_order": None, "mcp": None, "parallel": None, "watch": None},
         )
 
 
@@ -621,6 +621,13 @@ class ResolveParallelTest(unittest.TestCase):
         self.assertEqual(plugin._resolve_parallel(_Config({"--devtools-parallel": 4}, ini=ini)), 4)
         self.assertEqual(plugin._resolve_parallel(_Config(ini=ini)), "2")
         self.assertIsNone(plugin._resolve_parallel(_Config()))
+
+
+class ResolveWatchTest(unittest.TestCase):
+    def test_the_flag_or_the_ini_turns_it_off_and_nothing_leaves_it_to_enable(self):
+        self.assertFalse(plugin._resolve_watch(_Config({"--devtools-no-watch": True}, ini={"devtools_watch": True})))
+        self.assertFalse(plugin._resolve_watch(_Config(ini={"devtools_watch": False})))
+        self.assertIsNone(plugin._resolve_watch(_Config()))
 
 
 if __name__ == "__main__":
