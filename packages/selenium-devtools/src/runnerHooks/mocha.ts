@@ -4,6 +4,7 @@ import { findTestLineInFile } from '../helpers/utils.js'
 import { reportRunComplete, type RunCounters } from './run-summary.js'
 import type {
   MochaRootHooks,
+  MochaSuiteCtx,
   MochaTestCtx,
   RunnerHookCallbacks
 } from '../types.js'
@@ -59,6 +60,17 @@ function resolveCallSource(
   return line ? `${file}:${line}` : `${file}:0`
 }
 
+/** The top-level describe, which a rerun's grep of the root suite matches; mocha's own root has an empty title. */
+function outermostSuiteTitle(
+  suite: MochaSuiteCtx | undefined
+): string | undefined {
+  let top = suite
+  while (top?.parent?.title) {
+    top = top.parent
+  }
+  return top?.title || undefined
+}
+
 function makeMochaBeforeEach(
   counters: RunCounters,
   callbacks: RunnerHookCallbacks
@@ -73,11 +85,7 @@ function makeMochaBeforeEach(
     }
     log.info(`▶ Test: "${test.title}"`)
     counters.started++
-    // Mocha's root suite has an empty title — skip so we don't blank the dashboard.
-    const parentTitle =
-      typeof test.parent?.title === 'string' && test.parent.title.length > 0
-        ? test.parent.title
-        : undefined
+    const parentTitle = outermostSuiteTitle(test.parent)
     callbacks.onTestStart(
       test.title,
       test.file,

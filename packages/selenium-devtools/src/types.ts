@@ -212,12 +212,18 @@ export interface ElementOriginals {
 
 // ─── runnerHooks ────────────────────────────────────────────────────────────
 
+/** A mocha suite: its root has an empty title. */
+export interface MochaSuiteCtx {
+  title?: string
+  parent?: MochaSuiteCtx
+}
+
 export interface MochaTestCtx {
   title?: string
   file?: string
   state?: TestStatus
   duration?: number
-  parent?: { title?: string }
+  parent?: MochaSuiteCtx
   /** Mocha's authoritative retry index — 0 on the first run, +1 per retry. */
   _currentRetry?: number
   /** Configured retry count — -1 when unset. */

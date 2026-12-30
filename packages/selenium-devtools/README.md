@@ -203,7 +203,7 @@ cucumber-js --config cucumber.json
 
 ### Plain Node script (no test runner)
 
-If you run `node tests/google.test.js` directly (no Mocha, no Jest), there's no runner for the plugin to auto-hook. You get a single "Selenium Session" test in the dashboard by default, standing for the whole script: when the script ends it is closed as passed (or keeps the state it already had) and its suite is finalized, so the dashboard shows the run as finished. A script that quits its driver and builds another is still that one test. To get a named test boundary instead, call `DevTools.startTest` / `endTest` around your work; a test opened with `startTest` is closed by your own `endTest`, not at script end:
+If you run `node tests/google.test.js` directly (no Mocha, no Jest), there's no runner for the plugin to auto-hook. You get a single "Selenium Session" test in the dashboard by default, standing for the whole script: when the script ends it is closed as passed (or keeps the state it already had) and its suite is finalized, so the dashboard shows the run as finished. A script that quits its driver and builds another is still that one test. To get a named test boundary instead, call `DevTools.startTest` / `endTest` around your work; a test opened with `startTest` is closed by your own `endTest`, not at script end. Commands the script runs before its first `startTest` stay in the "Selenium Session" test, which ends when that first test starts:
 
 ```javascript
 // tests/google.test.js

@@ -468,7 +468,7 @@ export function buildTraceExportContext(
   sessionId: string,
   testFilePath: string | undefined
 ): TraceExportContext {
-  const root = ctx.suiteManager?.getRootSuite()
+  const roots = ctx.suiteManager?.getRootSuites() ?? []
   return {
     mode: ctx.options.mode,
     policy: ctx.options.tracePolicy,
@@ -484,7 +484,7 @@ export function buildTraceExportContext(
       : undefined,
     accumulatedFrames: ctx.filmstripFrames,
     sessionId,
-    testMetadata: collectSuiteTestMetadata(root ? [root] : []),
+    testMetadata: collectSuiteTestMetadata(roots),
     // TestStats.retries carries the per-test attempt (Mocha authoritative,
     // other runners heuristic), so retry-aware policies can trust it.
     attemptInfoAvailable: true,

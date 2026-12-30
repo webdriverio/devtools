@@ -13,6 +13,8 @@ Selenium adapter (`packages/selenium-devtools/src`): selenium-webdriver patching
 - **`DETECTED_RUNNER` shadows the new `Metadata.runner` concept.** Where: `packages/selenium-devtools/src/index.ts`, exposed as the `detectedRunner` getter of the `#internals` object (typed `PluginInternals`); the field is `helpers/driverMetadata.ts` `detectedRunner`. Why unfixed: the repo-wide rename in `helpers/driverMetadata.ts` and `session-lifecycle.ts` is still open.
 - **With `openUi: false` the detached backend is never stopped.** It exits through the backend's `idleExit` only after a dashboard has connected and gone (`src/helpers/detachedBackend.ts`); with no dashboard ever opened it keeps its port after the run, as before. Why unfixed: the URL may still be opened by hand after the run, and exiting when the last worker leaves would take that away.
 
+- **A test outside any `describe` joins the root suite in progress** (`test-management.ts` `enterSuite`), so a bare `it()` in a later file is listed under the previous file's suite, and a rerun of that suite does not select it. Why unfixed: Cucumber steps also start with no suite name, from their step-definition file, so opening a root on a file change would give each `steps.js` a root of its own; the fix has to tell a step inside a scenario from a bare test.
+
 ## File size
 
 Caps are eslint `warn`, not a CI gate.
