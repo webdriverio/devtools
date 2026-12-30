@@ -61,7 +61,10 @@ export const WS_SCOPE = {
    *  each test's end (`ReplayReport`). */
   replayReport: 'replayReport',
   /** Backend → clients: a source file of the run was saved. */
-  fileSaved: 'fileSaved'
+  fileSaved: 'fileSaved',
+  /** Worker → backend → clients: how many tests the run will have, and later
+   *  that it is over (`RunPlanWsPayload`). */
+  runPlan: 'runPlan'
 } as const
 
 export type WsScope = (typeof WS_SCOPE)[keyof typeof WS_SCOPE]

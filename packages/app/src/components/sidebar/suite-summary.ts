@@ -1,9 +1,10 @@
+import type { RunPlanWsPayload } from '@wdio/devtools-shared'
 import type {
   SuiteStatsFragment,
   TestStatsFragment
 } from '../../controller/types.js'
 import {
-  emptyTally,
+  deriveOutcome,
   tallyOutcomes,
   type GroupOutcome,
   type StateTally
@@ -26,46 +27,69 @@ const standsForItsTests = (suite: SuiteStatsFragment): boolean =>
   !suite.suites?.length &&
   (suite.state === 'running' || suite.state === 'failed')
 
-function collectTests(
-  suite: SuiteStatsFragment,
-  tests: (TestStatsFragment | SuiteStatsFragment)[]
-): void {
-  if (standsForItsTests(suite)) {
-    tests.push(suite)
-  }
-  for (const test of suite.tests ?? []) {
-    if (test) {
-      tests.push(test)
-    }
-  }
-  for (const child of suite.suites ?? []) {
-    if (child) {
-      collectTests(child, tests)
-    }
-  }
+function testsOf(
+  suite: SuiteStatsFragment
+): (TestStatsFragment | SuiteStatsFragment)[] {
+  return [
+    ...(standsForItsTests(suite) ? [suite] : []),
+    ...(suite.tests ?? []).filter(Boolean),
+    ...(suite.suites ?? []).filter(Boolean).flatMap(testsOf)
+  ]
+}
+
+/** Deduped by uid the way the explorer renders them. */
+function rootsOf(
+  suites: Record<string, SuiteStatsFragment>[] | undefined
+): SuiteStatsFragment[] {
+  const roots = (suites ?? [])
+    .flatMap((chunk) => Object.values(chunk))
+    .filter((suite) => suite && !suite.parent)
+  return [...new Map(roots.map((suite) => [suite.uid, suite])).values()]
 }
 
 /**
- * Count leaf tests by state across the suite tree. Roots are deduped by uid
- * the same way the explorer renders them — nested suites carry a `parent` and
- * are reached via recursion, so counting only roots avoids double-counting the
- * flat registry entries.
+ * Count leaf tests by state across the suite tree. Nested suites carry a
+ * `parent` and are reached via recursion, so counting only roots avoids
+ * double-counting the flat registry entries.
  */
 export function computeSuiteSummary(
   suites: Record<string, SuiteStatsFragment>[] | undefined
 ): SuiteSummary {
-  if (!suites) {
-    return emptyTally()
+  return tallyOutcomes(rootsOf(suites).flatMap(testsOf))
+}
+
+/**
+ * The run's numbers and state. While a plan is there the run goes on, even when
+ * every test it has reported so far is done, and the tests its files have yet
+ * to report count towards the total.
+ */
+export function runProgress(
+  suites: Record<string, SuiteStatsFragment>[] | undefined,
+  plan: RunPlanWsPayload | undefined
+): { summary: SuiteSummary; status: RunStatus } {
+  const summary = computeSuiteSummary(suites)
+  if (!plan?.files || !summary.total) {
+    return { summary, status: deriveOutcome(summary) }
   }
-  const roots = suites
-    .flatMap((chunk) => Object.values(chunk))
-    .filter((suite) => suite && !suite.parent)
-  const unique = Array.from(
-    new Map(roots.map((suite) => [suite.uid, suite])).values()
-  )
-  const tests: (TestStatsFragment | SuiteStatsFragment)[] = []
-  for (const suite of unique) {
-    collectTests(suite, tests)
+  const reported = new Map<string, number>()
+  for (const root of rootsOf(suites)) {
+    const file = root.file ?? ''
+    // A file that failed to load has no more tests to come.
+    const tests =
+      root.state === 'failed' && standsForItsTests(root)
+        ? Number.POSITIVE_INFINITY
+        : testsOf(root).length
+    reported.set(file, (reported.get(file) ?? 0) + tests)
   }
-  return tallyOutcomes(tests)
+  const toCome = Object.entries(plan.files)
+    .map(([file, tests]) => Math.max(0, tests - (reported.get(file) ?? 0)))
+    .reduce((sum, tests) => sum + tests, 0)
+  return {
+    summary: {
+      ...summary,
+      total: summary.total + toCome,
+      pending: summary.pending + toCome
+    },
+    status: 'running'
+  }
 }

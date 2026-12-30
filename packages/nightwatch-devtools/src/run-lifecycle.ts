@@ -16,6 +16,7 @@ import {
   dashboardChromeArgs,
   errorMessage,
   findChromeBinary,
+  planOf,
   resolveRunId,
   say
 } from '@wdio/devtools-core'
@@ -26,7 +27,12 @@ import {
   liveMcpLines,
   startsBackend
 } from '@wdio/devtools-shared'
-import { dashboardIsOpen, start, stop } from '@wdio/devtools-backend'
+import {
+  announceRunPlan,
+  dashboardIsOpen,
+  start,
+  stop
+} from '@wdio/devtools-backend'
 
 import type { SessionCapturer } from './session.js'
 import type { TestReporter } from './reporter.js'
@@ -43,6 +49,7 @@ import {
   findFreePort,
   resolveNightwatchConfig
 } from './helpers/utils.js'
+import { onRunFiles } from './helpers/run-files.js'
 
 const log = logger('@wdio/nightwatch-devtools:run-lifecycle')
 
@@ -165,6 +172,7 @@ export async function runPluginBefore(ctx: PluginBeforeCtx): Promise<void> {
           `${liveMcpLines(ctx.options.hostname, ctx.options.port).join('\n')}\n`
         )
       }
+      onRunFiles((files) => announceRunPlan(planOf(files)))
       ctx.openDashboardAt(url, closed)
     }
     ;(globalThis as Record<string, unknown>)[PLUGIN_GLOBAL_KEY] = ctx.plugin
@@ -247,6 +255,7 @@ export async function waitForDashboardClose(
   if (!ctx.dashboard) {
     return
   }
+  announceRunPlan({})
   const { chrome, closed } = ctx.dashboard
   // With no window of its own, it waits only for a dashboard the user opened.
   if (!chrome && !dashboardIsOpen()) {

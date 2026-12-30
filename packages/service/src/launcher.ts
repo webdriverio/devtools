@@ -1,7 +1,11 @@
 import path from 'node:path'
 import http from 'node:http'
 import { remote } from 'webdriverio'
-import { setWarmRerunHandler, start } from '@wdio/devtools-backend'
+import {
+  announceRunPlan,
+  setWarmRerunHandler,
+  start
+} from '@wdio/devtools-backend'
 import logger from '@wdio/logger'
 import {
   assertDevToolsMode,
@@ -19,6 +23,7 @@ import { OTEL_SPECIFIER, pushRunManifests } from './otel-push.js'
 import { resolveServiceOutputDir, type OutputDirConfig } from './output-dir.js'
 import { configPathFromArgv, detectInvocationSpecs } from './invocation-args.js'
 import { splitIntoGroups } from './rerun-groups.js'
+import { planRun, type RunFilesConfig } from './run-files.js'
 import type { ServiceOptions, ExtendedCapabilities } from './types.js'
 import { WarmReruns } from './warm-reruns.js'
 
@@ -140,6 +145,11 @@ export class DevToolsAppLauncher {
         hostname: this.#options.hostname || 'localhost'
       })
       this.#registerWarmReruns(config, caps)
+      // The parsed config also holds the command line's `spec`, `suite` and `shard`, which its type leaves out.
+      const plan = planRun(config as RunFilesConfig | undefined, caps)
+      if (plan) {
+        announceRunPlan(plan)
+      }
       // The backend keeps what the workers send until the window connects, so the tests start without waiting for Chrome.
       this.#windowOpening = this.#openWindow(port)
     } catch (err) {
@@ -193,6 +203,7 @@ export class DevToolsAppLauncher {
     _capabilities?: unknown,
     results?: { finished: number }
   ) {
+    announceRunPlan({})
     await this.#pushOtel(config)
     await this.#windowOpening
     if (this.#browser) {

@@ -3,6 +3,7 @@ import {
   noteWorker,
   WS_SCOPE,
   type PreservedAttempt,
+  type RunPlanWsPayload,
   type TraceScope
 } from '@wdio/devtools-shared'
 import type { baselineStore as BaselineStore } from './baselineStore.js'
@@ -33,6 +34,8 @@ export interface WorkerMessageContext {
   isLatest?: () => boolean
   /** Told the paths of source files and of the files its tests are in, as the run records them. */
   onSources?: (files: string[]) => void
+  /** Told how many tests the run will have, and that it is over. */
+  onPlan?: (plan: RunPlanWsPayload) => void
   /** Told what the run records of its pages, each entry with the page's `url` when it names one. */
   onPages?: (entries: { url?: unknown }[]) => void
   /** Back down the worker's own socket. Absent when the socket has already
@@ -73,6 +76,10 @@ function tryHandleControlMessage(
     log.info(`Registered config file for reruns: ${configFile}`)
     return true
   }
+  if (parsed.scope === WS_SCOPE.runPlan) {
+    ctx.onPlan?.((parsed.data ?? {}) as RunPlanWsPayload)
+    return true
+  }
   // Screencast: store the absolute videoPath in the registry (backend-only),
   // then forward the sessionId plus recording timing (startTime/duration) so
   // the UI can fetch via /api/video/:sessionId and map actions onto the video.
@@ -107,7 +114,7 @@ function tryHandleControlMessage(
 
 /**
  * Build the worker WS `message` listener for {@link WS_PATHS.worker}. Handles
- * three control scopes inline (`clearCommands`, `config`, `screencast`) and
+ * the control scopes inline (`clearCommands`, `config`, `runPlan`, `screencast`) and
  * forwards everything else verbatim to the dashboard clients.
  */
 export function createWorkerMessageHandler(

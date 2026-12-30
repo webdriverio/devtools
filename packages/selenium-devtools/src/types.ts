@@ -53,6 +53,7 @@ export interface DevToolsOptions extends BaseDevToolsOptions {
 import type {
   BaseDevToolsOptions,
   PageSeq,
+  RunPlanWsPayload,
   TestStatus,
   TraceScreenshotPolicy,
   TraceVideoPolicy
@@ -216,6 +217,8 @@ export interface ElementOriginals {
 export interface MochaSuiteCtx {
   title?: string
   parent?: MochaSuiteCtx
+  /** Calls back with every test in it. */
+  eachTest?: (fn: (test: MochaTestCtx) => void) => unknown
 }
 
 /** What a started test is given beside its title. */
@@ -242,7 +245,8 @@ export interface MochaTestCtx {
 
 /** The four root hooks, in the shape of a mocha root hook plugin's `mochaHooks`. */
 export interface MochaRootHooks {
-  beforeAll: () => void
+  /** Mocha gives it its hook as `this.test`; a caller of its own gives none. */
+  beforeAll: (this: unknown) => void
   afterAll: (this: {
     timeout?: (ms: number) => unknown
   }) => void | Promise<void>
@@ -282,6 +286,8 @@ export interface RunnerHookCallbacks {
     state: Exclude<TestStatus, 'running'>,
     error?: string
   ) => void | Promise<void>
+  /** Told how many tests each file of the run holds, where the runner knows before they start. */
+  onRunStart?: (plan: RunPlanWsPayload) => void
   // Fires from the runner's after-all hook so the dashboard suite header
   // updates without waiting for process exit.
   onTestRunComplete?: (summary: {

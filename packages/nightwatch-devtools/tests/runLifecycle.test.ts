@@ -27,6 +27,7 @@ vi.mock('@wdio/devtools-core', async (importOriginal) => ({
   closeDashboardWindow: vi.fn()
 }))
 vi.mock('@wdio/devtools-backend', () => ({
+  announceRunPlan: vi.fn(),
   start: vi.fn(),
   stop: vi.fn(),
   dashboardIsOpen: vi.fn(() => false)

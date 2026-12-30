@@ -1,8 +1,10 @@
 import logger from '@wdio/logger'
 import { errorMessage } from '@wdio/devtools-core'
 import { findTestLineInFile } from '../helpers/utils.js'
+import { runnerPid } from '../helpers/sharedDashboard.js'
 import { RUN_END_TIMEOUT_MS } from '../constants.js'
 import { reportRunComplete, type RunCounters } from './run-summary.js'
+import type { RunPlanWsPayload } from '@wdio/devtools-shared'
 import type {
   MochaRootHooks,
   MochaSuiteCtx,
@@ -17,7 +19,7 @@ type MochaGlobals = {
   afterEach?: (
     fn: (this: { currentTest?: MochaTestCtx }) => void | Promise<void>
   ) => void
-  before?: (fn: () => void) => void
+  before?: (fn: MochaRootHooks['beforeAll']) => void
   after?: (fn: MochaRootHooks['afterAll']) => void
 }
 
@@ -32,7 +34,7 @@ export function buildMochaRootHooks(
     pending: 0
   }
   return {
-    beforeAll: () => {
+    beforeAll: function () {
       // A worker of `mocha --parallel` starts here again for each of its files.
       Object.assign(counters, {
         runStartTs: Date.now(),
@@ -42,11 +44,38 @@ export function buildMochaRootHooks(
         pending: 0
       })
       log.info('🧪 Test run starting')
+      const plan = planOfTree(
+        (this as { test?: { parent?: MochaSuiteCtx } } | undefined)?.test
+          ?.parent
+      )
+      if (plan) {
+        callbacks.onRunStart?.(plan)
+      }
     },
     afterAll: makeMochaRunEnd(counters, callbacks),
     beforeEach: makeMochaBeforeEach(counters, callbacks),
     afterEach: makeMochaAfterEach(counters, callbacks)
   }
+}
+
+const FILTER_FLAG = /^(-[gfi]|--(grep|fgrep|invert))(=|$)/
+
+/** Mocha has loaded every file by its first hook; undefined where a filter, or a worker's one file, is not the whole run. */
+function planOfTree(
+  root: MochaSuiteCtx | undefined
+): RunPlanWsPayload | undefined {
+  if (
+    !root?.eachTest ||
+    runnerPid() !== undefined ||
+    process.argv.some((arg) => FILTER_FLAG.test(arg))
+  ) {
+    return undefined
+  }
+  const files: Record<string, number> = {}
+  root.eachTest(({ file = '' }) => {
+    files[file] = (files[file] ?? 0) + 1
+  })
+  return { files }
 }
 
 function makeMochaRunEnd(

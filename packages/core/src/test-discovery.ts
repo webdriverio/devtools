@@ -94,15 +94,30 @@ export function findTestDefinitions(
     return []
   }
 
-  const out: TestDefinition[] = []
-  const lines = source.split('\n')
+  return definitionsIn(source, opts).map(({ kind, title, line }) => ({
+    kind,
+    title,
+    line
+  }))
+}
 
-  lines.forEach((text, index) => {
+/** `findTestDefinitions` for a source already read; `at` is where in it each one stands. */
+export function definitionsIn(
+  source: string,
+  opts: { includeNightwatchObjectStyle?: boolean } = {}
+): (TestDefinition & { at: number })[] {
+  const out: (TestDefinition & { at: number })[] = []
+  let lineStart = 0
+
+  source.split('\n').forEach((text, index) => {
+    const start = lineStart
+    lineStart += text.length + 1
     const add = (kind: TestDefinition['kind'], match: RegExpMatchArray) =>
       out.push({
         kind,
         title: unescaped(match[2]!) + (match[3] ? UNSPELLED : ''),
-        line: index + 1
+        line: index + 1,
+        at: start + (match.index ?? 0)
       })
     const before = out.length
     for (const match of text.matchAll(suiteRe)) {
@@ -111,8 +126,14 @@ export function findTestDefinitions(
     for (const match of text.matchAll(testRe)) {
       add('test', match)
     }
-    if (variableTestRe.test(text)) {
-      out.push({ kind: 'test', title: UNSPELLED, line: index + 1 })
+    const unspelled = variableTestRe.exec(text)
+    if (unspelled) {
+      out.push({
+        kind: 'test',
+        title: UNSPELLED,
+        line: index + 1,
+        at: start + unspelled.index
+      })
     }
     const objMatch =
       opts.includeNightwatchObjectStyle && out.length === before

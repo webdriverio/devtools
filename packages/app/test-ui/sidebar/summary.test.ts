@@ -4,7 +4,7 @@ import type {
   StatusFilterDetail,
   TestStatus
 } from '@components/sidebar/types.js'
-import { suiteContext } from '@/controller/context.js'
+import { runPlanContext, suiteContext } from '@/controller/context.js'
 import type { SuiteStatsFragment } from '@/controller/types.js'
 
 import { mount, mountWithContext, settle } from '../support/mount.js'
@@ -57,6 +57,23 @@ function captureStatusFilter(act: () => void): (TestStatus | null)[] {
   }
   return received
 }
+
+describe('a run with files still to start', () => {
+  it('shows all its tests from the start and stays running until it is over', async () => {
+    const registry = suiteRegistry(profileSuite)
+    const run = (value: { files?: Record<string, number> } | undefined) =>
+      mountWithContext<DevtoolsSidebarSummary>(TAG, [
+        { context: suiteContext, value: registry },
+        { context: runPlanContext, value }
+      ])
+    const over = await run(undefined)
+    const known = Number(text(shadow(over, COUNT)).match(/\/(\d+)/)?.[1])
+    const going = await run({ files: { '/later.ts': 3 } })
+    expect(text(shadow(going, COUNT))).toContain(`/${known + 3} passed`)
+    expect(text(shadow(going, PILL))).toContain('Running')
+    expect(text(shadow(over, PILL))).not.toContain('Running')
+  })
+})
 
 describe('wdio-devtools-sidebar-summary', () => {
   describe('counts', () => {
