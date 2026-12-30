@@ -307,12 +307,18 @@ def keep_started_response(
 
 
 def started_call(row: Optional[Dict[str, Any]], answer: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
-    """The status fields an open fetch/XHR row takes from its started answer, or None: a stream that never completes
-    then still reads as answered, so a replay does not take it for a call the recorded run never got an answer to.
-    Mirrors core ``startedCall``."""
+    """What an open fetch/XHR row takes from its started answer, or None: a stream, or a call whose body the page never
+    reads, may never complete, and then still reads as answered instead of as waiting. Mirrors core ``startedCall``."""
     if row is None or answer is None or row.get("destination") != "" or row.get("status") is not None:
         return None
-    return {"status": answer["status"], "status_text": answer.get("status_text")}
+    fields = {
+        "status": answer["status"],
+        "status_text": answer.get("status_text"),
+        "request_type": request_type_for(row.get("url") or "", answer.get("mime_type")),
+    }
+    if answer.get("response_headers") is not None:
+        fields["response_headers"] = answer["response_headers"]
+    return fields
 
 
 def forget_started_response(
