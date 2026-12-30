@@ -480,6 +480,11 @@ not needed. Change the number with `devtools_parallel = 2` in the ini file,
 they run one after the other and there is no switch. Without a number, a phone
 runs one at a time.
 
+**Watch**: once you rerun a test from the dashboard, each save of its file, or of
+a file beside the run's sources, runs it again. Turn it off with
+`devtools_watch = false` in the ini file, `--devtools-no-watch`,
+`enable(watch=False)` or `DEVTOOLS_WATCH=0`.
+
 Two limits worth knowing: the directory reaches the backend through the
 environment, so a dashboard that was already running when you connected keeps
 the directory it was started in; and a rerun under `pytest -n` is issued to a

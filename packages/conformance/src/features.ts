@@ -420,8 +420,8 @@ export const FEATURES = [
     cells: allCovered('packages/backend/tests/runner.test.ts')
   },
   {
-    id: 'rerun-on-save',
-    name: 'Rerun when a test file is saved',
+    id: 'watch',
+    name: 'Watch: a save runs the last rerun again (`watch`)',
     tables: ['readme-dashboard', 'cross-framework'],
     cells: allCovered('packages/backend/tests/save-watcher.test.ts')
   },

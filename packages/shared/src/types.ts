@@ -491,6 +491,9 @@ export interface BaseDevToolsOptions {
   /** In live mode, how many suites the dashboard runs at once when it reruns several. `1` runs them one after the
    *  other. Default 3; a run on a phone defaults to 1. */
   parallel?: number
+  /** In live mode, run what the dashboard reran last again each time one of the run's source files is saved. Default
+   *  true. Not WebdriverIO's own `watch`, which keeps the whole run waiting for changes. */
+  watch?: boolean
   /** Trace output layout — `zip` (default) writes a single archive,
    *  `ndjson-directory` unpacks into `trace-<id>/`. Only applies in trace mode. */
   traceFormat?: TraceFormat
@@ -562,6 +565,8 @@ export interface RunnerOptions {
   launchCommand?: string
   /** How many suites a run started from the dashboard may run at once (`BaseDevToolsOptions.parallel`). */
   parallel?: number
+  /** Whether a save reruns what the dashboard reran last (`BaseDevToolsOptions.watch`); it does unless this is false. */
+  watch?: boolean
 }
 
 export interface Metadata {

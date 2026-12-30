@@ -314,7 +314,13 @@ describe('run state across worker connects', () => {
         { timeout: 4000, interval: 300 }
       )
     try {
-      await target.inject({ method: 'POST', url: TESTS_API.watch, payload: {} })
+      // Watching begins with the first rerun.
+      vi.spyOn(testRunner, 'run').mockResolvedValue()
+      await target.inject({
+        method: 'POST',
+        url: TESTS_API.run,
+        payload: { uid: 'any', entryType: 'test' }
+      })
       const first = await connectWorker(port, { runId: 'first' })
       use(first, old)
       await save(old)

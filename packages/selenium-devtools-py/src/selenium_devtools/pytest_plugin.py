@@ -93,6 +93,12 @@ def pytest_addoption(parser) -> None:  # noqa: ANN001
         help="How many suites the live dashboard runs at once when it reruns several (default 3).",
     )
     group.addoption(
+        "--devtools-no-watch",
+        action="store_true",
+        default=None,
+        help="Do not run what the live dashboard reran last again when a source file is saved.",
+    )
+    group.addoption(
         "--devtools-record-order",
         action="store_true",
         default=None,
@@ -137,6 +143,12 @@ def pytest_addoption(parser) -> None:  # noqa: ANN001
     parser.addini(
         "devtools_parallel",
         "How many suites the live dashboard runs at once when it reruns several (default 3; 1 runs them in order).",
+        default=None,
+    )
+    parser.addini(
+        "devtools_watch",
+        "Run what the live dashboard reran last again when a source file is saved (default true).",
+        type="bool",
         default=None,
     )
     parser.addini(
@@ -255,6 +267,13 @@ def _resolve_parallel(config):  # noqa: ANN001, ANN202
     """How many suites the dashboard runs at once: CLI, else ini, else undecided (``enable()`` reads the environment)."""
     cli = config.getoption("--devtools-parallel", None)
     return _ini_raw(config, "devtools_parallel") if cli is None else cli
+
+
+def _resolve_watch(config) -> Optional[bool]:  # noqa: ANN001
+    """Whether a save reruns what the dashboard reran last: CLI, else ini, else undecided (``enable()`` reads the environment)."""
+    if config.getoption("--devtools-no-watch", None):
+        return False
+    return _ini(config, "devtools_watch")
 
 
 def _resolve_record_order(config) -> Optional[bool]:  # noqa: ANN001
@@ -719,6 +738,7 @@ def pytest_configure(config) -> None:  # noqa: ANN001
             record_order=_resolve_record_order(config),
             mcp=_resolve_mcp(config),
             parallel=_resolve_parallel(config),
+            watch=_resolve_watch(config),
         )
         # pytest owns the suite tree — suppress the adapter's default script suite.
         from . import instrumentation

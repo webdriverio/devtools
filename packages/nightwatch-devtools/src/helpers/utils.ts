@@ -81,12 +81,14 @@ export function buildPluginMetadataOptions(input: {
   isCucumberRunner: boolean
   configPath: string | undefined
   parallel?: number
+  watch?: boolean
 }) {
   return {
     framework: nightwatchRunnerId(input.isCucumberRunner),
     configFile: input.configPath,
     baseDir: process.cwd(),
-    parallel: input.parallel
+    parallel: input.parallel,
+    watch: input.watch
   }
 }
 

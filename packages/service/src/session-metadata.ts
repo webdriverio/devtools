@@ -65,8 +65,8 @@ export async function resolveSessionMetadata(
   browser: WebdriverIO.Browser,
   type: TraceType,
   readsViewport = true,
-  /** The service's own, in live mode: the dashboard reads how many suites it may run at once. */
-  live?: Pick<ServiceOptions, 'parallel'>
+  /** The service's own, in live mode, for the dashboard's run controls. */
+  live?: Pick<ServiceOptions, 'parallel' | 'watch'>
 ): Promise<Partial<Metadata>> {
   const capabilities = browser.capabilities as Capabilities.W3CCapabilities
   const viewport = readsViewport ? await resolveViewport(browser) : undefined
@@ -76,6 +76,8 @@ export async function resolveSessionMetadata(
     options: live
       ? {
           ...browser.options,
+          // Always said: WebdriverIO's own `watch`, false by default, is among the options above.
+          watch: live.watch ?? true,
           // Left out for a phone, for which the dashboard has a default of its own.
           parallel:
             live.parallel ?? (device ? undefined : parallelFromEnv(process.env))

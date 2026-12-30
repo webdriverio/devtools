@@ -11,6 +11,7 @@ const OPTION_KIND = {
   captureAssertions: 'boolean',
   recordOrder: 'boolean',
   mcp: 'boolean',
+  watch: 'boolean',
   filmstrip: 'boolean',
   emitArtifactsManifest: 'boolean',
   maskInputs: 'boolean',

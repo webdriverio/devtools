@@ -53,7 +53,6 @@ export const STUDIO_PANELS_KEY = 'studioPanels'
 /** The panels beside the Studio's page start this wide, or this share of the window. */
 export const STUDIO_INSPECTOR_WIDTH = 400
 export const STUDIO_INSPECTOR_SHARE = 0.27
-export const RERUN_ON_SAVE_KEY = 'rerunOnSave'
 export const RUN_PARALLEL_KEY = 'runParallel'
 /** On `window`, from the run card's button; the detail is a `RunCardAction`. */
 export const RUN_CARD_EVENT = 'app-run-card'

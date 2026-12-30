@@ -4,7 +4,7 @@ const FRAME_MS = 16
  * Hands a live run's messages over once a frame, so a burst costs the page one
  * render instead of one per message. The first after a quiet spell goes
  * straight through, and a hidden page takes each as it comes: its timers are
- * throttled, and rerun on save runs while the dashboard sits behind an editor.
+ * throttled, and Watch reruns while the dashboard sits behind an editor.
  */
 export class MessageBatch<T> {
   readonly #handle: (message: T) => void

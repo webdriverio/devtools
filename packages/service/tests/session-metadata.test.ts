@@ -58,6 +58,21 @@ describe('resolveSessionMetadata', () => {
     delete process.env.DEVTOOLS_PARALLEL
   })
 
+  // WebdriverIO puts `watch: false` among a session's own options, which would turn the dashboard's off.
+  it("says whether the dashboard watches, whatever WebdriverIO's own `watch` is", async () => {
+    const watchOf = async (live: { watch?: boolean }) => {
+      const { options } = await resolveSessionMetadata(
+        { capabilities: {}, options: { watch: false } } as never,
+        TraceType.Testrunner,
+        false,
+        live
+      )
+      return (options as { watch?: boolean }).watch
+    }
+    expect(await watchOf({})).toBe(true)
+    expect(await watchOf({ watch: false })).toBe(false)
+  })
+
   it("reads a page's own visual viewport on desktop", async () => {
     const browser = browserDouble({ capabilities: { browserName: 'chrome' } })
 
