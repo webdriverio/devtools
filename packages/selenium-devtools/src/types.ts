@@ -218,8 +218,17 @@ export interface MochaSuiteCtx {
   parent?: MochaSuiteCtx
 }
 
+/** What a started test is given beside its title. */
+export interface ResolvedTestMeta {
+  file?: string
+  callSource?: string
+  attempt?: number
+  fullTitle?: string
+}
+
 export interface MochaTestCtx {
   title?: string
+  fullTitle?: () => string
   file?: string
   state?: TestStatus
   duration?: number
@@ -250,7 +259,9 @@ export interface RunnerHookCallbacks {
     suiteCallSource?: string,
     // Authoritative per-test retry index when the runner exposes one (Mocha's
     // `_currentRetry`); undefined makes a same-named test a separate test.
-    attempt?: number
+    attempt?: number,
+    // The titles of the describes around it and its own, as the runner's name filter reads them.
+    fullTitle?: string
   ) => void
   // Async so the runner's afterEach/After awaits the full per-test artifact
   // emit (trace slice + screenshot + video attach) before Allure closes the test.

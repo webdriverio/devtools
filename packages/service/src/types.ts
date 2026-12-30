@@ -25,6 +25,7 @@ export {
 
 import type {
   BaseDevToolsOptions,
+  RerunGroup,
   TraceScreenshotPolicy,
   TraceVideoPolicy
 } from '@wdio/devtools-shared'
@@ -41,7 +42,10 @@ export type {
 } from '@wdio/devtools-shared'
 
 export interface ExtendedCapabilities extends WebdriverIO.Capabilities {
-  'wdio:devtoolsOptions'?: ServiceOptions
+  'wdio:devtoolsOptions'?: ServiceOptions & {
+    /** The tests a dashboard rerun gives this capability's worker. */
+    runnerOptions?: RerunGroup['options']
+  }
 }
 
 export interface ServiceOptions extends BaseDevToolsOptions {

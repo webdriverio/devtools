@@ -30,7 +30,7 @@ describe('RerunOwners', () => {
 
   it('takes a suite and its tests from the workers before the rerun, and from no others', () => {
     const owners = new RerunOwners()
-    const rerun = owners.start('login', NODES)
+    const rerun = owners.start(['login'], NODES)
 
     expect(owners.own('suites', SUITES, 0)).toEqual([
       { file: { uid: 'file', tests: [{ uid: 'other' }], suites: [] } }
@@ -41,7 +41,7 @@ describe('RerunOwners', () => {
 
   it('answers nothing for a message that is all taken over', () => {
     const owners = new RerunOwners()
-    owners.start('file', NODES)
+    owners.start(['file'], NODES)
 
     expect(owners.own('suites', SUITES, 0)).toBeUndefined()
     expect(owners.own('commands', [{ testUid: 'a' }], 0)).toBeUndefined()
@@ -57,8 +57,8 @@ describe('RerunOwners', () => {
 
   it('lets a later rerun take a test from an earlier one', () => {
     const owners = new RerunOwners()
-    const first = owners.start('a', NODES)
-    owners.start('other', NODES)
+    const first = owners.start(['a'], NODES)
+    owners.start(['other'], NODES)
     expect(owners.own('commands', COMMANDS, first)).toEqual([
       COMMANDS[0],
       COMMANDS[2]
@@ -67,7 +67,7 @@ describe('RerunOwners', () => {
 
   it('takes a test the older worker is first to name inside a taken suite', () => {
     const owners = new RerunOwners()
-    owners.start('login', NODES)
+    owners.start(['login'], NODES)
     owners.own(
       'suites',
       [{ login: { uid: 'login', tests: [{ uid: 'new' }] } }],
@@ -78,8 +78,8 @@ describe('RerunOwners', () => {
 
   it('gives the tests of a rerun that could not start back, and only those', () => {
     const owners = new RerunOwners()
-    owners.start('other', NODES)
-    owners.start('a', NODES)
+    owners.start(['other'], NODES)
+    owners.start(['a'], NODES)
     owners.release()
     expect(owners.own('commands', COMMANDS, 0)).toEqual([
       COMMANDS[0],
@@ -89,11 +89,20 @@ describe('RerunOwners', () => {
 
   it('gives them back to the rerun that had them, not to the first run', () => {
     const owners = new RerunOwners()
-    const first = owners.start('a', NODES)
-    owners.start('a', NODES)
+    const first = owners.start(['a'], NODES)
+    owners.start(['a'], NODES)
     owners.release()
     expect(owners.own('commands', [{ testUid: 'a' }], 0)).toBeUndefined()
     expect(owners.own('commands', [{ testUid: 'a' }], first)).toHaveLength(1)
+  })
+
+  it('hands several entries to one rerun', () => {
+    const owners = new RerunOwners()
+    const rerun = owners.start(['a', 'other'], NODES)
+    for (const testUid of ['a', 'other']) {
+      expect(owners.own('commands', [{ testUid }], 0)).toBeUndefined()
+      expect(owners.own('commands', [{ testUid }], rerun)).toHaveLength(1)
+    }
   })
 
   it('takes every test when all are rerun, until a run of its own starts', () => {

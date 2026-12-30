@@ -52,39 +52,6 @@ export const studioStyles = css`
     overflow: hidden auto;
     padding: 0 4px;
   }
-  .again {
-    flex: none;
-    padding: 8px 12px 12px;
-  }
-  .again button {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    width: 100%;
-    height: 34px;
-    border-radius: 9px;
-    font-size: 12.5px;
-    font-weight: 500;
-    color: var(--vscode-foreground);
-    background: var(--float);
-    box-shadow: var(--rest);
-    cursor: pointer;
-    transition:
-      background-color 0.15s,
-      transform 0.15s var(--ease-out);
-  }
-  .again button:hover {
-    background: linear-gradient(var(--hover) 0 0) var(--float);
-  }
-  .again button:active {
-    transform: scale(0.98);
-  }
-  .again button > * {
-    width: 14px;
-    height: 14px;
-    color: var(--vscode-charts-red);
-  }
   .scrim {
     display: none;
   }

@@ -206,3 +206,62 @@ export function warmFilterArgs(
       return undefined
   }
 }
+
+/** Matches a title whole. A test's full title starts at its outermost suite; a suite's own can follow those around it. */
+export function wholeTitle(
+  pattern: string,
+  { entryType, fullTitle }: RunnerRequestBody
+): string {
+  const isTest = entryType === 'test'
+  // Some runners put a space before the first name.
+  const start = isTest && fullTitle ? '^\\s*' : '(?:^|\\s)'
+  return `${start}${pattern}${isTest ? '$' : '(?:\\s|$)'}`
+}
+
+/** So that `Cart` does not also run the `Cart total` another worker has. */
+function groupGrep(
+  entry: RunnerRequestBody,
+  beside: readonly string[]
+): string {
+  const { fullTitle = '' } = entry
+  const longer = beside
+    .filter((title) => title.startsWith(`${fullTitle} `))
+    .map((title) => `(?!${buildTitleGrep(title)}(?:\\s|$))`)
+  return wholeTitle(`${longer.join('')}${buildTitleGrep(fullTitle)}`, entry)
+}
+
+/** The runner options with which one WebdriverIO worker runs these tests of its spec file, none of those `beside` them; none at all run the whole file. */
+export function groupFilterArgs(
+  runnerId: string | undefined,
+  entries: readonly RunnerRequestBody[],
+  beside: readonly string[] = []
+): Record<string, unknown> {
+  const framework = (runnerId ?? '').toLowerCase()
+  if (framework === 'cucumber') {
+    const lines = entries.map(
+      ({ suiteType, featureFile, featureLine, callSource }) => {
+        if (suiteType === 'feature') {
+          return undefined
+        }
+        return featureFile && featureLine
+          ? `${featureFile}:${featureLine}`
+          : callSource?.match(/^.+\.feature:\d+$/)?.[0]
+      }
+    )
+    return lines.every(Boolean)
+      ? { cucumberFeaturesWithLineNumbers: lines }
+      : {}
+  }
+  if (!entries.every(({ fullTitle }) => fullTitle)) {
+    return {}
+  }
+  const grep = entries.map((entry) => groupGrep(entry, beside)).join('|')
+  switch (framework) {
+    case 'mocha':
+      return { mochaOpts: { grep } }
+    case 'jasmine':
+      return { jasmineOpts: { grep } }
+    default:
+      return {}
+  }
+}

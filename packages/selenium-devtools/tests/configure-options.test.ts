@@ -107,6 +107,15 @@ describe('applyConfigureOptions', () => {
     expect(target.hostname).toBe('0.0.0.0')
   })
 
+  it('takes a whole number of suites to run at once', () => {
+    const target = defaults()
+    expect(applyConfigureOptions(target, { parallel: 2 })).toEqual([])
+    expect(applyConfigureOptions(target, { parallel: 0 })).toEqual([
+      'configure: ignoring parallel: expected an integer from 1, got 0'
+    ])
+    expect(target.parallel).toBe(2)
+  })
+
   it('refuses port/hostname once the backend start has begun, and says why', () => {
     const target = defaults()
     const warnings = applyConfigureOptions(

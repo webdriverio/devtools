@@ -38,7 +38,11 @@ import {
   isRunDisabledDetail
 } from './runnerCapabilities.js'
 import { RUN_ALL_UID } from './constants.js'
-import { COMPARE_TAB, OPEN_DOCK_TAB_EVENT } from '../../controller/constants.js'
+import {
+  COMPARE_TAB,
+  OPEN_DOCK_TAB_EVENT,
+  RUN_CARD_EVENT
+} from '../../controller/constants.js'
 import {
   findEntry,
   findRunningUid,
@@ -69,6 +73,9 @@ import '~icons/mdi/collapse-all.js'
 import '~icons/mdi/expand-all.js'
 
 import './test-suite.js'
+import { failedRuns, severalRequest } from './failed-runs.js'
+import { suitesAtOnce } from './parallel.js'
+import type { RunCardAction } from './run-footer.js'
 import { TreeActions } from './entry-actions-view.js'
 import { runProgress } from './entry-meta.js'
 import { fileRows, type FileRow } from './file-rows.js'
@@ -188,6 +195,7 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
       this.#preserveRerunListener as EventListener
     )
     window.addEventListener(BASELINE_RERUN_EVENT, this.#baselineRerunListener)
+    window.addEventListener(RUN_CARD_EVENT, this.#onRunCard)
   }
 
   disconnectedCallback(): void {
@@ -208,6 +216,7 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
       BASELINE_RERUN_EVENT,
       this.#baselineRerunListener
     )
+    window.removeEventListener(RUN_CARD_EVENT, this.#onRunCard)
   }
 
   #filterTests({ detail }: { detail: DevtoolsSidebarFilter }) {
@@ -235,18 +244,21 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
   /** False when a stop or another run came before a run that waited its turn. */
   async #handleTestRun(event: Event): Promise<boolean> {
     event.stopPropagation()
-    const { liveIfNothingToReplay, save, afterRun, ...detail } = (
+    const { liveIfNothingToReplay, save, afterRun, groups, ...detail } = (
       event as CustomEvent<TestRunRequest>
     ).detail
     if (this.#isRunDisabledDetail(detail)) {
       this.#surfaceCapabilityWarning(detail)
       return true
     }
-    this.#onSave.launched(isRunAll(detail) ? undefined : detail)
+    this.#onSave.launched(
+      isRunAll(detail) ? undefined : { ...detail, groups },
+      save !== undefined
+    )
 
     // Clear execution data before triggering rerun. A replay can still be refused and a save can already have its rerun,
-    // from another dashboard, so their clear is the backend's, sent once the run starts.
-    if (!detail.replayFrom && save === undefined) {
+    // from another dashboard, so their clear is the backend's, sent once the run starts. So is that of several tests.
+    if (!detail.replayFrom && save === undefined && !groups) {
       this.dispatchEvent(
         new CustomEvent('clear-execution-data', {
           detail: { uid: detail.uid, entryType: detail.entryType },
@@ -257,7 +269,10 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
     }
 
     const refusal = await postToRunner(TESTS_API.run, {
-      ...runRequestOf(this.metadata, detail),
+      ...(groups
+        ? severalRequest(this.metadata, groups, suitesAtOnce(this.metadata))
+        : runRequestOf(this.metadata, detail)),
+      preserveBaseline: detail.preserveBaseline === true,
       save,
       afterRun
     })
@@ -368,6 +383,25 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
     }
   }
 
+  /** Everything that failed, again; one test alone runs as its own row would run it. */
+  #runFailed() {
+    const groups = failedRuns(this.metadata, this.#allEntries())
+    const runs = groups.flat()
+    if (runs.length) {
+      this.#requestRun(runs.length > 1 ? { ...runs[0], groups } : runs[0])
+    }
+  }
+
+  #onRunCard = ({ detail }: CustomEvent<RunCardAction>): void => {
+    if (detail === 'stop') {
+      this.#stopActiveRun()
+    } else if (detail === 'failed') {
+      this.#runFailed()
+    } else {
+      this.#runAllSuites()
+    }
+  }
+
   #runAllSuites() {
     // Judged against the same capability the control is rendered from, so a
     // dispatch that never went through the disabled button is refused too.
@@ -377,7 +411,7 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
       return
     }
 
-    this.#onSave.launched()
+    this.#onSave.launched(undefined, false)
     // Clear execution data and mark all tests as running
     this.dispatchEvent(
       new CustomEvent('clear-execution-data', {

@@ -54,6 +54,11 @@ export const STUDIO_PANELS_KEY = 'studioPanels'
 export const STUDIO_INSPECTOR_WIDTH = 400
 export const STUDIO_INSPECTOR_SHARE = 0.27
 export const RERUN_ON_SAVE_KEY = 'rerunOnSave'
+export const RUN_PARALLEL_KEY = 'runParallel'
+/** On `window`, from the run card's button; the detail is a `RunCardAction`. */
+export const RUN_CARD_EVENT = 'app-run-card'
+/** On `window` when a run of several tests starts: what was recorded of the others stays, so an emptied list does not tell. */
+export const SEVERAL_STARTED_EVENT = 'app-several-started'
 /** On `window` when the backend sees a source file of the run saved. */
 export const FILE_SAVED_EVENT = 'app-file-saved'
 export const LOG_ICONS: Record<string, string> = {

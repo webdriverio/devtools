@@ -8,6 +8,7 @@ runtime on our side to correct a template that came out wrong.
 import os
 import sys
 import unittest
+from unittest import mock
 
 from selenium_devtools import rerun
 from selenium_devtools._contract import (
@@ -51,6 +52,27 @@ class RerunTestCase(unittest.TestCase):
             args=list(args), positionals=list(positionals), rootdir=rootdir
         )
         return rerun.run_options()
+
+
+class TestHowManySuitesRunAtOnce(RerunTestCase):
+    def _published(self, parallel=None, env=None):
+        with mock.patch.dict(os.environ, {"DEVTOOLS_PARALLEL": env} if env else {}):
+            rerun.configure_parallel(parallel)
+        return rerun.run_options().get("parallel")
+
+    def test_the_option_wins_over_the_environment(self):
+        self.assertEqual(self._published(2, env="5"), 2)
+
+    def test_the_environment_or_an_ini_value_is_text(self):
+        self.assertEqual(self._published(env="5"), 5)
+        self.assertEqual(self._published("4"), 4)
+
+    def test_nothing_is_published_without_one_or_for_nonsense(self):
+        self.assertIsNone(self._published())
+        with self.assertLogs(rerun._log, level="WARNING"):
+            self.assertIsNone(self._published(0))
+        with self.assertLogs(rerun._log, level="WARNING"):
+            self.assertIsNone(self._published(env="many"))
 
 
 class TestALiteralSecretStaysOutOfBothCommands(RerunTestCase):

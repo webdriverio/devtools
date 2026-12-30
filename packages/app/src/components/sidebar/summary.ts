@@ -2,11 +2,16 @@ import { Element } from '@core/element'
 import { html, css, nothing } from 'lit'
 import { customElement, property, state } from 'lit/decorators.js'
 import { consume } from '@lit/context'
-import type { TestStatus } from '@wdio/devtools-shared'
-import { suiteContext } from '../../controller/context.js'
+import type { Metadata, TestStatus } from '@wdio/devtools-shared'
+import { metadataContext, suiteContext } from '../../controller/context.js'
 import type { SuiteStatsFragment } from '../../controller/types.js'
 import { showTabStatus } from '../../controller/tab-status.js'
 import { RUN_CARD_STYLES, renderRunCard } from '../run-card.js'
+import { rootEntries } from '../studio/story-source.js'
+import { failedRuns } from './failed-runs.js'
+import { isParallelOn, parallelLimit, setParallelOn } from './parallel.js'
+import { runFooter, runFooterStyles } from './run-footer.js'
+import { getRunAllDisabledReason } from './runnerCapabilities.js'
 import { TestState } from './types.js'
 import {
   computeSuiteSummary,
@@ -38,6 +43,7 @@ export class DevtoolsSidebarSummary extends Element {
   static styles = [
     ...Element.styles,
     RUN_CARD_STYLES,
+    runFooterStyles,
     css`
       :host {
         display: block;
@@ -49,6 +55,13 @@ export class DevtoolsSidebarSummary extends Element {
   @consume({ context: suiteContext, subscribe: true })
   @property({ type: Array })
   suites: Record<string, SuiteStatsFragment>[] | undefined = undefined
+
+  @consume({ context: metadataContext, subscribe: true })
+  @property({ attribute: false })
+  metadata: Metadata | undefined = undefined
+
+  @state()
+  private parallel = isParallelOn()
 
   @state()
   private activeStatus: TestStatus | null = null
@@ -105,7 +118,19 @@ export class DevtoolsSidebarSummary extends Element {
         label: `${summary[chip.status]} ${chip.label}`,
         pressed: this.activeStatus === chip.status,
         toggle: () => this.#toggleStatus(chip.status)
-      }))
+      })),
+      footer: runFooter({
+        running: status === 'running',
+        failed: failedRuns(this.metadata, rootEntries(this.suites)).flat()
+          .length,
+        allRefused: getRunAllDisabledReason(this.metadata),
+        limit: parallelLimit(this.metadata),
+        parallel: this.parallel,
+        onParallel: () => {
+          this.parallel = !this.parallel
+          setParallelOn(this.parallel)
+        }
+      })
     })
   }
 }

@@ -17,7 +17,7 @@ import type {
 } from '../src/controller/types.js'
 
 const ctx = (override: Partial<MergeContext> = {}): MergeContext => ({
-  activeRerunTestUid: undefined,
+  activeRerunUids: undefined,
   activeRerunSuiteUid: undefined,
   ...override
 })
@@ -150,7 +150,7 @@ describe('mergeTests', () => {
         test('elsewhere', { state: 'failed', start: 1000 }),
         test('queued', { state: 'running', start: 6000 })
       ],
-      { activeRerunTestUid: 'target' }
+      { activeRerunUids: new Set(['target']) }
     )
     expect(merged.map((t) => [t.uid, t.state])).toEqual([
       ['target', 'running'],
@@ -168,7 +168,11 @@ describe('mergeTests', () => {
       test('target', { state: 'running', start: 5000 }),
       test('sibling', { state: 'pending', start: 5000 })
     ]
-    const merged = mergeTests(prev, next, ctx({ activeRerunTestUid: 'target' }))
+    const merged = mergeTests(
+      prev,
+      next,
+      ctx({ activeRerunUids: new Set(['target']) })
+    )
     const sibling = merged.find((t) => t.uid === 'sibling')!
     expect(sibling.state).toBe('passed')
     expect(sibling.start).toBe(1000)
@@ -180,7 +184,11 @@ describe('mergeTests', () => {
     // for this run still get detected as a rerun via start-time mismatch.
     const prev = [test('target', { state: 'failed', start: 1000, end: 2000 })]
     const next = [test('target', { state: 'pending', start: 5000 })]
-    const merged = mergeTests(prev, next, ctx({ activeRerunTestUid: 'target' }))
+    const merged = mergeTests(
+      prev,
+      next,
+      ctx({ activeRerunUids: new Set(['target']) })
+    )
     expect(merged[0]?.state).toBe('failed')
     expect(merged[0]?.start).toBe(1000)
     expect(merged[0]?.end).toBe(2000)
@@ -289,7 +297,7 @@ describe('mergeSuite', () => {
     const merged = mergeSuite(
       existing,
       incoming,
-      ctx({ activeRerunTestUid: 'file.py::test_module_level' })
+      ctx({ activeRerunUids: new Set(['file.py::test_module_level']) })
     )
 
     const cls = merged.suites?.find((s) => s.uid === 'file.py::TestLogin')

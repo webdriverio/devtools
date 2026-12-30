@@ -65,6 +65,7 @@ Want a portable artifact instead of a live UI (CI / agent diffing)? Switch to **
 | Errors tab opens by itself when a test fails | ✓ | ✓ | ✓ | ✓ |
 | Parallel workers in one dashboard | ✓ | ✓ ³ | ✓ ⁴ | ✓ ⁵ |
 | Run, Rerun and Run all from the dashboard | ◐ ⁶ | ◐ ⁶ | ◐ ⁶ | ✓ |
+| Run the failed tests again, several suites at once (`parallel`) | ✓ | ✓ | ✓ | ✓ |
 | Rerun when a test file is saved | ✓ | ✓ | ✓ | ✓ |
 | Preserve & Rerun (compare a failed run with its rerun) | ✓ | ✓ | ✓ | ✓ |
 | An AI uses the live dashboard over MCP (`mcp: true`, `npx -y -p @wdio/devtools-backend devtools-mcp`) | ✓ | ✓ | ◐ ⁷ | ✓ |
@@ -157,7 +158,8 @@ The tests are on the left, the page they drive on a stage in the middle, and eve
 
 - **The bar over the page** names the test on screen and how it went. `↑` and `↓` go from test to test, `F` to the failure. In a live run it also holds **Stop**, and after it **Run again** and, for a failed test, **Rerun and compare**.
 - **The panels** (`P` shows and hides them) stay open beside the page; the button at the foot of the rail widens them, and **Compare** takes the width by itself. Drag the line beside them, or beside the list of tests, to size them.
-- **Run the 3 failed again** appears under the list of tests when more than one failed, and runs just those, one after the other.
+- **Run 3 failed** at the foot of the list of tests runs just the tests that failed. While tests run it is **Stop**, and **Run all** once everything passed.
+- **Parallel**, the switch below it, decides whether the failed suites run at once, up to `parallel` of them (3 unless the config says otherwise), or one after the other. Suites from the same file count too. There is no switch where only one suite can run at a time: with `parallel: 1`, or on a phone when `parallel` is not set.
 - **Playback** under the page is the timeline in a trace. In a live run it is a bar with a part for each test, and **Follow** goes along with the newest action.
 
 In a narrow window the panels move under the page, and on a small one the list of tests opens over it (`T`). All motion is off when the system asks for reduced motion.
@@ -165,7 +167,7 @@ In a narrow window the panels move under the page, and on a small one the list o
 ### 🎮 Execution Controls
 - **Global Test Running State**: All play buttons automatically disable during test execution to prevent conflicts
 - **Immediate Feedback**: Spinner icons update instantly when tests start
-- **Rerun on save**: With the switch in the tree's toolbar on, saving a test file reruns what was last rerun, or the file's suite when nothing was and the file has one. When the save renamed that test, its whole suite reruns
+- **Rerun on save**: With the switch in the tree's toolbar on, saving a test file reruns what was last rerun, or all the file's suites when none of them was. When the save renamed that test, its whole suite reruns. After **Run 3 failed**, saving a helper reruns the tests that still fail, and saving a test file only those of them in that file. The **Parallel** switch applies here too
 - **Result in the browser tab**: The tab's title shows the run's progress and its result, and the icon carries a small mark for it, so it can stay in the background
 - **The page in its own fonts**: The dashboard's server reads the replayed page's stylesheets and fonts for a live run, since a browser refuses another site's font without CORS headers. It sends no cookies; a file it cannot read, such as one behind a login, is loaded from the site instead
 - **Action List Auto-Clear**: Execution data automatically clears and refreshes on reruns
@@ -713,6 +715,7 @@ Common options (all optional):
 | `screenshot` | `'off'` \| `'on'` \| `'only-on-failure'` | `'off'` | Per-test; needs `traceGranularity: 'test'` |
 | `video` | `'off'` \| `<tracePolicy>` | `'off'` | Per-test; needs `traceGranularity: 'test'` |
 | `warmReruns` | `boolean` | `true` | WebdriverIO, live mode: run the dashboard's reruns in a browser session kept open for each spec file |
+| `parallel` | `number` | `3` | Live mode: how many suites the dashboard runs at once with its Parallel switch on. `1` hides the switch. With WebdriverIO the default is never more than the config's `maxInstances` |
 | `captureAssertions` | `boolean` | `true` | Capture assertions as action rows |
 | `mcp` | `boolean` | `false` | Live mode: let an AI use the dashboard over MCP |
 | `recordOrder` | `boolean` | `false` | Record the page's event order for ordered replay |

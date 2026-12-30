@@ -105,7 +105,8 @@ function makeMochaBeforeEach(
       parentTitle
         ? resolveCallSource(test.file, parentTitle, 'suite')
         : undefined,
-      typeof test._currentRetry === 'number' ? test._currentRetry : undefined
+      typeof test._currentRetry === 'number' ? test._currentRetry : undefined,
+      test.fullTitle?.()
     )
   }
 }

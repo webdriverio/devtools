@@ -44,7 +44,7 @@ from ._contract import (
     ENV_RUNNER_CWD,
     RERUN_SLOT_TEST_ID,
 )
-from .constants import LOGGER_NAME, RUN_CAPABILITIES_NONE
+from .constants import ENV_PARALLEL, LOGGER_NAME, RUN_CAPABILITIES_NONE
 
 _log = logging.getLogger(f"{LOGGER_NAME}.rerun")
 
@@ -131,6 +131,21 @@ def configure_script(argv: Optional[Sequence[str]] = None) -> None:
     # would leave a disabled button beside the only row the tree has. The
     # template carries no slot, so the backend substitutes nothing into it.
     _publish(launch=launch, rerun=launch, base_dir=os.getcwd())
+
+
+def configure_parallel(parallel: Optional[int] = None) -> None:
+    """Publish how many suites the dashboard may run at once: the option, else ``DEVTOOLS_PARALLEL``, else its own default."""
+    asked = os.environ.get(ENV_PARALLEL) if parallel is None else parallel
+    if asked is None or asked == "":
+        return
+    try:
+        limit = int(asked)
+    except ValueError:
+        limit = 0
+    if limit < 1:
+        _log.warning("ignoring parallel: expected an integer from 1, got %r", asked)
+        return
+    _options["parallel"] = limit
 
 
 def configure_pytest(

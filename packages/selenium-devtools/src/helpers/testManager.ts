@@ -7,7 +7,7 @@ import {
   type TestOutcome
 } from '@wdio/devtools-core'
 import { DEFAULTS, TEST_STATE } from '../constants.js'
-import type { SuiteStats, TestStats } from '../types.js'
+import type { ResolvedTestMeta, SuiteStats, TestStats } from '../types.js'
 import type { TestReporter } from '../reporter.js'
 import type { SuiteManager } from './suiteManager.js'
 import { deterministicUid, generateStableUid } from './utils.js'
@@ -112,10 +112,7 @@ export class TestManager {
   }
 
   /** Switch into marked mode and start a new test. */
-  startMarkedTest(
-    name: string,
-    opts: { file?: string; callSource?: string; attempt?: number } = {}
-  ): TestStats {
+  startMarkedTest(name: string, opts: ResolvedTestMeta = {}): TestStats {
     this.endSessionTest()
     if (this.#mode === 'marked' && this.#currentTest) {
       this.endCurrent('passed')
@@ -133,6 +130,7 @@ export class TestManager {
       uid,
       cid: DEFAULTS.CID,
       title: name,
+      fullTitle: opts.fullTitle,
       file,
       parent: this.suite.uid,
       callSource: opts.callSource

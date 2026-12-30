@@ -35,7 +35,7 @@ const row = (timestamp: number, testUid?: string) =>
 
 describe('a rerun beside running tests', () => {
   it('is about its entry, and knows what runs beside it', () => {
-    const scope = rerunScope(RUN, 'login')
+    const scope = rerunScope(RUN, ['login'])
     expect([...scope.own]).toEqual(['login', 'a'])
     expect(scope).toMatchObject({ running: false, othersRunning: true })
   })
@@ -44,18 +44,18 @@ describe('a rerun beside running tests', () => {
     const next = structuredClone(RUN)
     Object.assign(next[0].cart, { state: 'failed', end: at(300) })
     next[0].cart.tests![0].state = 'pending'
-    expect(rerunScope(next, 'a').othersRunning).toBe(true)
-    expect(rerunScope(next, 'b').running).toBe(true)
+    expect(rerunScope(next, ['a']).othersRunning).toBe(true)
+    expect(rerunScope(next, ['b']).running).toBe(true)
 
     const between = structuredClone(RUN)
     between[0].cart.tests![0].state = 'passed'
-    expect(rerunScope(between, 'a').othersRunning).toBe(true)
+    expect(rerunScope(between, ['a']).othersRunning).toBe(true)
     Object.assign(between[0].cart, { state: 'passed', end: at(300) })
-    expect(rerunScope(between, 'a').othersRunning).toBe(false)
+    expect(rerunScope(between, ['a']).othersRunning).toBe(false)
   })
 
   it('clears its rows by tag, and by their place where the tag names no row', () => {
-    const { own } = rerunScope(RUN, 'a')
+    const { own } = rerunScope(RUN, ['a'])
     const rows = [row(10, 'a'), row(20, 'cucumber:a'), row(210, 'b'), row(220)]
     expect(rowsBeside(rows, own, RUN)).toEqual(rows.slice(2))
   })

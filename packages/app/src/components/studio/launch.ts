@@ -1,8 +1,8 @@
-import type { Metadata, RunnerRequestBody } from '@wdio/devtools-shared'
+import type { Metadata } from '@wdio/devtools-shared'
 
 import type { SuiteStatsFragment } from '../../controller/types.js'
 import { actionsByEntry } from '../sidebar/entry-actions.js'
-import { findEntry, runDetailOf, runRequestOf } from '../sidebar/run-detail.js'
+import { findEntry, runDetailOf } from '../sidebar/run-detail.js'
 import { isRunDisabledDetail } from '../sidebar/runnerCapabilities.js'
 import type { TestEntry, TestRunDetail } from '../sidebar/types.js'
 import { rootEntries } from './story-source.js'
@@ -12,13 +12,10 @@ type Suites = Record<string, SuiteStatsFragment>[] | undefined
 
 export type LaunchEvent = 'app-test-run' | 'app-test-preserve-rerun'
 
-const detailIn = (entries: TestEntry[], uid: string) => {
-  const entry = findEntry(entries, uid)
+const detailOf = (suites: Suites, uid: string) => {
+  const entry = findEntry(rootEntries(suites), uid)
   return entry && runDetailOf(entry)
 }
-
-const detailOf = (suites: Suites, uid: string) =>
-  detailIn(rootEntries(suites), uid)
 
 export function canLaunch(
   metadata: Metadata | undefined,
@@ -77,21 +74,6 @@ export function launchTest(
 ): boolean {
   const detail = detailOf(suites, uid)
   return Boolean(detail && tellTree(root, type, detail))
-}
-
-/** What runs these tests, of those that can be launched. */
-export function requestsFor(
-  metadata: Metadata | undefined,
-  suites: Suites,
-  uids: readonly string[]
-): RunnerRequestBody[] {
-  const entries = uids.length ? rootEntries(suites) : []
-  return uids.flatMap((uid) => {
-    const detail = detailIn(entries, uid)
-    return detail && !isRunDisabledDetail(metadata, detail)
-      ? [runRequestOf(metadata, detail)]
-      : []
-  })
 }
 
 export const stopRun = (root: ParentNode): boolean =>

@@ -30,6 +30,7 @@ import {
   DEFAULT_TRACE_RESOURCES,
   REUSE_ENV,
   assertDevToolsMode,
+  assertParallel,
   capturesTrace,
   ignoredOptionsWarning,
   startsBackend,
@@ -98,7 +99,8 @@ import {
 const log = logger('@wdio/nightwatch-devtools')
 
 class NightwatchDevToolsPlugin {
-  private options: Required<DevToolsOptions>
+  private options: Required<Omit<DevToolsOptions, 'parallel'>> &
+    Pick<DevToolsOptions, 'parallel'>
   private sessionCapturer!: SessionCapturer
   private testReporter!: TestReporter
   private testManager!: TestManager
@@ -151,6 +153,7 @@ class NightwatchDevToolsPlugin {
 
   constructor(options: DevToolsOptions = {}) {
     assertDevToolsMode(options.mode)
+    assertParallel(options.parallel)
     const mode = options.mode ?? 'live'
     // Resolve the defaults ONCE and gate on the resolved values: reading the raw
     // `options.filmstrip === true` left the default-on filmstrip inert unless a
@@ -172,6 +175,7 @@ class NightwatchDevToolsPlugin {
       captureAssertions: options.captureAssertions ?? true,
       recordOrder: options.recordOrder ?? false,
       mcp: options.mcp ?? false,
+      parallel: options.parallel,
       mode,
       traceFormat: options.traceFormat ?? 'zip',
       traceGranularity: options.traceGranularity ?? 'session',
@@ -766,7 +770,8 @@ class NightwatchDevToolsPlugin {
   #buildMetadataOptions() {
     return buildPluginMetadataOptions({
       isCucumberRunner: this.#isCucumberRunner,
-      configPath: this.#configPath
+      configPath: this.#configPath,
+      parallel: this.options.parallel
     })
   }
 

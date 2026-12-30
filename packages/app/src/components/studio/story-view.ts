@@ -1,19 +1,14 @@
 import { property, state } from 'lit/decorators.js'
 import type { PropertyValues } from 'lit'
 
-import type { CommandLog, RunnerRequestBody } from '@wdio/devtools-shared'
+import type { CommandLog } from '@wdio/devtools-shared'
 import { PLAYER_SEEK_ACTION_EVENT } from '../browser/trace-timeline-constants.js'
 import { showCommand } from '../search/open-target.js'
-import {
-  RUN_QUEUE_EVENT,
-  runInTurn,
-  runsWaiting
-} from '../../controller/run-queue.js'
+import { SEVERAL_STARTED_EVENT } from '../../controller/constants.js'
 import {
   canLaunch,
   firstStepOf,
   launchTest,
-  requestsFor,
   stepsOf,
   stopRun,
   type LaunchEvent
@@ -64,7 +59,7 @@ export abstract class StoryView extends RunInputs {
     window.addEventListener('show-command', this.#onShowCommand)
     window.addEventListener(PLAYER_SEEK_ACTION_EVENT, this.#onSeekAction)
     window.addEventListener('app-test-select', this.#onTestSelect)
-    window.addEventListener(RUN_QUEUE_EVENT, this.#onQueue)
+    window.addEventListener(SEVERAL_STARTED_EVENT, this.#onSeveral)
   }
 
   disconnectedCallback(): void {
@@ -72,7 +67,7 @@ export abstract class StoryView extends RunInputs {
     window.removeEventListener('show-command', this.#onShowCommand)
     window.removeEventListener(PLAYER_SEEK_ACTION_EVENT, this.#onSeekAction)
     window.removeEventListener('app-test-select', this.#onTestSelect)
-    window.removeEventListener(RUN_QUEUE_EVENT, this.#onQueue)
+    window.removeEventListener(SEVERAL_STARTED_EVENT, this.#onSeveral)
     this.pictures.clear()
   }
 
@@ -91,7 +86,7 @@ export abstract class StoryView extends RunInputs {
 
   /** A test runs, or waits for its turn. */
   protected get running(): boolean {
-    return this.#suiteRuns || runsWaiting()
+    return this.#suiteRuns
   }
 
   /** A small copy of the page at `step`, once it is made. */
@@ -380,7 +375,7 @@ export abstract class StoryView extends RunInputs {
 
   // ---- Running tests again
 
-  #onQueue = (): void => this.requestUpdate()
+  #onSeveral = (): void => this.runStarts()
 
   // One function for good, so that what is handed it is not drawn again for a new one.
   protected readonly canRun = (uid: string): boolean =>
@@ -390,16 +385,6 @@ export abstract class StoryView extends RunInputs {
     if (launchTest(this.renderRoot, this.suites, uid, type)) {
       this.runStarts()
     }
-  }
-
-  /** One after the other: a rerun stops the one in progress. */
-  protected launchEach(requests: readonly RunnerRequestBody[]): void {
-    this.runStarts()
-    void runInTurn(requests)
-  }
-
-  protected requestsFor(uids: readonly string[]): RunnerRequestBody[] {
-    return requestsFor(this.metadata, this.suites, uids)
   }
 
   protected stopRun(): void {

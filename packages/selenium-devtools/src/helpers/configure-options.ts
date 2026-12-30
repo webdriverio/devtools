@@ -1,6 +1,7 @@
 import type { DevToolsOptions, ServerLock } from '../types.js'
 
-type OptionKind = 'boolean' | 'choice' | 'port' | 'host' | 'strings' | 'secrets'
+type OptionKind =
+  'boolean' | 'choice' | 'port' | 'count' | 'host' | 'strings' | 'secrets'
 
 // A Record over every option, so a key added to DevToolsOptions fails to compile here instead of being silently ignored.
 const OPTION_KIND = {
@@ -23,6 +24,7 @@ const OPTION_KIND = {
   screenshot: 'choice',
   video: 'choice',
   port: 'port',
+  parallel: 'count',
   hostname: 'host'
 } as const satisfies Record<
   Exclude<keyof DevToolsOptions, 'screencast' | 'rerunCommand'>,
@@ -33,6 +35,7 @@ const EXPECTED: Record<OptionKind, string> = {
   boolean: 'a boolean',
   choice: 'a non-empty string',
   port: 'an integer between 1 and 65535',
+  count: 'an integer from 1',
   host: 'a non-empty string',
   strings: 'an array of strings',
   secrets: 'an array of strings and { env: string } objects'
@@ -71,6 +74,8 @@ function hasExpectedShape(kind: OptionKind, value: unknown): boolean {
         value > 0 &&
         value < 65536
       )
+    case 'count':
+      return Number.isInteger(value) && Number(value) > 0
     case 'choice':
     case 'host':
       return typeof value === 'string' && value !== ''

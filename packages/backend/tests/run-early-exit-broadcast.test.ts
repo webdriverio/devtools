@@ -85,7 +85,7 @@ describe('a run that exits before reporting', () => {
     expect(stopped.data).toMatchObject({
       stopped: true,
       reason: 'Run exited before reporting (exit code 3)',
-      uid: 'examples/test_login.py::test_one'
+      uids: ['examples/test_login.py::test_one']
     })
   })
 

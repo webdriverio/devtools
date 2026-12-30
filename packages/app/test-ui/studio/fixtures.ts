@@ -66,6 +66,6 @@ export const current = (studio: DevtoolsStudio) => {
 }
 
 export const act = (studio: DevtoolsStudio, label: string) =>
-  shadowAll<HTMLButtonElement>(studio, '.act, .again button').find(
+  shadowAll<HTMLButtonElement>(studio, '.act').find(
     (button) => text(button) === label
   )

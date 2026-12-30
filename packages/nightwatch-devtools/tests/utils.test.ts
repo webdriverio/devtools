@@ -177,11 +177,13 @@ describe('buildPluginMetadataOptions', () => {
   it('names the runner and declares no run controls of its own', () => {
     const cucumber = buildPluginMetadataOptions({
       isCucumberRunner: true,
-      configPath: '/x'
+      configPath: '/x',
+      parallel: 2
     })
     expect(cucumber).toMatchObject({
       framework: 'nightwatch-cucumber',
-      configFile: '/x'
+      configFile: '/x',
+      parallel: 2
     })
     expect(cucumber).not.toHaveProperty('runCapabilities')
     expect(

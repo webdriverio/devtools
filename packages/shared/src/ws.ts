@@ -41,16 +41,19 @@ export type WsMessageScope = TraceScope | ControlScope
 export interface ClearExecutionDataWsPayload {
   uid?: string
   entryType?: 'suite' | 'test'
+  /** The tests and suites a run of several starts, instead of `uid`. */
+  entries?: { uid: string; entryType: 'suite' | 'test' }[]
   clearSuiteTree?: boolean
   runStart?: boolean
 }
 
-/** `reason` is set only when the run exited before any worker connected. `uid` names the entry whose rerun stopped; without it every test did. */
+/** `reason` is set when the run ended by itself with a test it never reported. */
 export interface TestStoppedWsPayload {
   stopped: true
   timestamp: number
   reason?: string
-  uid?: string
+  /** The entries whose rerun stopped; absent when every test did. */
+  uids?: string[]
 }
 
 /** `file` is spelled as the run recorded it, or absolute for a file beside one it recorded. */

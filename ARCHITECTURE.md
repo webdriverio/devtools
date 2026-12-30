@@ -274,6 +274,8 @@ An adapter in a rerun with `REUSE_ENV.REPLAY_FROM` set reads those responses and
 - `nightwatch-cucumber`: `--name <regex>` (feature files via `feature_path` config).
 - Unknown/missing: spec-only fallback.
 
+A request with `groups` reruns several suites, each group with its own spec and filter, at most `parallel` of them at once. WebdriverIO runs them in one launcher (`service/src/rerun-groups.ts` splits the capabilities by group); for the others `rerun-lanes.ts` starts one process per group, except that Nightwatch, which takes one test name at a time, gets one per test, a group's in order.
+
 Everywhere else in the system, events are framework-agnostic.
 
 ---

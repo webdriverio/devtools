@@ -30,6 +30,7 @@ import { onlyLocalCallers } from './local-caller.js'
 import { registerPageResourceRoute } from './page-resource-route.js'
 import { TestedSites } from './private-sites.js'
 import {
+  isParallelCount,
   BASELINE_API,
   TESTS_API,
   BASELINE_WS_SCOPE,
@@ -110,7 +111,7 @@ const MESSAGE_BUFFER_LIMIT = 10000
 const messageBuffer: string[] = []
 const testedSites = new TestedSites()
 /** What the last rerun was of; undefined when it was of every test. */
-let rerunUid: string | undefined
+let rerunUids: string[] | undefined
 let workerConnections = 0
 
 export function broadcastToClients(message: string) {
@@ -214,13 +215,35 @@ function replayRefusal(
     : { code: NOTHING_TO_REPLAY_STATUS, error: NOTHING_TO_REPLAY }
 }
 
+/** What a request runs: the entry it names, or those of its groups. */
+const entriesOf = (body: RunnerRequestBody): RunnerRequestBody[] =>
+  body.groups?.flat() ?? [body]
+
+const isRunnable = (body: RunnerRequestBody | undefined): boolean =>
+  Boolean(body?.uid && body.entryType)
+
+function isRunRequest(body: RunnerRequestBody): boolean {
+  const { groups, parallel } = body ?? {}
+  return (
+    isRunnable(body) &&
+    (parallel === undefined || isParallelCount(parallel)) &&
+    (groups === undefined ||
+      (Array.isArray(groups) &&
+        groups.length > 0 &&
+        groups.every(
+          (group) =>
+            Array.isArray(group) && group.length > 0 && group.every(isRunnable)
+        )))
+  )
+}
+
 async function handleTestRun(
   body: RunnerRequestBody,
   host: string,
   port: number,
   reply: FastifyReply
 ): Promise<FastifyReply> {
-  if (!body?.uid || !body.entryType) {
+  if (!isRunRequest(body)) {
     return reply.code(400).send({ error: 'Invalid run payload' })
   }
   if (body.save !== undefined && body.save <= lastSaveRun) {
@@ -236,18 +259,34 @@ async function handleTestRun(
       .send({ error: 'The run was stopped, or another one started' })
   }
   lastSaveRun = body.save ?? lastSaveRun
+  if (testRunner.rerunning) {
+    // This run takes its place, and may leave out tests that one had yet to run.
+    broadcastTestStopped({ uids: rerunUids })
+  }
   // Printed rather than logged, so it survives a config `logLevel`: a rerun that filters to
   // nothing reports only "spec skipped", and these fields are what decide the filter.
-  process.stdout.write(
-    `Rerun ${JSON.stringify({ type: body.entryType, title: body.fullTitle, spec: body.specFile, framework: body.framework, uid: body.uid })}\n`
-  )
+  for (const entry of entriesOf(body)) {
+    process.stdout.write(
+      `Rerun ${JSON.stringify({ type: entry.entryType, title: entry.fullTitle, spec: entry.specFile, framework: entry.framework, uid: entry.uid })}\n`
+    )
+  }
   // Broadcast a clear so popouts (which only see WS events) wipe too.
   // `runStart` says this clear is a run beginning rather than one entry
   // resetting mid-run, which the receiver cannot tell from the uid alone.
   broadcastToClients(
     JSON.stringify({
       scope: WS_SCOPE.clearExecutionData,
-      data: { uid: body.uid, entryType: body.entryType, runStart: true }
+      data: {
+        ...(body.groups
+          ? {
+              entries: entriesOf(body).map(({ uid, entryType }) => ({
+                uid,
+                entryType
+              }))
+            }
+          : { uid: body.uid, entryType: body.entryType }),
+        runStart: true
+      }
     })
   )
   // Plain Rerun hides the Compare tab by dropping all baselines.
@@ -264,9 +303,9 @@ async function handleTestRun(
   }
   // Tracked before the run starts, so a rerun that ends quickly still records its outcome.
   baselineStore.trackRerun(body.uid, rerunKind(body))
-  rerunUid = body.runAll ? undefined : body.uid
+  rerunUids = body.runAll ? undefined : entriesOf(body).map(({ uid }) => uid)
   testRunner.rerun = baselineStore.owners.start(
-    rerunUid,
+    rerunUids,
     baselineStore.activeRun().nodes
   )
   try {
@@ -293,10 +332,7 @@ function registerTestRoutes(
   )
 
   s.post(TESTS_API.stop, async (_request, reply) => {
-    // It stops the rerun alone, beside which the run it came from may go on.
-    const uid = testRunner.rerunning ? rerunUid : undefined
-    testRunner.stop()
-    broadcastTestStopped({ uid })
+    stopRun()
     reply.send({ ok: true })
   })
 
@@ -310,12 +346,19 @@ function registerTestRoutes(
   })
 
   testRunner.onEarlyExit((reason) =>
-    broadcastTestStopped({ reason, uid: rerunUid })
+    broadcastTestStopped({ reason, uids: rerunUids })
   )
 }
 
+function stopRun(): void {
+  // It stops the rerun alone, beside which the run it came from may go on.
+  const uids = testRunner.rerunning ? rerunUids : undefined
+  testRunner.stop()
+  broadcastTestStopped({ uids })
+}
+
 function broadcastTestStopped(
-  why: Pick<TestStoppedWsPayload, 'reason' | 'uid'>
+  why: Pick<TestStoppedWsPayload, 'reason' | 'uids'>
 ): void {
   const message: SocketMessage<'testStopped'> = {
     scope: WS_SCOPE.testStopped,
@@ -360,9 +403,9 @@ function markRerunKind(body: RunnerRequestBody): void {
   }
 }
 
-/** Whether a run against a baseline replays its network; undefined for a plain run. */
+/** Whether a run against a baseline replays its network; undefined for a plain run, and for one of several tests, which Compare has no place for. */
 function rerunKind(body: RunnerRequestBody): boolean | undefined {
-  if (!body.preserveBaseline && !body.replayFrom) {
+  if (body.groups || (!body.preserveBaseline && !body.replayFrom)) {
     return undefined
   }
   return Boolean(body.replayFrom)
@@ -436,6 +479,9 @@ function registerBaselineRoutes(s: FastifyInstance): void {
   )
 }
 
+/** How long a dashboard that reloads takes to be back. */
+const DASHBOARD_RELOAD_MS = 5000
+
 function handleClientWsClose(socket: WebSocket): void {
   clients.delete(socket)
   // Last dashboard window closed — tell the worker so it can wind down. Lets
@@ -454,6 +500,14 @@ function handleClientWsClose(socket: WebSocket): void {
     target.send(
       JSON.stringify({ scope: WS_SCOPE.clientDisconnected, data: {} })
     )
+  }
+  if (clients.size === 0 && testRunner.rerunning) {
+    // Or it would go on opening browsers for suites nobody waits for.
+    setTimeout(() => {
+      if (clients.size === 0 && testRunner.rerunning) {
+        stopRun()
+      }
+    }, DASHBOARD_RELOAD_MS).unref()
   }
 }
 
@@ -739,8 +793,8 @@ export async function stop() {
   forgetDashboard?.()
   saveWatcher?.stop()
   saveWatcher = undefined
-  // Its request is still open, and the server waits for that.
-  testRunner.dropWaiting()
+  // The request of a run that waits is still open too, and the server waits for that.
+  testRunner.stop()
 
   // Close all WebSocket connections first
   clients.forEach((client) => {

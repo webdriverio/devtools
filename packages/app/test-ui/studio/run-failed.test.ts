@@ -1,120 +1,145 @@
-// The failed tests run again from under the list, one after the other.
+// The run card's button runs the failed tests again, several suites at once.
 
-import { RUN_OVERTAKEN_STATUS, TESTS_API } from '@wdio/devtools-shared'
+import { DEFAULT_PARALLEL, TESTS_API } from '@wdio/devtools-shared'
 
 import type { DevtoolsStudio } from '@components/studio/studio.js'
-import type { TestStatsFragment } from '@/controller/types.js'
+import {
+  RUN_PARALLEL_KEY,
+  SEVERAL_STARTED_EVENT
+} from '@/controller/constants.js'
 
-import { LOGIN_URL } from '../shell/fixtures.js'
-import { COMMANDS, failing, passing, step } from './run.js'
+import { suiteRegistry } from '../shell/fixtures.js'
 import { settle } from '../support/mount.js'
-import { act, mountStudio, registryOf } from './fixtures.js'
+import { shadow, shadowAll, text } from '../support/queries.js'
+import { COMMANDS, failing, passing, suite } from './run.js'
+import { mountStudio, registryOf } from './fixtures.js'
 
-const AGAIN = 'Run the 2 failed again'
 const other = { ...failing, uid: 'other', title: 'also fails' }
-const running = (test: TestStatsFragment): TestStatsFragment => ({
-  ...test,
-  state: 'running',
-  end: undefined,
-  error: undefined
-})
-const passes = (test: TestStatsFragment): TestStatsFragment => ({
-  ...test,
-  state: 'passed',
-  error: undefined
-})
-
-interface Run {
-  body: Record<string, unknown>
-  /** What the backend answers: once the run has started, or lost its turn. */
-  answer: (status: number) => void
-}
+const elsewhere = { ...failing, uid: 'elsewhere', title: 'fails in the cart' }
+const TWO_SUITES = suiteRegistry(
+  { ...suite, tests: [passing, failing, other] },
+  { ...suite, uid: 'cart', title: 'Cart', tests: [elsewhere] }
+)
 
 const nativeFetch = globalThis.fetch
-let runs: Run[]
+let sent: { path: string; body: Record<string, unknown> }[]
 
-const asked = () => runs.map(({ body }) => body.uid)
+const card = (studio: DevtoolsStudio) =>
+  shadow<HTMLElement>(
+    shadow<HTMLElement>(
+      shadow<HTMLElement>(studio, 'wdio-devtools-sidebar')!,
+      'wdio-devtools-sidebar-summary'
+    )!,
+    '.card'
+  )!
+const go = (studio: DevtoolsStudio) =>
+  card(studio).querySelector<HTMLButtonElement>('.go')!
+const toggle = (studio: DevtoolsStudio) =>
+  card(studio).querySelector<HTMLButtonElement>('.parallel')
+const uidsOf = (groups: unknown) =>
+  (groups as { uid: string }[][]).map((group) => group.map(({ uid }) => uid))
 
-describe('the failed tests run again', () => {
+describe("the run card's button", () => {
   beforeEach(() => {
-    runs = []
-    globalThis.fetch = (input, init) =>
-      new Promise((resolve) => {
-        const answer = (status: number) =>
-          resolve(new Response('{"error":"no"}', { status }))
-        if (String(input).endsWith(TESTS_API.run)) {
-          runs.push({ body: JSON.parse(String(init?.body)), answer })
-        } else {
-          answer(200)
-        }
+    localStorage.removeItem(RUN_PARALLEL_KEY)
+    sent = []
+    globalThis.fetch = (input, init) => {
+      sent.push({
+        path: String(input),
+        body: JSON.parse(String(init?.body ?? '{}'))
       })
+      return Promise.resolve(new Response('{"ok":true}'))
+    }
   })
 
-  afterEach(async () => {
-    // The queue outlives the view, so it is ended here.
-    runs.forEach(({ answer }) => answer(RUN_OVERTAKEN_STATUS))
-    await browser.pause(20)
+  afterEach(() => {
     globalThis.fetch = nativeFetch
+    localStorage.removeItem(RUN_PARALLEL_KEY)
   })
 
-  const show = async (
-    studio: DevtoolsStudio,
-    ...tests: TestStatsFragment[]
-  ) => {
-    studio.suites = registryOf([passing, ...tests])
-    await settle(studio)
-  }
+  it('runs every failed test at once, by suite', async () => {
+    const studio = await mountStudio(COMMANDS, TWO_SUITES)
+    expect(text(go(studio))).toBe('Run 3 failed')
+    go(studio).click()
 
-  /** The first of the two failed tests is on, and the other waits. */
-  const start = async () => {
+    expect(sent).toHaveLength(1)
+    expect(sent[0]).toMatchObject({
+      path: TESTS_API.run,
+      body: { parallel: DEFAULT_PARALLEL, preserveBaseline: false }
+    })
+    expect(uidsOf(sent[0].body.groups)).toEqual([
+      [failing.uid, other.uid],
+      [elsewhere.uid]
+    ])
+  })
+
+  it('runs them one after the other with the switch off, and remembers it', async () => {
+    const studio = await mountStudio(COMMANDS, TWO_SUITES)
+    expect(toggle(studio)?.getAttribute('aria-checked')).toBe('true')
+    toggle(studio)?.click()
+    await settle(studio)
+    expect(toggle(studio)?.getAttribute('aria-checked')).toBe('false')
+    expect(localStorage.getItem(RUN_PARALLEL_KEY)).toBe('false')
+
+    go(studio).click()
+    expect(sent[0].body.parallel).toBe(1)
+  })
+
+  it('runs one failed test as its own row would', async () => {
+    const studio = await mountStudio()
+    expect(text(go(studio))).toBe('Run 1 failed')
+    go(studio).click()
+    expect(sent[0].body).toMatchObject({ uid: failing.uid, runAll: false })
+    expect(sent[0].body.groups).toBeUndefined()
+  })
+
+  it('stops the run while it goes on, with the switch locked', async () => {
+    const running = {
+      ...failing,
+      state: 'running' as const,
+      end: undefined,
+      error: undefined
+    }
     const studio = await mountStudio(
       COMMANDS,
-      registryOf([passing, failing, other])
+      registryOf([passing, running], 'running')
     )
-    const button = await browser.waitUntil(() => act(studio, AGAIN))
-    ;(button as HTMLElement).click()
-    expect(asked()).toEqual([failing.uid])
-    runs[0].answer(200)
-    await show(studio, running(failing), other)
-    studio.commands = [
-      ...COMMANDS.slice(0, 2),
-      step(6, failing.uid, { command: 'url', args: [LOGIN_URL] })
-    ]
-    await browser.waitUntil(() => !act(studio, AGAIN) && runs.length === 2)
-    return studio
-  }
-
-  it('asks for the next to wait its turn, and is one run to the eye', async () => {
-    const studio = await start()
-    expect(asked()).toEqual([failing.uid, other.uid])
-    expect(runs[1].body).toMatchObject({ afterRun: true, runAll: false })
-
-    // Its process is still closing: nothing runs, and still the run is not over.
-    await show(studio, passes(failing), other)
-    expect(act(studio, 'Stop')).toBeTruthy()
-
-    runs[1].answer(200)
-    await show(studio, passes(failing), running(other))
-    await show(studio, passes(failing), passes(other))
-    await browser.waitUntil(() => !act(studio, 'Stop'))
-    expect(act(studio, AGAIN)).toBeFalsy()
+    expect(text(go(studio))).toBe('Stop')
+    expect(toggle(studio)?.disabled).toBe(true)
+    go(studio).click()
+    expect(sent.map(({ path }) => path)).toEqual([TESTS_API.stop])
   })
 
-  it('is over when the next one lost its turn', async () => {
-    const studio = await start()
-    const notices: Event[] = []
-    const note = (event: Event) => notices.push(event)
-    window.addEventListener('app-logs', note)
-    runs[1].answer(RUN_OVERTAKEN_STATUS)
-    await show(studio, failing, other)
-    await browser.waitUntil(() => act(studio, AGAIN))
-    window.removeEventListener('app-logs', note)
-    expect(asked()).toHaveLength(2)
-    expect(notices).toHaveLength(0)
+  it('runs everything once nothing failed', async () => {
+    const studio = await mountStudio(COMMANDS, registryOf([passing]))
+    expect(text(go(studio))).toBe('Run all')
+    go(studio).click()
+    expect(sent[0].body).toMatchObject({ runAll: true })
   })
 
-  it('is not offered for one failed test, whose own button does it', async () => {
-    const studio = await mountStudio()
-    expect(act(studio, 'Run the 1 failed again')).toBeFalsy()
+  it('has no switch where only one suite runs at a time', async () => {
+    const studio = await mountStudio(COMMANDS, TWO_SUITES)
+    studio.metadata = {
+      ...studio.metadata!,
+      options: { ...(studio.metadata!.options as object), parallel: 1 }
+    }
+    const summary = shadowAll<HTMLElement & { metadata: unknown }>(
+      shadow<HTMLElement>(studio, 'wdio-devtools-sidebar')!,
+      'wdio-devtools-sidebar-summary'
+    )[0]
+    summary.metadata = studio.metadata
+    await settle(studio)
+    expect(toggle(studio)).toBeFalsy()
+  })
+
+  it('is followed from its start, whoever started it', async () => {
+    const studio = await mountStudio(COMMANDS, TWO_SUITES)
+    const following = () =>
+      (studio as unknown as { following: boolean }).following
+    shadow<HTMLElement>(studio, '.stepper button')?.click()
+    await settle(studio)
+    expect(following()).toBe(false)
+    window.dispatchEvent(new CustomEvent(SEVERAL_STARTED_EVENT))
+    expect(following()).toBe(true)
   })
 })

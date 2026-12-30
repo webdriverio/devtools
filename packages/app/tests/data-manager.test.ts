@@ -20,6 +20,7 @@ import {
   type CommandLog,
   type NetworkRequest,
   type PreservedAttempt,
+  type TestStatus,
   type TraceLog,
   type TracePlayerData,
   type WsMessageScope
@@ -1298,6 +1299,119 @@ describe('DataManagerController', () => {
       expect(first.tests).toEqual([])
       expect(first.state).toBe('failed')
       expect(first.error?.message).toBe(reason)
+    })
+  })
+
+  describe('a run of several tests', () => {
+    const later = new Date(RUN_START + 60_000)
+    const bootSeveral = async () => {
+      const booted = await boot()
+      booted.deliver(
+        'suites',
+        suitesFrame(
+          suite('login', {
+            state: 'failed',
+            tests: [
+              test('kept', { state: 'passed' }),
+              test('a', { state: 'failed' }),
+              test('b', { state: 'failed' })
+            ]
+          }),
+          suite('cart', {
+            state: 'failed',
+            tests: [test('c', { state: 'failed' })]
+          })
+        )
+      )
+      booted.deliver(
+        'commands',
+        ['kept', 'a', 'b', 'c'].map((testUid, at) => ({
+          command: 'click',
+          args: [],
+          timestamp: RUN_START + at,
+          testUid
+        }))
+      )
+      booted.deliver(WS_SCOPE.clearExecutionData, {
+        runStart: true,
+        entries: ['a', 'b', 'c'].map((uid) => ({ uid, entryType: 'test' }))
+      })
+      return booted
+    }
+    const states = (manager: DataManagerController) =>
+      publishedSuites(manager).flatMap(({ tests }) =>
+        tests!.map(({ uid, state }) => `${uid} ${state}`)
+      )
+    const rowsOf = (manager: DataManagerController) =>
+      manager.commandsContextProvider.value!.map(({ testUid }) => testUid)
+
+    it('keeps the tests beside them, with what they recorded', async () => {
+      const { manager } = await bootSeveral()
+      expect(states(manager)).toEqual([
+        'kept passed',
+        'a pending',
+        'b pending',
+        'c pending'
+      ])
+      expect(rowsOf(manager)).toEqual(['kept'])
+    })
+
+    it("keeps one test's rows when the next one starts, in a process of its own", async () => {
+      const { manager, deliver } = await bootSeveral()
+      const reports = (a: TestStatus, b: TestStatus, start: Date) =>
+        deliver(
+          'suites',
+          suitesFrame(
+            suite('login', {
+              start,
+              state: undefined,
+              end: undefined,
+              tests: [
+                test('kept', { state: 'pending', start, end: undefined }),
+                test('a', { state: a, start }),
+                test('b', { state: b, start })
+              ]
+            })
+          )
+        )
+      reports('passed', 'pending', later)
+      deliver('commands', [
+        { command: 'click', args: [], timestamp: +later, testUid: 'a' }
+      ])
+      // A Nightwatch process clears the test it starts with.
+      deliver(WS_SCOPE.clearExecutionData, { uid: 'b' })
+      reports('pending', 'running', new Date(+later + 5000))
+
+      expect(rowsOf(manager)).toEqual(['kept', 'a'])
+      expect(states(manager).slice(0, 3)).toEqual([
+        'kept passed',
+        'a passed',
+        'b running'
+      ])
+    })
+
+    it('fails only those of them that never reported once it ended', async () => {
+      const { manager, deliver } = await bootSeveral()
+      deliver(
+        'suites',
+        suitesFrame(
+          suite('cart', {
+            tests: [test('c', { state: 'passed', start: later })]
+          })
+        )
+      )
+      deliver(WS_SCOPE.testStopped, {
+        stopped: true,
+        timestamp: +later,
+        reason: 'Run ended without reporting this test',
+        uids: ['a', 'b', 'c']
+      })
+      expect(states(manager)).toEqual([
+        'kept passed',
+        'a failed',
+        'b failed',
+        'c passed'
+      ])
     })
   })
 

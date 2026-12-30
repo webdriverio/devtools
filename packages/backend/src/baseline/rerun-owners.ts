@@ -33,14 +33,14 @@ export class RerunOwners {
     this.#before = { all: 0, owner: new Map() }
   }
 
-  /** Hands an entry and everything in it to a new rerun; without a uid, every test. */
+  /** Hands these entries and everything in them to a new rerun; without any, every test. */
   start(
-    uid: string | undefined,
+    uids: readonly string[] | undefined,
     nodes: ReadonlyMap<string, TimeWindowNode>
   ): number {
     const rerun = ++this.#latest
     this.#before = { all: this.#all, owner: new Map(this.#owner) }
-    if (uid === undefined) {
+    if (!uids) {
       this.#all = rerun
       return rerun
     }
@@ -50,7 +50,7 @@ export class RerunOwners {
         nodes.get(entry)?.childUids.forEach(take)
       }
     }
-    take(uid)
+    uids.forEach(take)
     return rerun
   }
 

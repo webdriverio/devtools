@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process'
 import { EventEmitter } from 'node:events'
 import fs from 'node:fs'
 import path from 'node:path'
+import kill from 'tree-kill'
 import {
   RUNNER_ENV,
   RERUN_SLOT,
@@ -23,7 +24,10 @@ vi.mock('node:fs', () => ({
 
 vi.mock('../src/bin-resolver.js', async (importOriginal) => {
   const actual = await importOriginal<typeof BinResolver>()
-  return { ...actual, resolveNightwatchBin: vi.fn(actual.resolveNightwatchBin) }
+  return {
+    ...actual,
+    resolveNightwatchBin: vi.fn(actual.resolveNightwatchBin)
+  }
 })
 
 vi.mock('node:module', () => ({
@@ -666,6 +670,22 @@ describe('TestRunner', () => {
     })
   })
 
+  it('names a single test by its whole title, and a scenario by its own', async () => {
+    const named = async (extra: Partial<RunnerRequestBody>) => {
+      await testRunner.run({
+        uid: 'a',
+        entryType: 'test',
+        label: 'opens',
+        fullTitle: 'Login opens',
+        rerunCommand: 'npx mocha --grep "{{testName}}"',
+        ...extra
+      })
+      return (vi.mocked(spawn).mock.calls.at(-1)![1] as string[]).at(-1)
+    }
+    expect(await named({})).toBe('Login opens')
+    expect(await named({ entryType: 'suite', label: 'Login' })).toBe('Login')
+  })
+
   describe('warm reruns', () => {
     const payload: RunnerRequestBody = {
       uid: 'test-1',
@@ -866,6 +886,235 @@ describe('TestRunner', () => {
       ;(run.mock.calls[0]![2] as (exit: string) => void)('exit code 0')
       expect(await waiting).toBe(true)
       testRunner.setWarmRerunHandler(undefined)
+    })
+  })
+
+  describe('a run of several suites', () => {
+    const children: any[] = []
+    const entry = (uid: string, file: string, extra = {}) => ({
+      uid,
+      entryType: 'test' as const,
+      fullTitle: uid,
+      label: uid,
+      specFile: `/test/specs/${file}`,
+      ...extra
+    })
+    const run = (groups: RunnerRequestBody[][], parallel?: number) =>
+      testRunner.run({
+        ...groups[0][0],
+        groups,
+        parallel,
+        devtoolsHost: 'localhost',
+        devtoolsPort: 3000
+      })
+    const spawned = () =>
+      vi
+        .mocked(spawn)
+        .mock.calls.map(([, args]) => (args as string[]).join(' '))
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+    beforeEach(() => {
+      children.length = 0
+      vi.mocked(resolveNightwatchBin).mockReturnValue('nightwatch.js')
+      vi.mocked(spawn).mockImplementation((() => {
+        const child: any = Object.assign(new EventEmitter(), {
+          pid: 1000 + children.length
+        })
+        children.push(child)
+        queueMicrotask(() => child.emit('spawn'))
+        return child
+      }) as any)
+    })
+
+    it('hands WebdriverIO each suite in one launch, up to the limit at once', async () => {
+      const mocha = { framework: 'mocha', configFile: mockConfigPath }
+      await run(
+        [
+          [entry('A.a', 'a.ts', mocha), entry('A.b', 'a.ts', mocha)],
+          [entry('B.c', 'b.ts', mocha)]
+        ],
+        2
+      )
+
+      expect(spawn).toHaveBeenCalledTimes(1)
+      const [, args, options] = vi.mocked(spawn).mock.calls[0]
+      expect(args).toEqual([
+        MOCK_WDIO_BIN,
+        'run',
+        mockConfigPath,
+        '--maxInstances',
+        '2'
+      ])
+      expect(JSON.parse(options.env![REUSE_ENV.GROUPS]!)).toEqual([
+        {
+          specFile: '/test/specs/a.ts',
+          options: {
+            mochaOpts: { grep: '^\\s*A[.\\s]a$|^\\s*A[.\\s]b$' }
+          }
+        },
+        {
+          specFile: '/test/specs/b.ts',
+          options: { mochaOpts: { grep: '^\\s*B[.\\s]c$' } }
+        }
+      ])
+    })
+
+    it('runs a Nightwatch test a process: a suite in order, no more suites at once than asked', async () => {
+      const nightwatch = { framework: 'nightwatch', configFile: '/n.conf.js' }
+      await run(
+        [
+          [entry('a', 'a.js', nightwatch), entry('b', 'a.js', nightwatch)],
+          [entry('c', 'c.js', nightwatch)],
+          [entry('d', 'd.js', nightwatch)]
+        ],
+        2
+      )
+      const testcases = () =>
+        spawned().map((args) => args.split('--testcase ')[1].split(' ')[0])
+
+      expect(testcases()).toEqual(['a', 'c'])
+      children[1].emit('close', 1, null)
+      await settle()
+      expect(testcases()).toEqual(['a', 'c', 'd'])
+      children[0].emit('close', 1, null)
+      await settle()
+      expect(testcases()).toEqual(['a', 'c', 'd', 'b'])
+    })
+
+    it("has each Nightwatch process pick its own driver port, and one alone keep the config's", async () => {
+      const nightwatch = { framework: 'nightwatch', configFile: '/n.conf.js' }
+      const cucumber = { ...nightwatch, framework: 'nightwatch-cucumber' }
+      await run([
+        [entry('a', 'a.js', nightwatch)],
+        [entry('b', 'b.feature', cucumber)]
+      ])
+      children.forEach((child) => child.emit('close', 0, null))
+      await settle()
+      await testRunner.run(entry('a', 'a.js', nightwatch))
+
+      expect(spawned().map((args) => args.match(/--workers.*/)?.[0])).toEqual([
+        '--workers=2 --test-worker',
+        '--workers=2',
+        undefined
+      ])
+    })
+
+    // Regression: a test's own title alone also ran the one of that name in every other suite.
+    it('has each Selenium process run its own tests only, by their whole titles', async () => {
+      const mocha = {
+        rerunCommand: 'npx mocha a.js b.js --grep "{{testName}}"'
+      }
+      const cucumber = {
+        rerunCommand: 'npx cucumber-js --name "{{testName}}"'
+      }
+      const scenario = { entryType: 'suite', label: 'logs in', ...cucumber }
+      await run([
+        [
+          entry('a', 'a.js', {
+            ...mocha,
+            label: 'opens',
+            fullTitle: 'A opens'
+          })
+        ],
+        [entry('b', 'b.js', { ...mocha, entryType: 'suite', label: 'B' })],
+        [entry('c', 'c.feature', scenario as Partial<RunnerRequestBody>)]
+      ])
+      const patterns = vi
+        .mocked(spawn)
+        .mock.calls.map(([, args]) => new RegExp((args as string[]).at(-1)!))
+
+      expect(patterns.map((p) => p.source)).toEqual([
+        '^\\s*A opens$',
+        '(?:^|\\s)B(?:\\s|$)',
+        '^logs in$'
+      ])
+      expect(patterns[0].test('B opens')).toBe(false)
+      expect(patterns[2].test('An admin logs in')).toBe(false)
+    })
+
+    it('passes no title as an option of the runner', async () => {
+      const mocha = { rerunCommand: 'npx mocha --grep "{{testName}}"' }
+      await testRunner.run(entry('--watch', 'a.js', mocha))
+      const [, args] = vi.mocked(spawn).mock.calls[0]
+      expect((args as string[]).at(-1)).toBe(String.raw`\--watch`)
+    })
+
+    it('gives a Selenium suite one process, whatever its titles hold', async () => {
+      const mocha = { rerunCommand: 'npx mocha --grep "{{testName}}"' }
+      const titles = [
+        'costs $5',
+        'version 1.2',
+        'says "hi" now',
+        String.raw`C:\temp (x|y)`
+      ]
+      await run([titles.map((title) => entry(title, 'a.js', mocha))])
+      expect(spawn).toHaveBeenCalledTimes(1)
+      const [, args] = vi.mocked(spawn).mock.calls[0]
+      const pattern = new RegExp((args as string[]).at(-1)!)
+      expect(titles.every((title) => pattern.test(title))).toBe(true)
+      expect(pattern.test('costs $50')).toBe(false)
+      expect(pattern.test('version 1 2')).toBe(false)
+    })
+
+    it('starts nothing more after a stop, and stops every process', async () => {
+      const python = { rerunCommand: 'pytest {{testId}}' }
+      await run(
+        [
+          [entry('a', 'a.py', python), entry('b', 'a.py', python)],
+          [entry('c', 'c.py', python)],
+          [entry('d', 'd.py', python)]
+        ],
+        2
+      )
+      testRunner.stop()
+      expect(vi.mocked(kill).mock.calls.map(([pid]) => pid)).toEqual([
+        1000, 1001
+      ])
+      children.forEach((child) => child.emit('close', null, 'SIGTERM'))
+      await settle()
+      expect(spawned()).toEqual(['a b', 'c'])
+    })
+
+    it('says so once it ended, for a suite that never reported', async () => {
+      const told = vi.fn()
+      testRunner.onEarlyExit(told)
+      const python = { rerunCommand: 'pytest {{testId}}' }
+      await run([[entry('a', 'a.py', python)], [entry('b', 'b.py', python)]])
+      testRunner.consumeRerunChildFlag()
+      testRunner.noteReport()
+      children[0].emit('close', 0, null)
+      await new Promise((resolve) => setTimeout(resolve, 600))
+      expect(told).not.toHaveBeenCalled()
+      children[1].emit('close', 4, null)
+      await vi.waitFor(() => expect(told).toHaveBeenCalledOnce(), 2000)
+      expect(told.mock.calls[0][0]).toContain('(exit code 4)')
+      testRunner.onEarlyExit(() => {})
+    })
+
+    // Regression: a save that waited took its place at once, and the suite that never loaded ran for ever.
+    it('says so before a run that waits for it starts', async () => {
+      const told = vi.fn()
+      testRunner.onEarlyExit(told)
+      await run([[entry('a', 'a.py', { rerunCommand: 'pytest {{testId}}' })]])
+      testRunner.consumeRerunChildFlag()
+      testRunner.noteReport()
+      const waiting = testRunner.rerunEnded()
+      children[0].emit('close', 4, null)
+      expect(await waiting).toBe(true)
+      expect(told).toHaveBeenCalledOnce()
+      testRunner.onEarlyExit(() => {})
+    })
+
+    it('goes on when one of them cannot be started', async () => {
+      const told = vi.fn()
+      testRunner.onEarlyExit(told)
+      vi.mocked(fs.existsSync).mockReturnValue(false)
+      await run([[entry('a', 'a.js', { framework: 'nightwatch' })]])
+      await settle()
+      expect(told).toHaveBeenCalledWith(
+        expect.stringContaining('Cannot locate Nightwatch config')
+      )
+      testRunner.onEarlyExit(() => {})
     })
   })
 

@@ -16,7 +16,12 @@ import { DEFAULTS } from './constants.js'
 import type { SessionCapturer } from './session.js'
 import type { TestReporter } from './reporter.js'
 import type { SuiteManager } from './helpers/suiteManager.js'
-import type { DetectedRunner, SuiteStats, TestStats } from './types.js'
+import type {
+  DetectedRunner,
+  ResolvedTestMeta,
+  SuiteStats,
+  TestStats
+} from './types.js'
 import { clearReadValues, type RetryTracker } from '@wdio/devtools-core'
 
 const log = logger('@wdio/selenium-devtools:test-management')
@@ -25,7 +30,7 @@ export type PendingTestAction =
   | {
       kind: 'start'
       name: string
-      meta: { file?: string; callSource?: string; attempt?: number }
+      meta: ResolvedTestMeta
       suiteName?: string
       suiteCallSource?: string
     }
@@ -57,6 +62,7 @@ export interface StartTestMeta {
   suiteCallSource?: string
   /** Authoritative per-test retry index when the runner exposes one (Mocha). */
   attempt?: number
+  fullTitle?: string
 }
 
 export interface StartScenarioMeta {
@@ -72,7 +78,8 @@ export function buildStartTestMeta(
   callSource?: string,
   suiteName?: string,
   suiteCallSource?: string,
-  attempt?: number
+  attempt?: number,
+  fullTitle?: string
 ): StartTestMeta {
   const meta: StartTestMeta = {}
   if (file) {
@@ -90,10 +97,11 @@ export function buildStartTestMeta(
   if (typeof attempt === 'number') {
     meta.attempt = attempt
   }
+  if (fullTitle) {
+    meta.fullTitle = fullTitle
+  }
   return meta
 }
-
-type ResolvedTestMeta = { file?: string; callSource?: string; attempt?: number }
 
 function resolveStartMeta(
   meta: StartTestMeta,
@@ -109,6 +117,9 @@ function resolveStartMeta(
   }
   if (typeof meta.attempt === 'number') {
     resolved.attempt = meta.attempt
+  }
+  if (meta.fullTitle) {
+    resolved.fullTitle = meta.fullTitle
   }
   return resolved
 }

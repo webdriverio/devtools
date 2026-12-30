@@ -34,14 +34,34 @@ function sameFile(a: string | undefined, b: string): boolean {
   return long === short || long.endsWith(`/${short}`)
 }
 
+/** What was launched last: one entry, or several. */
+type LastRun = TestRunDetail & Pick<TestRunRequest, 'groups'>
+
 const holds = (entry: TestEntry | undefined, uid: string): boolean =>
   entry !== undefined && findEntry([entry], uid) !== undefined
 
-/** What a save reruns: the entry launched last, unless the save is in another spec file. With neither, the only suite of the saved spec, the only one that failed, or the only one there is. */
+/** One run of all of these, or undefined for none. */
+const together = (
+  groups: TestRunDetail[][],
+  preserveBaseline: boolean | undefined
+): TestRunRequest | undefined =>
+  groups.length
+    ? {
+        ...groups[0][0],
+        preserveBaseline,
+        ...(groups.flat().length > 1 && { groups })
+      }
+    : undefined
+
+/**
+ * What a save reruns: the last run, unless the save is in another spec file. With neither, the suites of the saved spec,
+ * the only one that failed, or the only one there is. Of a last run of several, only those in the saved spec; for any
+ * other file those that have not passed yet, or all of them once they have.
+ */
 export function runForSave(
   file: string,
   roots: readonly TestEntry[],
-  last: TestRunDetail | undefined,
+  last: LastRun | undefined,
   renamed: readonly string[] = []
 ): TestRunRequest | undefined {
   // Without its names the runner takes the whole file, as nothing answers to the old ones.
@@ -52,32 +72,71 @@ export function runForSave(
       label: undefined
     })
   })
+  // A scenario reruns by its line, which the save may have moved to another one, and a test by its name and its suites'.
+  const moved = (root: TestEntry, entry: TestEntry): boolean =>
+    (entry.featureLine !== undefined && sameFile(entry.featureFile, file)) ||
+    renamed.some((uid) => holds(findEntry([root], uid), entry.uid))
   const saved = roots.filter((root) => sameFile(rootSpecFile(root), file))
-  const lastRoot = last && roots.find((root) => findEntry([root], last.uid))
-  const entry = lastRoot && findEntry([lastRoot], last.uid)
   // Without it the backend drops every preserved run, and Compare goes with them.
   const preserveBaseline = last?.preserveBaseline
-  if (!entry || (saved.length && !saved.includes(lastRoot))) {
+  const ran = (last?.groups?.flat() ?? (last ? [last] : [])).flatMap((run) => {
+    const root = roots.find((candidate) => holds(candidate, run.uid))
+    const entry = root && findEntry([root], run.uid)
+    return entry && (!saved.length || saved.includes(root))
+      ? [{ root, entry }]
+      : []
+  })
+  if (!ran.length) {
     const failed = roots.filter((root) => root.state === 'failed')
-    const [only, ...others] =
-      [saved, failed].find(({ length }) => length) ?? roots
-    return only && !others.length
-      ? { ...wholeSuite(only), preserveBaseline }
+    const suites = [saved, failed].find(({ length }) => length) ?? roots
+    // One that lost its name runs the whole file, so the others in it with it.
+    const whole = saved.find(({ uid }) => renamed.includes(uid))
+    return whole || suites.length === 1 || saved.length
+      ? together(
+          (whole ? [whole] : suites).map((root) => [wholeSuite(root)]),
+          preserveBaseline
+        )
       : undefined
   }
-  // A scenario reruns by its line, which the save may have moved to another one, and a test by its name and its suites'.
-  if (
-    (entry.featureLine !== undefined && sameFile(entry.featureFile, file)) ||
-    renamed.some((uid) => holds(findEntry([lastRoot], uid), entry.uid))
-  ) {
-    return { ...wholeSuite(lastRoot), preserveBaseline }
+  if (last?.groups) {
+    const unfinished = ran.filter(
+      ({ entry }) => entry.state !== 'passed' && entry.state !== 'skipped'
+    )
+    const again = saved.length || !unfinished.length ? ran : unfinished
+    const nameless = again.find(({ root }) => renamed.includes(root.uid))
+    const left = nameless
+      ? again.filter(({ root }) => root === nameless.root)
+      : again
+    const whole = new Set(
+      left
+        .filter(({ root, entry }) => moved(root, entry))
+        .map(({ root }) => root)
+    )
+    const parts = last.groups.map((group) =>
+      left
+        .filter(
+          ({ root, entry }) =>
+            !whole.has(root) && group.some(({ uid }) => uid === entry.uid)
+        )
+        .map(({ entry }) => runDetailOf(entry))
+    )
+    return together(
+      [
+        ...[...whole].map((root) => [wholeSuite(root)]),
+        ...parts.filter(({ length }) => length)
+      ],
+      preserveBaseline
+    )
   }
-  return {
-    ...runDetailOf(entry),
-    preserveBaseline,
-    replayFrom: last.replayFrom,
-    liveIfNothingToReplay: Boolean(last.replayFrom)
-  }
+  const [{ root, entry }] = ran
+  return moved(root, entry)
+    ? { ...wholeSuite(root), preserveBaseline }
+    : {
+        ...runDetailOf(entry),
+        preserveBaseline,
+        replayFrom: last?.replayFrom,
+        liveIfNothingToReplay: Boolean(last?.replayFrom)
+      }
 }
 
 export const rerunOnSaveStyles = css`
@@ -170,7 +229,7 @@ export class RerunOnSave implements ReactiveController {
   enabled = localStorage.getItem(RERUN_ON_SAVE_KEY) === 'true'
   #host: ReactiveControllerHost
   #options: RerunOnSaveOptions
-  #last?: TestRunDetail
+  #last?: LastRun
   /** Saves waiting for the run in progress to end, oldest first: each spec file's, and the last of any other file. */
   #held: FileSavedWsPayload[] = []
   /** The files saved during a run, up to a save that found none going on: seen again, a file is most likely written by each run. */
@@ -237,9 +296,11 @@ export class RerunOnSave implements ReactiveController {
     </button>`
   }
 
-  /** What a save runs again; nothing after Run all, whose repeat on every save nobody asked for. */
-  launched(detail?: TestRunDetail): void {
-    this.#last = detail
+  /** What a save runs again; nothing after Run all, whose repeat on every save nobody asked for. The part of a run of several that a save repeats does not take its place. */
+  launched(detail: LastRun | undefined, bySave: boolean): void {
+    if (!bySave || !this.#last?.groups) {
+      this.#last = detail
+    }
   }
 
   /** A stop is meant for the runs that wait, too. */

@@ -34,6 +34,10 @@ interface GlobalEventHandlersEventMap {
     import('./components/sidebar/types').TestRunDetail
   >
   'app-logs': CustomEvent<string>
+  'app-run-card': CustomEvent<
+    import('./components/sidebar/run-footer').RunCardAction
+  >
+  'app-several-started': CustomEvent
   'app-file-saved': CustomEvent<
     import('@wdio/devtools-shared').FileSavedWsPayload
   >
