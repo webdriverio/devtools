@@ -52,7 +52,6 @@ import {
 import {
   isWatchOn,
   RUN_OVERTAKEN_STATUS,
-  runPayload,
   TESTS_API
 } from '@wdio/devtools-shared'
 import {
@@ -75,6 +74,7 @@ import '~icons/mdi/expand-all.js'
 import './test-suite.js'
 import { failedRuns, severalRequest } from './failed-runs.js'
 import { suitesAtOnce } from './parallel.js'
+import { runAllRequest } from './run-all.js'
 import type { RunCardAction } from './run-footer.js'
 import { TreeActions } from './entry-actions-view.js'
 import { runProgress } from './entry-meta.js'
@@ -410,6 +410,8 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
       return
     }
 
+    // Built first: clearing takes the tests that tell a pytest module's suites apart out of the tree.
+    const request = runAllRequest(this.metadata, this.#allEntries())
     this.#watch.launched(undefined, false)
     // Clear execution data and mark all tests as running
     this.dispatchEvent(
@@ -420,10 +422,7 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
       })
     )
 
-    void this.#postToRunnerOrNotify(
-      TESTS_API.run,
-      runPayload(this.metadata, detail, true)
-    )
+    void this.#postToRunnerOrNotify(TESTS_API.run, request)
   }
 
   #stopActiveRun() {

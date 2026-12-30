@@ -123,7 +123,7 @@ export class DevToolsAppLauncher {
           port: Number(reusePort),
           hostname: reuseHost
         })
-        splitIntoGroups(caps)
+        splitIntoGroups(caps, config as RunFilesConfig | undefined)
         return
       }
       const { port } = await start({

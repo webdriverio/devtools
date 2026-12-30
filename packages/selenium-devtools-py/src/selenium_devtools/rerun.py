@@ -11,6 +11,10 @@ before any test runs, and shipped once:
 ``rerunCommand``
     The same command narrowed to one entry, ending in the slot the backend
     fills with that entry's uid.
+``parallelCommand``
+    What Run-all starts to run several suites at once: with pytest-xdist its own
+    workers, else this command several times over, each process taking the share
+    of the suites that ``ENV_SHARE`` names (`keep_share`).
 
 A pytest entry's uid is its nodeid, and a nodeid addresses a file, a class or a
 single test in one syntax (``file.py``, ``file.py::Class``,
@@ -34,14 +38,18 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import shlex
 import sys
 from typing import Dict, List, Optional, Sequence
 
 from ._contract import (
     ENV_LAUNCH_COMMAND,
+    ENV_PARALLEL_COMMAND,
     ENV_REUSE,
     ENV_RUNNER_CWD,
+    ENV_SHARE,
+    RERUN_SLOT_PARALLEL,
     RERUN_SLOT_TEST_ID,
 )
 from .constants import ENV_PARALLEL, ENV_WATCH, LOGGER_NAME, RUN_CAPABILITIES_NONE
@@ -156,13 +164,18 @@ def configure_watch(watch: Optional[bool] = None) -> None:
 
 
 def configure_pytest(
-    *, args: Sequence[str], positionals: Sequence[str], rootdir: Optional[str]
+    *,
+    args: Sequence[str],
+    positionals: Sequence[str],
+    rootdir: Optional[str],
+    workers: bool = False,
 ) -> None:
-    """Publish both commands for a pytest run.
+    """Publish the commands for a pytest run.
 
     `args` is pytest's own argument list (no program name), `positionals` the
     file/dir/nodeid arguments pytest resolved out of it, and `rootdir` the
-    directory its nodeids are relative to.
+    directory its nodeids are relative to. `workers` says that pytest-xdist runs
+    the tests, asked for on the command line or in the project's settings.
     """
     args = _strip_secrets(args)
     launch = _inherited_launch() or _quote(
@@ -173,6 +186,29 @@ def configure_pytest(
         f"{_quote([sys.executable, '-m', 'pytest', *targeted])} {RERUN_SLOT_TEST_ID}"
     )
     _publish(launch=launch, rerun=rerun, base_dir=rootdir or os.getcwd())
+    if os.environ.get(ENV_REUSE) == "1":
+        parallel = os.environ.get(ENV_PARALLEL_COMMAND)
+    elif workers:
+        # Given twice, the last one counts.
+        parallel = f"{launch} -n {RERUN_SLOT_PARALLEL}"
+    else:
+        parallel = None if set(args) & set(_FLAG_FILTERS) else launch
+    if parallel:
+        _options["parallelCommand"] = parallel
+
+
+def keep_share(items: List[object]) -> List[object]:
+    """The tests of `items` this process of a parallel Run-all runs, by the class or module they are in.
+
+    By name rather than by place: a plugin that shuffles the tests does so differently in each process.
+    """
+    match = re.fullmatch(r"(\d+)/(\d+)", os.environ.get(ENV_SHARE, ""))
+    if not match:
+        return items
+    index, of = int(match[1]) - 1, int(match[2])
+    suites = sorted({item.parent.nodeid for item in items})  # type: ignore[attr-defined]
+    mine = {nodeid for i, nodeid in enumerate(suites) if i % of == index}
+    return [item for item in items if item.parent.nodeid in mine]  # type: ignore[attr-defined]
 
 
 def _inherited_launch() -> Optional[str]:

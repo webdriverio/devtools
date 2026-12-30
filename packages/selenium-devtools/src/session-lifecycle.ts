@@ -89,6 +89,7 @@ export interface SessionLifecycleCtx {
   readonly detectedRunner: DetectedRunner
   readonly rerunTemplate: string | undefined
   readonly launchCommand: string | undefined
+  readonly parallelCommand: string | undefined
   readonly isReuse: boolean
   readonly finalized: boolean
   interceptRequestedFor(driver: SeleniumDriverLike): boolean
@@ -220,6 +221,7 @@ async function initPerDriverCapture(
     rerunCommand: ctx.options.rerunCommand,
     rerunTemplate: ctx.rerunTemplate,
     launchCommand: ctx.launchCommand,
+    parallelCommand: ctx.parallelCommand,
     parallel: ctx.options.parallel,
     watch: ctx.options.watch,
     observePage: observesPage(ctx.options.mode)

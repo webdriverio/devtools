@@ -262,7 +262,7 @@ The encoded video is sent to the DevTools dashboard via the `screencast` WS scop
 |--------|------|---------|-------------|
 | `port` | `number` | `3000` | Port for the DevTools backend server. Auto-incremented if already in use. |
 | `hostname` | `string` | `'localhost'` | Hostname the backend server binds to. |
-| `parallel` | `number` | `3` | How many suites **Run failed** in the dashboard runs at once with its Parallel switch on. `1` runs them one after the other and hides the switch. Not set, a phone runs one at a time. |
+| `parallel` | `number` | `3` | How many suites **Run failed** and **Run all** in the dashboard run at once with its Parallel switch on. `1` runs them one after the other and hides the switch. Not set, a phone runs one at a time. |
 | `watch` | `boolean` | `true` | Live mode. After a rerun from the dashboard, each save of a source file runs it again. `false` turns this off. |
 | `screencast` | `ScreencastOptions` | `{ enabled: false }` | Session video recording — live mode only (see [Screencast](#screencast)). |
 | `bidi` | `boolean` | `false` | Opt into WebDriver BiDi capture for browser console + JS exceptions + network. Requires `webSocketUrl: true` in your capabilities and a BiDi-capable chromedriver. When attached, the per-command Chrome perf-log network path is gated off so requests don't duplicate. |

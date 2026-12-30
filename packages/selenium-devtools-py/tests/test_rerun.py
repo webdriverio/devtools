@@ -8,13 +8,16 @@ runtime on our side to correct a template that came out wrong.
 import os
 import sys
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
 from selenium_devtools import rerun
 from selenium_devtools._contract import (
     ENV_LAUNCH_COMMAND,
+    ENV_PARALLEL_COMMAND,
     ENV_REUSE,
     ENV_RUNNER_CWD,
+    ENV_SHARE,
     RERUN_SLOT_TEST_ID,
 )
 
@@ -36,7 +39,13 @@ class RerunTestCase(unittest.TestCase):
         # process's.
         self._saved = {
             key: os.environ.pop(key, None)
-            for key in (ENV_RUNNER_CWD, ENV_REUSE, ENV_LAUNCH_COMMAND)
+            for key in (
+                ENV_RUNNER_CWD,
+                ENV_REUSE,
+                ENV_LAUNCH_COMMAND,
+                ENV_PARALLEL_COMMAND,
+                ENV_SHARE,
+            )
         }
         self.addCleanup(self._restore)
 
@@ -52,6 +61,44 @@ class RerunTestCase(unittest.TestCase):
             args=list(args), positionals=list(positionals), rootdir=rootdir
         )
         return rerun.run_options()
+
+
+class TestRunAllInParallel(RerunTestCase):
+    def _command(self, args=(), workers=False):
+        rerun.configure_pytest(args=list(args), positionals=[], rootdir=ROOT, workers=workers)
+        options = rerun.run_options()
+        return options.get("parallelCommand"), options["launchCommand"]
+
+    def test_it_is_the_launch_command_or_the_workers_of_xdist(self):
+        parallel, launch = self._command(["-k", "login"])
+        self.assertEqual(parallel, launch)
+        parallel, launch = self._command(["-n", "4"], workers=True)
+        self.assertEqual(parallel, f"{launch} -n {{{{parallel}}}}")
+
+    def test_the_last_failed_tests_are_not_shared_out(self):
+        self.assertIsNone(self._command(["--lf"])[0])
+
+    def test_a_rerun_passes_on_the_one_it_was_started_with(self):
+        with mock.patch.dict(os.environ, {ENV_REUSE: "1", ENV_PARALLEL_COMMAND: "pytest -n {{parallel}}"}):
+            self.assertEqual(self._command(["a.py::test_one"])[0], "pytest -n {{parallel}}")
+
+    def test_each_process_takes_whole_classes_whatever_their_order(self):
+        def item(suite, name):
+            return SimpleNamespace(parent=SimpleNamespace(nodeid=suite), nodeid=f"{suite}::{name}")
+
+        items = [
+            item(suite, name)
+            for suite in ("a.py", "a.py::TestOne", "b.py::TestTwo")
+            for name in ("test_x", "test_y[1::2]")
+        ]
+        taken = []
+        for share, order in (("1/2", items), ("2/2", items[::-1])):
+            with mock.patch.dict(os.environ, {ENV_SHARE: share}):
+                taken.append({i.nodeid for i in rerun.keep_share(order)})
+        self.assertFalse(taken[0] & taken[1])
+        self.assertEqual(taken[0] | taken[1], {i.nodeid for i in items})
+        self.assertEqual({n.split("::test_")[0] for n in taken[1]}, {"a.py::TestOne"})
+        self.assertIs(rerun.keep_share(items), items)
 
 
 class TestHowManySuitesRunAtOnce(RerunTestCase):

@@ -4,7 +4,9 @@ import {
   assertParallel,
   isParallelCount,
   parallelFromEnv,
-  RUNNER_ENV
+  REUSE_ENV,
+  RUNNER_ENV,
+  shareFromEnv
 } from '../src/runner.js'
 
 describe('how many suites run at once', () => {
@@ -29,5 +31,15 @@ describe('how many suites run at once', () => {
       undefined,
       undefined
     ])
+  })
+})
+
+describe('shareFromEnv', () => {
+  it('reads which process of how many this is, and nothing from anything else', () => {
+    const read = (value?: string) => shareFromEnv({ [REUSE_ENV.SHARE]: value })
+    expect(read('2/3')).toEqual({ index: 1, of: 3 })
+    expect([read(), read(''), read('2'), read('a/b')].every((s) => !s)).toBe(
+      true
+    )
   })
 })

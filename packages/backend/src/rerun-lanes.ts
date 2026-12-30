@@ -26,16 +26,19 @@ export const exitOf = (
   signal: NodeJS.Signals | null
 ): string => (signal ? `signal ${signal}` : `exit code ${code}`)
 
+/** What one process of a run is started for; `share` is its part of Run all (`REUSE_ENV.SHARE`). */
+export type LaunchEntry = RunnerRequestBody & { share?: string }
+
 /** Reruns of several suites, up to a limit at once. Each entry of a suite is a process of its own, one after the other. */
 export class RerunLanes {
   #children = new Set<ChildProcess>()
   #stopped = false
-  #waiting: RunnerRequestBody[][]
-  #spawn: (entry: RunnerRequestBody) => ChildProcess
+  #waiting: LaunchEntry[][]
+  #spawn: (entry: LaunchEntry) => ChildProcess
 
   constructor(
-    groups: readonly RunnerRequestBody[][],
-    spawn: (entry: RunnerRequestBody) => ChildProcess
+    groups: readonly LaunchEntry[][],
+    spawn: (entry: LaunchEntry) => ChildProcess
   ) {
     this.#waiting = groups.map((group) => [...group])
     this.#spawn = spawn
@@ -64,7 +67,7 @@ export class RerunLanes {
     this.#children.forEach(killTree)
   }
 
-  async #runEntry(entry: RunnerRequestBody): Promise<string> {
+  async #runEntry(entry: LaunchEntry): Promise<string> {
     if (this.#stopped) {
       return 'stopped'
     }

@@ -65,7 +65,7 @@ Want a portable artifact instead of a live UI (CI / agent diffing)? Switch to **
 | Errors tab opens by itself when a test fails | ✓ | ✓ | ✓ | ✓ |
 | Parallel workers in one dashboard | ✓ | ✓ ³ | ✓ ⁴ | ✓ ⁵ |
 | Run, Rerun and Run all from the dashboard | ◐ ⁶ | ◐ ⁶ | ◐ ⁶ | ✓ |
-| Run the failed tests again, several suites at once (`parallel`) | ✓ | ✓ | ✓ | ✓ |
+| Run the failed tests, or all, several suites at once (`parallel`) | ✓ | ✓ | ✓ | ✓ |
 | Watch: a save runs the last rerun again (`watch`) | ✓ | ✓ | ✓ | ✓ |
 | Preserve & Rerun (compare a failed run with its rerun) | ✓ | ✓ | ✓ | ✓ |
 | An AI uses the live dashboard over MCP (`mcp: true`, `npx -y -p @wdio/devtools-backend devtools-mcp`) | ✓ | ✓ | ◐ ⁷ | ✓ |
@@ -160,7 +160,8 @@ The tests are on the left, the page they drive on a stage in the middle, and eve
 - **The panels** (`P` shows and hides them) stay open beside the page; the button at the foot of the rail widens them, and **Compare** takes the width by itself. Drag the line beside them, or beside the list of tests, to size them.
 - **The count** at the foot of the list of tests, `7/24 passed`, holds every test of the run from its start, also those in files that have yet to run; a Cucumber step counts as one. The card stays on **Running** until the whole run is over, not just the files that have started. The count grows file by file where the tests are not known up front: with Jest, Vitest, Mocha `--parallel` and Selenium's Cucumber.js, in WebdriverIO's watch mode, and when a filter such as `grep` or a tag picks some of the tests.
 - **Run 3 failed** at the foot of the list of tests runs just the tests that failed. While tests run it is **Stop**, and **Run all** once everything passed.
-- **Parallel**, the switch below it, decides whether the failed suites run at once, up to `parallel` of them (3 unless the config says otherwise), or one after the other. Suites from the same file count too. There is no switch where only one suite can run at a time: with `parallel: 1`, or on a phone when `parallel` is not set.
+- **Parallel**, the switch below it, decides whether the suites of **Run failed** and **Run all** run at once, up to `parallel` of them (3 unless the config says otherwise), or one after the other. There is no switch where only one suite can run at a time: with `parallel: 1`, or on a phone when `parallel` is not set.
+- **Suites of one file** also run beside each other: always with **Run failed**, and with **Run all** in WebdriverIO (Mocha and Jasmine), Mocha and pytest. Turn the switch off for suites that depend on each other. On **Run all**, Nightwatch, Jest, Cucumber and Mocha's `--parallel` use their own workers, which keep a file together (Cucumber.js shares out scenarios). With Selenium it starts the runner itself, so other steps of an npm script, such as a build, don't run again; a run whose command line already says how many run at once (Jest's `-i` or `--maxWorkers`, Cucumber's `--parallel`, Mocha's `--jobs`), a Jest run with `-t` and a Vitest run start the way you launched them. If you launch with more workers than 3, set `parallel` to that number to keep **Run all** as fast.
 - **Playback** under the page is the timeline in a trace. In a live run it is a bar with a part for each test, and **Follow** goes along with the newest action.
 
 In a narrow window the panels move under the page, and on a small one the list of tests opens over it (`T`). All motion is off when the system asks for reduced motion.

@@ -276,6 +276,8 @@ An adapter in a rerun with `REUSE_ENV.REPLAY_FROM` set reads those responses and
 
 A request with `groups` reruns several suites, each group with its own spec and filter, at most `parallel` of them at once. WebdriverIO runs them in one launcher (`service/src/rerun-groups.ts` splits the capabilities by group); for the others `rerun-lanes.ts` starts one process per group, except that Nightwatch, which takes one test name at a time, gets one per test, a group's in order.
 
+On Run all the groups say which suites can run beside each other. WebdriverIO runs them in one launcher, with a capability for each suite of a file that holds several; plain Mocha and pytest run as several processes of the launch command, each with a share of the suites (`backend/src/run-all.ts`); the other runners get their own worker flag.
+
 Everywhere else in the system, events are framework-agnostic.
 
 ---

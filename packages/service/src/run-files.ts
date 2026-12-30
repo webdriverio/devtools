@@ -14,8 +14,8 @@ export interface RunFilesConfig {
   spec?: string[]
   shard?: { total: number }
   watch?: boolean
-  mochaOpts?: { grep?: unknown }
-  jasmineOpts?: { grep?: unknown }
+  mochaOpts?: { grep?: unknown; fgrep?: unknown; invert?: unknown }
+  jasmineOpts?: { grep?: unknown; invertGrep?: unknown }
   cucumberOpts?: { tags?: unknown; name?: unknown }
 }
 
@@ -26,6 +26,20 @@ interface CapabilityFiles {
 
 /** `login.e2e.ts:12` picks the test at that line. */
 const LINE = /\.\w+:\d/
+
+/** Whether the config picks tests by name. Mocha lets `fgrep` replace a `grep`, and `invert` turns one around. */
+export function filtersByName({
+  mochaOpts,
+  jasmineOpts
+}: RunFilesConfig): boolean {
+  return Boolean(
+    mochaOpts?.grep ||
+    mochaOpts?.fgrep ||
+    mochaOpts?.invert ||
+    jasmineOpts?.grep ||
+    jasmineOpts?.invertGrep
+  )
+}
 
 /** Whether a filter leaves out tests that the spec files hold. */
 function isFiltered({
@@ -38,8 +52,7 @@ function isFiltered({
   const name = cucumberOpts?.name
   return Boolean(
     (shard && shard.total > 1) ||
-    mochaOpts?.grep ||
-    jasmineOpts?.grep ||
+    filtersByName({ mochaOpts, jasmineOpts }) ||
     cucumberOpts?.tags ||
     (Array.isArray(name) ? name.length : name) ||
     specs.flat().some((spec) => LINE.test(spec))

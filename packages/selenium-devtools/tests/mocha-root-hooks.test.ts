@@ -61,6 +61,24 @@ describe('mocha root hooks', () => {
     expect(onRunStart).toHaveBeenCalledTimes(1)
   })
 
+  it('leaves each process of a parallel Run all its share of the suites, and tests in no suite to the first', async () => {
+    const { claimMochaRootHooks } = await import('../src/runnerHooks.js')
+    const hooks = claimMochaRootHooks(callbacks())
+    const names = ['a', 'b', 'c', 'd', 'e']
+    const runIn = (share: string) => {
+      vi.stubEnv('DEVTOOLS_RUN_SHARE', share)
+      const root = {
+        suites: names.map((title) => ({ title })),
+        tests: [{ title: 'loose' }]
+      }
+      hooks.beforeAll.call({ test: { parent: root } })
+      return [...root.suites, ...root.tests].map(({ title }) => title)
+    }
+    expect(runIn('1/2')).toEqual(['a', 'c', 'e', 'loose'])
+    expect(runIn('2/2')).toEqual(['b', 'd'])
+    expect(runIn('')).toEqual([...names, 'loose'])
+  })
+
   it('starts the first test even when it runs before the mocha globals were polled', async () => {
     // Under `--require` the plugin loads before mocha publishes its globals.
     const { claimMochaRootHooks, tryRegisterRunnerHooks } =

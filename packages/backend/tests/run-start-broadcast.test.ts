@@ -136,6 +136,30 @@ describe('a run start announces itself as one', () => {
     )
   })
 
+  it('clears the whole tree for a Run all, whatever suites it names', async () => {
+    const { server: app, frames } = await bootWithClient()
+    const { testRunner } = await import('../src/runner.js')
+    vi.spyOn(testRunner, 'run').mockResolvedValue()
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    frames.length = 0
+    await app.inject({
+      method: 'POST',
+      url: '/api/tests/run',
+      payload: {
+        uid: '*',
+        entryType: 'suite',
+        runAll: true,
+        groups: [[{ uid: 'a', entryType: 'suite' }]],
+        parallel: 2
+      }
+    })
+    expect(await clearFrame(frames)).toEqual({
+      uid: '*',
+      entryType: 'suite',
+      runStart: true
+    })
+  })
+
   // Regression: the tests it left out went on spinning, though their run was stopped for it.
   it('ends the tests of a run whose place it takes', async () => {
     const { server: app, frames } = await bootWithClient()

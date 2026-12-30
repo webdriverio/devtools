@@ -658,6 +658,7 @@ def _configure_rerun(config, rootdir: Optional[str]) -> None:  # noqa: ANN001
         args=args,
         positionals=list(getattr(config, "args", ()) or ()),
         rootdir=rootdir,
+        workers=bool(getattr(config.option, "numprocesses", None)),
     )
 
 
@@ -756,6 +757,16 @@ def _publish(capturer) -> None:  # noqa: ANN001
     # A worker knows only its own results: its tree would set the other workers' tests back to waiting.
     if not _shares_dashboard:
         capturer.send_suites(_registry.snapshot())
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_collection_modifyitems(config, items) -> None:  # noqa: ANN001
+    """Leave this process of a parallel Run-all its share, of what `-k` and the like selected."""
+    kept = rerun.keep_share(items) if _opted_in() else items
+    if len(kept) < len(items):
+        mine = set(kept)
+        config.hook.pytest_deselected(items=[i for i in items if i not in mine])
+        items[:] = kept
 
 
 def pytest_collection_finish(session) -> None:  # noqa: ANN001

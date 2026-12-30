@@ -471,16 +471,24 @@ def main() -> int:
             f"shared WS_SCOPE (present: {sorted(control.values())})."
         )
 
-    if "testId" not in rerun_slot:
+    if not {"testId", "parallel"} <= set(rerun_slot):
         raise SystemExit(
-            "contract drift: `testId` is no longer a key of shared RERUN_SLOT "
+            "contract drift: `testId` or `parallel` is no longer a key of shared RERUN_SLOT "
             f"(present: {sorted(rerun_slot)}). The rerun template selects by "
             "pytest nodeid, and no other slot is substituted verbatim."
         )
 
     missing_reuse = [
         k
-        for k in ("REUSE", "HOST", "PORT", "LAUNCH_COMMAND", "REPLAY_FROM")
+        for k in (
+            "REUSE",
+            "HOST",
+            "PORT",
+            "LAUNCH_COMMAND",
+            "PARALLEL_COMMAND",
+            "SHARE",
+            "REPLAY_FROM",
+        )
         if k not in reuse_env
     ]
     if missing_reuse:
@@ -489,7 +497,9 @@ def main() -> int:
             f"shared (present: {sorted(reuse_env)}). REUSE/HOST/PORT are how "
             "a rerun child reports into the dashboard that launched it, and "
             "LAUNCH_COMMAND is how it publishes a Run-all that is not "
-            "narrowed to the one test it was spawned for. REPLAY_FROM names "
+            "narrowed to the one test it was spawned for, as PARALLEL_COMMAND "
+            "is for several suites at once. SHARE is the part of such a run "
+            "this process takes. REPLAY_FROM names "
             "the preserved test whose recorded responses a replayed rerun serves."
         )
 
@@ -541,6 +551,7 @@ def main() -> int:
         f'ENV_RERUN = "{rerun_env}"',
         "",
         f'RERUN_SLOT_TEST_ID = "{rerun_slot["testId"]}"',
+        f'RERUN_SLOT_PARALLEL = "{rerun_slot["parallel"]}"',
         f'ENV_RUNNER_CWD = "{runner_cwd_env}"',
         "",
         f'SCOPE_TRACE_EXPORT = "{trace_export["request"]}"',
@@ -550,6 +561,8 @@ def main() -> int:
         f'ENV_REUSE_HOST = "{reuse_env["HOST"]}"',
         f'ENV_REUSE_PORT = "{reuse_env["PORT"]}"',
         f'ENV_LAUNCH_COMMAND = "{reuse_env["LAUNCH_COMMAND"]}"',
+        f'ENV_PARALLEL_COMMAND = "{reuse_env["PARALLEL_COMMAND"]}"',
+        f'ENV_SHARE = "{reuse_env["SHARE"]}"',
         f'ENV_REPLAY_FROM = "{reuse_env["REPLAY_FROM"]}"',
         f'BASELINE_RESPONSES_PATH = "{baseline_responses_path}"',
         f"BASELINE_RESPONSES_TIMEOUT_S = {int(responses_timeout.group(1).replace('_', '')) / 1000}",
