@@ -3,6 +3,7 @@ import { html, nothing, type PropertyValues } from 'lit'
 import { consume } from '@lit/context'
 import { snapshotStyles } from './snapshot-styles.js'
 import { pageSkin } from '../studio/skins/page.js'
+import { stepKey } from '../studio/story.js'
 import { compactSelectStyles } from '../shared-styles.js'
 import { renderBrowserChrome } from './browser-chrome.js'
 import {
@@ -91,6 +92,10 @@ export class DevtoolsBrowser extends Element {
   #following: Promise<void> = Promise.resolve()
   /** The step the replay shows, and the document it was drawn in. */
   #replayed?: { at: TraceMutation; in?: Document | null }
+  /** The step selected in this run and the page it left: one still running has that page to come. */
+  #selected?: { command: CommandLog; page?: TraceMutation }
+  /** The lists the selected step was last looked up in: a context hands over a new one for each change. */
+  #seen: unknown[] = []
   /** Base64 PNG of the screenshot for the currently selected command, or null. */
   #screenshotData: string | null = null
   /** The selected command is of the run before this one: what this run's page looked like says nothing about it. */
@@ -487,6 +492,7 @@ export class DevtoolsBrowser extends Element {
 
   #handleMutationSelect = (event: Event) => {
     this.#liveFollow.stop()
+    this.#selected = undefined
     const entry = (event as CustomEvent<TraceMutation>).detail
     this.#queue(() => this.#renderBrowserState(entry))
   }
@@ -495,7 +501,47 @@ export class DevtoolsBrowser extends Element {
     this.#liveFollow.stop()
     const command = (event as CustomEvent<{ command?: CommandLog }>).detail
       ?.command
+    this.#selected = command && { command, page: this.#pageLeftBy(command) }
     this.#queue(() => this.#renderCommandScreenshot(command))
+  }
+
+  /** Draws the selected step again when it ended or its page changed since, as both come after the pick in a live run. */
+  #keepSelected() {
+    const was = this.#selected
+    const lists = [this.commands, this.mutations]
+    if (
+      !was ||
+      this.archive ||
+      this.#viewMode === 'video' ||
+      lists.every((list, i) => list === this.#seen[i])
+    ) {
+      return
+    }
+    this.#seen = lists
+    const key = stepKey(was.command)
+    const command = this.commands?.find((other) => stepKey(other) === key)
+    if (!command) {
+      return
+    }
+    const page = this.#pageLeftBy(command)
+    if (page === was.page && command.running === was.command.running) {
+      return
+    }
+    const now = (this.#selected = { command, page })
+    this.#queue(async () => {
+      if (now === this.#selected) {
+        await this.#renderCommandScreenshot(command)
+      }
+    })
+  }
+
+  #pageLeftBy(command: CommandLog): TraceMutation | undefined {
+    const own = besideWorkersOf([command])
+    return mutationForCommand(
+      command,
+      (this.commands ?? []).filter(own),
+      (this.mutations ?? []).filter(own)
+    )
   }
 
   /** Runs `task` after the steps already queued; one that fails is logged, so the steps after it still run. */
@@ -520,7 +566,9 @@ export class DevtoolsBrowser extends Element {
     this.#liveFollow.observe(this.mutations ?? [], !player)
     if (this.#liveFollow.following) {
       this.#fromEarlierRun = false
+      this.#selected = undefined
     }
+    this.#keepSelected()
     this.#leaveRecordingWhenTheRunGoesOn()
   }
 
