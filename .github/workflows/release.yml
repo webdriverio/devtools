@@ -49,16 +49,21 @@ jobs:
           git config --global user.name "WebdriverIO Release Bot"
       - name: Install Dependencies
         run: pnpm install --frozen-lockfile
-      - name: Build
-        run: pnpm -r build
       - name: Consume changesets
         run: npx changeset version
+      - name: Build
+        run: pnpm -r build
 
       - name: Publish
         env:
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           DIST_TAG: ${{ inputs.distTag }}
+          # Build above already ran in dependency order. changeset publish runs
+          # each package's prepublishOnly rebuild in parallel and orders by
+          # dependencies only, so trace-query's clean build deleted its dist
+          # while backend bundled it. pnpm 10 reads pnpm_config_*, not npm_config_*.
+          pnpm_config_ignore_scripts: 'true'
         run: npx changeset publish --tag "${DIST_TAG}" --no-git-tag
 
       - name: GitHub Release & Tag
