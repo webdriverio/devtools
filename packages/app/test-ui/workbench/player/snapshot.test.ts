@@ -1633,6 +1633,17 @@ describe('wdio-devtools-browser', () => {
       expect(text(shadow(el, ADDRESS_BAR))).toBe(LOGIN_URL)
     })
 
+    it('stays on the page in a run of several browsers, as a recording may be of another one', async () => {
+      const el = await withRecording()
+      el.several = true
+      await replayedPage(el)
+      recordingArrives()
+      await settle(el)
+
+      expect(shadowAll(el, SCREENCAST)).toHaveLength(0)
+      expect(texts(el, VIEW_BUTTON)).toEqual(['Snapshot', 'Screencast'])
+    })
+
     it('goes back to the live page when the run goes on after a recording', async () => {
       const el = await withRecording()
       await replayedPage(el)

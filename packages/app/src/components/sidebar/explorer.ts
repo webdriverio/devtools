@@ -41,6 +41,7 @@ import { RUN_ALL_UID } from './constants.js'
 import {
   COMPARE_TAB,
   OPEN_DOCK_TAB_EVENT,
+  REVEAL_TEST_EVENT,
   RUN_CARD_EVENT
 } from '../../controller/constants.js'
 import {
@@ -195,6 +196,7 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
     )
     window.addEventListener(BASELINE_RERUN_EVENT, this.#baselineRerunListener)
     window.addEventListener(RUN_CARD_EVENT, this.#onRunCard)
+    window.addEventListener(REVEAL_TEST_EVENT, this.#onReveal)
   }
 
   disconnectedCallback(): void {
@@ -216,6 +218,7 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
       this.#baselineRerunListener
     )
     window.removeEventListener(RUN_CARD_EVENT, this.#onRunCard)
+    window.removeEventListener(REVEAL_TEST_EVENT, this.#onReveal)
   }
 
   #filterTests({ detail }: { detail: DevtoolsSidebarFilter }) {
@@ -238,6 +241,14 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
     }
     this.#selectedUid = uid
     this.requestUpdate()
+  }
+
+  #onReveal = async ({ detail: uid }: CustomEvent<string>): Promise<void> => {
+    await this.updateComplete
+    this.renderRoot
+      .querySelector(`wdio-test-entry[uid="${CSS.escape(uid)}"]`)
+      ?.shadowRoot?.querySelector('.row-label')
+      ?.scrollIntoView({ block: 'nearest' })
   }
 
   /** False when a stop or another run came before a run that waited its turn. */

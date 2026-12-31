@@ -133,7 +133,7 @@ function failedIn(lanes: readonly Lane[]): StoryStep | undefined {
   return lane && newestOf(lane)
 }
 
-const newestOf = ({ steps }: Lane): StoryStep | undefined =>
+export const newestOf = ({ steps }: Lane): StoryStep | undefined =>
   steps[steps.length - 1]
 
 /** The last step of the test the step at `from` is in. */

@@ -51,6 +51,13 @@ function lineDecoration(state: EditorState, line: number): DecorationSet {
   }
 }
 
+/** Centres a line without scrolling what is around the editor. */
+function scrollInEditor(view: EditorView, at: number): true {
+  const { top, height } = view.lineBlockAt(at)
+  view.scrollDOM.scrollTop = top - (view.scrollDOM.clientHeight - height) / 2
+  return true
+}
+
 const callSiteField = StateField.define<DecorationSet>({
   create: () => Decoration.none,
   update(deco, tr) {
@@ -93,6 +100,9 @@ export class DevtoolsSource extends Element {
   #editorIsDark = false
   #tabObserver?: MutationObserver
   #themeObserver?: MutationObserver
+
+  /** The call site was not asked for: it goes along with what is on screen. */
+  #passive = false
 
   #onHighlight = (ev: Event) =>
     this.#applyCallSource((ev as CustomEvent<string>).detail, true)
@@ -194,6 +204,7 @@ export class DevtoolsSource extends Element {
       return
     }
     const file = normalizeSourcePath(parsed.file)
+    this.#passive = !activateTab
     this.activeFile = file
     this.callSiteFile = file
     this.callSiteLine = parsed.line
@@ -258,6 +269,10 @@ export class DevtoolsSource extends Element {
         javascript(),
         callSiteField,
         EditorState.readOnly.of(true),
+        // What only goes along leaves everything around the editor where it is.
+        EditorView.scrollHandler.of(
+          (view, { head }) => this.#passive && scrollInEditor(view, head)
+        ),
         EditorView.contentAttributes.of({
           'aria-label': `Source of ${filePath}`
         }),

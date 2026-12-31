@@ -125,6 +125,9 @@ export class DevtoolsBrowser extends Element {
   @property({ attribute: false })
   watched?: CommandLog
 
+  /** This run had several browsers at once: the recording of another one does not take the view. */
+  @property({ type: Boolean }) several = false
+
   @consume({ context: metadataContext, subscribe: true })
   metadata: Metadata | undefined = undefined
 
@@ -601,7 +604,11 @@ export class DevtoolsBrowser extends Element {
     this.#activeVideoIdx = Math.max(0, length - 1)
     if (!length) {
       this.#viewMode = 'snapshot'
-    } else if (this.hasUpdated && length > (before?.length ?? 0)) {
+    } else if (
+      this.hasUpdated &&
+      !this.several &&
+      length > (before?.length ?? 0)
+    ) {
       this.#viewMode = 'video'
       this.#actionsAtRecording = this.commands?.length ?? 0
     }
@@ -1157,6 +1164,7 @@ export class DevtoolsBrowser extends Element {
     const tester = replays ? this.#renderSelectorTester() : nothing
     return html`
       <section class="${onPhone ? 'on-phone' : ''}">
+        <slot name="behind"></slot>
         ${
           phone
             ? renderDeviceChrome(phone.device, tools, tester)

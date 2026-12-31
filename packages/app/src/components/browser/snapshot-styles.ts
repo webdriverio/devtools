@@ -36,6 +36,40 @@ export const snapshotStyles = css`
       0 18px 50px -12px rgba(0, 0, 0, 0.4);
   }
 
+  /* Several browsers run at once: the others lie behind this one, which leaves room for their title bars. */
+  :host([stacked]) {
+    padding-top: var(--behind) !important;
+  }
+  :host([stacked]) section {
+    position: relative;
+    isolation: isolate;
+    overflow: visible;
+    translate: 0 var(--lowered, 0);
+    transition: translate 0.28s var(--ease-out);
+  }
+  :host([stacked]) section:not(.on-phone) header {
+    border-radius: 11px 11px 0 0;
+    background: var(--float);
+    box-shadow: 0 -1px 0 var(--hairline);
+  }
+  :host([stacked]) section:not(.on-phone) .screen {
+    overflow: hidden;
+    border-radius: 0 0 11px 11px;
+    background: var(--float);
+  }
+  /* A phone has no window to lie behind. */
+  :host([stacked]) .on-phone {
+    --tuck: 0px;
+  }
+  :host([stacked='passed']) section:not(.on-phone) {
+    outline: 1px solid
+      color-mix(in srgb, var(--vscode-charts-green) 55%, transparent);
+  }
+  :host([stacked='failed']) section:not(.on-phone) {
+    outline: 1px solid
+      color-mix(in srgb, var(--vscode-charts-red) 55%, transparent);
+  }
+
   header {
     flex: none;
     gap: 8px;

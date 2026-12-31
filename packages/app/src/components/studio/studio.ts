@@ -53,6 +53,7 @@ export class DevtoolsStudio extends StoryView {
 
   @query('.row') row?: HTMLElement
   @query('.body') body?: HTMLElement
+  @query('.stage') stage?: HTMLElement
 
   /** The panels are open. */
   @state() private panels = false
@@ -393,11 +394,14 @@ export class DevtoolsStudio extends StoryView {
     const drag = wide ? this.#wideDrag : this.#inspectorDrag
     return html`<div class="body">
       <div class="work">
-        ${stage(
-          this.#light(),
-          !this.playerMode && !this.story.lanes.length,
-          this.active?.command
-        )}
+        ${stage({
+          light: this.#light(),
+          waiting: !this.playerMode && !this.story.lanes.length,
+          watched: this.active?.command,
+          stack: this.stack,
+          height: this.stage?.clientHeight,
+          onBringForward: (uid) => this.bringForward(uid)
+        })}
         ${deck({
           playerMode: this.playerMode,
           story: this.story,

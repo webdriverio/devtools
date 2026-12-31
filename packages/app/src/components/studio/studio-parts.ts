@@ -1,4 +1,5 @@
 import { html, nothing } from 'lit'
+import { styleMap } from 'lit/directives/style-map.js'
 
 import '~icons/lucide/maximize-2.js'
 import '~icons/lucide/minimize-2.js'
@@ -7,6 +8,8 @@ import type { CommandLog } from '@wdio/devtools-shared'
 
 import { collectErrors } from '../workbench/errors/collect.js'
 import { comparedTest, renderDockTabs } from '../workbench/dock-tabs.js'
+import { BAR_PX } from './browser-stack.js'
+import type { WindowStack } from './browser-windows.js'
 import type { RunInputs } from './run-inputs.js'
 import type { TransportAction } from './transport.js'
 import { firstFailure, type Story, type StoryStep } from './story.js'
@@ -15,6 +18,7 @@ import '../browser/snapshot.js'
 import '../browser/trace-timeline.js'
 import '../browser/trace-player-controls.js'
 import '../sidebar.js'
+import './browser-stack.js'
 import './transport.js'
 import '../trace-verdict.js'
 import '../workbench/action-path-bar.js'
@@ -53,30 +57,61 @@ export function tree({ style, kind, playerMode }: Tree) {
   </nav>`
 }
 
-/** The page, over its own light. */
-export const stage = (
-  light: string | undefined,
-  waiting: boolean,
-  watched: CommandLog | undefined
-) => html`
-  <section class="stage" aria-label="The page">
-    <div
-      class="light"
-      style="${light ? `background-image: url(${light})` : ''}"
-    ></div>
-    <wdio-devtools-browser .watched="${watched}"></wdio-devtools-browser>
-    ${
-      waiting
-        ? html`<div class="waiting">
-            <p><span>Waiting for the run to start</span></p>
-            <p class="slow">
-              Still starting. The first session on a phone can take a minute.
-            </p>
-          </div>`
-        : nothing
-    }
-  </section>
-`
+/** What the page keeps of the stage's height when many browsers run at once, and the most bars there are over it. */
+const PAGE_LEAST = 260
+const MOST_BARS = 7
+
+export interface Stage {
+  /** The page on screen, small. */
+  light?: string
+  waiting: boolean
+  watched?: CommandLog
+  stack: WindowStack
+  /** The stage's own height, once it is on screen. */
+  height?: number
+  onBringForward: (laneUid: string) => void
+}
+
+/** The page, over its own light, and the other browsers of a parallel run behind it. */
+export function stage(of: Stage) {
+  const { light, waiting, watched, stack, height = Infinity } = of
+  const bars = Math.max(
+    1,
+    Math.min(MOST_BARS, Math.floor((height - PAGE_LEAST) / BAR_PX))
+  )
+  const behind = Math.min(bars, Math.max(0, stack.most - 1))
+  return html`
+    <section class="stage" aria-label="The page">
+      <div
+        class="light"
+        style="${light ? `background-image: url(${light})` : ''}"
+      ></div>
+      <wdio-devtools-browser
+        ?several="${Boolean(stack.front)}"
+        .watched="${watched}"
+        stacked="${stack.windows.length ? stack.windows[0].state : nothing}"
+        style="${styleMap({ '--behind': `${behind * BAR_PX}px` })}"
+      >
+        <wdio-devtools-browser-stack
+          slot="behind"
+          .behind="${stack.windows.slice(1, bars + 1)}"
+          @bring-forward="${(event: CustomEvent<string>) =>
+            of.onBringForward(event.detail)}"
+        ></wdio-devtools-browser-stack>
+      </wdio-devtools-browser>
+      ${
+        waiting
+          ? html`<div class="waiting">
+              <p><span>Waiting for the run to start</span></p>
+              <p class="slow">
+                Still starting. The first session on a phone can take a minute.
+              </p>
+            </div>`
+          : nothing
+      }
+    </section>
+  `
+}
 
 export interface Deck {
   playerMode: boolean

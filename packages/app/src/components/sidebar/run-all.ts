@@ -12,13 +12,13 @@ import { runDetailOf } from './run-detail.js'
 import type { TestEntry } from './types.js'
 
 /** pytest names a module by its path from the folder it runs in, with forward slashes on every system. */
-function isPytestModule(root: TestEntry): boolean {
+export function isPytestModule(root: TestEntry): boolean {
   const file = rootSpecFile(root)?.replace(/\\/g, '/')
   return file === root.label || !!file?.endsWith(`/${root.label}`)
 }
 
 /** The suites that can run beside each other. A pytest module is only a file's row: its classes can, and its own tests together. */
-function suitesOf(root: TestEntry): TestEntry[] {
+export function suitesOf(root: TestEntry): TestEntry[] {
   if (!isPytestModule(root)) {
     return [root]
   }

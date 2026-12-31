@@ -329,6 +329,37 @@ describe('wdio-devtools-source', () => {
       ])
     })
 
+    // Regression: in a small window the panels lie under the page, and each step of a followed run scrolled the page away.
+    it('scrolls to a passive line in the editor alone', async () => {
+      const lines = Array.from({ length: 200 }, (_, at) => `step(${at})`)
+      const panel = await mountSource({ [SPEC_FILE]: lines.join('\n') })
+      const page = document.createElement('div')
+      page.style.height = '400px'
+      const around = document.createElement('div')
+      around.style.cssText = 'height: 200px; overflow: auto'
+      panel.style.cssText = 'display: block; height: 180px'
+      panel.replaceWith(around)
+      around.append(page, panel)
+      await settle(panel)
+      await nextFrame()
+
+      window.dispatchEvent(
+        new CustomEvent('app-source-track', {
+          detail: { callSource: `${SPEC_FILE}:150:1` }
+        })
+      )
+      await browser.waitUntil(
+        () => text(shadow(panel, CALL_SITE)) === 'step(149)'
+      )
+      await nextFrame()
+      expect(around.scrollTop).toBe(0)
+      const editor = shadow(panel, '.cm-scroller')!.getBoundingClientRect()
+      const line = shadow(panel, CALL_SITE)!.getBoundingClientRect()
+      expect(line.top).toBeGreaterThan(editor.top)
+      expect(line.bottom).toBeLessThan(editor.bottom)
+      around.remove()
+    })
+
     it('opens the call source file before highlighting it', async () => {
       const panel = await mountSource(loginSources, loginSourceCommands)
       await highlight(panel, STEPS_CALL_SOURCE)
