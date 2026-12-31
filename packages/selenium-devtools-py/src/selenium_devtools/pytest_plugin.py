@@ -21,7 +21,7 @@ import selenium_devtools as devtools
 from . import (
     assertions, frames, instrumentation, network_replay, read_value_locators, rerun, trace_export,
 )
-from ._contract import ENV_REUSE, ENV_REUSE_HOST, ENV_REUSE_PORT, TRACE_RESOURCES_MODES
+from ._contract import ENV_PARALLEL_COMMAND, ENV_REUSE, ENV_REUSE_HOST, ENV_REUSE_PORT, TRACE_RESOURCES_MODES
 from .constants import ENV_OPT_IN, ENV_PORT, LOGGER_NAME
 from .secret_redaction import SecretEntry
 from .utils import now_ms
@@ -666,6 +666,8 @@ def _configure_rerun(config, rootdir: Optional[str]) -> None:  # noqa: ANN001
 _WORKER_TRACES = "selenium_devtools_traces"
 #: The key pytest-xdist's controller hands a worker its live dashboard's address under.
 _WORKER_DASHBOARD = "selenium_devtools_dashboard"
+#: The key it hands over what Run all starts to run several suites at once: a worker cannot tell that it is one of several.
+_WORKER_PARALLEL = "selenium_devtools_parallel_command"
 
 #: This process is a pytest-xdist worker that reports into the controller's dashboard.
 _shares_dashboard = False
@@ -682,6 +684,7 @@ class _WorkerTraces:
         # Each worker writes its own trace, from a backend of its own.
         if url and not devtools.trace_enabled():
             node.workerinput[_WORKER_DASHBOARD] = url
+            node.workerinput[_WORKER_PARALLEL] = rerun.run_options().get("parallelCommand")
 
     def pytest_testnodedown(self, node, error) -> None:  # noqa: ANN001, ARG002
         self.paths.extend((getattr(node, "workeroutput", None) or {}).get(_WORKER_TRACES, []))
@@ -700,6 +703,7 @@ def _join_dashboard(config) -> None:  # noqa: ANN001
         os.environ.update(
             {ENV_REUSE: "1", ENV_REUSE_HOST: str(address.hostname), ENV_REUSE_PORT: str(address.port)}
         )
+        os.environ[ENV_PARALLEL_COMMAND] = config.workerinput.get(_WORKER_PARALLEL) or ""
 
 
 def _save_trace(config) -> None:  # noqa: ANN001

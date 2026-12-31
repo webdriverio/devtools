@@ -20,7 +20,10 @@ function argvInWorker(env: NodeJS.ProcessEnv): string[] {
 // Regression: a rerun from a parallel run started the runner's worker script, which ran no test.
 describe('the command line a worker reruns', () => {
   it('is the one its runner left, argument for argument', () => {
+    // Node's own flags too: a spec in TypeScript does not load without them.
     expect(argvInWorker({ SHARE: '1' }).slice(1)).toEqual([
+      '--import',
+      'tsx',
       FIXTURE,
       '--jobs',
       '2',

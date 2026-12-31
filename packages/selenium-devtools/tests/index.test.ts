@@ -211,9 +211,10 @@ describe('helpers/utils', () => {
   // Regression: the argv fallback joined arguments with spaces, so a spec path or --grep with a space split apart on Run all.
   it('captureLaunchCommand quotes each argument of the argv fallback', () => {
     const env = { ...process.env }
-    const argv = process.argv
+    const { argv, execArgv } = process
     try {
       process.env.npm_command = 'exec'
+      process.execArgv = []
       process.argv = [argv[0], '/x/mocha', 'specs/my login.js', '--grep', 'a b']
       expect(captureLaunchCommand()).toBe(
         `${process.argv0} /x/mocha 'specs/my login.js' --grep 'a b'`
@@ -221,6 +222,7 @@ describe('helpers/utils', () => {
     } finally {
       process.env = env
       process.argv = argv
+      process.execArgv = execArgv
     }
   })
 
@@ -1361,13 +1363,16 @@ describe('driverPatcher', () => {
 describe('RerunManager', () => {
   const originalEnv = { ...process.env }
   const originalArgv = [...process.argv]
+  const originalFlags = process.execArgv
 
   beforeEach(() => {
     process.env = { ...originalEnv }
+    process.execArgv = []
   })
   afterEach(() => {
     process.env = { ...originalEnv }
     process.argv = [...originalArgv]
+    process.execArgv = originalFlags
   })
 
   it('launchCommand surfaces the npm script the user ran', () => {
