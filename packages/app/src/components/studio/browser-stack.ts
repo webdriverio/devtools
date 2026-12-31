@@ -1,10 +1,11 @@
 import { Element } from '@core/element'
-import { css, html, nothing } from 'lit'
+import { css, html, nothing, type PropertyValues } from 'lit'
 import { customElement, property, state } from 'lit/decorators.js'
 import { guard } from 'lit/directives/guard.js'
 import { repeat } from 'lit/directives/repeat.js'
 
 import { STATE_ICON_STYLES, stateIcon } from '../sidebar/state-icon.js'
+import { MOVE_MS } from '../../utils/motion.js'
 import type { BrowserWindow } from './browser-windows.js'
 
 /** How far apart two title bars lie. */
@@ -14,6 +15,20 @@ const LIFT_PX = 96
 const TICK_MS = 100
 
 const WORDS = { passed: 'Passed', failed: 'Failed' }
+
+interface Bar {
+  window: BrowserWindow
+  /** How many bars up it lies. */
+  at: number
+  up: boolean
+  /** How far behind the window in front it goes away. */
+  depth?: number
+}
+interface Leaving {
+  window: BrowserWindow
+  after?: string
+  depth: number
+}
 
 /** How long the test of a browser has been running, or how the browser ended. */
 function wordOf({ state, lane }: BrowserWindow): string {
@@ -60,7 +75,7 @@ export class BrowserStack extends Element {
         --aside: calc(var(--at) * min(14px, 2.5%));
         position: absolute;
         inset: calc(var(--at) * ${-BAR_PX}px) var(--aside) ${-LIFT_PX - 12}px;
-        z-index: calc(-1 * var(--at));
+        z-index: calc(-1 * var(--depth, var(--at)));
         overflow: hidden;
         display: flex;
         flex-direction: column;
@@ -72,14 +87,13 @@ export class BrowserStack extends Element {
           0 0 0 1px var(--hairline),
           0 -6px 18px -8px rgb(0 0 0 / 0.35);
         transition:
-          translate 0.28s var(--ease-out),
-          inset 0.28s var(--ease-out),
-          opacity 0.28s;
+          translate ${MOVE_MS}ms var(--ease-out),
+          inset ${MOVE_MS}ms var(--ease-out);
       }
+      /* It comes out from behind the window in front, where it goes back to as well. */
       @starting-style {
         button {
-          opacity: 0;
-          translate: 0 26px;
+          inset: 0 0 ${-LIFT_PX - 12}px;
         }
       }
       button.up {
@@ -187,7 +201,12 @@ export class BrowserStack extends Element {
   /** The nearest first. */
   @property({ attribute: false }) behind: readonly BrowserWindow[] = []
 
+  /** The one in front of them. */
+  @property() front?: string
+
   @state() private lifted?: string
+  /** On their way into the window in front, each after the bar it lay behind. */
+  @state() private leaving: Leaving[] = []
 
   #ticking?: ReturnType<typeof setInterval>
 
@@ -205,9 +224,37 @@ export class BrowserStack extends Element {
     }
   }
 
-  willUpdate(): void {
+  willUpdate(changed: PropertyValues<this>): void {
+    if (changed.has('behind')) {
+      this.#leave(changed.get('behind') ?? [])
+    }
     if (!this.behind.some(({ key }) => key === this.lifted)) {
       this.lifted = undefined
+    }
+  }
+
+  #leave(before: readonly BrowserWindow[]): void {
+    const isHere = (key: string) =>
+      this.behind.some((window) => window.key === key)
+    const gone: Leaving[] = before.flatMap((window, at) =>
+      isHere(window.key)
+        ? []
+        : [
+            {
+              window,
+              after: before[at - 1]?.key,
+              // The next in front goes there over the others.
+              depth: window.key === this.front ? 0 : at + 1
+            }
+          ]
+    )
+    this.leaving = [...this.leaving, ...gone].filter(
+      ({ window }) => !isHere(window.key)
+    )
+    if (gone.length) {
+      setTimeout(() => {
+        this.leaving = this.leaving.filter((one) => !gone.includes(one))
+      }, MOVE_MS)
     }
   }
 
@@ -242,7 +289,9 @@ export class BrowserStack extends Element {
     await new Promise(requestAnimationFrame)
     await this.updateComplete
     if (had && !this.behind.some((window) => window.key === key)) {
-      this.shadowRoot?.querySelector('button')?.focus()
+      this.shadowRoot
+        ?.querySelector<HTMLElement>('button:not([inert])')
+        ?.focus()
     }
   }
 
@@ -252,14 +301,24 @@ export class BrowserStack extends Element {
 
   render() {
     const up = this.behind.findIndex(({ key }) => key === this.lifted)
+    const bars: Bar[] = this.behind.map((window, at) => ({
+      window,
+      at: at + 1,
+      up: up >= 0 && at >= up
+    }))
+    // One that is put elsewhere in the list would start its way anew.
+    for (const { window, after, depth } of this.leaving) {
+      const at = bars.findIndex((bar) => bar.window.key === after)
+      bars.splice(at + 1, 0, { window, at: 0, up: false, depth })
+    }
     return repeat(
-      this.behind,
-      ({ key }) => key,
-      (window, at) => this.#renderWindow(window, at + 1, up >= 0 && at >= up)
+      bars,
+      ({ window }) => window.key,
+      (bar) => this.#renderBar(bar)
     )
   }
 
-  #renderWindow(window: BrowserWindow, at: number, up: boolean) {
+  #renderBar({ window, at, up, depth }: Bar) {
     const { key, state, suite, lane, progress } = window
     const lift = () => (this.lifted = key)
     const unknown = state === 'running' && progress === undefined
@@ -267,7 +326,8 @@ export class BrowserStack extends Element {
     return html`<button
       type="button"
       class="${up ? 'up' : ''}"
-      style="--at: ${at}"
+      style="--at: ${at}${depth === undefined ? '' : `; --depth: ${depth}`}"
+      ?inert="${depth !== undefined}"
       data-state="${state}"
       aria-label="Bring to the front: ${lane.title}, ${suite}, ${state}"
       @click="${() => this.#bringForward(window)}"

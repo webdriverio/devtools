@@ -8,6 +8,7 @@ import type {
   Metadata,
   NetworkRequest,
   PreservedAttempt,
+  RunPlanWsPayload,
   TraceActionChild,
   TracePlayerFrame
 } from '@wdio/devtools-shared'
@@ -20,6 +21,7 @@ import {
   metadataContext,
   networkRequestContext,
   playerArchiveContext,
+  runPlanContext,
   selectedTestUidContext,
   suiteContext,
   type PlayerArchive
@@ -35,6 +37,10 @@ export abstract class RunInputs extends Element {
   @consume({ context: suiteContext, subscribe: true })
   @state()
   suites?: Record<string, SuiteStatsFragment>[]
+
+  @consume({ context: runPlanContext, subscribe: true })
+  @state()
+  plan?: RunPlanWsPayload
 
   @consume({ context: actionGroupsContext, subscribe: true })
   @state()
