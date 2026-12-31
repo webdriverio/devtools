@@ -402,6 +402,9 @@ export class DataManagerController implements ReactiveController {
   #handleClearExecutionScope(data: unknown): void {
     const { uid, entryType, entries, clearSuiteTree, runStart } =
       data as ClearExecution
+    if (runStart) {
+      this.#retries.runStarted()
+    }
     if (entries) {
       this.#startSeveral(entries)
       return
@@ -627,7 +630,11 @@ export class DataManagerController implements ReactiveController {
 
   #handleSourcesUpdate(data: Record<string, string>) {
     const known = this.sourcesContextProvider.value || {}
-    this.#retries.sourcesRead(known, data)
+    if (this.#retries.sourcesRead(known, data)) {
+      const suites = this.suitesContextProvider.value || []
+      this.#retries.mark([...suiteMapOf(suites).values()])
+      this.suitesContextProvider.setValue([...suites])
+    }
     const merged = { ...known, ...data }
     this.sourcesContextProvider.setValue(merged)
   }

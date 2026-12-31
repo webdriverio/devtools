@@ -1164,6 +1164,22 @@ describe('DataManagerController', () => {
       deliver(WS_SCOPE.clearExecutionData, rerun)
       deliver('sources', { [spec]: 'expect(2)' })
       expect(report('passed', 7)).toBeUndefined()
+      report('failed', 8)
+      deliver(WS_SCOPE.clearExecutionData, { ...rerun, runStart: true })
+      expect(report('passed', 9)).toBe(true)
+      deliver('sources', { [spec]: 'expect(3)' })
+      expect(publishedSuites(manager)[0].tests?.[0].retried).toBeUndefined()
+      for (const again of [
+        { ...rerun, runStart: true },
+        { entries: [rerun], runStart: true }
+      ]) {
+        report('failed', 10)
+        deliver(WS_SCOPE.clearExecutionData, again)
+        expect(report('passed', 11)).toBe(true)
+        deliver(WS_SCOPE.clearExecutionData, again)
+        deliver('sources', { [spec]: `expect(${JSON.stringify(again)})` })
+        expect(report('passed', 12)).toBe(true)
+      }
     })
 
     it('marks the whole tree running for a rerun with no uid', async () => {

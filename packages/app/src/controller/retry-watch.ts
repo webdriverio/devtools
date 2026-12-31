@@ -11,10 +11,18 @@ interface Failure {
   /** A source file is not what it was when it failed, which may be why it passes. */
   edited?: boolean
   passed?: boolean
+  /** It passed in a run before this one, so what this one reads says nothing of it. */
+  settled?: boolean
 }
 
-const testsOf = (suite: SuiteStatsFragment): TestStatsFragment[] => [
-  ...(suite.tests ?? []).filter(Boolean),
+/** Tests under their name, since a rerun can give one another uid, and their suite, since the examples of an outline share the names of their steps. */
+const testsOf = (suite: SuiteStatsFragment): [string, TestStatsFragment][] => [
+  ...(suite.tests ?? [])
+    .filter(Boolean)
+    .map((test): [string, TestStatsFragment] => [
+      `${suite.uid}::${canonicalKey(test) ?? test.uid}`,
+      test
+    ]),
   ...(suite.suites ?? []).filter(Boolean).flatMap(testsOf)
 ]
 
@@ -75,10 +83,9 @@ export class RetryWatch {
 
   /** Sets `retried` on the tests in `suites` that passed only after a failure. */
   mark(suites: readonly SuiteStatsFragment[]): void {
-    // By name, since a rerun can give a test another uid; steps of a scenario can share theirs.
+    // Steps of one scenario can share a name too.
     const byName = new Map<string, TestStatsFragment[]>()
-    for (const test of suites.flatMap(testsOf)) {
-      const name = canonicalKey(test) ?? test.uid
+    for (const [name, test] of suites.flatMap(testsOf)) {
       byName.set(name, [...(byName.get(name) ?? []), test])
     }
     for (const [name, tests] of byName) {
@@ -87,21 +94,32 @@ export class RetryWatch {
     }
   }
 
-  /** Takes in the source files a run read. What failed so far can pass because one was edited. */
+  /** What passed so far did so before anything this run reads. */
+  runStarted(): void {
+    for (const failure of this.#failures.values()) {
+      failure.settled = failure.passed
+    }
+  }
+
+  /**
+   * Takes in the source files a run read, and tells whether one was edited: that can be why a test passes.
+   * They can arrive after its result, so the tests are to be marked again.
+   */
   sourcesRead(
     known: Record<string, string>,
     read: Record<string, string>
-  ): void {
+  ): boolean {
     if (
       Object.entries(read).every(
         ([file, text]) => !known[file] || isSameSource(known[file], text)
       )
     ) {
-      return
+      return false
     }
     for (const failure of this.#failures.values()) {
-      failure.edited ||= !failure.passed
+      failure.edited ||= !failure.settled
     }
+    return true
   }
 
   /** Every test runs anew. */

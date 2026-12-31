@@ -84,6 +84,7 @@ describe('RetryWatch', () => {
     const watch = new RetryWatch()
     marked(watch, test('adds', 'failed'))
     marked(watch, test('adds', 'passed', { at: 2 }))
+    watch.runStarted()
     edit(watch)
     expect(marked(watch, test('adds', 'passed', { at: 3 }))).toEqual(['adds'])
   })
@@ -112,6 +113,15 @@ describe('RetryWatch', () => {
     }
   )
 
+  it('leaves out one whose edited source arrives after it passed, in that run only', () => {
+    const watch = new RetryWatch()
+    marked(watch, test('adds', 'failed'))
+    watch.runStarted()
+    marked(watch, test('adds', 'passed', { at: 2 }))
+    edit(watch)
+    expect(marked(watch, test('adds', 'passed', { at: 2 }))).toEqual([])
+  })
+
   it('takes a test that was stopped for no failure', () => {
     const watch = new RetryWatch()
     const error = { name: STOPPED_ERROR, message: 'Test execution stopped' }
@@ -130,6 +140,22 @@ describe('RetryWatch', () => {
     expect(
       marked(watch, step('1', 'passed', 2), step('2', 'passed', 2))
     ).toEqual(['1', '2'])
+  })
+
+  it('tells the examples of an outline apart, whose steps share their names', () => {
+    const watch = new RetryWatch()
+    const example = (uid: string, state: TestStatsFragment['state']) => ({
+      uid,
+      tests: [test('I click', state, { uid: `${uid}-step` })]
+    })
+    const retried = (...suites: SuiteStatsFragment[]) => {
+      watch.mark([{ uid: 'root', suites }])
+      return suites.filter(({ tests }) => tests?.[0].retried).map((s) => s.uid)
+    }
+    retried(example('first', 'passed'), example('second', 'failed'))
+    expect(
+      retried(example('first', 'passed'), example('second', 'passed'))
+    ).toEqual(['second'])
   })
 
   it('starts over with Run all', () => {
