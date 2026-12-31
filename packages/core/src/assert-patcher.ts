@@ -307,6 +307,8 @@ export function capturedAssertToCommandLog(
 export interface MatcherAssertion {
   prefix?: string
   method: string
+  /** Names the command `<prefix>.not.<method>` when the matcher was called through `.not`. */
+  negated?: boolean
   args?: unknown[]
   passed: boolean
   message?: string | (() => string)
@@ -321,7 +323,7 @@ export function matcherAssertionToCommandLog(
   input: MatcherAssertion,
   testUid?: string
 ): CommandLog {
-  const command = `${input.prefix ?? 'expect'}.${input.method}`
+  const command = `${input.prefix ?? 'expect'}.${input.negated ? 'not.' : ''}${input.method}`
   const message =
     typeof input.message === 'function' ? input.message() : input.message
   const entry = capturedAssertToCommandLog(

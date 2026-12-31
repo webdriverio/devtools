@@ -57,6 +57,12 @@ const LEFT = 'its page was left'
 
 const isAnswer = (event: OrderEvent) =>
   event.kind === 'answer' || event.kind === 'answer-failed'
+/** Whether a recorded row is this command. An assertion row is recorded as `expect.<matcher>` or, when the matcher
+ *  was called through `.not`, as `expect.not.<matcher>`; the assertion hook starts before the matcher knows which. */
+const recordedCommandMatches = (recorded: string, command: string): boolean =>
+  recorded === command ||
+  (command.startsWith('expect.') &&
+    recorded === `expect.not.${command.slice('expect.'.length)}`)
 /** How many recorded commands ahead a replayed command is looked for, past rows the run folded or did not place. */
 const COMMAND_LOOKAHEAD = 5
 
@@ -261,7 +267,9 @@ export class OrderedReplay {
   ): Promise<void> {
     const at = this.#commands
       .slice(this.#commandAt, this.#commandAt + COMMAND_LOOKAHEAD)
-      .findIndex((recorded) => recorded.command === command)
+      .findIndex((recorded) =>
+        recordedCommandMatches(recorded.command, command)
+      )
     if (at < 0) {
       this.#windowEnd = undefined
       this.#waitEnd = undefined

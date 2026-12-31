@@ -289,6 +289,7 @@ export function expectAssertionToCommandLog(
   return matcherAssertionToCommandLog(
     {
       method: matcherName,
+      negated,
       args: rawArgs.map(unwrapAsymmetricMatcher),
       // Inverted for `.not`, so a passing negated matcher is a passing row.
       passed: negated ? !rawPass : rawPass,
