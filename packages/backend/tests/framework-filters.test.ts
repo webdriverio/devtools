@@ -5,6 +5,7 @@ import {
   getFilterBuilder,
   groupFilterArgs,
   runAllFilters,
+  suiteGreps,
   warmFilterArgs
 } from '../src/framework-filters.js'
 
@@ -418,5 +419,60 @@ describe('groupFilterArgs', () => {
     expect(
       groupFilterArgs('mocha', [test('a'), { uid: 'b', entryType: 'suite' }])
     ).toEqual({})
+  })
+})
+
+describe('suiteGreps', () => {
+  it('runs every test of the file once, a suite written since with the last one', () => {
+    const suites = ['Cart', 'Cart total', 'Shop (old)', 'Menu']
+    const greps = suiteGreps(suites).map((grep) => new RegExp(grep))
+    const runs = (name: string) =>
+      greps.flatMap((grep, i) => (grep.test(name) ? [suites[i]] : []))
+
+    expect(runs('Cart adds')).toEqual(['Cart'])
+    expect(runs('Cart totals')).toEqual(['Cart'])
+    expect(runs('Cart total adds')).toEqual(['Cart total'])
+    expect(runs(' Shop (old) opens')).toEqual(['Shop (old)'])
+    expect(runs('Menu lists the Cart total')).toEqual(['Menu'])
+    expect(runs('New suite opens')).toEqual(['Menu'])
+    expect(runs('a test in no suite')).toEqual(['Menu'])
+  })
+})
+
+describe('runAllFilters with a number of suites at once', () => {
+  const selection = (nightwatchArgs: string[], wdioSpecs: string[] = []) => ({
+    nightwatchArgs,
+    wdioSpecs
+  })
+
+  it("puts it in place of Nightwatch's own, and one runs them in turn", () => {
+    const own = selection(['a.js', '--workers', '8', '--env', 'chrome'])
+    expect(runAllFilters('nightwatch', own, 3)).toEqual([
+      '--workers=3',
+      'a.js',
+      '--env',
+      'chrome'
+    ])
+    expect(runAllFilters('nightwatch', own, 1)[0]).toBe('--serial')
+    expect(runAllFilters('nightwatch', own)).toEqual(own.nightwatchArgs)
+  })
+
+  it("starts Cucumber's own workers, which it has none of for one", () => {
+    const own = selection(['--parallel=8', '--tags', '@smoke'])
+    const rest = ['--tags', '@smoke']
+    expect(runAllFilters('nightwatch-cucumber', own, 3)).toEqual([
+      '--parallel=3',
+      ...rest
+    ])
+    expect(runAllFilters('nightwatch-cucumber', own, 1)).toEqual(rest)
+  })
+
+  it('sets it for WebdriverIO beside its specs', () => {
+    expect(runAllFilters('mocha', selection([], ['/a.ts']), 3)).toEqual([
+      '--maxInstances',
+      '3',
+      '--spec',
+      '/a.ts'
+    ])
   })
 })

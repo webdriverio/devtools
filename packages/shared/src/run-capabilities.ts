@@ -61,7 +61,11 @@ export function runPayload(
   metadata: Metadata | undefined,
   detail: Omit<
     RunnerRequestBody,
-    'runAll' | 'framework' | 'rerunCommand' | 'launchCommand'
+    | 'runAll'
+    | 'framework'
+    | 'rerunCommand'
+    | 'launchCommand'
+    | 'parallelCommand'
   >,
   runAll: boolean
 ): RunnerRequestBody {
@@ -72,7 +76,8 @@ export function runPayload(
     framework: runnerOf(metadata),
     configFile: configPathOf(metadata),
     rerunCommand: options?.rerunCommand,
-    launchCommand: options?.launchCommand
+    launchCommand: options?.launchCommand,
+    parallelCommand: options?.parallelCommand
   }
 }
 

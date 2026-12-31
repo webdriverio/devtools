@@ -563,6 +563,9 @@ export interface RunnerOptions {
   runCapabilities?: Partial<RunCapabilities>
   rerunCommand?: string
   launchCommand?: string
+  /** What Run all starts to run several suites at once: with `RERUN_SLOT.parallel` in it the runner does so itself, without
+   *  it the backend starts it that many times, each process told its share (`REUSE_ENV.SHARE`). */
+  parallelCommand?: string
   /** How many suites a run started from the dashboard may run at once (`BaseDevToolsOptions.parallel`). */
   parallel?: number
   /** Whether a save reruns what the dashboard reran last (`BaseDevToolsOptions.watch`); it does unless this is false. */

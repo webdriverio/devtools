@@ -945,7 +945,7 @@ describe('TestRunner', () => {
         '--maxInstances',
         '2'
       ])
-      expect(JSON.parse(options.env![REUSE_ENV.GROUPS]!)).toEqual([
+      expect(JSON.parse(options.env![REUSE_ENV.GROUPS]!).groups).toEqual([
         {
           specFile: '/test/specs/a.ts',
           options: {
@@ -1054,6 +1054,83 @@ describe('TestRunner', () => {
       expect(titles.every((title) => pattern.test(title))).toBe(true)
       expect(pattern.test('costs $50')).toBe(false)
       expect(pattern.test('version 1 2')).toBe(false)
+    })
+
+    describe('Run all', () => {
+      const suite = (title: string, file: string) => ({
+        ...entry(title, file),
+        entryType: 'suite' as const
+      })
+      const runAll = (
+        groups: RunnerRequestBody[][],
+        extra: Partial<RunnerRequestBody>
+      ) =>
+        testRunner.run({
+          uid: '*',
+          entryType: 'suite',
+          runAll: true,
+          groups,
+          parallel: 3,
+          ...extra
+        })
+      const envs = (name: string) =>
+        vi.mocked(spawn).mock.calls.map(([, , options]) => options.env![name])
+
+      it('gives WebdriverIO a worker for each suite of a file that holds several, beside the other files', async () => {
+        await runAll(
+          [[suite('A', 'a.ts')], [suite('B', 'a.ts')], [suite('C', 'c.ts')]],
+          { framework: 'mocha', configFile: mockConfigPath }
+        )
+        expect(spawn).toHaveBeenCalledTimes(1)
+        expect(spawned()[0]).toContain('--maxInstances 3')
+        const [sent] = envs(REUSE_ENV.GROUPS)
+        const { groups, others } = JSON.parse(sent!)
+        expect(others).toBe(true)
+        expect(
+          groups.map(({ specFile }: { specFile: string }) => specFile)
+        ).toEqual(['/test/specs/a.ts', '/test/specs/a.ts'])
+      })
+
+      it('leaves its files whole with one at a time, for Cucumber, and with specs of its own', async () => {
+        const groups = [[suite('A', 'a.ts')], [suite('B', 'a.ts')]]
+        const wdio = { framework: 'mocha', configFile: mockConfigPath }
+        await runAll(groups, { ...wdio, parallel: 1 })
+        await runAll(groups, { ...wdio, framework: 'cucumber' })
+        vi.stubEnv(RUNNER_ENV.WDIO_INITIAL_SPECS, '/test/specs/a.ts')
+        try {
+          await runAll(groups, wdio)
+        } finally {
+          vi.unstubAllEnvs()
+        }
+        expect(envs(REUSE_ENV.GROUPS)).toEqual([
+          undefined,
+          undefined,
+          undefined
+        ])
+      })
+
+      it("starts the run's own command once for each share, of no more shares than suites", async () => {
+        const commands = {
+          launchCommand: 'npm test',
+          parallelCommand: 'npm test'
+        }
+        await runAll([[suite('A', 'a.js')], [suite('B', 'b.js')]], commands)
+        expect(spawned()).toEqual(['test', 'test'])
+        expect(envs(REUSE_ENV.SHARE)).toEqual(['1/2', '2/2'])
+        expect(envs(REUSE_ENV.PARALLEL_COMMAND)).toEqual([
+          'npm test',
+          'npm test'
+        ])
+      })
+
+      it('tells a runner with workers of its own how many', async () => {
+        await runAll([[suite('A', 'a.js')], [suite('B', 'b.js')]], {
+          launchCommand: 'npm test',
+          parallelCommand: 'jest --maxWorkers {{parallel}}'
+        })
+        expect(spawned()).toEqual(['--maxWorkers 3'])
+        expect(envs(REUSE_ENV.SHARE)).toEqual([undefined])
+      })
     })
 
     it('starts nothing more after a stop, and stops every process', async () => {

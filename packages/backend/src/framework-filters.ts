@@ -174,17 +174,47 @@ export interface RunAllSelection {
   nightwatchArgs: string[]
 }
 
-/** The arguments that scope Run all to that selection, in the runner's own CLI form. */
+const NIGHTWATCH_WORKERS = /^--(workers|parallel|serial)(=|$)/
+
+/** Nightwatch's arguments with how many files run at once in place of what they said: given twice, a number becomes a list. */
+function nightwatchWorkers(
+  args: readonly string[],
+  flags: readonly string[]
+): string[] {
+  const kept = args.filter(
+    (arg, i) =>
+      !NIGHTWATCH_WORKERS.test(arg) &&
+      !(/^\d+$/.test(arg) && NIGHTWATCH_WORKERS.test(args[i - 1] ?? ''))
+  )
+  return [...flags, ...kept]
+}
+
+/** The arguments that scope Run all to that selection, `parallel` files or features at once when it is given, in the runner's own CLI form. */
 export function runAllFilters(
   runnerId: string | undefined,
-  selection: RunAllSelection
+  selection: RunAllSelection,
+  parallel?: number
 ): string[] {
+  const { nightwatchArgs, wdioSpecs } = selection
   switch (runnerId) {
     case 'nightwatch':
+      return parallel
+        ? nightwatchWorkers(nightwatchArgs, [
+            parallel > 1 ? `--workers=${parallel}` : '--serial'
+          ])
+        : [...nightwatchArgs]
     case 'nightwatch-cucumber':
-      return [...selection.nightwatchArgs]
+      return parallel
+        ? nightwatchWorkers(
+            nightwatchArgs,
+            parallel > 1 ? [`--parallel=${parallel}`] : []
+          )
+        : [...nightwatchArgs]
     default:
-      return selection.wdioSpecs.flatMap((spec) => ['--spec', spec])
+      return [
+        ...(parallel ? ['--maxInstances', String(parallel)] : []),
+        ...wdioSpecs.flatMap((spec) => ['--spec', spec])
+      ]
   }
 }
 
@@ -219,15 +249,21 @@ export function wholeTitle(
 }
 
 /** So that `Cart` does not also run the `Cart total` another worker has. */
-function groupGrep(
-  entry: RunnerRequestBody,
-  beside: readonly string[]
-): string {
-  const { fullTitle = '' } = entry
+function withoutLonger(fullTitle: string, beside: readonly string[]): string {
   const longer = beside
     .filter((title) => title.startsWith(`${fullTitle} `))
     .map((title) => `(?!${buildTitleGrep(title)}(?:\\s|$))`)
-  return wholeTitle(`${longer.join('')}${buildTitleGrep(fullTitle)}`, entry)
+  return `${longer.join('')}${buildTitleGrep(fullTitle)}`
+}
+
+/** A pattern for each of a spec file's suites. Every test of the file matches exactly one: the last also takes what none of them names, such as a suite written since. */
+export function suiteGreps(titles: readonly string[]): string[] {
+  const own = titles.map((title) => `${withoutLonger(title, titles)}(?:\\s|$)`)
+  const others = own.slice(0, -1)
+  return [
+    ...others.map((pattern) => `^\\s*${pattern}`),
+    `^(?!\\s*(?:${others.join('|')}))`
+  ]
 }
 
 /** The runner options with which one WebdriverIO worker runs these tests of its spec file, none of those `beside` them; none at all run the whole file. */
@@ -255,7 +291,11 @@ export function groupFilterArgs(
   if (!entries.every(({ fullTitle }) => fullTitle)) {
     return {}
   }
-  const grep = entries.map((entry) => groupGrep(entry, beside)).join('|')
+  const grep = entries
+    .map((entry) =>
+      wholeTitle(withoutLonger(entry.fullTitle ?? '', beside), entry)
+    )
+    .join('|')
   switch (framework) {
     case 'mocha':
       return { mochaOpts: { grep } }

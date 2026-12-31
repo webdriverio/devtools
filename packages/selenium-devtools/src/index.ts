@@ -441,6 +441,9 @@ class SeleniumDevToolsPlugin {
       get launchCommand() {
         return self.#rerunManager.launchCommand
       },
+      get parallelCommand() {
+        return self.#rerunManager.parallelCommand
+      },
       get isReuse() {
         return self.#isReuse
       },

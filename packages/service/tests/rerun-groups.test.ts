@@ -8,7 +8,7 @@ const GROUPS = [
 ]
 
 beforeEach(() => {
-  process.env[REUSE_ENV.GROUPS] = JSON.stringify(GROUPS)
+  process.env[REUSE_ENV.GROUPS] = JSON.stringify({ groups: GROUPS })
 })
 afterEach(() => {
   delete process.env[REUSE_ENV.GROUPS]
@@ -44,6 +44,42 @@ describe('splitIntoGroups', () => {
     expect(caps[1]).toMatchObject({
       alwaysMatch: { browserName: 'chrome', 'wdio:specs': ['/a.ts'] }
     })
+  })
+
+  it('keeps the other files of a Run all in the capability they were in', () => {
+    process.env[REUSE_ENV.GROUPS] = JSON.stringify({
+      groups: GROUPS,
+      others: true
+    })
+    const caps = [{ browserName: 'chrome', 'wdio:exclude': ['/b.ts'] }]
+    splitIntoGroups(caps)
+    expect(caps).toHaveLength(3)
+    expect(caps[2]).toEqual({
+      browserName: 'chrome',
+      'wdio:exclude': ['/b.ts', '/a.ts']
+    })
+  })
+
+  it('splits no Run all that says itself which tests go where', () => {
+    process.env[REUSE_ENV.GROUPS] = JSON.stringify({
+      groups: GROUPS,
+      others: true
+    })
+    const chrome = { browserName: 'chrome' }
+    const runs: [object, object[]][] = [
+      [{ mochaOpts: { grep: 'smoke' } }, [chrome]],
+      [{ mochaOpts: { fgrep: 'smoke' } }, [chrome]],
+      [{ mochaOpts: { invert: true } }, [chrome]],
+      [{ jasmineOpts: { invertGrep: true } }, [chrome]],
+      [{ specs: [['/a.ts', '/b.ts']] }, [chrome]],
+      [{}, [{ ...chrome, 'wdio:specs': ['/a.ts'] }]],
+      [{}, [{ alwaysMatch: { ...chrome, 'wdio:specs': ['/a.ts'] } }]],
+      [{}, [{ one: { capabilities: chrome }, two: { capabilities: chrome } }]]
+    ]
+    for (const [config, caps] of runs) {
+      splitIntoGroups(caps as never[], config)
+      expect(caps).toHaveLength(1)
+    }
   })
 
   it('leaves the capabilities of any other run alone', () => {

@@ -10,7 +10,7 @@ import {
   RUNNER_ENV,
   WDIO_CONFIG_FILENAMES,
   parseInitialArgs,
-  type RerunGroup,
+  type RerunGroups,
   type RunnerRequestBody,
   type WarmRerunHandler
 } from '@wdio/devtools-shared'
@@ -22,7 +22,13 @@ import {
   type RunAllSelection
 } from './framework-filters.js'
 import { genericCommand } from './generic-command.js'
-import { RerunLanes, exitOf, killTree } from './rerun-lanes.js'
+import {
+  RerunLanes,
+  exitOf,
+  killTree,
+  type LaunchEntry
+} from './rerun-lanes.js'
+import { shareOut, splitFiles } from './run-all.js'
 import { resolveNightwatchBin, resolveWdioBin } from './bin-resolver.js'
 
 const log = logger('@wdio/devtools-runner')
@@ -152,29 +158,32 @@ class TestRunner {
     }
   }
 
-  #buildReuseEnv(payload: RunnerRequestBody): NodeJS.ProcessEnv {
+  #buildReuseEnv(payload: LaunchEntry): NodeJS.ProcessEnv {
     const childEnv: NodeJS.ProcessEnv = { ...process.env }
     if (payload.devtoolsHost && payload.devtoolsPort) {
       childEnv[REUSE_ENV.HOST] = payload.devtoolsHost
       childEnv[REUSE_ENV.PORT] = String(payload.devtoolsPort)
       childEnv[REUSE_ENV.REUSE] = '1'
     }
-    // Deleted when this payload carries none: `childEnv` starts from our own
-    // environment, so a backend that inherited the variable would otherwise
-    // hand a stale command to every child it spawns.
-    if (payload.launchCommand) {
-      childEnv[REUSE_ENV.LAUNCH_COMMAND] = payload.launchCommand
-    } else {
-      delete childEnv[REUSE_ENV.LAUNCH_COMMAND]
-    }
     if (this.runId) {
       childEnv[RUNNER_ENV.RUN_ID] = this.runId
     }
     childEnv[RUNNER_ENV.RERUN] = String(this.rerun)
-    if (payload.replayFrom) {
-      childEnv[REUSE_ENV.REPLAY_FROM] = payload.replayFrom
-    } else {
-      delete childEnv[REUSE_ENV.REPLAY_FROM]
+    const own = {
+      [REUSE_ENV.LAUNCH_COMMAND]: payload.launchCommand,
+      [REUSE_ENV.PARALLEL_COMMAND]: payload.parallelCommand,
+      [REUSE_ENV.REPLAY_FROM]: payload.replayFrom,
+      [REUSE_ENV.SHARE]: payload.share
+    }
+    for (const [name, value] of Object.entries(own)) {
+      // Deleted when this payload carries none: `childEnv` starts from our own
+      // environment, so a backend that inherited the variable would otherwise
+      // hand a stale command to every child it spawns.
+      if (value) {
+        childEnv[name] = value
+      } else {
+        delete childEnv[name]
+      }
     }
     return childEnv
   }
@@ -235,10 +244,9 @@ class TestRunner {
         delete childEnv[REUSE_ENV.RERUN_LABEL]
       }
     }
-    if (payload.groups && !isNightwatch) {
-      childEnv[REUSE_ENV.GROUPS] = JSON.stringify(
-        this.#rerunGroups(payload.groups)
-      )
+    const groups = isNightwatch ? undefined : this.#workerGroups(payload)
+    if (groups) {
+      childEnv[REUSE_ENV.GROUPS] = JSON.stringify(groups)
     }
     // A filter that matches nothing makes the runner report the spec as
     // skipped with no other output, so the resolved argv is the only way to
@@ -293,18 +301,23 @@ class TestRunner {
     const isGenericShell =
       !isNightwatch && Boolean(payload.rerunCommand || payload.launchCommand)
 
-    const beside = Boolean(payload.groups)
-    const spawnOne = (entry: RunnerRequestBody) => {
+    const several = payload.runAll ? undefined : payload.groups
+    const spawnOne = (entry: LaunchEntry) => {
       const childEnv = this.#buildReuseEnv(entry)
       return isGenericShell
         ? this.#spawnGeneric(entry, childEnv)
-        : this.#spawnFramework(entry, childEnv, isNightwatch, beside)
+        : this.#spawnFramework(entry, childEnv, isNightwatch, Boolean(several))
     }
-    if (payload.groups && (isNightwatch || isGenericShell)) {
+    const shares = isGenericShell ? shareOut(payload) : undefined
+    if (shares) {
+      this.#launchLanes(payload, shares, spawnOne, end)
+      return
+    }
+    if (several && (isNightwatch || isGenericShell)) {
       // Nightwatch takes the name of one test; the others all of a suite's in one process.
       const lanes = isNightwatch
-        ? payload.groups
-        : payload.groups.map((group) => [{ ...group[0], groups: [group] }])
+        ? several
+        : several.map((group) => [{ ...group[0], groups: [group] }])
       this.#launchLanes(payload, lanes, spawnOne, end)
       return
     }
@@ -332,8 +345,8 @@ class TestRunner {
 
   #launchLanes(
     payload: RunnerRequestBody,
-    groups: RunnerRequestBody[][],
-    spawnOne: (entry: RunnerRequestBody) => ChildProcess,
+    groups: LaunchEntry[][],
+    spawnOne: (entry: LaunchEntry) => ChildProcess,
     end: () => void
   ): void {
     const { devtoolsHost, devtoolsPort } = payload
@@ -369,7 +382,17 @@ class TestRunner {
     this.#baseDir = process.cwd()
   }
 
-  #rerunGroups(groups: readonly RunnerRequestBody[][]): RerunGroup[] {
+  #workerGroups(payload: RunnerRequestBody): RerunGroups | undefined {
+    if (payload.runAll) {
+      // With a `--spec`, WebdriverIO ignores the spec files the launcher gives each capability.
+      return runAllSelection().wdioSpecs.length
+        ? undefined
+        : splitFiles(payload, (entry) => this.#normaliseSpecFile(entry))
+    }
+    return payload.groups && { groups: this.#rerunGroups(payload.groups) }
+  }
+
+  #rerunGroups(groups: readonly RunnerRequestBody[][]): RerunGroups['groups'] {
     // In another worker's hands, so no filter may take them too.
     const suites = groups
       .flat()
@@ -453,7 +476,11 @@ class TestRunner {
 
   #buildFilters(payload: RunnerRequestBody) {
     const framework = (payload.framework || '').toLowerCase()
-    if (payload.groups && !framework.startsWith('nightwatch')) {
+    if (
+      payload.groups &&
+      !payload.runAll &&
+      !framework.startsWith('nightwatch')
+    ) {
       // No `--spec`: with one, WebdriverIO ignores the spec files the launcher gives each capability.
       return ['--maxInstances', String(payload.parallel ?? DEFAULT_PARALLEL)]
     }
@@ -474,7 +501,9 @@ class TestRunner {
     const baseFilters = builder({ specArg, payload })
 
     if (payload.runAll) {
-      baseFilters.push(...runAllFilters(framework, runAllSelection()))
+      baseFilters.push(
+        ...runAllFilters(framework, runAllSelection(), payload.parallel)
+      )
     }
 
     return baseFilters

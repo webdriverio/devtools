@@ -1,5 +1,8 @@
+import { RERUN_SLOT, REUSE_ENV } from '@wdio/devtools-shared'
+
 import { resolveLaunchCommand, shellQuote } from './helpers/launch-command.js'
 import { runnerArgv } from './helpers/runner-argv.js'
+import { runnerPid } from './helpers/sharedDashboard.js'
 
 // Per-runner CLI flag for filtering by test/scenario name.
 const FILTER_FLAGS: Record<string, string> = {
@@ -17,6 +20,17 @@ const FILTER_FLAG_ALIASES: Record<string, string[]> = {
   jest: ['--testNamePattern', '-t'],
   vitest: ['-t', '--testNamePattern'],
   cucumber: ['--name']
+}
+
+// How a runner that starts its own workers is told their number, and the arguments that already say it. Jest's are read
+// from the system, which can lose the quotes of a name filter, so a run with one is left as it was launched too.
+const WORKER_FLAGS: Record<string, { flag: string; own: RegExp }> = {
+  mocha: { flag: '--jobs', own: /^(-j|--jobs)/ },
+  jest: {
+    flag: '--maxWorkers',
+    own: /^(-i|-w|-t|--runInBand|--maxWorkers|--testNamePattern)(=|\d|$)/
+  },
+  cucumber: { flag: '--parallel', own: /^--parallel(=|$)/ }
 }
 
 export class RerunManager {
@@ -68,6 +82,23 @@ export class RerunManager {
       out.push(a)
     }
     return out
+  }
+
+  /** `RunnerOptions.parallelCommand`; undefined for a run that said itself how many it runs at once. */
+  get parallelCommand(): string | undefined {
+    if (process.env[REUSE_ENV.REUSE] === '1') {
+      return process.env[REUSE_ENV.PARALLEL_COMMAND] || undefined
+    }
+    const started = runnerArgv()
+    if (this.#detectedRunner === 'mocha' && runnerPid() === undefined) {
+      // One process runs every file, so each of several takes its share: `keepShare`.
+      return started?.map(shellQuote).join(' ')
+    }
+    const workers = WORKER_FLAGS[this.#detectedRunner]
+    if (!workers || !started || started.some((arg) => workers.own.test(arg))) {
+      return undefined
+    }
+    return `${started.map(shellQuote).join(' ')} ${workers.flag} ${RERUN_SLOT.parallel}`
   }
 
   get launchCommand() {

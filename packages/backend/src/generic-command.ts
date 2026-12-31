@@ -44,6 +44,12 @@ function patternOf(
  */
 export function genericCommand(payload: RunnerRequestBody): string[] {
   const { rerunCommand: template, launchCommand, runAll, groups } = payload
+  if (runAll && payload.parallel && payload.parallelCommand) {
+    const parallel = String(payload.parallel)
+    return shellParse(payload.parallelCommand)
+      .filter(isString)
+      .map((token) => token.replace(RERUN_SLOT.parallel, parallel))
+  }
   const entries = groups?.flat() ?? [payload]
   const usesTestId = Boolean(template?.includes(RERUN_SLOT.testId))
   const isTargeted =

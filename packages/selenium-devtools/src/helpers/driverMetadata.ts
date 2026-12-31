@@ -18,6 +18,7 @@ export interface DriverMetadataInput {
   rerunCommand?: string
   rerunTemplate?: string
   launchCommand?: string
+  parallelCommand?: string
   /** How many suites the dashboard may run at once. */
   parallel?: number
   /** Whether a save reruns what the dashboard reran last. */
@@ -165,6 +166,7 @@ export async function buildDriverMetadata(
           baseDir: process.cwd(),
           rerunCommand,
           launchCommand: input.launchCommand,
+          parallelCommand: input.parallelCommand,
           parallel: input.parallel,
           watch: input.watch,
           // Cucumber `--name` filters scenarios but not Gherkin steps, so

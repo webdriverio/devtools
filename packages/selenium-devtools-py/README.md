@@ -473,9 +473,13 @@ you launch pytest from somewhere other than its rootdir, an option carrying a
 *relative* path (`-c`, `--junitxml`) resolves against rootdir on the rerun; the
 positional paths in the run-all command are made absolute for that reason.
 
-**Run failed** starts one pytest process per suite that holds a failed test, up
-to three at a time while the dashboard's Parallel switch is on. pytest-xdist is
-not needed. Change the number with `devtools_parallel = 2` in the ini file,
+**Run failed** starts one pytest process per suite that holds a failed test, and
+**Run all** shares the test classes, and each module's other tests, over
+several, up to three at a time while the dashboard's Parallel switch is on.
+pytest-xdist is not needed; where a run uses it, **Run all** gives its `-n` that
+number. A run that goes by the last one's results, such as with `--lf`, starts
+the way you launched it. Turn the switch off for suites that depend on each
+other. Change the number with `devtools_parallel = 2` in the ini file,
 `--devtools-parallel 2`, `enable(parallel=2)` or `DEVTOOLS_PARALLEL=2`; with `1`
 they run one after the other and there is no switch. Without a number, a phone
 runs one at a time.

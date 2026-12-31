@@ -415,7 +415,7 @@ export const FEATURES = [
   },
   {
     id: 'parallel-reruns',
-    name: 'Run the failed tests again, several suites at once (`parallel`)',
+    name: 'Run the failed tests, or all, several suites at once (`parallel`)',
     tables: ['readme-dashboard', 'cross-framework'],
     cells: allCovered('packages/backend/tests/runner.test.ts')
   },

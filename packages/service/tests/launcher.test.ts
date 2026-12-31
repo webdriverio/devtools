@@ -171,10 +171,12 @@ describe('DevToolsAppLauncher', () => {
     it('gives each suite of a rerun its own capability', async () => {
       process.env.DEVTOOLS_APP_REUSE = '1'
       process.env.DEVTOOLS_APP_PORT = '5000'
-      process.env.DEVTOOLS_RERUN_GROUPS = JSON.stringify([
-        { specFile: '/a.ts', options: {} },
-        { specFile: '/b.ts', options: {} }
-      ])
+      process.env.DEVTOOLS_RERUN_GROUPS = JSON.stringify({
+        groups: [
+          { specFile: '/a.ts', options: {} },
+          { specFile: '/b.ts', options: {} }
+        ]
+      })
       const caps = [{ browserName: 'chrome' }] as any
       await new DevToolsAppLauncher({}).onPrepare(undefined as never, caps)
       delete process.env.DEVTOOLS_RERUN_GROUPS

@@ -4,7 +4,7 @@ import { findTestLineInFile } from '../helpers/utils.js'
 import { runnerPid } from '../helpers/sharedDashboard.js'
 import { RUN_END_TIMEOUT_MS } from '../constants.js'
 import { reportRunComplete, type RunCounters } from './run-summary.js'
-import type { RunPlanWsPayload } from '@wdio/devtools-shared'
+import { shareFromEnv, type RunPlanWsPayload } from '@wdio/devtools-shared'
 import type {
   MochaRootHooks,
   MochaSuiteCtx,
@@ -44,10 +44,10 @@ export function buildMochaRootHooks(
         pending: 0
       })
       log.info('🧪 Test run starting')
-      const plan = planOfTree(
-        (this as { test?: { parent?: MochaSuiteCtx } } | undefined)?.test
-          ?.parent
-      )
+      const root = (this as { test?: { parent?: MochaSuiteCtx } } | undefined)
+        ?.test?.parent
+      keepShare(root)
+      const plan = planOfTree(root)
       if (plan) {
         callbacks.onRunStart?.(plan)
       }
@@ -55,6 +55,18 @@ export function buildMochaRootHooks(
     afterAll: makeMochaRunEnd(counters, callbacks),
     beforeEach: makeMochaBeforeEach(counters, callbacks),
     afterEach: makeMochaAfterEach(counters, callbacks)
+  }
+}
+
+/** Leaves this process of a parallel Run all its share of the suites. Mocha reads the tree after this hook, and a filter of the run's own still applies. */
+function keepShare(root: MochaSuiteCtx | undefined): void {
+  const share = shareFromEnv(process.env)
+  if (!share || !root || root.parent) {
+    return
+  }
+  root.suites = root.suites?.filter((_, i) => i % share.of === share.index)
+  if (share.index > 0) {
+    root.tests = []
   }
 }
 

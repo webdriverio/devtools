@@ -5,7 +5,12 @@ import { runnerPid } from './sharedDashboard.js'
 
 const RUNNER_ARGV_ENV = 'DEVTOOLS_SELENIUM_RUNNER_ARGV'
 
-const ownArgv = (): string[] => [process.argv0, ...process.argv.slice(1)]
+/** With Node's own flags, such as `--import tsx`, but not a debugger's: the runs would fight over its port. */
+const ownArgv = (): string[] => [
+  process.argv0,
+  ...process.execArgv.filter((flag) => !flag.startsWith('--inspect')),
+  ...process.argv.slice(1)
+]
 
 /** Leaves this process's arguments for the workers it may start, which inherit its environment. */
 export function shareRunnerArgv(): void {

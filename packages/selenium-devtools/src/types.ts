@@ -219,6 +219,8 @@ export interface MochaSuiteCtx {
   parent?: MochaSuiteCtx
   /** Calls back with every test in it. */
   eachTest?: (fn: (test: MochaTestCtx) => void) => unknown
+  suites?: MochaSuiteCtx[]
+  tests?: MochaTestCtx[]
 }
 
 /** What a started test is given beside its title. */

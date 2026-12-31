@@ -68,6 +68,7 @@ describe('planRun', () => {
     const specs = ['./*.spec.ts']
     for (const filter of [
       { mochaOpts: { grep: 'login' } },
+      { mochaOpts: { fgrep: 'login' } },
       { cucumberOpts: { tags: '@smoke' } },
       { shard: { total: 2 } },
       { watch: true },

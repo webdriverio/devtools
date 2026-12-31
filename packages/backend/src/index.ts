@@ -238,9 +238,9 @@ function replayRefusal(
     : { code: NOTHING_TO_REPLAY_STATUS, error: NOTHING_TO_REPLAY }
 }
 
-/** What a request runs: the entry it names, or those of its groups. */
+/** What a request runs: the entry it names, or those of its groups. Run all is one entry, the whole tree. */
 const entriesOf = (body: RunnerRequestBody): RunnerRequestBody[] =>
-  body.groups?.flat() ?? [body]
+  (!body.runAll && body.groups?.flat()) || [body]
 
 const isRunnable = (body: RunnerRequestBody | undefined): boolean =>
   Boolean(body?.uid && body.entryType)
@@ -300,7 +300,7 @@ async function handleTestRun(
     JSON.stringify({
       scope: WS_SCOPE.clearExecutionData,
       data: {
-        ...(body.groups
+        ...(body.groups && !body.runAll
           ? {
               entries: entriesOf(body).map(({ uid, entryType }) => ({
                 uid,

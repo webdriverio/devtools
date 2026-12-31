@@ -211,9 +211,10 @@ describe('helpers/utils', () => {
   // Regression: the argv fallback joined arguments with spaces, so a spec path or --grep with a space split apart on Run all.
   it('captureLaunchCommand quotes each argument of the argv fallback', () => {
     const env = { ...process.env }
-    const argv = process.argv
+    const { argv, execArgv } = process
     try {
       process.env.npm_command = 'exec'
+      process.execArgv = []
       process.argv = [argv[0], '/x/mocha', 'specs/my login.js', '--grep', 'a b']
       expect(captureLaunchCommand()).toBe(
         `${process.argv0} /x/mocha 'specs/my login.js' --grep 'a b'`
@@ -221,6 +222,7 @@ describe('helpers/utils', () => {
     } finally {
       process.env = env
       process.argv = argv
+      process.execArgv = execArgv
     }
   })
 
@@ -1361,13 +1363,16 @@ describe('driverPatcher', () => {
 describe('RerunManager', () => {
   const originalEnv = { ...process.env }
   const originalArgv = [...process.argv]
+  const originalFlags = process.execArgv
 
   beforeEach(() => {
     process.env = { ...originalEnv }
+    process.execArgv = []
   })
   afterEach(() => {
     process.env = { ...originalEnv }
     process.argv = [...originalArgv]
+    process.execArgv = originalFlags
   })
 
   it('launchCommand surfaces the npm script the user ran', () => {
@@ -1389,6 +1394,48 @@ describe('RerunManager', () => {
     delete process.env.DEVTOOLS_APP_REUSE
     expect(new RerunManager('mocha').launchCommand).not.toBe(
       'npx mocha spec.js'
+    )
+  })
+
+  it('parallelCommand is Mocha as it was started, without the npm script around it, and tells the others how many workers to start', () => {
+    process.argv = ['node', '/bin/runner.js', 'a.js']
+    // This test runs in a Vitest worker, which would read as one of the runner's.
+    process.env.VITEST_POOL_ID = ''
+    // Several at once would each run the script's other steps, such as a build.
+    delete process.env.npm_command
+    process.env.npm_lifecycle_event = 'test'
+    expect(new RerunManager('mocha').parallelCommand).toBe(
+      `${process.argv0} /bin/runner.js a.js`
+    )
+    expect(new RerunManager('jest').parallelCommand).toBe(
+      `${process.argv0} /bin/runner.js a.js --maxWorkers {{parallel}}`
+    )
+    expect(new RerunManager('cucumber').parallelCommand).toBe(
+      `${process.argv0} /bin/runner.js a.js --parallel {{parallel}}`
+    )
+  })
+
+  it('parallelCommand is left out for a run that set its own number of workers', () => {
+    process.env.VITEST_POOL_ID = ''
+    const own = (runner: string, ...args: string[]) => {
+      process.argv = ['node', '/bin/runner.js', ...args]
+      return new RerunManager(runner).parallelCommand
+    }
+    expect(own('jest', '-i')).toBeUndefined()
+    expect(own('jest', '-w4')).toBeUndefined()
+    expect(own('jest', '--maxWorkers=2')).toBeUndefined()
+    expect(own('jest', '--testNamePattern', 'a b')).toBeUndefined()
+    expect(own('cucumber', '--parallel', '2')).toBeUndefined()
+    expect(own('jest', '--watchman=false')).toContain('{{parallel}}')
+  })
+
+  it('parallelCommand is the one a rerun was started with, not its own', () => {
+    process.env.DEVTOOLS_APP_REUSE = '1'
+    expect(new RerunManager('jest').parallelCommand).toBeUndefined()
+    process.env.DEVTOOLS_RERUN_PARALLEL_COMMAND =
+      'jest --maxWorkers {{parallel}}'
+    expect(new RerunManager('jest').parallelCommand).toBe(
+      'jest --maxWorkers {{parallel}}'
     )
   })
 

@@ -47,8 +47,12 @@ export const REUSE_ENV = {
   LAUNCH_COMMAND: 'DEVTOOLS_RERUN_LAUNCH_COMMAND',
   /** The preserved test whose recorded responses the rerun serves (`BASELINE_API.responses`). */
   REPLAY_FROM: 'DEVTOOLS_REPLAY_FROM',
-  /** The suites a WebdriverIO rerun shares out between its workers (`RerunGroup[]`, JSON). */
-  GROUPS: 'DEVTOOLS_RERUN_GROUPS'
+  /** The suites a WebdriverIO run shares out between its workers (`RerunGroups`, JSON). */
+  GROUPS: 'DEVTOOLS_RERUN_GROUPS',
+  /** `RunnerOptions.parallelCommand`, which a rerun's own command line no longer says either. */
+  PARALLEL_COMMAND: 'DEVTOOLS_RERUN_PARALLEL_COMMAND',
+  /** `2/3`: Run all started three processes, and this one takes every third suite from the second on. */
+  SHARE: 'DEVTOOLS_RUN_SHARE'
 } as const
 
 /**
@@ -130,7 +134,9 @@ export function parseInitialArgs(
  */
 export const RERUN_SLOT = {
   testName: '{{testName}}',
-  testId: '{{testId}}'
+  testId: '{{testId}}',
+  /** In a `parallelCommand`: how many suites run at once. */
+  parallel: '{{parallel}}'
 } as const
 
 /** The status of a run that waited for its turn (`afterRun`) and lost it. */
@@ -159,6 +165,20 @@ export const parallelFromEnv = (
 /** How many suites a run started from the dashboard runs at once, unless `parallel` says otherwise. */
 export const DEFAULT_PARALLEL = 3
 
+/** `RerunGroup`s, and whether the spec files none of them names run too. */
+export interface RerunGroups {
+  groups: RerunGroup[]
+  others?: boolean
+}
+
+/** Which of how many a process of Run all is, from `REUSE_ENV.SHARE`; undefined when it runs everything. */
+export function shareFromEnv(
+  env: Record<string, string | undefined>
+): { index: number; of: number } | undefined {
+  const [, index, of] = /^(\d+)\/(\d+)$/.exec(env[REUSE_ENV.SHARE] ?? '') ?? []
+  return of ? { index: Number(index) - 1, of: Number(of) } : undefined
+}
+
 /** One suite of a run several browsers share: the spec file its worker runs, and the runner options that pick its tests. */
 export interface RerunGroup {
   specFile: string
@@ -185,6 +205,7 @@ export interface RunnerRequestBody {
   suiteType?: string
   rerunCommand?: string
   launchCommand?: string
+  parallelCommand?: string
   preserveBaseline?: boolean
   /** Start once the rerun in progress has ended, instead of stopping it; refused with `RUN_OVERTAKEN_STATUS` when a stop or another run came in between. */
   afterRun?: boolean
@@ -192,9 +213,9 @@ export interface RunnerRequestBody {
   replayFrom?: string
   /** The save this rerun is for (`FileSavedWsPayload.save`); another dashboard's rerun for the same one is left out. */
   save?: number
-  /** Several tests or suites to run, by the suite they are in, instead of this one alone, which is the first of them. A suite's own run in order. */
+  /** Several tests or suites to run, by the suite they are in, instead of this one alone, which is the first of them. A suite's own run in order. With `runAll`, every suite the dashboard knows. */
   groups?: RunnerRequestBody[][]
-  /** How many of `groups` run at once. */
+  /** How many suites run at once; without it Run all runs as the run was launched. */
   parallel?: number
 }
 

@@ -6,7 +6,8 @@ import unittest
 from unittest import mock
 
 import selenium_devtools as devtools
-from selenium_devtools import backend, lifecycle, pytest_plugin
+from selenium_devtools import backend, lifecycle, pytest_plugin, rerun
+from selenium_devtools._contract import ENV_REUSE, RERUN_SLOT_PARALLEL
 
 DASHBOARD = "http://localhost:4100"
 
@@ -39,6 +40,16 @@ class TestOneDashboardForEveryWorker(unittest.TestCase):
         self._worker("gw1")
         self.assertEqual(backend.launch_or_attach(), ("localhost", 4100, None))
         self.assertFalse(lifecycle.auto_open_enabled())
+
+    def test_run_all_gives_the_workers_the_number_the_dashboard_says(self):
+        self.addCleanup(rerun.reset)
+        launched = {"args": ["-n", "4"], "positionals": [], "rootdir": "/repo"}
+        os.environ.pop(ENV_REUSE, None)
+        rerun.configure_pytest(**launched, workers=True)
+        self._worker("gw0")
+        # The dashboard gets what a worker publishes, and xdist tells a worker of no workers.
+        rerun.configure_pytest(**launched)
+        self.assertTrue(rerun.run_options()["parallelCommand"].endswith(f"-n {RERUN_SLOT_PARALLEL}"))
 
     def test_a_worker_leaves_the_tree_to_the_controller(self):
         self._worker("gw1")

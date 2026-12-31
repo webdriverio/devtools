@@ -1,5 +1,6 @@
 import {
   BASELINE_API,
+  DEFAULT_PARALLEL,
   NOTHING_TO_REPLAY,
   NOTHING_TO_REPLAY_STATUS,
   TESTS_API
@@ -739,7 +740,9 @@ describe('wdio-devtools-sidebar-explorer', () => {
         framework: mochaRunnerOptions.framework,
         configFile: mochaRunnerOptions.configFilePath,
         rerunCommand: mochaRunnerOptions.rerunCommand,
-        launchCommand: mochaRunnerOptions.launchCommand
+        launchCommand: mochaRunnerOptions.launchCommand,
+        parallel: DEFAULT_PARALLEL,
+        groups: expect.any(Array)
       })
     })
 
@@ -758,6 +761,23 @@ describe('wdio-devtools-sidebar-explorer', () => {
 
       expect(received).toHaveLength(1)
       expect(received[0]?.detail).toEqual({ uid: '*', entryType: 'suite' })
+    })
+
+    it('shares out the suites the tree held before it was cleared', async () => {
+      const requests = recordBackend()
+      const explorer = await mountExplorer(
+        mixedStateRun.registry,
+        mochaMetadata
+      )
+      explorer.addEventListener('clear-execution-data', () => {
+        explorer.suites = []
+      })
+
+      shadow(explorer, RUN_ALL_BUTTON)?.click()
+
+      expect(requests[0]?.body).toMatchObject({
+        groups: [[{ entryType: 'suite', specFile: SPEC_FILE }]]
+      })
     })
 
     it('posts a stop request for the active run', async () => {

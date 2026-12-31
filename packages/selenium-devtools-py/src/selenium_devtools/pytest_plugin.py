@@ -21,7 +21,7 @@ import selenium_devtools as devtools
 from . import (
     assertions, frames, instrumentation, network_replay, read_value_locators, rerun, trace_export,
 )
-from ._contract import ENV_REUSE, ENV_REUSE_HOST, ENV_REUSE_PORT, TRACE_RESOURCES_MODES
+from ._contract import ENV_PARALLEL_COMMAND, ENV_REUSE, ENV_REUSE_HOST, ENV_REUSE_PORT, TRACE_RESOURCES_MODES
 from .constants import ENV_OPT_IN, ENV_PORT, LOGGER_NAME
 from .secret_redaction import SecretEntry
 from .utils import now_ms
@@ -658,6 +658,7 @@ def _configure_rerun(config, rootdir: Optional[str]) -> None:  # noqa: ANN001
         args=args,
         positionals=list(getattr(config, "args", ()) or ()),
         rootdir=rootdir,
+        workers=bool(getattr(config.option, "numprocesses", None)),
     )
 
 
@@ -665,6 +666,8 @@ def _configure_rerun(config, rootdir: Optional[str]) -> None:  # noqa: ANN001
 _WORKER_TRACES = "selenium_devtools_traces"
 #: The key pytest-xdist's controller hands a worker its live dashboard's address under.
 _WORKER_DASHBOARD = "selenium_devtools_dashboard"
+#: The key it hands over what Run all starts to run several suites at once: a worker cannot tell that it is one of several.
+_WORKER_PARALLEL = "selenium_devtools_parallel_command"
 
 #: This process is a pytest-xdist worker that reports into the controller's dashboard.
 _shares_dashboard = False
@@ -681,6 +684,7 @@ class _WorkerTraces:
         # Each worker writes its own trace, from a backend of its own.
         if url and not devtools.trace_enabled():
             node.workerinput[_WORKER_DASHBOARD] = url
+            node.workerinput[_WORKER_PARALLEL] = rerun.run_options().get("parallelCommand")
 
     def pytest_testnodedown(self, node, error) -> None:  # noqa: ANN001, ARG002
         self.paths.extend((getattr(node, "workeroutput", None) or {}).get(_WORKER_TRACES, []))
@@ -699,6 +703,7 @@ def _join_dashboard(config) -> None:  # noqa: ANN001
         os.environ.update(
             {ENV_REUSE: "1", ENV_REUSE_HOST: str(address.hostname), ENV_REUSE_PORT: str(address.port)}
         )
+        os.environ[ENV_PARALLEL_COMMAND] = config.workerinput.get(_WORKER_PARALLEL) or ""
 
 
 def _save_trace(config) -> None:  # noqa: ANN001
@@ -756,6 +761,16 @@ def _publish(capturer) -> None:  # noqa: ANN001
     # A worker knows only its own results: its tree would set the other workers' tests back to waiting.
     if not _shares_dashboard:
         capturer.send_suites(_registry.snapshot())
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_collection_modifyitems(config, items) -> None:  # noqa: ANN001
+    """Leave this process of a parallel Run-all its share, of what `-k` and the like selected."""
+    kept = rerun.keep_share(items) if _opted_in() else items
+    if len(kept) < len(items):
+        mine = set(kept)
+        config.hook.pytest_deselected(items=[i for i in items if i not in mine])
+        items[:] = kept
 
 
 def pytest_collection_finish(session) -> None:  # noqa: ANN001
