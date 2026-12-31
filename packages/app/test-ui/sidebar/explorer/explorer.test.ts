@@ -16,7 +16,10 @@ import type {
   TestStatus
 } from '@components/sidebar/types.js'
 import { requestBaselineRerun } from '@/controller/baseline-api.js'
-import { OPEN_DOCK_TAB_EVENT } from '@/controller/constants.js'
+import {
+  OPEN_DOCK_TAB_EVENT,
+  REVEAL_TEST_EVENT
+} from '@/controller/constants.js'
 import {
   baselineContext,
   metadataContext,
@@ -719,6 +722,44 @@ describe('wdio-devtools-sidebar-explorer', () => {
 
       expect(rowUids(explorer, REVEALED_ROW)).toEqual([])
     })
+  })
+
+  it('brings the test that comes on screen by itself into view', async () => {
+    const tests = Array.from({ length: 60 }, (_, at) =>
+      testFragment(`row-${at}`, `row ${at}`, { state: 'running' })
+    )
+    const explorer = await mountExplorer(
+      suiteRegistry(suiteFragment('long', 'Long', { tests })),
+      mochaMetadata
+    )
+    const last = shadow(rowByUid(explorer, 'row-59'), ROW_LABEL_BUTTON)!
+    const group = shadow(explorer, `${GROUP}:not([slot])`)!
+    group.style.height = '300px'
+    const inView = () =>
+      last.getBoundingClientRect().bottom <=
+      group.getBoundingClientRect().bottom + 1
+    expect(inView()).toBe(false)
+    window.dispatchEvent(
+      new CustomEvent(REVEAL_TEST_EVENT, { detail: { uid: 'row-59' } })
+    )
+    await browser.waitUntil(inView)
+  })
+
+  it('opens what a test is folded away in only when someone asked for it', async () => {
+    const explorer = await mountExplorer(mixedStateRun.registry)
+    const parent = rowByUid(explorer, mixedStateRun.suite.uid)
+    const reveal = async (open?: boolean) => {
+      window.dispatchEvent(
+        new CustomEvent(REVEAL_TEST_EVENT, {
+          detail: { uid: mixedStateRun.passing.uid, open }
+        })
+      )
+      await settle(explorer)
+      return parent.hasAttribute('is-collapsed')
+    }
+    parent.toggleAttribute('is-collapsed', true)
+    expect(await reveal()).toBe(true)
+    expect(await reveal(true)).toBe(false)
   })
 
   describe('header controls', () => {

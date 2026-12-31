@@ -100,6 +100,10 @@ class FakeSocket {
     this.#emit('open', { type: 'open' })
   }
 
+  connectionClosed() {
+    this.#emit('close', { type: 'close' })
+  }
+
   connectionErrored() {
     this.#emit('error', { type: 'error' })
   }
@@ -550,6 +554,16 @@ describe('DataManagerController', () => {
       FakeSocket.opened[0].connectionOpened()
 
       expect(manager.hasConnection).toBe(true)
+    })
+
+    // Regression: a runner that died left its plan, and the run went on for good.
+    it('forgets the plan of a run whose server is gone', async () => {
+      const { manager, deliver, socket } = await boot()
+      deliver('runPlan', { files: { 'login.js': 2 } })
+      await nextTask()
+      expect(manager.runPlanContextProvider.value).toBeDefined()
+      socket!.connectionClosed()
+      expect(manager.runPlanContextProvider.value).toBeUndefined()
     })
 
     it('ignores frames that arrive before the socket opened', async () => {

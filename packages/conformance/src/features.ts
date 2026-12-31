@@ -420,6 +420,12 @@ export const FEATURES = [
     cells: allCovered('packages/backend/tests/runner.test.ts')
   },
   {
+    id: 'stacked-browsers',
+    name: 'Each browser of a parallel run on screen, in a stack',
+    tables: ['readme-dashboard', 'cross-framework'],
+    cells: allCovered('packages/app/tests/browser-windows.test.ts')
+  },
+  {
     id: 'watch',
     name: 'Watch: a save runs the last rerun again (`watch`)',
     tables: ['readme-dashboard', 'cross-framework'],

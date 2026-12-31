@@ -38,6 +38,9 @@ interface GlobalEventHandlersEventMap {
     import('./components/sidebar/run-footer').RunCardAction
   >
   'app-several-started': CustomEvent
+  'app-test-reveal': CustomEvent<
+    import('./components/sidebar/types').RevealTestDetail
+  >
   'app-file-saved': CustomEvent<
     import('@wdio/devtools-shared').FileSavedWsPayload
   >

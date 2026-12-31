@@ -36,6 +36,40 @@ export const snapshotStyles = css`
       0 18px 50px -12px rgba(0, 0, 0, 0.4);
   }
 
+  /* Several browsers run at once: the others lie behind this one, which leaves room for their title bars until the last has gone. */
+  :host([several]) {
+    padding-top: var(--behind) !important;
+  }
+  :host([several]) section {
+    position: relative;
+    isolation: isolate;
+    overflow: visible;
+    translate: 0 var(--lowered, 0);
+    transition: translate 0.28s var(--ease-out);
+  }
+  :host([several]) section:not(.on-phone) header {
+    border-radius: 11px 11px 0 0;
+    background: var(--float);
+    box-shadow: 0 -1px 0 var(--hairline);
+  }
+  :host([several]) section:not(.on-phone) .screen {
+    overflow: hidden;
+    border-radius: 0 0 11px 11px;
+    background: var(--float);
+  }
+  /* A phone has no window to lie behind. */
+  :host([several]) .on-phone {
+    --tuck: 0px;
+  }
+  :host([stacked='passed']) section:not(.on-phone) {
+    outline: 1px solid
+      color-mix(in srgb, var(--vscode-charts-green) 55%, transparent);
+  }
+  :host([stacked='failed']) section:not(.on-phone) {
+    outline: 1px solid
+      color-mix(in srgb, var(--vscode-charts-red) 55%, transparent);
+  }
+
   header {
     flex: none;
     gap: 8px;
@@ -142,6 +176,11 @@ export const snapshotStyles = css`
     border: none;
   }
 
+  /* The page before, over the next one until that can be seen. */
+  iframe.before {
+    z-index: 1;
+  }
+
   /* Device frame: the header states what the capture came off, in place of an
      address bar a native session could only have filled with "unknown".
      NB: no backticks in this file — the rules live in a tagged template. */
@@ -206,6 +245,15 @@ export const snapshotStyles = css`
   }
   :host([covered]) .view > wdio-devtools-placeholder {
     display: none;
+  }
+  /* Another browser came to the front, and has no page yet. */
+  :host([several]) .view > wdio-devtools-placeholder:not([done]) {
+    animation: appear 0.28s;
+  }
+  @keyframes appear {
+    from {
+      opacity: 0;
+    }
   }
 
   .iframe-wrapper {

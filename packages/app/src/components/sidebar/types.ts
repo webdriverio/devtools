@@ -42,6 +42,13 @@ export type TestRunDetail = Pick<
 
 import type { TestStatus } from '@wdio/devtools-shared'
 
+/** Detail for the `app-test-reveal` event. */
+export interface RevealTestDetail {
+  uid: string
+  /** Someone asked for it, so what it is folded away in opens. */
+  open?: boolean
+}
+
 /** Detail for the `app-status-filter` event: the single status the tree is
  *  narrowed to, or null when no status filter is active. */
 export interface StatusFilterDetail {

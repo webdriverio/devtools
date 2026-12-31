@@ -137,6 +137,20 @@ describe('the step the studio is on', () => {
     await browser.waitUntil(() => current(studio) === 'getUrl')
   })
 
+  // Regression: the playback went away for a moment as a run started, and the page moved down and up again.
+  it('keeps the page in its place while a run that starts has no steps', async () => {
+    const studio = await mountStudio()
+    await browser.waitUntil(() => current(studio).startsWith('click'))
+    const page = shadow<HTMLElement>(studio, 'wdio-devtools-browser')!
+    const height = page.offsetHeight
+    studio.commands = []
+    studio.suites = registryOf([going], 'running')
+    await settle(studio)
+    expect(page.offsetHeight).toBe(height)
+    const deck = shadow<HTMLElement>(studio, '.deck')!
+    expect(getComputedStyle(deck).visibility).toBe('hidden')
+  })
+
   it('is the first of a test that is picked in the list', async () => {
     const studio = await mountStudio()
     await browser.waitUntil(() => current(studio).startsWith('click'))

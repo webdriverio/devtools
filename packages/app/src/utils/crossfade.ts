@@ -1,10 +1,8 @@
+import { still } from './motion.js'
+
 /** Makes a change of what the page shows as one cross-fade, where the browser can and motion is wanted. */
 export async function crossfade(update: () => unknown): Promise<void> {
-  if (
-    !document.startViewTransition ||
-    document.hidden ||
-    matchMedia('(prefers-reduced-motion: reduce)').matches
-  ) {
+  if (!document.startViewTransition || document.hidden || still()) {
     await update()
     return
   }

@@ -37,6 +37,17 @@ describe('LiveFollow', () => {
     expect(follow.next(left, frame)).toMatchObject({ rebuild: true, to: 2 })
   })
 
+  it('follows from here when told to, and until a selection', () => {
+    const list = ['doc', 'a']
+    const follow = new LiveFollow()
+    follow.observe(list, true)
+    follow.stop()
+    follow.start()
+    expect(follow.next(list, frame)).toEqual({ rebuild: true, from: 0, to: 1 })
+    follow.stop()
+    expect(follow.following).toBe(false)
+  })
+
   it('leaves a list it first saw whole at its first capture', () => {
     const follow = new LiveFollow()
     follow.observe(['doc', 'a'], true)

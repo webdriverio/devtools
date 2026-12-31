@@ -544,6 +544,23 @@ export class ExplorerTestEntry extends CollapseableEntry {
   }
 }
 
+/** Unfolds every row that holds `row`. Settles once they have their full height, so it can be scrolled to. */
+export async function openAround(row: HTMLElement): Promise<void> {
+  const folded = `${TEST_ENTRY}[is-collapsed]`
+  for (
+    let holder = row.parentElement?.closest<ExplorerTestEntry>(folded);
+    holder;
+    holder = holder.parentElement?.closest<ExplorerTestEntry>(folded)
+  ) {
+    holder.toggle()
+    await holder.updateComplete
+    const unfolding = holder.shadowRoot
+      ?.getAnimations()
+      .filter((animation) => animation instanceof CSSTransition)
+    await Promise.allSettled(unfolding?.map(({ finished }) => finished) ?? [])
+  }
+}
+
 declare global {
   interface HTMLElementTagNameMap {
     [TEST_SUITE]: ExplorerTestSuite

@@ -30,12 +30,15 @@ import { mutationForCommand } from './mutation-at-command.js'
 import { centreInPage } from './scroll-in-page.js'
 import {
   documentRootIndex,
+  isDocumentRoot,
   MutationReplay,
   replayMutations
 } from './mutation-replay.js'
 
 import { customElement, property, query, state } from 'lit/decorators.js'
 import { PageHandoff } from './page-handoff.js'
+import { PageTurns } from './page-turns.js'
+import { glide } from '../../utils/motion.js'
 import { PlayerFrames } from './player-frame.js'
 import {
   besideWorkersOf,
@@ -99,6 +102,10 @@ export class DevtoolsBrowser extends Element {
   #playerFrames = new PlayerFrames(() => this.requestUpdate())
   /** The skeleton over the page, until there is one to see. */
   #handoff = new PageHandoff(this)
+  /** One page over to the next, while a run is followed or another browser comes to the front. */
+  #turns = new PageTurns(this)
+  /** Where the page lies, under the room for the bars of other browsers. */
+  #place?: { top: number; width: number; room: string }
   /** Index into `recordings` of the one shown. */
   #activeVideoIdx = 0
   /**
@@ -124,6 +131,14 @@ export class DevtoolsBrowser extends Element {
   /** The step a followed run is at: parallel workers each have a page, and its own is the one to show. */
   @property({ attribute: false })
   watched?: CommandLog
+
+  /** The run is followed by itself, and no step of it was selected. */
+  @property({ type: Boolean }) follows = false
+  /** It was just told to follow, and waits for the first step of the run. */
+  #toFollow = false
+
+  /** This run had several browsers at once: the recording of another one does not take the view. */
+  @property({ type: Boolean }) several = false
 
   @consume({ context: metadataContext, subscribe: true })
   metadata: Metadata | undefined = undefined
@@ -155,7 +170,7 @@ export class DevtoolsBrowser extends Element {
     phoneStyles
   ]
 
-  @query('iframe')
+  @query('iframe:not(.before)')
   iframe?: HTMLIFrameElement
 
   @query('.page-tool.pick')
@@ -321,67 +336,93 @@ export class DevtoolsBrowser extends Element {
     return this.#viewMode === 'video' ? undefined : this.#phone
   }
 
-  #setIframeSize() {
+  /** The room its holder keeps for the bars of other browsers. */
+  get #behind(): string {
+    return this.style.getPropertyValue('--behind')
+  }
+
+  /** On the next frame, once a change is laid out, but for one that is already. */
+  #setIframeSize(laidOut = false) {
     if (!this.section || !this.header) {
       return
     }
-    if (this.#onPhone) {
-      this.#sizeToPhone()
-      return
+    const fit = this.#onPhone
+      ? () => this.#sizeToPhone()
+      : this.#fitToViewport()
+    const fitAndGlide = () => {
+      fit?.()
+      if (this.section) {
+        const { offsetTop: top, offsetWidth: width } = this.section
+        const room = this.#behind
+        if (this.#place && this.#place.room !== room) {
+          glide(this.section, this.#place)
+        }
+        this.#place = { top, width, room }
+      }
+    }
+    if (laidOut) {
+      fitAndGlide()
+    } else {
+      requestAnimationFrame(fitAndGlide)
+    }
+  }
+
+  /** What brings the browser frame to the page's shape; none for one that keeps the whole pane. */
+  #fitToViewport(): (() => void) | undefined {
+    if (!this.section) {
+      return undefined
     }
     this.screen?.style.removeProperty('width')
     // A recording is of that same page, so the browser frame keeps its size when the view changes to it.
     if (this.#viewMode === 'video' && this.metadata?.device) {
       this.section.style.width = '100%'
       this.section.style.height = '100%'
-      return
+      return undefined
     }
-    this.#sizeSnapshotToViewport()
+    return this.#sizeSnapshotToViewport()
   }
 
   /** Shapes the frame to the phone rather than to the pane, as large as the pane holds it. */
   #sizeToPhone() {
-    requestAnimationFrame(() => {
-      const phone = this.#onPhone
-      // The mode can flip between scheduling and firing, and the view it flips
-      // to is sized at once: this must not land after it.
-      if (!this.section || !this.header || !this.screen || !phone) {
-        return
+    const phone = this.#onPhone
+    // The mode can flip between scheduling and firing, and the view it flips
+    // to is sized at once: this must not land after it.
+    if (!this.section || !this.header || !this.screen || !phone) {
+      return
+    }
+    const host = getComputedStyle(this)
+    const body = getComputedStyle(this.screen)
+    const pane = this.getBoundingClientRect()
+    const width = Math.max(0, pane.width - edgeInset(host, 'Left', 'Right'))
+    const insetX = edgeInset(body, 'Left', 'Right')
+    const gap = parseFloat(getComputedStyle(this.section).rowGap) || 0
+    const frame = deviceFrameSize(
+      {
+        width,
+        height: Math.max(0, pane.height - edgeInset(host, 'Top', 'Bottom'))
+      },
+      phone.size,
+      {
+        headerHeight: this.header.offsetHeight + gap,
+        insetX,
+        insetY: edgeInset(body, 'Top', 'Bottom')
       }
-      const host = getComputedStyle(this)
-      const body = getComputedStyle(this.screen)
-      const pane = this.getBoundingClientRect()
-      const width = Math.max(0, pane.width - edgeInset(host, 'Left', 'Right'))
-      const insetX = edgeInset(body, 'Left', 'Right')
-      const gap = parseFloat(getComputedStyle(this.section).rowGap) || 0
-      const frame = deviceFrameSize(
-        {
-          width,
-          height: Math.max(0, pane.height - edgeInset(host, 'Top', 'Bottom'))
-        },
-        phone.size,
-        {
-          headerHeight: this.header.getBoundingClientRect().height + gap,
-          insetX,
-          insetY: edgeInset(body, 'Top', 'Bottom')
-        }
-      )
-      this.section.style.width = `${Math.max(frame.width, Math.min(width, MIN_PHONE_HEADER_WIDTH))}px`
-      this.section.style.height = `${frame.height}px`
-      this.screen.style.width = `${frame.width}px`
-      const screen = frame.width - insetX
-      const shape = phone.size.height / phone.size.width
-      this.screen.style.setProperty(
-        '--screen',
-        `${screen * Math.min(1, shape)}px`
-      )
-      if (phone.page) {
-        const { width: pageWidth, height } = phone.page
-        this.#scaleReplayIframe(pageWidth, height, screen / pageWidth)
-        this.#paintBars()
-        this.#redrawOverlay()
-      }
-    })
+    )
+    this.section.style.width = `${Math.max(frame.width, Math.min(width, MIN_PHONE_HEADER_WIDTH))}px`
+    this.section.style.height = `${frame.height}px`
+    this.screen.style.width = `${frame.width}px`
+    const screen = frame.width - insetX
+    const shape = phone.size.height / phone.size.width
+    this.screen.style.setProperty(
+      '--screen',
+      `${screen * Math.min(1, shape)}px`
+    )
+    if (phone.page) {
+      const { width: pageWidth, height } = phone.page
+      this.#scaleReplayIframe(pageWidth, height, screen / pageWidth)
+      this.#paintBars()
+      this.#redrawOverlay()
+    }
   }
 
   /** The phone's bars take the page's own colour, as its browser gives them. */
@@ -393,10 +434,10 @@ export class DevtoolsBrowser extends Element {
     this.screen?.style.setProperty('--page', colour || '#fff')
   }
 
-  #sizeSnapshotToViewport() {
+  #sizeSnapshotToViewport(): (() => void) | undefined {
     const metadata = this.metadata
     if (!this.section || !this.header || !metadata) {
-      return
+      return undefined
     }
 
     // viewport may not be serialized yet (race between metadata message and
@@ -407,7 +448,7 @@ export class DevtoolsBrowser extends Element {
     const viewportWidth = viewport?.width || 1280
     const viewportHeight = viewport?.height || 800
     if (!viewportWidth || !viewportHeight) {
-      return
+      return undefined
     }
 
     // Defer to next frame so we read post-reflow dimensions on resize events.
@@ -416,12 +457,12 @@ export class DevtoolsBrowser extends Element {
     // (correct) transform until then. Clearing synchronously here made it paint
     // one frame un-scaled → a zoom flicker on every replayed frame during
     // playback, and let the overlay measure a collapsed/narrow layout.
-    requestAnimationFrame(() => {
+    return () => {
       if (!this.section || !this.header) {
         return
       }
       const frameSize = this.getBoundingClientRect()
-      const headerSize = this.header.getBoundingClientRect()
+      const headerHeight = this.header.offsetHeight
       const hostStyle = getComputedStyle(this)
 
       // getBoundingClientRect returns the padding-box; subtract host padding
@@ -436,7 +477,7 @@ export class DevtoolsBrowser extends Element {
       const effectiveViewportH = viewportHeight
 
       const availW = Math.max(0, frameSize.width - padX)
-      const availH = Math.max(0, frameSize.height - padY - headerSize.height)
+      const availH = Math.max(0, frameSize.height - padY - headerHeight)
       const scale = Math.max(
         0,
         Math.min(availW / viewportWidth, availH / effectiveViewportH)
@@ -447,14 +488,14 @@ export class DevtoolsBrowser extends Element {
         viewportWidth * scale,
         Math.min(availW, MIN_BROWSER_FRAME_WIDTH)
       )}px`
-      this.section.style.height = `${viewportHeight * scale + headerSize.height}px`
+      this.section.style.height = `${viewportHeight * scale + headerHeight}px`
 
       // Iframe absent in screenshot/video modes — section sizing above still runs.
       this.#scaleReplayIframe(viewportWidth, viewportHeight, scale)
       // Layout is now settled — the one moment element rects are reliable, so
       // the overlay boxes track the replayed DOM after every step and resize.
       this.#redrawOverlay()
-    })
+    }
   }
 
   /** Scale the DOM-replay iframe to the captured viewport. Content taller than
@@ -467,32 +508,41 @@ export class DevtoolsBrowser extends Element {
     viewportHeight: number,
     scale: number
   ) {
-    if (!this.iframe) {
-      return
+    // The page before lies on the next one, at the same size.
+    for (const { style } of this.renderRoot.querySelectorAll('iframe')) {
+      style.width = `${viewportWidth}px`
+      style.height = `${viewportHeight}px`
+      style.transformOrigin = '0 0'
+      style.transform = `scale(${scale})`
+      style.left = '0px'
+      style.top = '0px'
     }
-    this.iframe.style.width = `${viewportWidth}px`
-    this.iframe.style.height = `${viewportHeight}px`
-    this.iframe.style.transformOrigin = '0 0'
-    this.iframe.style.transform = `scale(${scale})`
-    this.iframe.style.left = '0px'
-    this.iframe.style.top = '0px'
-    const sizer = this.iframe.parentElement
+    const sizer = this.iframe?.parentElement
     if (sizer) {
       sizer.style.width = `${viewportWidth * scale}px`
       sizer.style.height = `${viewportHeight * scale}px`
     }
   }
 
-  #handleResize = () => this.#setIframeSize()
+  /** The room for other browsers changed: the page glides from where it was, before it is painted elsewhere. */
+  #handleResize = () =>
+    this.#setIframeSize(
+      Boolean(this.#place) && this.#place?.room !== this.#behind
+    )
+
+  #stopFollowing() {
+    this.#toFollow = false
+    this.#liveFollow.stop()
+  }
 
   #handleMutationSelect = (event: Event) => {
-    this.#liveFollow.stop()
+    this.#stopFollowing()
     const entry = (event as CustomEvent<TraceMutation>).detail
     this.#queue(() => this.#renderBrowserState(entry))
   }
 
   #handleShowCommand = (event: Event) => {
-    this.#liveFollow.stop()
+    this.#stopFollowing()
     const command = (event as CustomEvent<{ command?: CommandLog }>).detail
       ?.command
     this.#queue(() => this.#renderCommandScreenshot(command))
@@ -518,8 +568,21 @@ export class DevtoolsBrowser extends Element {
     // A trace in the player starts at its first capture and never follows.
     const player = Boolean(this.archive) || Boolean(this.frames?.length)
     this.#liveFollow.observe(this.mutations ?? [], !player)
+    if (changed.has('follows')) {
+      this.#toFollow = this.follows
+    }
+    // The step it was on can be of a test that does not run again.
+    if (
+      this.#toFollow &&
+      changed.has('watched') &&
+      workerOf(this.watched) !== undefined
+    ) {
+      this.#toFollow = false
+      this.#liveFollow.start()
+    }
     if (this.#liveFollow.following) {
       this.#fromEarlierRun = false
+      this.#screenshotData = null
     }
     this.#leaveRecordingWhenTheRunGoesOn()
   }
@@ -540,7 +603,12 @@ export class DevtoolsBrowser extends Element {
 
   #followLatest() {
     clearTimeout(this.#quietCheck)
-    if (!this.#liveFollow.following || !this.isConnected) {
+    // Once the page has turned it asks again.
+    if (
+      !this.#liveFollow.following ||
+      !this.isConnected ||
+      this.#turns.turning
+    ) {
       return
     }
     const { own: mutations, waiting } = this.#liveFollow.page(
@@ -578,19 +646,43 @@ export class DevtoolsBrowser extends Element {
   #onReplayed(at: TraceMutation) {
     this.#replayed = { at, in: this.iframe?.contentDocument }
     void this.#handoff.drawn()
+    void this.#turns.drawn()
+  }
+
+  /** Its page would show without its styles at first, in place of the one on screen. */
+  async #turnTo(root: TraceMutation) {
+    const shown = this.#replayed?.at
+    if (
+      this.iframe &&
+      shown &&
+      this.#handoff.there &&
+      (this.#liveFollow.following || workerOf(shown) !== workerOf(root))
+    ) {
+      this.#replayed = undefined
+      await this.#turns.turn()
+      this.#liveFollow.moveTo(this.iframe)
+    }
   }
 
   /** Firefox swaps a new frame's first document for another one once it loads, and what was drawn goes with it. */
   #onFrameLoad = () => {
     const replayed = this.#replayed
     if (replayed && replayed.in !== this.iframe?.contentDocument) {
-      this.#queue(() => this.#renderBrowserState(this.#replayed?.at))
+      this.#queue(() => {
+        const at = this.#replayed?.at
+        // Drawn again where it was, not in the other frame, which would load anew too.
+        this.#replayed = undefined
+        return this.#renderBrowserState(at)
+      })
     }
   }
 
   async #handleMutation(mutation: TraceMutation) {
     if (!this.iframe) {
       await this.updateComplete
+    }
+    if (isDocumentRoot(mutation)) {
+      await this.#turnTo(mutation)
     }
     this.#replay.apply(mutation)
   }
@@ -601,7 +693,11 @@ export class DevtoolsBrowser extends Element {
     this.#activeVideoIdx = Math.max(0, length - 1)
     if (!length) {
       this.#viewMode = 'snapshot'
-    } else if (this.hasUpdated && length > (before?.length ?? 0)) {
+    } else if (
+      this.hasUpdated &&
+      !this.several &&
+      length > (before?.length ?? 0)
+    ) {
       this.#viewMode = 'video'
       this.#actionsAtRecording = this.commands?.length ?? 0
     }
@@ -1036,8 +1132,9 @@ export class DevtoolsBrowser extends Element {
     const page = recording
       ? this.#renderRecording(recording)
       : this.#renderSnapshot(replays)
-    if (recording || !page) {
+    if (recording || !page || this.#isPageless(replays)) {
       this.#handoff.restart()
+      this.#turns.end()
     }
     if (!page && this.#pictureless) {
       return html`<wdio-devtools-placeholder
@@ -1097,20 +1194,43 @@ export class DevtoolsBrowser extends Element {
       : this.#playerFrames.current
   }
 
+  #renderFrame(frame: number) {
+    const { frame: next, covered } = this.#turns
+    if (frame !== next && !covered) {
+      return nothing
+    }
+    return html`<iframe
+      class="origin-top-left ${frame === next ? '' : 'before'}"
+      sandbox="allow-same-origin"
+      title="The page at the selected action"
+      ?inert="${frame !== next}"
+      @load="${this.#onFrameLoad}"
+    ></iframe>`
+  }
+
+  /** The browser in front has nothing to show yet: its skeleton comes up over the page of the one before. */
+  #isPageless(replays: boolean): boolean {
+    return (
+      !replays &&
+      this.several &&
+      this.#liveFollow.following &&
+      Boolean(this.iframe) &&
+      !this.#latestAutoScreenshot
+    )
+  }
+
   #renderSnapshot(replays: boolean) {
     // DOM replay is the primary snapshot whenever the trace carries mutations:
     // #renderBrowserState reconstructs the iframe DOM at the selected command's
     // time, so points without a captured frame (assertions, static waits) still
     // show the real page instead of a blank/stale screenshot.
-    if (replays) {
-      return html`<div class="iframe-wrapper iframe-wrapper--replay">
+    if (replays || this.#isPageless(replays)) {
+      return html`<div
+        class="iframe-wrapper iframe-wrapper--replay"
+        ?inert="${!replays}"
+      >
         <div class="iframe-sizer">
-          <iframe
-            class="origin-top-left"
-            sandbox="allow-same-origin"
-            title="The page at the selected action"
-            @load="${this.#onFrameLoad}"
-          ></iframe>
+          ${[0, 1].map((frame) => this.#renderFrame(frame))}
         </div>
         ${this.#renderStandIn()}
       </div>`
@@ -1151,12 +1271,16 @@ export class DevtoolsBrowser extends Element {
       this.#renderBrowserState()
     }
     const replays = this.#replays
+    if (this.#isPageless(replays)) {
+      this.#activeUrl = undefined
+    }
     const phone = this.#phone
     const onPhone = this.#onPhone
     const tools = html`${this.#renderPageTools(replays)}${this.#renderViewToggle()}`
     const tester = replays ? this.#renderSelectorTester() : nothing
     return html`
       <section class="${onPhone ? 'on-phone' : ''}">
+        <slot name="behind"></slot>
         ${
           phone
             ? renderDeviceChrome(phone.device, tools, tester)
