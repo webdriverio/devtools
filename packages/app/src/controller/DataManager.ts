@@ -371,6 +371,11 @@ export class DataManagerController implements ReactiveController {
       return this.#host.requestUpdate()
     })
 
+    // Whatever ended the server ended the run, and nobody is left to say so.
+    ws.addEventListener('close', () =>
+      this.runPlanContextProvider.setValue(undefined)
+    )
+
     ws.addEventListener('error', () => {
       this.connecting = false
       this.#host.requestUpdate()

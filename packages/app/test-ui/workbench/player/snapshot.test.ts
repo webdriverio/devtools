@@ -426,6 +426,45 @@ describe('wdio-devtools-browser', () => {
       expect(doc.querySelector('#flash')).toBeNull()
       expect(replayDoc(el)?.querySelector('#flash')).toBeNull()
     })
+
+    // Regression: Run failed keeps the pages of the tests it leaves alone, and the page stayed on the last one selected.
+    it('follows a rerun that keeps the pages of the other tests', async () => {
+      const kept = { ...loginTrace.loginDocument }
+      const own = { ...loginTrace.securePageDocument }
+      const watched = { ...loginTrace.submit }
+      const notShown = { ...loginTrace.securePageDocument }
+      noteWorker([kept], 1)
+      noteWorker([own, watched], 2)
+      const el = await mountBrowser({ ...loginTrace, mutations: [kept] })
+      selectMutation(kept)
+      await settle(el)
+
+      // The step it is on is of a test that does not run again.
+      const passed = { ...loginTrace.findUsername }
+      noteWorker([passed, notShown], 1)
+      Object.assign(el, { watched: passed, follows: false })
+      await settle(el)
+      el.follows = true
+      await arrive(el, [kept, notShown])
+      await new Promise((resolve) => setTimeout(resolve, 200))
+      expect(replayDoc(el)?.querySelector('#username')).not.toBeNull()
+
+      Object.assign(el, { watched, commands: [watched] })
+      await arrive(el, [kept, notShown, own])
+      await waitFor(
+        () => replayDoc(el)?.querySelector('#flash'),
+        'the page of the test that runs again'
+      )
+
+      selectMutation(kept)
+      await waitFor(
+        () => replayDoc(el)?.querySelector('#username'),
+        'the selected page'
+      )
+      await arrive(el, [kept, notShown, own, { ...own }])
+      await new Promise((resolve) => setTimeout(resolve, 300))
+      expect(replayDoc(el)?.querySelector('#flash')).toBeNull()
+    })
   })
 
   // Regression: one worker's page stayed up under the name of the other worker's test.
@@ -463,6 +502,61 @@ describe('wdio-devtools-browser', () => {
       () => replayDoc(el)?.querySelector('#username'),
       "the watched worker's page"
     )
+  })
+
+  // Regression: each page a followed run opened showed without its styles first, in place of the one on screen.
+  it('keeps the page before on screen until the next one can be seen', async () => {
+    const el = await mountBrowser({ ...loginTrace, mutations: [] })
+    const arrive = async (list: TraceMutation[]) => {
+      el.mutations = list
+      el.requestUpdate()
+      await settle(el)
+    }
+    const before = () => shadow<HTMLIFrameElement>(el, 'iframe.before')
+    await arrive([loginTrace.loginDocument])
+    await waitUntil(
+      () => shadow(el, PLACEHOLDER)!.hasAttribute('done'),
+      'the first page'
+    )
+    expect(before()).toBeNull()
+
+    await arrive([loginTrace.loginDocument, loginTrace.securePageDocument])
+    await waitFor(before, 'the page before, over the next one')
+    expect(before()!.contentDocument!.querySelector('#username')).not.toBeNull()
+    expect(el.iframe!.contentDocument!.querySelector('#username')).toBeNull()
+    await waitUntil(() => before() === null, 'the page before to go')
+    expect(shadowAll(el, 'iframe').length).toBe(1)
+    expect(el.iframe!.contentDocument!.querySelector('#flash')).not.toBeNull()
+  })
+
+  it('covers the page of another browser while the one in front has none', async () => {
+    const other = { ...loginTrace.loginDocument }
+    const [first, second] = [1, 2].map((worker) => {
+      const row = { ...loginTrace.findUsername, screenshot: undefined }
+      noteWorker([row], worker)
+      return row
+    })
+    noteWorker([other], 1)
+    const el = await mountBrowser({ ...loginTrace, mutations: [] })
+    const show = async (watched: CommandLog) => {
+      Object.assign(el, {
+        watched,
+        several: true,
+        commands: [first, second],
+        mutations: [other]
+      })
+      el.requestUpdate()
+      await settle(el)
+    }
+    const isSeen = () => shadow(el, PLACEHOLDER)!.hasAttribute('done')
+    await show(first)
+    await waitUntil(isSeen, 'the first page')
+
+    await show(second)
+    expect(isSeen()).toBe(false)
+    expect(text(shadow(el, ADDRESS_BAR))).toBe('')
+    await show(first)
+    await waitUntil(isSeen, 'the first page again')
   })
 
   describe('form state', () => {

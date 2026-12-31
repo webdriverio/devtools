@@ -8,7 +8,7 @@ import type { DevtoolsStudio } from '@components/studio/studio.js'
 import { suiteRegistry } from '../shell/fixtures.js'
 import { shadow, shadowAll, text } from '../support/queries.js'
 import { current, mountStudio, named } from './fixtures.js'
-import { frames, going, step, suite } from './run.js'
+import { frames, going, shownCommands, step, suite } from './run.js'
 
 type State = 'running' | 'passed' | 'failed'
 
@@ -44,7 +44,7 @@ const RUNNING = { Cart: 'running', Menu: 'running', Login: 'running' } as const
 const bars = (studio: DevtoolsStudio) =>
   shadowAll<HTMLButtonElement>(
     shadow<BrowserStack>(studio, 'wdio-devtools-browser-stack')!,
-    'button'
+    'button:not([inert])'
   )
 const names = (studio: DevtoolsStudio) =>
   bars(studio).map((bar) => text(bar.querySelector('.test')))
@@ -96,6 +96,20 @@ describe('the browsers of a parallel run', () => {
     } finally {
       window.removeEventListener('app-test-select', listener)
     }
+  })
+
+  // Regression: the bar was gone at once, and its page popped up in place of the other.
+  it('go into the window in front, over the others', async () => {
+    const studio = await mountStudio(COMMANDS, runOf(RUNNING))
+    await browser.waitUntil(() => bars(studio).length === 2)
+    const all = bars(studio)
+    all[1].click()
+    await browser.waitUntil(() => all[1].inert)
+    expect(all[1].style.getPropertyValue('--at')).toBe('0')
+    expect(all[1].style.getPropertyValue('--depth')).toBe('0')
+    expect(names(studio)).toEqual(['Cart test', 'Menu test'])
+    await browser.waitUntil(() => !all[1].isConnected)
+    expect(all[0].isConnected).toBe(true)
   })
 
   it('come to the front with their test in the list', async () => {
@@ -158,6 +172,28 @@ describe('the browsers of a parallel run', () => {
     await browser.waitUntil(() => shadowAll(studio, '[stacked]').length === 0)
     expect(bars(studio).length).toBe(0)
     expect(named(studio)).toBe('Menu test')
+  })
+
+  // Regression: with no test running for a moment the run counted as over, and what had failed jumped to the front and back.
+  it('stay as they are while the run has tests to come', async () => {
+    const failed = did(2, 4, 'Menu', {
+      command: 'click',
+      error: { name: 'Error', message: 'no element' }
+    })
+    const studio = await mountStudio([...COMMANDS, failed], runOf(RUNNING), {
+      plan: { files: { 'cart.js': 2 } }
+    })
+    await browser.waitUntil(() => bars(studio).length === 2)
+    const shown = shownCommands()
+    studio.suites = runOf({ Cart: 'passed', Menu: 'failed', Login: 'passed' })
+    await new Promise((resolve) => setTimeout(resolve, 1700))
+    shown.stop()
+    expect(shown.names).toEqual([])
+    expect(named(studio)).toBe('Cart test')
+    expect(names(studio)).toEqual(['Menu test'])
+
+    studio.plan = undefined
+    await browser.waitUntil(() => named(studio) === 'Menu test')
   })
 
   it('stay on the picked one when the run is over', async () => {

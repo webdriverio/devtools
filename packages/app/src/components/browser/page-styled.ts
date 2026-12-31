@@ -5,11 +5,11 @@ const PATIENCE_MS = 1500
 
 const frame = () => new Promise((resolve) => requestAnimationFrame(resolve))
 
-/** Waits until the replayed page has its stylesheets: until then the picture it takes the place of looks more like it. */
+/** Waits until the replayed page has its stylesheets, and answers whether it has: until then the picture it takes the place of looks more like it. */
 export async function pageStyled(
   browser: DevtoolsBrowser | null,
   patience = PATIENCE_MS
-): Promise<void> {
+): Promise<boolean> {
   const until = performance.now() + patience
   await browser?.updateComplete
   // The replay fills its frame a moment after it is asked to.
@@ -24,8 +24,9 @@ export async function pageStyled(
       !browser?.iframe ||
       (sheets && [...sheets].every(({ sheet }) => sheet))
     ) {
-      return
+      return true
     }
     await frame()
   }
+  return false
 }

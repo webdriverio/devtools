@@ -34,14 +34,14 @@ export class PageHandoff {
     }
     this.#waiting = true
     const round = this.#round
-    await pageStyled(this.#host, SKELETON_PATIENCE_MS)
-    if (round === this.#round) {
+    const styled = await pageStyled(this.#host, SKELETON_PATIENCE_MS)
+    if (round === this.#round && !styled) {
       this.seen()
       await pageStyled(this.#host, PICTURE_PATIENCE_MS)
     }
     if (round === this.#round) {
       this.#waiting = false
-      this.styled = true
+      this.there = this.styled = true
       this.#host.requestUpdate()
     }
   }

@@ -398,6 +398,7 @@ export class DevtoolsStudio extends StoryView {
           light: this.#light(),
           waiting: !this.playerMode && !this.story.lanes.length,
           watched: this.active?.command,
+          follows: this.pageFollows,
           stack: this.stack,
           height: this.stage?.clientHeight,
           onBringForward: (uid) => this.bringForward(uid)

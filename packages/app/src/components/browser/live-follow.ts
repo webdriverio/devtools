@@ -63,6 +63,15 @@ export class LiveFollow {
     this.#watching = false
   }
 
+  /** A rerun of some tests goes on in the list there is, which never was empty. */
+  start(): void {
+    if (!this.#on) {
+      this.#on = true
+      this.#pinned = false
+      this.#through = -1
+    }
+  }
+
   /** The followed page's own mutations: parallel workers each change another page. `waiting` when another page changed since, to be asked again once this one has been quiet long enough. A `watched` worker's page is followed whatever the others do. */
   page<T extends object>(
     mutations: readonly T[],
@@ -94,6 +103,11 @@ export class LiveFollow {
       own: mutations.filter((m) => workerOf(m) === this.#worker),
       waiting: false
     }
+  }
+
+  /** The page goes on in another document, drawn up to the step applied last. */
+  moveTo(target: unknown): void {
+    this.#target = target
   }
 
   /** The step that brings `target` up to the newest of `mutations`, or undefined when there is nothing to apply. */

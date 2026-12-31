@@ -54,7 +54,7 @@ export abstract class StoryView extends RunInputs {
   /** The step in front that the list and the source show. */
   #shown?: StoryStep
   #byKey = new Map<string, StoryStep>()
-  /** Goes on between two tests, when none of them runs. */
+  /** Goes on between two tests, when none of them runs: a planned run has some to come. */
   #suiteRuns = false
   #opened = false
   #wasRunning = false
@@ -101,6 +101,11 @@ export abstract class StoryView extends RunInputs {
     return this.#suiteRuns
   }
 
+  /** The page goes along with the run, rather than showing one step after the other. */
+  protected get pageFollows(): boolean {
+    return this.running && this.following && !this.#picked && !this.#isOver()
+  }
+
   /** A small copy of the page at `step`, once it is made. */
   protected readonly pictureAt = (step: StoryStep): string | undefined =>
     this.pictures.get(
@@ -119,7 +124,7 @@ export abstract class StoryView extends RunInputs {
       this.runStarts()
     }
     if (
-      ['commands', 'suites', 'groups'].some((name) =>
+      ['commands', 'suites', 'groups', 'plan'].some((name) =>
         changed.has(name as never)
       )
     ) {
@@ -136,7 +141,8 @@ export abstract class StoryView extends RunInputs {
     const commands = this.commands ?? []
     this.#suiteRuns =
       !this.playerMode &&
-      rootEntries(this.suites).some(({ state }) => state === 'running')
+      (Boolean(this.plan?.files) ||
+        rootEntries(this.suites).some(({ state }) => state === 'running'))
     this.story = this.playerMode
       ? buildStory(traceSources(this.groups, commands), commands)
       : buildStory(
@@ -335,6 +341,7 @@ export abstract class StoryView extends RunInputs {
   protected bringForward(laneUid: string): void {
     this.player.stop()
     this.following = true
+    this.#picked = false
     this.stack.show(laneUid, true)
     emit(REVEAL_TEST_EVENT, { uid: laneUid, open: true })
     this.requestUpdate()
@@ -475,6 +482,7 @@ export abstract class StoryView extends RunInputs {
 
   protected toggleFollow(): void {
     this.following = !this.following
+    this.#picked = !this.following
     this.activeKey = this.following ? undefined : this.activeKey
   }
 

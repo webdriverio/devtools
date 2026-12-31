@@ -66,6 +66,7 @@ export interface Stage {
   light?: string
   waiting: boolean
   watched?: CommandLog
+  follows: boolean
   stack: WindowStack
   /** The stage's own height, once it is on screen. */
   height?: number
@@ -74,7 +75,7 @@ export interface Stage {
 
 /** The page, over its own light, and the other browsers of a parallel run behind it. */
 export function stage(of: Stage) {
-  const { light, waiting, watched, stack, height = Infinity } = of
+  const { light, waiting, watched, follows, stack, height = Infinity } = of
   const bars = Math.max(
     1,
     Math.min(MOST_BARS, Math.floor((height - PAGE_LEAST) / BAR_PX))
@@ -88,6 +89,7 @@ export function stage(of: Stage) {
       ></div>
       <wdio-devtools-browser
         ?several="${Boolean(stack.front)}"
+        ?follows="${follows}"
         .watched="${watched}"
         stacked="${stack.windows.length ? stack.windows[0].state : nothing}"
         style="${styleMap({ '--behind': `${behind * BAR_PX}px` })}"
@@ -95,6 +97,7 @@ export function stage(of: Stage) {
         <wdio-devtools-browser-stack
           slot="behind"
           .behind="${stack.windows.slice(1, bars + 1)}"
+          .front="${stack.windows[0]?.key}"
           @bring-forward="${(event: CustomEvent<string>) =>
             of.onBringForward(event.detail)}"
         ></wdio-devtools-browser-stack>
@@ -135,8 +138,14 @@ export function deck(of: Deck) {
       <wdio-devtools-trace-timeline></wdio-devtools-trace-timeline>
     </section>`
   }
-  return of.story.steps.length
-    ? html`<section class="deck live" aria-label="Playback">
+  const { steps } = of.story
+  // A run that starts has no steps yet: the page does not move for that moment.
+  return steps.length || of.following !== undefined
+    ? html`<section
+        class="deck live"
+        aria-label="Playback"
+        style="${steps.length ? '' : 'visibility: hidden'}"
+      >
         <wdio-devtools-transport
           .story="${of.story}"
           .pictureOf="${of.pictureOf}"
