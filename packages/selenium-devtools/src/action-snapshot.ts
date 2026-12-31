@@ -43,7 +43,7 @@ export function captureActionSnapshot(
             orig.getPageSource
               ? orig.getPageSource(driver).catch(() => undefined)
               : Promise.resolve(undefined),
-          platform: native.platform
+          ...native
         }
       : {
           runScript: (src: string) =>

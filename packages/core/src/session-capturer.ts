@@ -37,6 +37,7 @@ import {
 } from './secret-redaction.js'
 import { reattributeDomAnchors } from '@wdio/devtools-trace/trace-mutations'
 import { TestCapture } from './test-capture.js'
+import { createNativeSnapshotReader } from './native-snapshot-reader.js'
 import { nativeAppOf, type NativeApp } from './action-snapshot.js'
 import { PageResourceStore } from './page-resource-store.js'
 import { noteReplayBlocked, type ReplayResponder } from './network-replay.js'
@@ -165,10 +166,27 @@ export abstract class SessionCapturerBase implements ReleasableCapturer {
     return isNativeAppSession(this.metadata?.capabilities)
   }
 
+  #nativeReader?: {
+    sessionId: string
+    parsePageSource: ReturnType<typeof createNativeSnapshotReader>
+  }
+
   /** The app a per-action capture reads through its page source, or undefined
    *  for a browser session. A Mac2 or tvOS app names no platform. */
   get nativeApp(): NativeApp | undefined {
-    return nativeAppOf(this.metadata?.capabilities)
+    const app = nativeAppOf(this.metadata?.capabilities)
+    const sessionId = this.metadata?.sessionId
+    if (!app || !sessionId || this.hasDocument) {
+      this.#nativeReader = undefined
+      return app
+    }
+    if (this.#nativeReader?.sessionId !== sessionId) {
+      this.#nativeReader = {
+        sessionId,
+        parsePageSource: createNativeSnapshotReader()
+      }
+    }
+    return { ...app, parsePageSource: this.#nativeReader.parsePageSource }
   }
 
   /** The Appium context last observed, fed by the adapter's command hook. The
