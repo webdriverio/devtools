@@ -8,6 +8,7 @@ import {
   isSuiteEntry,
   type EntryOutcome
 } from '../../utils/test-outcome.js'
+import { isRetried } from './suite-summary.js'
 import { TestState } from './types.js'
 import type { TestEntry, TestStatus } from './types.js'
 
@@ -122,6 +123,7 @@ export function getTestEntry(
     end: msOf(entry.end),
     worker: entry.worker,
     hook: entry.hook,
+    retried: isRetried(entry) || undefined,
     children: []
   }
 }

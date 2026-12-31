@@ -58,6 +58,22 @@ export function computeSuiteSummary(
   return tallyOutcomes(rootsOf(suites).flatMap(testsOf))
 }
 
+/** It is on only once it passed: a rerun keeps the mark of the run before until then. */
+export const isRetried = ({
+  retried,
+  state
+}: Pick<TestStatsFragment, 'retried' | 'state'>): boolean =>
+  Boolean(retried) && state === 'passed'
+
+/** How many tests passed only when they ran again. */
+export function countRetried(
+  suites: Record<string, SuiteStatsFragment>[] | undefined
+): number {
+  return rootsOf(suites)
+    .flatMap(testsOf)
+    .filter((test) => isRetried(test as TestStatsFragment)).length
+}
+
 /**
  * The run's numbers and state. While a plan is there the run goes on, even when
  * every test it has reported so far is done, and the tests its files have yet

@@ -426,6 +426,12 @@ export const FEATURES = [
     cells: allCovered('packages/app/tests/browser-windows.test.ts')
   },
   {
+    id: 'on-retry',
+    name: 'Tests that passed only on a rerun, counted and marked',
+    tables: ['readme-dashboard', 'cross-framework'],
+    cells: allCovered('packages/app/tests/retry-watch.test.ts')
+  },
+  {
     id: 'watch',
     name: 'Watch: a save runs the last rerun again (`watch`)',
     tables: ['readme-dashboard', 'cross-framework'],

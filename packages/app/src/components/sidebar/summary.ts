@@ -2,11 +2,7 @@ import { Element } from '@core/element'
 import { html, css, nothing } from 'lit'
 import { customElement, property, state } from 'lit/decorators.js'
 import { consume } from '@lit/context'
-import type {
-  Metadata,
-  RunPlanWsPayload,
-  TestStatus
-} from '@wdio/devtools-shared'
+import type { Metadata, RunPlanWsPayload } from '@wdio/devtools-shared'
 import {
   metadataContext,
   runPlanContext,
@@ -20,8 +16,9 @@ import { failedRuns } from './failed-runs.js'
 import { isParallelOn, parallelLimit, setParallelOn } from './parallel.js'
 import { runFooter, runFooterStyles } from './run-footer.js'
 import { getRunAllDisabledReason } from './runnerCapabilities.js'
-import { TestState } from './types.js'
-import { runProgress, type RunStatus } from './suite-summary.js'
+import { RETRIED_TITLE } from './constants.js'
+import { TestState, type StatusFilter } from './types.js'
+import { countRetried, runProgress, type RunStatus } from './suite-summary.js'
 
 const SUMMARY = 'wdio-devtools-sidebar-summary'
 
@@ -37,8 +34,17 @@ const STATUS_CHIPS = [
   { status: TestState.PASSED, label: 'passed' },
   { status: TestState.FAILED, label: 'failed' },
   { status: TestState.RUNNING, label: 'running' },
-  { status: TestState.SKIPPED, label: 'skipped' }
-] as const
+  { status: TestState.SKIPPED, label: 'skipped' },
+  {
+    status: 'retried',
+    label: 'on retry',
+    title: `${RETRIED_TITLE}. Show only these`
+  }
+] as const satisfies readonly {
+  status: StatusFilter
+  label: string
+  title?: string
+}[]
 
 const BAR_STATES = ['passed', 'failed', 'running'] as const
 
@@ -72,7 +78,7 @@ export class DevtoolsSidebarSummary extends Element {
   private parallel = isParallelOn()
 
   @state()
-  private activeStatus: TestStatus | null = null
+  private activeStatus: StatusFilter | null = null
 
   #statusColor(status: RunStatus): string {
     switch (status) {
@@ -89,7 +95,7 @@ export class DevtoolsSidebarSummary extends Element {
     }
   }
 
-  #toggleStatus(status: TestStatus): void {
+  #toggleStatus(status: StatusFilter): void {
     this.activeStatus = this.activeStatus === status ? null : status
     window.dispatchEvent(
       new CustomEvent('app-status-filter', {
@@ -106,6 +112,10 @@ export class DevtoolsSidebarSummary extends Element {
     if (summary.total === 0) {
       return nothing
     }
+    const counts = {
+      ...summary,
+      retried: status === 'running' ? 0 : countRetried(this.suites)
+    }
     this.setAttribute('data-status', status)
     this.style.setProperty('--status', this.#statusColor(status))
 
@@ -119,10 +129,10 @@ export class DevtoolsSidebarSummary extends Element {
       total: summary.total,
       // One being filtered by stays, or nothing would take the filter off.
       chips: STATUS_CHIPS.filter(
-        ({ status: state }) => summary[state] || this.activeStatus === state
+        ({ status: state }) => counts[state] || this.activeStatus === state
       ).map((chip) => ({
-        status: chip.status,
-        label: `${summary[chip.status]} ${chip.label}`,
+        ...chip,
+        label: `${counts[chip.status]} ${chip.label}`,
         pressed: this.activeStatus === chip.status,
         toggle: () => this.#toggleStatus(chip.status)
       })),

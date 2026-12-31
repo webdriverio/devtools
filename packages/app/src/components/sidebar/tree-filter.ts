@@ -1,5 +1,4 @@
-import type { TestStatus } from '@wdio/devtools-shared'
-import type { TestEntry } from './types.js'
+import type { StatusFilter, TestEntry } from './types.js'
 
 /** Flatten a tree entry to the labels searched by the text filter: a leaf
  *  contributes its own label, a suite contributes its descendants' labels. */
@@ -19,7 +18,7 @@ export function getSearchableLabel(entry: TestEntry): string[] {
 export function entryPassesFilter(
   entry: TestEntry,
   query: string,
-  status: TestStatus | null
+  status: StatusFilter | null
 ): boolean {
   const queryMatches =
     !query ||
@@ -36,5 +35,5 @@ export function entryPassesFilter(
   if (entry.children.length > 0) {
     return true
   }
-  return entry.state === status
+  return status === 'retried' ? Boolean(entry.retried) : entry.state === status
 }

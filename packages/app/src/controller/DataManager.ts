@@ -66,6 +66,7 @@ import {
   markSpecificRunning,
   markRunningAsStopped
 } from './mark-running.js'
+import { RetryWatch } from './retry-watch.js'
 import { shouldResetForNewRun } from './run-detection.js'
 import {
   mergeNetworkRequests,
@@ -84,6 +85,7 @@ export class DataManagerController implements ReactiveController {
   #activeRerunUids?: ReadonlySet<string>
   /** That run is of several, which clears their rows once, as it starts. */
   #severalRerun = false
+  readonly #retries = new RetryWatch()
   /** Most-recently-seen browser sessionId — target for metadata messages
    *  that arrive without their own sessionId (e.g. url updates). */
   #currentSessionId?: string
@@ -294,6 +296,9 @@ export class DataManagerController implements ReactiveController {
   }
 
   #markTestAsRunning(uid: string, entryType?: 'suite' | 'test') {
+    if (uid === RUN_ALL_UID) {
+      this.#retries.forget()
+    }
     const suites = this.suitesContextProvider.value || []
     const updated =
       uid === RUN_ALL_UID
@@ -408,6 +413,7 @@ export class DataManagerController implements ReactiveController {
     this.clearExecutionData(uid, entryType)
     if (clearSuiteTree) {
       this.suitesContextProvider.setValue([])
+      this.#retries.forget()
       this.#forgetRerun()
       this.#lastSeenRunTimestamp = 0
     }
@@ -615,10 +621,9 @@ export class DataManagerController implements ReactiveController {
   }
 
   #handleSourcesUpdate(data: Record<string, string>) {
-    const merged = {
-      ...(this.sourcesContextProvider.value || {}),
-      ...data
-    }
+    const known = this.sourcesContextProvider.value || {}
+    this.#retries.sourcesRead(known, data)
+    const merged = { ...known, ...data }
     this.sourcesContextProvider.setValue(merged)
   }
 
@@ -647,6 +652,7 @@ export class DataManagerController implements ReactiveController {
       const merged = existing ? mergeSuite(existing, suite, mergeCtx) : suite
       suiteMap.set(suite.uid, merged)
     })
+    this.#retries.mark([...suiteMap.values()])
     this.suitesContextProvider.setValue(
       Array.from(suiteMap.entries()).map(([uid, suite]) => ({ [uid]: suite }))
     )

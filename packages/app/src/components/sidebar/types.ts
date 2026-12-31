@@ -17,6 +17,8 @@ export interface TestEntry {
   end?: number
   /** The connection that reported a live test: parallel workers' rows share their time. */
   worker?: number
+  /** It passed only when it ran again. */
+  retried?: boolean
 }
 
 import type { RunnerRequestBody } from '@wdio/devtools-shared'
@@ -49,10 +51,13 @@ export interface RevealTestDetail {
   open?: boolean
 }
 
-/** Detail for the `app-status-filter` event: the single status the tree is
- *  narrowed to, or null when no status filter is active. */
+/** What the tree can be narrowed to: a status, or the tests that passed only when they ran again. */
+export type StatusFilter = TestStatus | 'retried'
+
+/** Detail for the `app-status-filter` event: what the tree is narrowed to, or
+ *  null when no status filter is active. */
 export interface StatusFilterDetail {
-  status: TestStatus | null
+  status: StatusFilter | null
 }
 
 /**

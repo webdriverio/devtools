@@ -9,3 +9,6 @@ export {
   DEFAULT_CAPABILITIES,
   FRAMEWORK_CAPABILITIES
 } from '@wdio/devtools-shared'
+
+/** Why a test counts as passed on retry. */
+export const RETRIED_TITLE = 'Failed first, then passed when it ran again'
