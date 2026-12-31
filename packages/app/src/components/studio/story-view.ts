@@ -258,7 +258,7 @@ export abstract class StoryView extends RunInputs {
     }
     // A picked step has its own row brought into view.
     if (!this.#picked && step.command.testUid !== before?.command.testUid) {
-      emit(REVEAL_TEST_EVENT, this.story.lanes[step.lane].uid)
+      emit(REVEAL_TEST_EVENT, { uid: this.story.lanes[step.lane].uid })
     }
   }
 
@@ -336,6 +336,7 @@ export abstract class StoryView extends RunInputs {
     this.player.stop()
     this.following = true
     this.stack.show(laneUid, true)
+    emit(REVEAL_TEST_EVENT, { uid: laneUid, open: true })
     this.requestUpdate()
   }
 

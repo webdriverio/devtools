@@ -78,13 +78,18 @@ function suitesByUid(roots: readonly TestEntry[]): Map<string, Suite> {
 const firstOf = ({ steps: [{ command }] }: Lane): number =>
   command.startTime ?? command.timestamp
 const lastOf = ({ steps }: Lane): CommandLog => steps[steps.length - 1].command
+/** A test can wait a while after its last step, and fail only then. */
+const endOf = (lane: Lane): number =>
+  Math.max(
+    lastOf(lane).timestamp,
+    (lane.start ?? firstOf(lane)) + (lane.duration ?? 0)
+  )
 
 /** Whether another worker was still at `lane` when `next` began. A suite's own worker can also change, when it connects again. */
 function overlaps(lane: Lane, next: Lane): boolean {
-  const last = lastOf(lane)
   return (
-    workerOf(last) !== workerOf(lastOf(next)) &&
-    (isRunning(lane) || last.timestamp > firstOf(next))
+    workerOf(lastOf(lane)) !== workerOf(lastOf(next)) &&
+    (isRunning(lane) || endOf(lane) > firstOf(next))
   )
 }
 

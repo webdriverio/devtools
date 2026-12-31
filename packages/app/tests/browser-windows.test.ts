@@ -120,6 +120,17 @@ describe('windowsOf', () => {
     ])
   })
 
+  it('keeps two browsers when one failed a while after its last step', () => {
+    const roots = [
+      suite('Cart', 'running', [test('adds', 'failed'), test('pays')])
+    ]
+    const lanes = [
+      lane('adds', 'failed', [10], 1, { start: 5, duration: 25 }),
+      lane('pays', 'running', [20], 2)
+    ]
+    expect(windowsOf(lanes, roots)).toHaveLength(2)
+  })
+
   it("tells a pytest module's classes from its own tests", () => {
     const own = test('test_a', 'passed')
     const roots = [

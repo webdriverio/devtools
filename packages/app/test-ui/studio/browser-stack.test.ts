@@ -120,10 +120,14 @@ describe('the browsers of a parallel run', () => {
         runOf(RUNNING)
       )
       await browser.waitUntil(() => bars(studio).length === 2)
-      expect(told).toEqual(['Cart-test'])
+      expect(told).toEqual([{ uid: 'Cart-test' }])
       bars(studio)[1].click()
-      await browser.waitUntil(() => told.length === 3)
-      expect(told.slice(1)).toEqual([{ callSource }, 'Login-test'])
+      await browser.waitUntil(() => told.length === 4)
+      expect(told.slice(1)).toEqual([
+        { uid: 'Login-test', open: true },
+        { callSource },
+        { uid: 'Login-test' }
+      ])
     } finally {
       names.forEach((name) => window.removeEventListener(name, listener))
     }

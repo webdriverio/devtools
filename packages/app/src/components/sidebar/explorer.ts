@@ -24,6 +24,7 @@ import type {
   TestEntry,
   TestRunDetail,
   TestRunRequest,
+  RevealTestDetail,
   StatusFilterDetail
 } from './types.js'
 import type { TestStatus } from '@wdio/devtools-shared'
@@ -90,7 +91,7 @@ import { PinnedRows } from '../pinned-rows-controller.js'
 import { RowFocus } from '../row-focus.js'
 import { STATE_ICON_STYLES } from './state-icon.js'
 import { CollapseableEntry } from './collapseableEntry.js'
-import { TREE_ROW_HEIGHT } from './test-suite.js'
+import { openAround, TREE_ROW_HEIGHT } from './test-suite.js'
 import { PINNED_ROWS } from '../../controller/constants.js'
 import type { DevtoolsSidebarFilter } from './filter.js'
 import { explorerSkin } from '../studio/skins/tree.js'
@@ -243,11 +244,18 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
     this.requestUpdate()
   }
 
-  #onReveal = async ({ detail: uid }: CustomEvent<string>): Promise<void> => {
+  #onReveal = async ({
+    detail: { uid, open }
+  }: CustomEvent<RevealTestDetail>): Promise<void> => {
     await this.updateComplete
-    this.renderRoot
-      .querySelector(`wdio-test-entry[uid="${CSS.escape(uid)}"]`)
-      ?.shadowRoot?.querySelector('.row-label')
+    const row = this.renderRoot.querySelector<HTMLElement>(
+      `wdio-test-entry[uid="${CSS.escape(uid)}"]`
+    )
+    if (open && row) {
+      await openAround(row)
+    }
+    row?.shadowRoot
+      ?.querySelector('.row-label')
       ?.scrollIntoView({ block: 'nearest' })
   }
 

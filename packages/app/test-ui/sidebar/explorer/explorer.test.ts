@@ -740,9 +740,26 @@ describe('wdio-devtools-sidebar-explorer', () => {
       group.getBoundingClientRect().bottom + 1
     expect(inView()).toBe(false)
     window.dispatchEvent(
-      new CustomEvent(REVEAL_TEST_EVENT, { detail: 'row-59' })
+      new CustomEvent(REVEAL_TEST_EVENT, { detail: { uid: 'row-59' } })
     )
     await browser.waitUntil(inView)
+  })
+
+  it('opens what a test is folded away in only when someone asked for it', async () => {
+    const explorer = await mountExplorer(mixedStateRun.registry)
+    const parent = rowByUid(explorer, mixedStateRun.suite.uid)
+    const reveal = async (open?: boolean) => {
+      window.dispatchEvent(
+        new CustomEvent(REVEAL_TEST_EVENT, {
+          detail: { uid: mixedStateRun.passing.uid, open }
+        })
+      )
+      await settle(explorer)
+      return parent.hasAttribute('is-collapsed')
+    }
+    parent.toggleAttribute('is-collapsed', true)
+    expect(await reveal()).toBe(true)
+    expect(await reveal(true)).toBe(false)
   })
 
   describe('header controls', () => {

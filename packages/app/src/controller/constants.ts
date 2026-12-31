@@ -58,7 +58,7 @@ export const RUN_PARALLEL_KEY = 'runParallel'
 export const RUN_CARD_EVENT = 'app-run-card'
 /** On `window` when a run of several tests starts: what was recorded of the others stays, so an emptied list does not tell. */
 export const SEVERAL_STARTED_EVENT = 'app-several-started'
-/** On `window` when another test comes on screen by itself; the detail is its uid. */
+/** On `window` when another test comes on screen, by itself or asked for. */
 export const REVEAL_TEST_EVENT = 'app-test-reveal'
 /** On `window` when the backend sees a source file of the run saved. */
 export const FILE_SAVED_EVENT = 'app-file-saved'
