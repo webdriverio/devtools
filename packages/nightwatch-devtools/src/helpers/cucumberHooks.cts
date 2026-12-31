@@ -4,16 +4,13 @@
  * (via its own require machinery), we are guaranteed to be using the SAME
  * supportCodeLibraryBuilder singleton that the user's step definitions use.
  *
- * Hook ordering:
- *   Before {order:1000} → runs AFTER Nightwatch's browser-launch hook (order:0)
- *   After  {order:-1}   → runs AFTER Nightwatch's browser-quit/finalize hook (order:0)
- *                          (Cucumber After: lower order executes LAST)
- *
- * The After hook MUST run after Nightwatch's own After (order:0) so that
- * `testSuiteFinished` fully propagates assertion failures into `result.status`
- * before we read it. Running at order:1000 (the old value) caused a race where
- * our hook fired BEFORE Nightwatch finalised the session, reading PASSED even
- * when assertions had actually failed.
+ * Hook ordering (@cucumber/cucumber ignores any `order` option):
+ *   Before → FIFO (registration order), so ours runs AFTER Nightwatch's
+ *            browser-launch hook in `_setup_cucumber_runner.js`.
+ *   After  → LIFO (reverse registration order), so registering a single After
+ *            hook here runs BEFORE Nightwatch's browser-quit hook, while
+ *            `this.browser` is still live. Capture runs first, then finalize
+ *            stamps the outcome and flushes the slice and per-test artifacts.
  *
  * NOTE: This is intentionally a .cts file so TypeScript compiles it as CJS
  * (required by Cucumber's loader when the surrounding package is ESM).
@@ -21,13 +18,13 @@
 
 interface CucumberApi {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  Before(options: any, fn: (this: any, arg: any) => Promise<void>): void
+  Before(fn: (this: any, arg: any) => Promise<void>): void
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  After(options: any, fn: (this: any, arg: any) => Promise<void>): void
+  After(fn: (this: any, arg: any) => Promise<void>): void
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  BeforeStep(options: any, fn: (this: any, arg: any) => Promise<void>): void
+  BeforeStep(fn: (this: any, arg: any) => Promise<void>): void
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  AfterStep(options: any, fn: (this: any, arg: any) => Promise<void>): void
+  AfterStep(fn: (this: any, arg: any) => Promise<void>): void
 }
 
 // @cucumber/cucumber is NOT a direct dependency of this package.
@@ -42,45 +39,37 @@ const { PLUGIN_GLOBAL_KEY } = require('../plugin-global-key.js') as { PLUGIN_GLO
 // The plugin instance is stored here by NightwatchDevToolsPlugin.before()
 interface CucumberPluginBridge {
   cucumberBefore(browser: unknown, pickle: unknown): Promise<void>
-  cucumberBeforeQuit(browser: unknown, result: unknown): Promise<void>
+  cucumberBeforeQuit(browser: unknown): Promise<void>
   cucumberAfter(browser: unknown, result: unknown, pickle: unknown): Promise<void>
   cucumberBeforeStep(browser: unknown, pickleStep: unknown, pickle: unknown): Promise<void>
   cucumberAfterStep(browser: unknown, result: unknown, pickleStep: unknown, pickle: unknown): Promise<void>
 }
 
-Before({ order: 1000 }, async function (this: any, { pickle }: any) {
+Before(async function (this: any, { pickle }: any) {
   const plugin = (globalThis as Record<string, unknown>)[PLUGIN_GLOBAL_KEY] as CucumberPluginBridge | undefined
   if (this.browser && plugin) {
     await plugin.cucumberBefore(this.browser, pickle)
   }
 })
 
-// Pre-quit: order:1000 runs BEFORE Nightwatch's browser-quit hook (order:0), so
-// the WebDriver session is still live. Trace capture + slice flush happen here
-// (they need a live session); the order:-1 After below then reads the settled
-// outcome. (Cucumber After: higher order executes first.)
-After({ order: 1000 }, async function (this: any, { result }: any) {
+// Single After hook so LIFO ordering runs capture then finalize sequentially
+// before Nightwatch's earlier-registered After quits the browser.
+After(async function (this: any, { result, pickle }: any) {
   const plugin = (globalThis as Record<string, unknown>)[PLUGIN_GLOBAL_KEY] as CucumberPluginBridge | undefined
   if (this.browser && plugin) {
-    await plugin.cucumberBeforeQuit(this.browser, result)
-  }
-})
-
-After({ order: -1 }, async function (this: any, { result, pickle }: any) {
-  const plugin = (globalThis as Record<string, unknown>)[PLUGIN_GLOBAL_KEY] as CucumberPluginBridge | undefined
-  if (this.browser && plugin) {
+    await plugin.cucumberBeforeQuit(this.browser)
     await plugin.cucumberAfter(this.browser, result, pickle)
   }
 })
 
-BeforeStep({ order: 1000 }, async function (this: any, { pickleStep, pickle }: any) {
+BeforeStep(async function (this: any, { pickleStep, pickle }: any) {
   const plugin = (globalThis as Record<string, unknown>)[PLUGIN_GLOBAL_KEY] as CucumberPluginBridge | undefined
   if (this.browser && plugin) {
     await plugin.cucumberBeforeStep(this.browser, pickleStep, pickle)
   }
 })
 
-AfterStep({ order: 1000 }, async function (this: any, { result, pickleStep, pickle }: any) {
+AfterStep(async function (this: any, { result, pickleStep, pickle }: any) {
   const plugin = (globalThis as Record<string, unknown>)[PLUGIN_GLOBAL_KEY] as CucumberPluginBridge | undefined
   if (this.browser && plugin) {
     await plugin.cucumberAfterStep(this.browser, result, pickleStep, pickle)
