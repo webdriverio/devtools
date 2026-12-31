@@ -1,5 +1,24 @@
 # @wdio/opentelemetry
 
+## 1.0.0
+
+### Major Changes
+
+- 0798fb0: First stable release. The span and event attribute names are now a stable contract: a rename is a breaking change and gets a major version.
+
+### Minor Changes
+
+- e5aeb8b: Manifests from any version the reader still supports are read. A manifest from a newer devtools is skipped with a warning instead of stopping the push.
+- 1a17a5e: This is the first release published from the release workflow, with npm provenance.
+
+  New `loadManifests` and `pushManifests` exports push artifacts manifests to an OpenTelemetry collector from code, without the `wdio-otel` CLI. The CLI is unchanged. `pushManifests` reads the OpenTelemetry settings from `process.env`, as the CLI does, and its result lists the `unreadable` zips; the CLI exits 1 when there are any.
+
+### Patch Changes
+
+- f88ad6b: - The artifact URL in `devtools.artifact.url` keeps the query and fragment of `--artifact-base-url`, so a container-wide SAS token or signature on the base reaches every link. Before, the query was dropped and the links were unsigned.
+  - A failed action's `exception` event is stamped at the action's end, not at push time, so it lines up with the span it belongs to.
+- 6c2e322: - `wdio-otel push` now gives up on an unreachable collector within about twice the OTLP export timeout (default 10 s, from `OTEL_EXPORTER_OTLP_TRACES_TIMEOUT` or `OTEL_EXPORTER_OTLP_TIMEOUT`) instead of stalling for minutes in the TCP connect. Exception: when any `OTEL_EXPORTER_OTLP_*CERTIFICATE`, `OTEL_EXPORTER_OTLP_*CLIENT_CERTIFICATE` or `OTEL_EXPORTER_OTLP_*CLIENT_KEY` variable is set to a non-blank value, the exporter builds its own agent from those files and the connect is still not bounded.
+
 ## 0.2.0
 
 ### Minor Changes

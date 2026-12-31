@@ -1,5 +1,11 @@
 # @wdio/elements
 
+## 1.3.2
+
+### Patch Changes
+
+- 917491a: The page's accessibility tree no longer gives an input whose `type` is named like a built-in object property, such as `__proto__`, a role it does not have: it is a textbox, as any other unknown type is. The tree used to show it as `[object Object]`.
+
 ## 1.3.1
 
 ### Patch Changes

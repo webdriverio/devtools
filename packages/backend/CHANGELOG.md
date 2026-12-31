@@ -1,5 +1,21 @@
 # @wdio/devtools-backend
 
+## 2.5.0
+
+### Minor Changes
+
+- efe185b: Let an AI use the live dashboard with `mcp: true` in the devtools options. In live mode the dashboard then answers MCP: an AI client sees the run so far and each test's actions, errors, console, network, page and source, and can Rerun, Run All, Preserve & Rerun with network replay, Compare and Stop, as the dashboard's buttons do. Add it to the AI client once with `npx -y -p @wdio/devtools-backend devtools-mcp` (`claude mcp add wdio-devtools -- npx -y -p @wdio/devtools-backend devtools-mcp` in Claude Code), which finds the running dashboard on whatever port it took through a record the dashboard keeps under `~/.wdio-devtools/live`; a client configured by URL uses `http://localhost:<port>/mcp`. The run prints both. With several dashboards running, no tool answers from any until you pick one: the AI lists each with its port, framework, project folder, start time and first tests, and `live_select` answers from the one you chose until you ask to switch. The AI never connects as a dashboard, so it neither starts nor ends the run, and a page in the browser cannot call the tools.
+
+### Patch Changes
+
+- bf2e9f8: The run, stop and baseline routes answer only a caller on this machine: a connection from this machine, a `Host` of `localhost`, `127.0.0.1`, `[::1]` or the configured `hostname`, and either no `Origin` or the dashboard's own. Any other web page, a page reached through DNS rebinding, or another machine gets a 403 before anything runs. With `hostname` bound to all interfaces, a dashboard opened from another machine can still watch a run but can no longer start, stop, preserve or compare one.
+- 9345d3e: After `live_rerun`, `live_status` reports the test as pending until its new attempt starts, instead of the result the rerun is about to replace, and `live_open` and `live_compare` say that the test is being rerun instead of answering from the old attempt. An AI no longer takes the old failure for the rerun's, or compares the preserved run with itself. A rerun that ends without running the test gives its last result back.
+- 917491a: The page's accessibility tree no longer gives an input whose `type` is named like a built-in object property, such as `__proto__`, a role it does not have: it is a textbox, as any other unknown type is. The tree used to show it as `[object Object]`.
+- 0144ebf: Pass a rerun's test name to the runner as one literal piece of its argument, wherever the rerun command template puts `{{testName}}`: bare, inside double quotes or inside single quotes, alone or with other text such as `"^{{testName}}$"` or `"Suite {{testName}}"`. A quote, space, `$`, backtick or backslash in a test title can no longer end the argument, add options to the rerun or undo the regex escaping, and a title that starts with `-` is escaped so the runner cannot read it as an option.
+- Updated dependencies [69ea226]
+- Updated dependencies [917491a]
+  - @wdio/devtools-app@1.15.0
+
 ## 2.4.1
 
 ### Patch Changes

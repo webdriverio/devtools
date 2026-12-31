@@ -1,5 +1,34 @@
 # @wdio/devtools-service
 
+## 11.5.0
+
+### Minor Changes
+
+- efe185b: Let an AI use the live dashboard with `mcp: true` in the devtools options. In live mode the dashboard then answers MCP: an AI client sees the run so far and each test's actions, errors, console, network, page and source, and can Rerun, Run All, Preserve & Rerun with network replay, Compare and Stop, as the dashboard's buttons do. Add it to the AI client once with `npx -y -p @wdio/devtools-backend devtools-mcp` (`claude mcp add wdio-devtools -- npx -y -p @wdio/devtools-backend devtools-mcp` in Claude Code), which finds the running dashboard on whatever port it took through a record the dashboard keeps under `~/.wdio-devtools/live`; a client configured by URL uses `http://localhost:<port>/mcp`. The run prints both. With several dashboards running, no tool answers from any until you pick one: the AI lists each with its port, framework, project folder, start time and first tests, and `live_select` answers from the one you chose until you ask to switch. The AI never connects as a dashboard, so it neither starts nor ends the run, and a page in the browser cannot call the tools.
+- 1a17a5e: New `otel` option pushes the run's artifacts manifests to an OpenTelemetry collector when the run ends, through the optional peer `@wdio/opentelemetry`, with `artifactBaseUrl` and `traceZips`. It applies in trace and telemetry modes, is ignored with a warning in live mode, and forces the artifacts manifest. A missing package, a failed push or a push still running after `pushTimeoutMs` (30 s by default) logs a warning and never changes the run's exit code. The option needs `@wdio/opentelemetry` 1.0.0 or later (peer `>=1.0.0 <2`).
+
+### Patch Changes
+
+- 437738e: A click that opens another page no longer prints `Failed to capture trace: … Cannot find context with specified id` as an error. The page was replaced while DevTools read it, and the next read gets the new page.
+- 917491a: The page's accessibility tree no longer gives an input whose `type` is named like a built-in object property, such as `__proto__`, a role it does not have: it is a textbox, as any other unknown type is. The tree used to show it as `[object Object]`.
+- bbefafe: Make screencast videos with ffmpeg 9, which removed the `-vsync` option the encoder passed. When ffmpeg is installed but fails, the warning now gives ffmpeg's own error instead of saying the binary is missing.
+- 144446f: The build empties `dist` before it starts, so a chunk left by an earlier build no longer ships in the published package.
+- e5aeb8b: Warns about a manifest skipped because a newer devtools wrote it, and still pushes the others.
+- 9d2367e: List the response headers and the type of a `fetch` whose body the page never reads. Some Chrome versions report no end for such a request, and its row then carried the status alone.
+- Updated dependencies [bf2e9f8]
+- Updated dependencies [efe185b]
+- Updated dependencies [9345d3e]
+- Updated dependencies [0798fb0]
+- Updated dependencies [f88ad6b]
+- Updated dependencies [e5aeb8b]
+- Updated dependencies [6c2e322]
+- Updated dependencies [1a17a5e]
+- Updated dependencies [917491a]
+- Updated dependencies [0144ebf]
+  - @wdio/devtools-backend@2.5.0
+  - @wdio/opentelemetry@1.0.0
+  - @wdio/elements@1.3.2
+
 ## 11.4.1
 
 ### Patch Changes

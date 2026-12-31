@@ -1,5 +1,15 @@
 # @wdio/devtools-app
 
+## 1.15.0
+
+### Minor Changes
+
+- 917491a: A trace zip another test tool wrote now has the page's accessibility tree, built from the DOM snapshots that tool records at each action. `traceSnapshot` returns it with a `→ <locator>` on each control and heading, so its `locator` and `text` filters work as on a devtools trace, and the player's A11y tab shows it. Each action shows the page after it; an action with no capture of its own, such as a fixture or closing the context, shows the latest earlier one.
+
+### Patch Changes
+
+- 69ea226: Show the text of a console message the browser wrote itself, such as "Failed to load resource", in a trace another test tool wrote. That tool records such a message's text with no arguments, and the reader read only the arguments, so the trace player and the trace query tools listed those console errors as empty lines.
+
 ## 1.14.0
 
 ### Minor Changes

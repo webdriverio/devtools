@@ -1,5 +1,25 @@
 # @wdio/selenium-devtools
 
+## 2.5.0
+
+### Minor Changes
+
+- efe185b: Let an AI use the live dashboard with `mcp: true` in the devtools options. In live mode the dashboard then answers MCP: an AI client sees the run so far and each test's actions, errors, console, network, page and source, and can Rerun, Run All, Preserve & Rerun with network replay, Compare and Stop, as the dashboard's buttons do. Add it to the AI client once with `npx -y -p @wdio/devtools-backend devtools-mcp` (`claude mcp add wdio-devtools -- npx -y -p @wdio/devtools-backend devtools-mcp` in Claude Code), which finds the running dashboard on whatever port it took through a record the dashboard keeps under `~/.wdio-devtools/live`; a client configured by URL uses `http://localhost:<port>/mcp`. The run prints both. With several dashboards running, no tool answers from any until you pick one: the AI lists each with its port, framework, project folder, start time and first tests, and `live_select` answers from the one you chose until you ask to switch. The AI never connects as a dashboard, so it neither starts nor ends the run, and a page in the browser cannot call the tools.
+
+### Patch Changes
+
+- 9353cef: Keep the level of a console error or warning that WebDriver BiDi reports. BiDi names its levels `error` and `warn`, which the level mapping did not know, so the Selenium and Nightwatch adapters recorded every BiDi console error and warning as `log`: the dashboard's Console tab showed them as plain lines, and the Errors tab, a trace's error count and the trace query tools left them out.
+- 917491a: The page's accessibility tree no longer gives an input whose `type` is named like a built-in object property, such as `__proto__`, a role it does not have: it is a textbox, as any other unknown type is. The tree used to show it as `[object Object]`.
+- bbefafe: Make screencast videos with ffmpeg 9, which removed the `-vsync` option the encoder passed. When ffmpeg is installed but fails, the warning now gives ffmpeg's own error instead of saying the binary is missing.
+- 64ed7aa: The Selenium adapter now reports each top-level `describe` (Mocha, Jest) and each Cucumber feature as a suite of its own, under the spec or feature file it comes from. It used to keep one suite for the whole run, renamed to whichever `describe` ran last and filed under the working folder, so a file with two `describe` blocks, or a run of several files, showed every test under the last suite's name, and rerunning that suite from the dashboard reran only part of what it listed. Each suite now keeps its tests, ends when the run moves to another (and again if the run comes back to it), and has the same id in a rerun, so the dashboard updates it in place. A test inside a nested Mocha `describe` belongs to its outermost one, which is the suite a rerun of it selects. A test outside any `describe` still joins the suite in progress. A suite reaches the dashboard only once it holds a test or scenario. Where no runner is detected (a plain script, or programmatic Mocha or Cucumber from `node run.js`), the `Selenium Session` test holding the commands made before the first `startTest` or scenario now ends there and stays, finished, instead of being removed from the tree while the dashboard kept showing it as running. It finishes in its own suite when the first test names a suite or starts a scenario, and otherwise shares the session suite with the tests that follow.
+- 9d2367e: List the response headers and the type of a `fetch` whose body the page never reads. Some Chrome versions report no end for such a request, and its row then carried the status alone.
+- Updated dependencies [bf2e9f8]
+- Updated dependencies [efe185b]
+- Updated dependencies [9345d3e]
+- Updated dependencies [917491a]
+- Updated dependencies [0144ebf]
+  - @wdio/devtools-backend@2.5.0
+
 ## 2.4.1
 
 ### Patch Changes
