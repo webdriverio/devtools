@@ -24,6 +24,7 @@ import { resolveByteRange } from './video-range.js'
 import { enableDashboardMcp } from './mcp/enable.js'
 import { registerTraceRoutes, type TraceServe } from './trace-routes.js'
 import { SaveWatcher, type SavedFile } from './save-watcher.js'
+import { testsByFile } from './baseline/known-tests.js'
 import { renamedIn, testFilesOf } from './baseline/saved-names.js'
 import { IdleExit, type IdleExitOptions } from './idle-exit.js'
 import { onlyLocalCallers } from './local-caller.js'
@@ -143,6 +144,20 @@ export function announceRunPlan(data: RunPlanWsPayload): void {
   }
   runPlan = data.files && JSON.stringify(message)
   sendToClients(JSON.stringify(message))
+}
+
+let runAlls = 0
+
+/** Announces the tests a Run all runs again, which its runner, started as a rerun, does not; answers what to call once it is over. */
+function planRunAll(): () => void {
+  const run = ++runAlls
+  announceRunPlan({ files: testsByFile(baselineStore.activeRun().nodes) })
+  return () => {
+    // Another Run all may have taken its place.
+    if (run === runAlls) {
+      announceRunPlan({})
+    }
+  }
 }
 
 // Set by the first rerun a dashboard starts: until then a save has nothing to run again.
@@ -332,11 +347,14 @@ async function handleTestRun(
     rerunUids,
     baselineStore.activeRun().nodes
   )
+  const planEnds = body.runAll ? planRunAll() : undefined
   try {
     await testRunner.run({ ...body, devtoolsHost: host, devtoolsPort: port })
+    void testRunner.ended?.then(planEnds)
     markRerunKind(body)
     return reply.send({ ok: true })
   } catch (error) {
+    planEnds?.()
     baselineStore.untrackRerun()
     baselineStore.owners.release()
     log.error(`Failed to start test run: ${(error as Error).message}`)

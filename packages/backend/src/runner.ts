@@ -94,6 +94,11 @@ class TestRunner {
     return this.#rerun?.going === true
   }
 
+  /** Settles once the rerun in progress is over, stopped or not. */
+  get ended(): Promise<void> | undefined {
+    return this.#rerun?.ended
+  }
+
   #rerunStarts() {
     this.#rerun?.end()
     let end = () => {}
