@@ -39,6 +39,21 @@ function fits(masked: string, text: string): boolean {
   return text.length - last.length >= at && text.endsWith(last)
 }
 
+/** Whether two lines that each hide other passwords can be the same one: any text between their masks can. */
+function canBeSame(a: string, b: string): boolean {
+  if (!a.includes(MASKED_VALUE) || !b.includes(MASKED_VALUE)) {
+    return fits(a, b) || fits(b, a)
+  }
+  const [startA, startB] = [a, b].map((line) => line.split(MASKED_VALUE)[0])
+  const [endA, endB] = [a, b].map((line) =>
+    line.slice(line.lastIndexOf(MASKED_VALUE) + MASKED_VALUE.length)
+  )
+  return (
+    (startA.startsWith(startB) || startB.startsWith(startA)) &&
+    (endA.endsWith(endB) || endB.endsWith(endA))
+  )
+}
+
 /** Each worker hides the passwords it has seen so far, so one file arrives in several versions. */
 function isSameSource(a: string, b: string): boolean {
   if (a === b) {
@@ -49,8 +64,7 @@ function isSameSource(a: string, b: string): boolean {
   return (
     lines.length === others.length &&
     lines.every(
-      (line, at) =>
-        line === others[at] || fits(line, others[at]) || fits(others[at], line)
+      (line, at) => line === others[at] || canBeSame(line, others[at])
     )
   )
 }

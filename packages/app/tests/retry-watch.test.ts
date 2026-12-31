@@ -94,6 +94,9 @@ describe('RetryWatch', () => {
     ["a('one', 'two', 3)", "a('••••', '••••', 3)", true],
     ["a('one', 'two', 3)", "a('••••', '••••', 4)", false],
     ["a('one', 'two')", "b('••••', 'two')", false],
+    ["logIn('••••', 'two')", "logIn('one', '••••')", true],
+    ["logIn('••••', 'two')", "logOut('one', '••••')", false],
+    ["logIn('••••', 'two')", "logIn('one', '••••', 3)", false],
     ["a('one', 'two', 3)", "a('••••', 'four', '••••', 3)", false],
     ["logIn('secret')", "logIn('secret')\nend", false],
     ["logIn('••••')\nexpect(1)", "logIn('secret')\nexpect(2)", false]
