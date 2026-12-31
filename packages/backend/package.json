@@ -2,7 +2,7 @@
   "name": "@wdio/devtools-backend",
   "version": "2.5.0",
   "engines": {
-    "node": ">=22.23.4 <23 || >=24.22.1 <25 || >=26.12.1"
+    "node": ">=22.23.4 <23 || >=24.22.1 <25 || >=26.15.1"
   },
   "description": "Server behind WebdriverIO DevTools: streams test runs to the debugging dashboard and opens trace files in the trace viewer (show-trace)",
   "keywords": [

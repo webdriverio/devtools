@@ -99,9 +99,10 @@ BACKEND_BIN_NAME = "devtools-backend"
 # floor the process can start and then die, which surfaces here only as "exited
 # before reporting a port". Checked up front so the message names the real problem.
 # The backend's `engines`, per line: the first release with the eMudhra CA store
-# fix. Odd lines are refused; a line newer than the last one here is accepted.
-NODE_LINE_FLOORS = {22: (22, 23, 4), 24: (24, 22, 1), 26: (26, 12, 1)}
-MIN_NODE_LABEL = "22.23.4+, 24.22.1+ or 26.12.1+"
+# fix, and on 26 the first with the JSON.parse fix (CVE-2026-143945). Odd lines
+# are refused; a line newer than the last one here is accepted.
+NODE_LINE_FLOORS = {22: (22, 23, 4), 24: (24, 22, 1), 26: (26, 15, 1)}
+MIN_NODE_LABEL = "22.23.4+, 24.22.1+ or 26.15.1+"
 NODE_VERSION_TIMEOUT_S = 5.0
 
 # ── Trace mode ───────────────────────────────────────────────────────────────

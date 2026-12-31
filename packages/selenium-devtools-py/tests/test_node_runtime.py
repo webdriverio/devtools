@@ -110,17 +110,22 @@ class TestRequiringNode(unittest.TestCase):
         self.assertIn("20.4.1", message)
         self.assertIn(MIN_NODE_LABEL, message)
 
-    # Each line has its own floor, down to the patch: the release with the eMudhra CA store fix.
+    # Each line has its own floor, down to the patch: the release with the eMudhra CA store fix,
+    # and on 26 the release with the JSON.parse fix (CVE-2026-143945), which 26.15.0 lacks.
     def test_a_node_below_the_floor_of_its_line_is_refused(self):
-        for major, minor, patch in NODE_LINE_FLOORS.values():
-            for version in [(major, minor, patch - 1), (major, minor - 1, 9), (major, 0, 0)]:
-                with self.subTest(version=version):
-                    with mock.patch("shutil.which", return_value="/usr/bin/node"), mock.patch.object(
-                        node_runtime, "node_version", return_value=version
-                    ):
-                        with self.assertRaises(RuntimeError) as ctx:
-                            node_runtime.require_node()
-                    self.assertIn(".".join(map(str, version)), str(ctx.exception))
+        below_floors = [
+            version
+            for major, minor, patch in NODE_LINE_FLOORS.values()
+            for version in [(major, minor, patch - 1), (major, minor - 1, 9), (major, 0, 0)]
+        ]
+        for version in [*below_floors, (26, 15, 0)]:
+            with self.subTest(version=version):
+                with mock.patch("shutil.which", return_value="/usr/bin/node"), mock.patch.object(
+                    node_runtime, "node_version", return_value=version
+                ):
+                    with self.assertRaises(RuntimeError) as ctx:
+                        node_runtime.require_node()
+                self.assertIn(".".join(map(str, version)), str(ctx.exception))
 
     def test_an_odd_line_between_the_floors_is_refused(self):
         for version in [(23, 99, 0), (25, 9, 0)]:
