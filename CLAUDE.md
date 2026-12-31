@@ -153,7 +153,7 @@ When the right place is ambiguous (something between `shared` and `core`, or bet
 
 ### Documentation
 
-README and webpage mirror rules, and generated capability tables: .claude/rules/capability-tables.md.
+README and webpage mirror rules, and generated capability tables: .claude/rules/capability-tables.md, .claude/rules/docs-style.md.
 
 ## Package map
 
