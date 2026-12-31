@@ -1182,6 +1182,23 @@ describe('DataManagerController', () => {
       }
     })
 
+    it('keeps what passed on retry through a run started elsewhere that reads an edited file', async () => {
+      const { manager, deliver } = await boot()
+      const spec = '/repo/login.e2e.ts'
+      const run = (state: TestStatus, minute: number, source: string) => {
+        const start = new Date(RUN_START + minute * 60_000)
+        const s = (more: Partial<SuiteStatsFragment>) =>
+          deliver('suites', suitesFrame(suite('s-1', { start, ...more })))
+        s({ end: undefined, tests: [test('t-1', { state: 'running', start })] })
+        deliver('sources', { [spec]: source })
+        s({ end: start, tests: [test('t-1', { state, start })] })
+        return publishedSuites(manager)[0].tests?.[0].retried
+      }
+      run('failed', 0, 'expect(1)')
+      expect(run('passed', 1, 'expect(1)')).toBe(true)
+      expect(run('passed', 2, 'expect(2)')).toBe(true)
+    })
+
     it('marks the whole tree running for a rerun with no uid', async () => {
       const { manager, deliver } = await boot()
       deliver(

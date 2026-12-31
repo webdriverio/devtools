@@ -498,6 +498,7 @@ export class DataManagerController implements ReactiveController {
       this.#handleSourcesUpdate(data as Record<string, string>)
     } else if (scope === 'suites') {
       if (this.#shouldResetForNewRun(data)) {
+        this.#retries.runStarted()
         this.#resetExecutionData()
       }
       this.#handleSuitesUpdate(data)
