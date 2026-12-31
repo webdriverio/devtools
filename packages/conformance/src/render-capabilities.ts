@@ -24,12 +24,19 @@ function mark(cell: Cell): string {
   }
 }
 
-/** One table, with each distinct reason numbered once in the order it first appears. */
+/** One table, with each distinct reason numbered once in the order it first appears; rows supported everywhere are named in a sentence under it. */
 export function renderTable(
   table: CapabilityTable,
   features: readonly Feature[] = FEATURES
 ): string {
-  const rows = features.filter((f) => f.tables.includes(table))
+  const tabled = features.filter((f) => f.tables.includes(table))
+  const everywhere = tabled.filter((row) =>
+    ADAPTER_COLUMNS.every((a) => {
+      const cell = row.cells[a.id]
+      return cell.support === 'supported' && !cell.label
+    })
+  )
+  const rows = tabled.filter((row) => !everywhere.includes(row))
   const reasons: string[] = []
   const footnote = (reason: string) => {
     const index = reasons.indexOf(reason)
@@ -52,7 +59,13 @@ export function renderTable(
         `| ${row.name} | ${ADAPTER_COLUMNS.map((a) => cellText(row.cells[a.id])).join(' | ')} |`
     )
   ]
-  const blocks = [lines.join('\n'), LEGEND]
+  const blocks = [lines.join('\n')]
+  if (everywhere.length) {
+    blocks.push(
+      `Supported on every adapter: ${everywhere.map((row) => row.name).join('; ')}.`
+    )
+  }
+  blocks.push(LEGEND)
   if (reasons.length) {
     blocks.push(...reasons.map((r, i) => `${superscript(i + 1)} ${r}`))
   }

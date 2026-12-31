@@ -75,7 +75,7 @@ export const FEATURES = [
       'devtools-service': tested(NETWORK_RULES),
       'selenium-devtools': partial(REASONS.WITHOUT_BIDI_DRAIN, 'with BiDi'),
       'nightwatch-devtools': partial(
-        "Without BiDi (`bidi: true`) or Chrome's performance log (`goog:loggingPrefs`), a page the test leaves within tens of milliseconds is never drained, so its requests are not listed.",
+        'Without BiDi (`bidi: true`) or a `goog:loggingPrefs` performance log, requests from a page left within tens of milliseconds are not listed.',
         'with BiDi'
       ),
       'selenium-devtools-py': tested(NETWORK_RULES)
@@ -99,19 +99,19 @@ export const FEATURES = [
     cells: {
       'devtools-service': covered(
         `${WDIO}screencast.test.ts`,
-        'Chrome streams over CDP; other browsers poll.'
+        'Chrome streams frames; other browsers poll.'
       ),
       'selenium-devtools': covered(
         `${SELENIUM}screencast.test.ts`,
         REASONS.SELENIUM_JS_FILMSTRIP
       ),
       'nightwatch-devtools': partial(
-        'Nightwatch exposes no stable CDP handle, so frames come from a `takeScreenshot` poll every 200 ms.',
+        'Nightwatch cannot stream frames, so it takes a screenshot every 200 ms.',
         'polling only'
       ),
       'selenium-devtools-py': covered(
         `${PYTHON}test_cdp_screencast.py`,
-        'Chromium streams over CDP; other browsers take a frame per page-changing command, plus wait polls and reads at most every 200 ms.'
+        'Chromium streams frames; other browsers take one per page-changing command and per wait poll; reads add at most one every 200 ms.'
       )
     }
   },
@@ -137,8 +137,8 @@ export const FEATURES = [
       'devtools-service': covered(`${WDIO}trace-granularity.test.ts`),
       'selenium-devtools': covered(`${SELENIUM}attempt-capture.test.ts`),
       'nightwatch-devtools': partial(
-        'For `describe/it` and exports-object tests, `--retries` reruns a testcase internally without firing the per-test hooks again, so the other policies behave like `retain-on-failure`; Cucumber scenarios record every attempt.',
-        '`retain-on-failure` only'
+        'Cucumber records every attempt. For describe/it and exports-object tests, retries are not recorded, so on-first-retry and on-all-retries keep no trace.',
+        'Cucumber only'
       ),
       'selenium-devtools-py': partial(
         'Nothing the Python adapter sends carries an attempt number, so the retry-aware policies behave like `retain-on-failure`.',
@@ -154,7 +154,7 @@ export const FEATURES = [
       'devtools-service': covered(`${WDIO}screencast-lifecycle.test.ts`),
       'selenium-devtools': byHand(REASONS.SELENIUM_ARTIFACTS_BY_HAND),
       'nightwatch-devtools': partial(
-        'Nightwatch has no live Allure attach API, so per-test screenshots and videos are written to disk and listed in the manifest but not attached.',
+        'Nightwatch writes per-test screenshots and videos to disk and lists them in the manifest, but does not attach them.',
         'produce-only'
       ),
       'selenium-devtools-py': unsupported(REASONS.PYTHON_NO_ARTIFACT_OPTIONS)
@@ -201,7 +201,7 @@ export const FEATURES = [
         'Attached by itself when the session supports BiDi.'
       ),
       'selenium-devtools': byHand(
-        'No test covers `webSocketUrl` being set on the Builder and BiDi attached; check by hand with `pnpm demo:selenium`.',
+        'No test covers `webSocketUrl` being set and BiDi attached; check by hand with `pnpm demo:selenium`.',
         'Attached by itself when the session supports BiDi.'
       ),
       'nightwatch-devtools': partial(REASONS.NIGHTWATCH_BIDI_OPT_IN, 'opt-in'),
@@ -272,7 +272,7 @@ export const FEATURES = [
     cells: {
       ...allTested([RULES.waitParentsItsRows]),
       'nightwatch-devtools': partial(
-        'A `waitUntil` row holds the commands its condition issued; a `waitForElement*` row has nothing under it, because Nightwatch polls for the element through its own transport rather than `browser`.',
+        'A `waitUntil` row holds the commands its condition issued; a `waitForElement*` row has nothing under it.',
         'no element-wait polls'
       )
     }
@@ -364,7 +364,7 @@ export const FEATURES = [
     cells: {
       ...allCovered('packages/backend/tests/mcp-route.test.ts'),
       'nightwatch-devtools': partial(
-        "A BDD test's assertion rows reach the backend when its spec file ends, since the plugin's hooks fire once per module, so an agent sees a failed assertion then rather than as it fails. Cucumber scenarios send theirs as each scenario ends.",
+        'BDD assertion rows reach the dashboard when the spec file ends, not as each assertion fails. Cucumber sends them as each scenario ends.',
         'assertions at spec end (BDD)'
       )
     }
@@ -487,7 +487,7 @@ export const FEATURES = [
     cells: {
       'devtools-service': unsupported(REASONS.NO_HEADLESS_OPTION),
       'selenium-devtools': partial(
-        'The option adds `--headless=old` to `goog:chromeOptions` only, so other browsers stay headed; set their own headless capability.',
+        'Adds headless mode to Chrome only; set headless in the capabilities of other browsers.',
         'Chrome only'
       ),
       'nightwatch-devtools': unsupported(REASONS.NO_HEADLESS_OPTION),
@@ -517,7 +517,7 @@ export const FEATURES = [
       'selenium-devtools': byHand(REASONS.NO_TRACE_FORMAT_TEST),
       'nightwatch-devtools': byHand(REASONS.NO_TRACE_FORMAT_TEST),
       'selenium-devtools-py': unsupported(
-        'The Python adapter has no option for it and sends no format in its export request, so the backend writes a zip.',
+        'The Python adapter has no option for it, so the backend writes a zip.',
         'zip only'
       )
     }
@@ -530,7 +530,7 @@ export const FEATURES = [
       'devtools-service': byHand(REASONS.SERVICE_MANIFEST_BY_HAND),
       'selenium-devtools': covered(`${SELENIUM}attempt-capture.test.ts`),
       'nightwatch-devtools': partial(
-        'Nightwatch has no live Allure signal to turn the manifest on by itself, so it stays opt-in.',
+        'Nightwatch does not turn the manifest on by itself, so it stays opt-in.',
         'opt-in'
       ),
       'selenium-devtools-py': unsupported(REASONS.PYTHON_NO_MANIFEST)

@@ -228,15 +228,60 @@ describe('renderTable', () => {
   })
 
   // The evidence lives in the feature list and the parity report; a reader only needs supported or not.
-  it('marks every supported cell the same, and explains the marks under every table', () => {
+  it('names a row supported everywhere in one sentence under the table, not as a row', () => {
     const proven = feature({
       cells: allCells(byRule([RULES.failureRecorded]))
     })
-    expect(renderTable('cross-framework', [proven])).toContain(
-      '| Probe | ✓ | ✓ | ✓ | ✓ |'
+    const gap = feature({
+      id: 'gap',
+      name: 'Gap',
+      cells: {
+        ...allCells(BY_HAND),
+        'selenium-devtools': { support: 'partial', reason: 'Why.' }
+      }
+    })
+    expect(renderTable('cross-framework', [proven, gap])).toBe(
+      [
+        '| Feature | WebdriverIO | Selenium | Nightwatch | Python |',
+        '|---|---|---|---|---|',
+        '| Gap | ✓ | ◐ ¹ | ✓ | ✓ |',
+        '',
+        'Supported on every adapter: Probe.',
+        '',
+        LEGEND,
+        '',
+        '¹ Why.'
+      ].join('\n')
     )
-    expect(renderTable('cross-framework', [feature()])).toContain(
-      `| Probe | ✓ | ✓ | ✓ | ✓ |\n\n${LEGEND}`
+    expect(renderTable('cross-framework', [feature()])).toBe(
+      [
+        '| Feature | WebdriverIO | Selenium | Nightwatch | Python |',
+        '|---|---|---|---|---|',
+        '',
+        'Supported on every adapter: Probe.',
+        '',
+        LEGEND
+      ].join('\n')
+    )
+  })
+
+  it('keeps a labelled row supported everywhere in the table, with its footnote', () => {
+    const labelled = feature({
+      cells: {
+        ...allCells(BY_HAND),
+        'devtools-service': { ...BY_HAND, label: 'Detail.' }
+      }
+    })
+    expect(renderTable('cross-framework', [labelled])).toBe(
+      [
+        '| Feature | WebdriverIO | Selenium | Nightwatch | Python |',
+        '|---|---|---|---|---|',
+        '| Probe | ✓ ¹ | ✓ | ✓ | ✓ |',
+        '',
+        LEGEND,
+        '',
+        '¹ Detail.'
+      ].join('\n')
     )
   })
 
@@ -279,11 +324,19 @@ describe('renderTable', () => {
 
   it('renders only the rows declared for that table', () => {
     const mobile = renderTable('mobile')
+    const prefix = 'Supported on every adapter: '
+    const sentence =
+      mobile.split('\n').find((line) => line.startsWith(prefix)) ?? ''
+    const everywhere = sentence.slice(prefix.length, -1).split('; ')
     const rows: readonly Feature[] = FEATURES
     for (const row of rows) {
-      expect(mobile.includes(`| ${row.name} |`)).toBe(
-        row.tables.includes('mobile')
-      )
+      const listed = row.tables.includes('mobile')
+      const collapsed = ADAPTER_COLUMNS.every((a) => {
+        const cell = row.cells[a.id]
+        return cell.support === 'supported' && !cell.label
+      })
+      expect(mobile.includes(`| ${row.name} |`)).toBe(listed && !collapsed)
+      expect(everywhere.includes(row.name)).toBe(listed && collapsed)
     }
   })
 
