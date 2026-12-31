@@ -70,18 +70,14 @@ export class TestReporter extends TestReporterBase {
       testStats.uid = generateStableUid(testStats)
     }
 
-    for (const suite of this.allSuites) {
-      const testIndex = suite.tests.findIndex((t) => {
-        if (typeof t === 'string') {
-          return false
-        }
-        return t.title === testStats.title && t.parent === suite.uid
-      })
-      if (testIndex !== -1) {
-        suite.tests[testIndex] = testStats
-        this.sendUpstream()
-        return
-      }
+    const suite = this.allSuites.find(({ uid }) => uid === testStats.parent)
+    const testIndex = suite?.tests.findIndex(
+      (t) => typeof t !== 'string' && t.title === testStats.title
+    )
+    if (suite && testIndex !== undefined && testIndex !== -1) {
+      suite.tests[testIndex] = testStats
+      this.sendUpstream()
+      return
     }
 
     if (this.#currentSuite) {
