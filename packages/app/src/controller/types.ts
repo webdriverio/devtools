@@ -24,6 +24,8 @@ export type TestStatsFragment = Omit<Partial<TestStats>, 'uid' | 'state'> & {
   hook?: boolean
   /** The connection that reported it live. */
   worker?: number
+  /** It failed since Run all, and passed when it ran again. */
+  retried?: boolean
 }
 
 export type SuiteStatsFragment = Omit<

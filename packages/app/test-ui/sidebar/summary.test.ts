@@ -1,8 +1,8 @@
 import '@components/sidebar/summary.js'
 import type { DevtoolsSidebarSummary } from '@components/sidebar/summary.js'
 import type {
-  StatusFilterDetail,
-  TestStatus
+  StatusFilter,
+  StatusFilterDetail
 } from '@components/sidebar/types.js'
 import { runPlanContext, suiteContext } from '@/controller/context.js'
 import type { SuiteStatsFragment } from '@/controller/types.js'
@@ -15,7 +15,8 @@ import {
   profileSuite,
   suiteFragment,
   suiteRegistry,
-  summaryRun
+  summaryRun,
+  testFragment
 } from './fixtures.js'
 
 const TAG = 'wdio-devtools-sidebar-summary'
@@ -45,8 +46,8 @@ function chip(el: Element, status: string): HTMLElement {
 }
 
 /** The chips broadcast on `window`, the way the explorer receives them. */
-function captureStatusFilter(act: () => void): (TestStatus | null)[] {
-  const received: (TestStatus | null)[] = []
+function captureStatusFilter(act: () => void): (StatusFilter | null)[] {
+  const received: (StatusFilter | null)[] = []
   const listener = (event: Event) =>
     received.push((event as CustomEvent<StatusFilterDetail>).detail.status)
   window.addEventListener('app-status-filter', listener)
@@ -276,6 +277,33 @@ describe('wdio-devtools-sidebar-summary', () => {
       expect(captureStatusFilter(() => chip(el, 'failed').click())).toEqual([
         null
       ])
+    })
+  })
+
+  describe('tests that passed only when they ran again', () => {
+    const ran = (state: 'passed' | 'running') =>
+      suiteRegistry(
+        suiteFragment('Cart', 'Cart', {
+          tests: [
+            testFragment('adds', 'adds', { state: 'passed', retried: true }),
+            testFragment('pays', 'pays', { state })
+          ]
+        })
+      )
+
+    it('have a chip of their own that narrows the tree to them', async () => {
+      const el = await mountSummary(ran('passed'))
+
+      expect(texts(el, CHIP)).toEqual(['2 passed', '1 on retry'])
+      expect(captureStatusFilter(() => chip(el, 'retried').click())).toEqual([
+        'retried'
+      ])
+    })
+
+    it('are not counted while the run goes on', async () => {
+      const el = await mountSummary(ran('running'))
+
+      expect(texts(el, CHIP)).toEqual(['1 passed', '1 running'])
     })
   })
 

@@ -5,6 +5,7 @@ import { customElement, property } from 'lit/decorators.js'
 import { CollapseableEntry } from './collapseableEntry.js'
 import type { TestRunDetail, TestStatus } from './types.js'
 import { TestState } from './types.js'
+import { RETRIED_TITLE } from './constants.js'
 import { stateIcon, STATE_ICON_STYLES } from './state-icon.js'
 import { renderRunRing, runRingStyles } from './run-ring.js'
 import { ACTION_SHOWN_EVENT } from '../../controller/constants.js'
@@ -15,6 +16,7 @@ import '~icons/mdi/square.js'
 import '~icons/mdi/collapse-all.js'
 import '~icons/mdi/expand-all.js'
 import '~icons/lucide/git-compare-arrows.js'
+import '~icons/lucide/rotate-ccw.js'
 import '~icons/mdi/file-code-outline.js'
 import { entrySkin } from '../studio/skins/tree.js'
 
@@ -65,8 +67,14 @@ export const ROW_END_STYLES = css`
     color: var(--vscode-descriptionForeground);
     font-variant-numeric: tabular-nums;
   }
-  /* The buttons can be narrower than it, and would leave half of it showing. */
-  :is(.row, .pinned-row):is(:hover, :focus-within) .meta {
+  .retried {
+    flex: none;
+    width: 12px;
+    height: 18px;
+    color: var(--vscode-charts-yellow);
+  }
+  /* The buttons can be narrower than these, and would leave half of them showing. */
+  :is(.row, .pinned-row):is(:hover, :focus-within) :is(.meta, .retried) {
     visibility: hidden;
   }
 `
@@ -144,6 +152,10 @@ export class ExplorerTestEntry extends CollapseableEntry {
   /** What the row says at its right edge: a test's actions and time, a suite's tally. */
   @property({ type: String })
   meta = ''
+
+  /** Marks a test that passed only when it ran again. */
+  @property({ type: Boolean })
+  retried = false
 
   /** How much of the running entry is done, 0 to 1; unknown for a single test. */
   @property({ type: Number })
@@ -461,6 +473,20 @@ export class ExplorerTestEntry extends CollapseableEntry {
     `
   }
 
+  /** The row's right edge, which its pinned copy shows too. */
+  renderMeta() {
+    return html`
+      ${
+        this.retried
+          ? html`<icon-lucide-rotate-ccw
+              class="retried"
+            ></icon-lucide-rotate-ccw>`
+          : nothing
+      }
+      ${this.meta ? html`<span class="meta">${this.meta}</span>` : nothing}
+    `
+  }
+
   /** The row's buttons, which its pinned copy shows too; there, `toggle` first scrolls back to the row. */
   renderToolbar(toggle = () => this.toggle()) {
     return html`
@@ -525,13 +551,13 @@ export class ExplorerTestEntry extends CollapseableEntry {
             hasNoChildren ? 'pl-9' : ''
           }"
           aria-current="${this.selected ? 'true' : nothing}"
+          title="${this.retried ? RETRIED_TITLE : nothing}"
           @click="${() => this.#selectEntry()}"
         >
           ${this.#renderEntryIcon()}
           <slot name="label" class="mx-2 block min-w-0 flex-1"></slot>
         </button>
-        ${this.meta ? html`<span class="meta">${this.meta}</span>` : nothing}
-        ${this.renderToolbar()}
+        ${this.renderMeta()}${this.renderToolbar()}
       </section>
       <section
         class="children ml-4 border-l border-panelBorder pl-1 ${

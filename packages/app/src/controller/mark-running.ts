@@ -153,6 +153,9 @@ export function markSpecificRunning(
   })
 }
 
+/** Names the error of a test that a stop cut off. */
+export const STOPPED_ERROR = 'TestStoppedError'
+
 type StopError = NonNullable<TestStatsFragment['error']>
 
 /** A test the run never settled is cancelled by the stop; one that already
@@ -252,7 +255,7 @@ export function markRunningAsStopped(
   /** The uids of the entry whose rerun stopped; the tests beside it go on. */
   own?: ReadonlySet<string>
 ): SuiteChunks {
-  const error: StopError = { message: reason, name: 'TestStoppedError' }
+  const error: StopError = { message: reason, name: STOPPED_ERROR }
   const failedByStopAlone = new WeakSet<SuiteStatsFragment>()
   return suites.map((chunk) => {
     const updatedChunk: Record<string, SuiteStatsFragment> = {}

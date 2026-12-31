@@ -25,9 +25,9 @@ import type {
   TestRunDetail,
   TestRunRequest,
   RevealTestDetail,
+  StatusFilter,
   StatusFilterDetail
 } from './types.js'
-import type { TestStatus } from '@wdio/devtools-shared'
 import { getTestEntry } from './test-entry-state.js'
 import { entryPassesFilter } from './tree-filter.js'
 import {
@@ -101,7 +101,7 @@ const EXPLORER = 'wdio-devtools-sidebar-explorer'
 @customElement(EXPLORER)
 export class DevtoolsSidebarExplorer extends CollapseableEntry {
   #query = ''
-  #statusFilter: TestStatus | null = null
+  #statusFilter: StatusFilter | null = null
   #selectedUid?: string
   #autoSelectedUid?: string
   #revealedUid?: string
@@ -493,6 +493,7 @@ export class DevtoolsSidebarExplorer extends CollapseableEntry {
         .runnable=${!top?.grouping}
         .depth=${depth}
         .meta=${own.meta}
+        .retried=${Boolean(entry.retried)}
         .progress=${this.#query || this.#statusFilter ? undefined : runProgress(entry)}
         .runDisabled=${this.#isRunDisabled(entry)}
         .runDisabledReason=${this.#getRunDisabledReason(entry)}

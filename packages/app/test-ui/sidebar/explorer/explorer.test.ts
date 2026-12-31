@@ -13,7 +13,7 @@ import type { ExplorerTestEntry } from '@components/sidebar/test-suite.js'
 import type {
   StatusFilterDetail,
   TestRunDetail,
-  TestStatus
+  StatusFilter
 } from '@components/sidebar/types.js'
 import { requestBaselineRerun } from '@/controller/baseline-api.js'
 import {
@@ -197,7 +197,7 @@ const applyQuery = (filterQuery: string) =>
     new CustomEvent('app-test-filter', { detail: { filterQuery } })
   )
 
-const applyStatus = (status: TestStatus | null) =>
+const applyStatus = (status: StatusFilter | null) =>
   window.dispatchEvent(
     new CustomEvent<StatusFilterDetail>('app-status-filter', {
       detail: { status }
@@ -743,6 +743,32 @@ describe('wdio-devtools-sidebar-explorer', () => {
       new CustomEvent(REVEAL_TEST_EVENT, { detail: { uid: 'row-59' } })
     )
     await browser.waitUntil(inView)
+  })
+
+  it('marks the tests that passed only when they ran again, and lists only those', async () => {
+    const explorer = await mountExplorer(
+      suiteRegistry(
+        suiteFragment('Cart', 'Cart', {
+          tests: [
+            testFragment('adds', 'adds', { state: 'passed', retried: true }),
+            testFragment('pays', 'pays', { state: 'passed' })
+          ]
+        })
+      )
+    )
+    const marks = () =>
+      ['adds', 'pays'].map(
+        (uid) =>
+          shadowAll(rowByUid(explorer, uid), 'icon-lucide-rotate-ccw').length
+      )
+    expect(marks()).toEqual([1, 0])
+    expect(shadow(rowByUid(explorer, 'adds'), ROW_LABEL_BUTTON)!.title).toBe(
+      'Failed first, then passed when it ran again'
+    )
+    applyStatus('retried')
+    await settle(explorer)
+    expect(rowUids(explorer, TEST_ROW)).toEqual(['adds'])
+    applyStatus(null)
   })
 
   it('opens what a test is folded away in only when someone asked for it', async () => {

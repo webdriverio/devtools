@@ -7,6 +7,7 @@ export interface RunCardChip {
   status: string
   label: string
   pressed: boolean
+  title?: string
   toggle: () => void
 }
 
@@ -146,7 +147,8 @@ const cardStyles = css`
   .legend .running i {
     background: var(--vscode-charts-blue);
   }
-  .legend .skipped i {
+  .legend .skipped i,
+  .legend .retried i {
     background: var(--vscode-charts-yellow);
   }
   .seg-unreadable,
@@ -191,10 +193,11 @@ export function renderRunCard(card: RunCard): TemplateResult {
       <div class="legend">
         ${card.note ?? nothing}
         ${card.chips?.map(
-          ({ status, label, pressed, toggle }) => html`
+          ({ status, label, pressed, title, toggle }) => html`
             <button
               class="${status}"
               aria-pressed="${pressed}"
+              title="${title ?? nothing}"
               @click="${toggle}"
             >
               <i></i>${label}

@@ -50,7 +50,7 @@ export const entryPinOptions = (
   },
   // What its copy shows is in it, or the copy would keep the row's last state.
   key: ({ el }) =>
-    `${el.uid} ${el.state} ${el.progress} ${el.meta} ${el.selected} ${el.runDisabled}`,
+    `${el.uid} ${el.state} ${el.progress} ${el.meta} ${el.retried} ${el.selected} ${el.runDisabled}`,
   rowHeight: TREE_ROW_HEIGHT,
   maxRows: () => PINNED_ROWS,
   focus: (pin) =>
@@ -97,7 +97,7 @@ export function renderPinnedEntries(pins: PinnedRows<EntryPin>) {
             ${iconOf(group[0].el)}
             <span class="pinned-label ${code ? 'code' : ''}">${label}</span>
           </button>
-          ${el.meta ? html`<span class="meta">${el.meta}</span>` : nothing}
+          ${el.renderMeta()}
           ${el.renderToolbar(() => {
             pins.jump(pin)
             el.toggle()

@@ -1138,6 +1138,67 @@ describe('DataManagerController', () => {
       expect(first.state).toBe('running')
     })
 
+    it('marks a test that passed when it ran again unedited, until Run all or a new tree', async () => {
+      const { manager, deliver } = await boot()
+      const report = (state: TestStatus, at: number) => {
+        const ran = test('t-1', { state, start: new Date(RUN_START + at) })
+        deliver('suites', suitesFrame(suite('s-1', { tests: [ran] })))
+        return publishedSuites(manager)[0].tests?.[0].retried
+      }
+      const rerun = { uid: 't-1', entryType: 'test' }
+      for (const startOver of [{}, { clearSuiteTree: true }]) {
+        report('failed', 0)
+        deliver(WS_SCOPE.clearExecutionData, rerun)
+        expect(report('passed', 1)).toBe(true)
+        report('failed', 2)
+        deliver(WS_SCOPE.clearExecutionData, startOver)
+        expect(report('passed', 3)).toBeUndefined()
+      }
+      report('failed', 4)
+      const spec = '/repo/login.e2e.ts'
+      deliver('sources', { [spec]: 'expect(1)' })
+      deliver(WS_SCOPE.clearExecutionData, rerun)
+      deliver('sources', { [spec]: 'expect(1)' })
+      expect(report('passed', 5)).toBe(true)
+      report('failed', 6)
+      deliver(WS_SCOPE.clearExecutionData, rerun)
+      deliver('sources', { [spec]: 'expect(2)' })
+      expect(report('passed', 7)).toBeUndefined()
+      report('failed', 8)
+      deliver(WS_SCOPE.clearExecutionData, { ...rerun, runStart: true })
+      expect(report('passed', 9)).toBe(true)
+      deliver('sources', { [spec]: 'expect(3)' })
+      expect(publishedSuites(manager)[0].tests?.[0].retried).toBeUndefined()
+      for (const again of [
+        { ...rerun, runStart: true },
+        { entries: [rerun], runStart: true }
+      ]) {
+        report('failed', 10)
+        deliver(WS_SCOPE.clearExecutionData, again)
+        expect(report('passed', 11)).toBe(true)
+        deliver(WS_SCOPE.clearExecutionData, again)
+        deliver('sources', { [spec]: `expect(${JSON.stringify(again)})` })
+        expect(report('passed', 12)).toBe(true)
+      }
+    })
+
+    it('keeps what passed on retry through a run started elsewhere that reads an edited file', async () => {
+      const { manager, deliver } = await boot()
+      const spec = '/repo/login.e2e.ts'
+      const run = (state: TestStatus, minute: number, source: string) => {
+        const start = new Date(RUN_START + minute * 60_000)
+        const s = (more: Partial<SuiteStatsFragment>) =>
+          deliver('suites', suitesFrame(suite('s-1', { start, ...more })))
+        s({ end: undefined, tests: [test('t-1', { state: 'running', start })] })
+        deliver('sources', { [spec]: source })
+        s({ end: start, tests: [test('t-1', { state, start })] })
+        return publishedSuites(manager)[0].tests?.[0].retried
+      }
+      run('failed', 0, 'expect(1)')
+      expect(run('passed', 1, 'expect(1)')).toBe(true)
+      expect(run('passed', 2, 'expect(2)')).toBe(true)
+    })
+
     it('marks the whole tree running for a rerun with no uid', async () => {
       const { manager, deliver } = await boot()
       deliver(
